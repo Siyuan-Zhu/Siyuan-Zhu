@@ -69,7 +69,29 @@ COL_ALPHA = 0.72
 # Lettering v2 (SIY-279): shaped text (kerning, ligatures, true small caps), a gloss readable on a
 # phone, one Goudy family for word, gloss and the small line, and one quiet line (date and photographer)
 # placed by the composition. "v1" keeps the 24 Nov lettering exactly. assets/edition_look.json picks.
-LETTERINGS = ("v1", "k", "v2")  # k: today's design, kerned; v2: k plus quiet, separated small lines
+# k: today's design, kerned; v2: k plus quiet, separated small lines; v2+<fonts>: v2 in a new type system
+FONT_SETS = {
+    # (font key, weight, size px, tracking em, uppercase, line height) per voice; (key, weight, size, lh) per gloss
+    "caslon": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02), "wide": ("caslond", None, 62, 0.16, True, 1.10),
+                         "condensed": ("instr", None, 84, 0.0, False, 1.0)},
+               "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+               "keys": ("caslond", "instr")},
+    "instrument": {"voice": {"italic": ("instr_i", None, 110, -0.01, False, 1.0), "wide": ("instr", None, 70, 0.14, True, 1.05),
+                             "condensed": ("instr", None, 104, -0.01, False, 1.0)},
+                   "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+                   "keys": ("instr_i", "instr")},
+    # David loved caslon and roman (28 Nov): Caslon Display for the literary voice, spaced Roman capitals
+    # for the second voice, one Caslon Text gloss throughout so the series keeps one voice
+    "caslon-roman": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02),
+                               "wide": ("corm", 500, 62, 0.24, True, 1.1), "condensed": ("marc", None, 54, 0.18, True, 1.10)},
+                     "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+                     "keys": ("caslond", "corm", "marc")},
+    "roman": {"voice": {"italic": ("corm", 500, 64, 0.24, True, 1.1), "wide": ("marc", None, 56, 0.18, True, 1.10),
+                        "condensed": ("corm", 500, 60, 0.22, True, 1.1)},
+              "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("corm_i", 500, 46, 1.28), "sans": ("corm_i", 500, 46, 1.28)},
+              "keys": ("corm", "marc")},
+}
+LETTERINGS = ("v1", "k", "v2") + tuple("v2+" + f for f in FONT_SETS)
 _LETTERING: contextvars.ContextVar = contextvars.ContextVar("edition_lettering", default="v1")
 GLOSS_SPEC_V2 = {
     "italic": ("goudy_i", None, 48, 1.27),
@@ -156,6 +178,14 @@ def shaping_available() -> bool:
 
 
 FONT_FILES = {
+    "caslond": "LibreCaslonDisplay-Regular.ttf",
+    "caslon": "LibreCaslonText-Variable.ttf",
+    "caslon_i": "LibreCaslonText-Italic-Variable.ttf",
+    "instr": "InstrumentSerif-Regular.ttf",
+    "instr_i": "InstrumentSerif-Italic.ttf",
+    "corm": "CormorantGaramond.ttf",
+    "corm_i": "CormorantGaramond-Italic.ttf",
+    "marc": "Marcellus-Regular.ttf",
     "goudy": "SortsMillGoudy-Regular.ttf",
     "goudy_i": "SortsMillGoudy-Italic.ttf",
     "darker": "DarkerGrotesque-Variable.ttf",
@@ -298,11 +328,16 @@ class Style:
 
 
 def _v2() -> bool:
-    return _LETTERING.get() == "v2"
+    return _LETTERING.get().startswith("v2")
 
 
 def _shaped_layer() -> bool:
-    return _LETTERING.get() in ("k", "v2")
+    return _LETTERING.get() == "k" or _v2()
+
+
+def _fontset() -> Optional[dict]:
+    name = _LETTERING.get()
+    return FONT_SETS.get(name[3:]) if name.startswith("v2+") else None
 
 
 def _style(key, weight, size, tracking_em, upper, lh, feats: tuple = ()) -> Style:
@@ -313,6 +348,10 @@ def _style(key, weight, size, tracking_em, upper, lh, feats: tuple = ()) -> Styl
 
 
 def voice_style(voice: str, factor: float = 1.0) -> Style:
+    fs = _fontset()
+    if fs is not None:
+        key, weight, size, tr, up, lh = fs["voice"][voice]
+        return _style(key, weight, size * factor, tr, up, lh, ("kern", "liga"))
     key, weight, size, tr, up, lh = VOICE_SPEC[voice]
     if _v2():
         tr = V2_TRACKING.get(voice, tr)
@@ -326,7 +365,8 @@ def gloss_face_v2(face: str) -> str:
 
 def gloss_style(face: str, factor: float = 1.0, lh: Optional[float] = None, floor: float = 0.0) -> Style:
     # v2 keeps the v1 gloss faces and sizes (David, 28 Nov: the larger gloss read as clutter)
-    key, weight, size, line = GLOSS_SPEC[face]
+    fs = _fontset()
+    key, weight, size, line = (fs["gloss"] if fs is not None else GLOSS_SPEC)[face]
     return _style(key, weight, size * factor, 0.0, False, lh or line, ("kern", "liga"))
 
 

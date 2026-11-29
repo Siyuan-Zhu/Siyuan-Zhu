@@ -233,6 +233,26 @@ def test_k_layer_kerns_but_keeps_todays_layout() -> None:
     assert linesK == lines1
 
 
+@pytest.mark.parametrize("fonts", ["caslon", "instrument", "roman", "caslon-roman"])
+@pytest.mark.parametrize("template", L.TEMPLATES)
+def test_font_systems_draw_every_template(fonts: str, template: str) -> None:
+    lett = "v2+" + fonts
+    assert lett in L.LETTERINGS
+    with L.use_lettering(lett):
+        assert L.voice_style("italic").key in L.FONT_SETS[fonts]["keys"]
+        plan = L.plan_night("2026-11-28", [], _photo("dark"), word="Prolepsis", gloss=GLOSS, credit=CREDIT,
+                            lettering=lett)
+        plan = L.replace(plan, template=template) if template not in L.ON_PHOTO else plan
+        L.render_edition_pair(_photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso="2026-11-28", credit=CREDIT,
+                              plan=plan, scale=1)
+
+
+def test_font_systems_leave_v1_alone() -> None:
+    with L.use_lettering("v2+caslon"):
+        pass
+    assert L.voice_style("italic").key == "goudy_i"
+
+
 def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:
     from src.zeitgeist import visual_router as VR
 
