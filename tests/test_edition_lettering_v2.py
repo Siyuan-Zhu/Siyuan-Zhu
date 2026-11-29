@@ -270,8 +270,8 @@ def test_art_director_options_draw_under_the_new_lettering(lett: str) -> None:
 @pytest.mark.skipif(not L.shaping_available(), reason="raqm not installed here")
 def test_caslon_never_draws_the_historical_long_s() -> None:
     with L.use_lettering("v2+caslon-roman"):
-        st = L.gloss_style("italic")
-        assert st.key == "caslon_i"
+        st = L.voice_style("italic")
+        assert st.key == "caslond"
         plain = st.font.getlength("space steel", features=["-liga"])
         assert abs(st.advance("space steel") - plain) < 0.5
 
