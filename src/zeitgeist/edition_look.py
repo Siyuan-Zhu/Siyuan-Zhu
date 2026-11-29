@@ -86,12 +86,20 @@ FONT_SETS = {
                                "wide": ("corm", 500, 62, 0.24, True, 1.1), "condensed": ("marc", None, 54, 0.18, True, 1.10)},
                      "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
                      "keys": ("caslond", "corm", "marc")},
+    # fashion authority (Vogue, Ledger); David, 28 Nov: best on Sleeve, Bleed and Frame
+    "didone": {"voice": {"italic": ("gloock", None, 92, -0.01, False, 1.05), "wide": ("gloock", None, 58, 0.14, True, 1.10),
+                         "condensed": ("instr", None, 96, 0.0, False, 1.0)},
+               "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+               "keys": ("gloock", "instr")},
     "roman": {"voice": {"italic": ("corm", 500, 64, 0.24, True, 1.1), "wide": ("marc", None, 56, 0.18, True, 1.10),
                         "condensed": ("corm", 500, 60, 0.22, True, 1.1)},
               "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("corm_i", 500, 46, 1.28), "sans": ("corm_i", 500, 46, 1.28)},
               "keys": ("corm", "marc")},
 }
-LETTERINGS = ("v1", "k", "v2") + tuple("v2+" + f for f in FONT_SETS)
+# v2+rotate: each night a font system suited to its template, rotating by date (David, 28 Nov)
+ROTATION = ("caslon", "instrument", "didone", "roman")
+DIDONE_TEMPLATES = ("S1_SLEEVE", "S1_BLEED", "S1_FRAME")
+LETTERINGS = ("v1", "k", "v2", "v2+rotate") + tuple("v2+" + f for f in FONT_SETS)
 _LETTERING: contextvars.ContextVar = contextvars.ContextVar("edition_lettering", default="v1")
 GLOSS_SPEC_V2 = {
     "italic": ("goudy_i", None, 48, 1.27),
@@ -186,6 +194,7 @@ FONT_FILES = {
     "corm": "CormorantGaramond.ttf",
     "corm_i": "CormorantGaramond-Italic.ttf",
     "marc": "Marcellus-Regular.ttf",
+    "gloock": "Gloock-Regular.ttf",
     "goudy": "SortsMillGoudy-Regular.ttf",
     "goudy_i": "SortsMillGoudy-Italic.ttf",
     "darker": "DarkerGrotesque-Variable.ttf",
@@ -337,11 +346,41 @@ def _shaped_layer() -> bool:
 
 def _fontset() -> Optional[dict]:
     name = _LETTERING.get()
+    if name == "v2+rotate":
+        return FONT_SETS["caslon"]  # the base for planning; resolve_plan picks the night's system
     return FONT_SETS.get(name[3:]) if name.startswith("v2+") else None
+
+
+def font_set_for(template: str, date_iso: str) -> str:
+    """The night's font system for this template: rotating by date among the systems that suit it."""
+    pool = [s for s in ROTATION if s != "didone" or template in DIDONE_TEMPLATES]
+    return pool[dt.date.fromisoformat(date_iso[:10]).toordinal() % len(pool)]
+
+
+def resolve_plan(plan, photo, *, word: str, gloss: str, date_iso: str, credit: str):
+    """For v2+rotate, the plan with the night's concrete font system (on-photo placement re-measured)."""
+    if getattr(plan, "lettering", "v1") != "v2+rotate":
+        return plan
+    lett = "v2+" + font_set_for(plan.template, date_iso)
+    placement = plan.placement
+    if plan.template in ON_PHOTO:
+        with use_lettering(lett):
+            placed = place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, word, gloss, date_iso, credit)
+        if placed is None:
+            lett = "v2+caslon"  # the base system the plan was measured in
+        else:
+            placement = placed
+    return replace(plan, lettering=lett, placement=placement)
+
+
+# Libre Caslon's standard ligatures include a historical long s (s t): never wanted on a plate
+NO_LIGA_KEYS = ("caslon", "caslon_i", "caslond")
 
 
 def _style(key, weight, size, tracking_em, upper, lh, feats: tuple = ()) -> Style:
     s = max(8, round(size))
+    if key in NO_LIGA_KEYS and feats:
+        feats = tuple(f for f in feats if f != "liga") + ("-liga", "-dlig", "-hlig")
     shaped = _shaped_layer() and shaping_available()
     return Style(_font(key, weight, s, shaped), s, tracking_em * s, upper, lh * s, key, weight,
                  shaped, feats if shaped else ())
@@ -1023,15 +1062,16 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     cst = col_style(26 / 23, 0.09)
     tag = None
     if _v2():
-        # apart: the date as a tag above the title, the photographer alone at the foot of the label
-        tag = date_line(date_iso)
+        # David, 28 Nov: the label side read as cluttered; the date sits above the photograph and the
+        # photographer below it, both flush with its right edge, so the label holds only word and gloss
+        ops.append(_txt("col", date_line(date_iso), cst, "right", px + pw, py - 16))
         name = name_line(date_iso, credit)
-        clines = [name] if name and cst.width(name) <= width else []
+        if name:
+            ops.append(_txt("col", name, cst, "right", px + pw, py + ph + 16 + cst.baseline_in_line()))
+        clines = []
     else:
         clines = colophon_text(date_iso, credit, "museum")
-    height = wst.line_height + 12 + gst.line_height * len(glines) + 18 + cst.line_height * len(clines)
-    if tag:
-        height += cst.line_height + 10
+    height = wst.line_height + 12 + gst.line_height * len(glines) + (18 + cst.line_height * len(clines) if clines else 0)
     if plan.device == "rule":
         height += 20
     y = foot - height

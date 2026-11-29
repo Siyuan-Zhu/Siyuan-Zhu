@@ -253,6 +253,79 @@ def test_font_systems_leave_v1_alone() -> None:
     assert L.voice_style("italic").key == "goudy_i"
 
 
+@pytest.mark.parametrize("lett", ["v2", "v2+caslon-roman"])
+def test_art_director_options_draw_under_the_new_lettering(lett: str) -> None:
+    from src.zeitgeist import art_director as AD
+    with L.use_lettering(lett):
+        options, _required = AD.build_options(_photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso="2026-11-28",
+                                              credit=CREDIT, history=[])
+        assert options
+        for opt in options[:6]:
+            plan = AD.to_plan(opt, colour_on=False, device="none")
+            assert plan.lettering == lett
+            L.render_edition_pair(_photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso="2026-11-28",
+                                  credit=CREDIT, plan=plan, scale=1)
+
+
+@pytest.mark.skipif(not L.shaping_available(), reason="raqm not installed here")
+def test_caslon_never_draws_the_historical_long_s() -> None:
+    with L.use_lettering("v2+caslon-roman"):
+        st = L.gloss_style("italic")
+        assert st.key == "caslon_i"
+        plain = st.font.getlength("space steel", features=["-liga"])
+        assert abs(st.advance("space steel") - plain) < 0.5
+
+
+def test_rotation_picks_a_suitable_font_system_per_template() -> None:
+    import datetime as dtm
+    days = [(dtm.date(2026, 12, 1) + dtm.timedelta(days=i)).isoformat() for i in range(24)]
+    for t in L.TEMPLATES:
+        seen = {L.font_set_for(t, d) for d in days}
+        if t in ("S1_SLEEVE", "S1_BLEED", "S1_FRAME"):
+            assert seen == {"caslon", "instrument", "didone", "roman"}
+        else:
+            assert seen == {"caslon", "instrument", "roman"}
+    assert L.font_set_for("S1_PLATE", days[0]) != L.font_set_for("S1_PLATE", days[1])
+
+
+def test_resolve_plan_sets_a_concrete_font_system_and_draws() -> None:
+    for t in L.TEMPLATES:
+        with L.use_lettering("v2+rotate"):
+            plan = L.plan_night("2026-12-03", [], _photo("dark"), word="Prolepsis", gloss=GLOSS, credit=CREDIT,
+                                lettering="v2+rotate")
+            plan = L.replace(plan, template=t) if t not in L.ON_PHOTO else plan
+            plan = L.resolve_plan(plan, _photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso="2026-12-03",
+                                  credit=CREDIT)
+        assert plan.lettering.startswith("v2+") and plan.lettering != "v2+rotate"
+        L.render_edition_pair(_photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso="2026-12-03", credit=CREDIT,
+                              plan=plan, scale=1)
+
+
+def test_v2_wall_small_lines_sit_above_and_below_the_photograph() -> None:
+    with L.use_lettering("v2"):
+        plan = L.NightPlan("S1_WALL", "italic", "roman", False, "none", False, lettering="v2")
+        ops, _h, (px, py, pw, ph) = L._builder("S1_WALL")(plan, "Vigil", GLOSS, "2026-11-28", CREDIT)
+        cols = {op[2]: op[6] for op in ops if op[0] == "text" and op[1] == "col"}
+        assert cols["28 November 2026"] < py
+        assert cols["Anne Nygård"] > py + ph
+
+
+def test_router_resolves_the_rotation(monkeypatch) -> None:
+    from src.zeitgeist import visual_router as VR
+    seen = []
+    real = L.render_edition_pair
+
+    def spy(*a, **k):
+        seen.append(k["plan"].lettering)
+        return real(*a, **k)
+
+    monkeypatch.setattr(L, "render_edition_pair", spy)
+    out = VR._render_edition_look(_photo(), word="Vigil", gloss=GLOSS, date_iso="2026-12-03", history=[],
+                                  credit=CREDIT, director=False, lettering="v2+rotate")
+    assert out is not None
+    assert seen[0].startswith("v2+") and seen[0] != "v2+rotate"
+
+
 def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:
     from src.zeitgeist import visual_router as VR
 
