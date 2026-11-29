@@ -85,6 +85,15 @@ COL_INK_V2 = {"light": (84, 88, 94), "dark": (176, 183, 192)}
 WORD_OVER_GLOSS = 1.6
 
 
+@lru_cache(maxsize=1024)
+def _has_glyph(ch: str) -> bool:
+    """True when Sorts Mill Goudy draws this character (not its missing-glyph box)."""
+    if not ch.strip():
+        return True
+    font = ImageFont.truetype(str(FONT_DIR / FONT_FILES["goudy"]), 40, layout_engine=ImageFont.Layout.BASIC)
+    return bytes(font.getmask(ch)) != bytes(font.getmask(chr(0xFFFF)))
+
+
 ENGINE_LABELS = frozenset({"editorial synthesis", "unsplash photography", "unknown"})
 # v2 tightens the spaced capitals so the gaps never outgrow the letters (tracking in em)
 V2_TRACKING = {"wide": 0.17, "condensed": 0.06}
@@ -120,6 +129,8 @@ def quiet_line(date_iso: str, credit: str) -> str:
             name = name[len(lead):]
     if name.lower() in ENGINE_LABELS:
         name = ""  # never print an engine label where a photographer's name belongs
+    if name and not all(_has_glyph(ch) for ch in name):
+        name = ""  # a name the font cannot draw (for example Cyrillic) is left to the README's credit
     return f"{date} · {name}" if name else date
 
 
@@ -296,12 +307,12 @@ def gloss_face_v2(face: str) -> str:
     return face if face in GLOSS_SPEC_V2 else "roman"
 
 
-def gloss_style(face: str, factor: float = 1.0, lh: Optional[float] = None) -> Style:
+def gloss_style(face: str, factor: float = 1.0, lh: Optional[float] = None, floor: float = 0.9) -> Style:
     if _v2():
         key, weight, size, line = GLOSS_SPEC_V2[gloss_face_v2(face)]
         if factor != 1.0:
             # a template that shrank the v1 gloss keeps the v2 floor instead (readable at 308 px)
-            factor = max(factor, 0.9)
+            factor = max(factor, floor)
         return _style(key, weight, size * factor, 0.0, False, lh or line, ("kern", "liga"))
     key, weight, size, line = GLOSS_SPEC[face]
     return _style(key, weight, size * factor, 0.0, False, lh or line)
@@ -386,7 +397,9 @@ def _balance(words, st, max_width, count):
     from itertools import combinations
 
     best, best_cost = None, None
-    for k in (count, count + 1):
+    for k in (count - 1, count, count + 1):
+        if k < 1:
+            continue
         if k > len(words):
             break
         for cuts in combinations(range(1, len(words)), k - 1):
@@ -401,11 +414,9 @@ def _balance(words, st, max_width, count):
             # a line ending on a small word costs, and a stub of a line costs more
             cost += 0.5 * max_width ** 2 * sum(1 for l in lines[:-1] if _small(l.split()[-1]))
             cost += max_width ** 2 * sum(1 for w in widths[:-1] if w < 0.55 * max_width)
-            cost += (k - count) * max_width ** 2  # an extra line only when nothing else works
+            cost += max(0, k - count) * max_width ** 2  # an extra line only when nothing else works
             if best_cost is None or cost < best_cost:
                 best, best_cost = lines, cost
-        if best is not None:
-            break
     return best, best_cost
 
 
@@ -952,7 +963,11 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     width = (WIDTH - PLATE_MARGIN) - x
     foot = py + ph
     photo_box = (px, py, pw, ph)
-    gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
+    if _v2():
+        # the museum label's narrow measure takes a slightly smaller gloss so lines stay whole
+        gst = gloss_style(plan.gloss_face, 0.81, 1.3, floor=0.81)
+    else:
+        gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
     wst = word_for(plan.voice, word, width, 0.6, gst)
     glines = wrap_greedy(gloss, gst, width)
     cst = col_style(26 / 23, 0.09)

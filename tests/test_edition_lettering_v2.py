@@ -162,6 +162,22 @@ def test_v2_wrap_never_leaves_one_word_alone() -> None:
                 assert len(lines[-1].split()) >= 2, lines
 
 
+def test_v2_quiet_line_drops_a_name_the_font_cannot_draw() -> None:
+    assert L.quiet_line("2026-11-30", "Photograph by Игорь Петров") == "30 November 2026"
+    assert L.quiet_line("2026-11-30", "Photograph by Anne Nygård") == "30 November 2026 · Anne Nygård"
+
+
+@pytest.mark.parametrize("gloss", ["Digital infrastructure intrudes upon civic soil.",
+                                   "Layered visions echoing across cinematic memory.",
+                                   "A subtle suggestion that hardens into common belief."])
+def test_v2_wall_gloss_takes_three_lines_at_most(gloss: str) -> None:
+    with L.use_lettering("v2"):
+        plan = L.NightPlan("S1_WALL", "italic", "roman", False, "none", False, lettering="v2")
+        lines = [t for role, t, _w in L.layout_lines(plan, "Imposition", gloss, "2026-11-04", CREDIT) if role == "gloss"]
+        assert len(lines) <= 3, lines
+        assert all(len(l.split()) >= 2 for l in lines[1:]), lines
+
+
 def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:
     from src.zeitgeist import visual_router as VR
 
