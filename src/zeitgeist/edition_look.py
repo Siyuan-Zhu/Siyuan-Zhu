@@ -8,6 +8,7 @@ The photograph is always shown whole; only the plate around it is designed here.
 from __future__ import annotations
 
 import colorsys
+import contextvars
 import datetime as dt
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps, features as _pil_features
 
 FONT_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 WIDTH = 1200
@@ -65,7 +66,137 @@ SK = {"italic": 0.82, "wide": 1.0, "condensed": 0.9}
 EK = {"italic": 0.62, "wide": 0.95, "condensed": 0.74}
 COL_SPEC = ("darker", 500, 23, 0.13, 1.30)
 COL_ALPHA = 0.72
+# Lettering v2 (SIY-279): shaped text (kerning, ligatures, true small caps), a gloss readable on a
+# phone, one Goudy family for word, gloss and the small line, and one quiet line (date and photographer)
+# placed by the composition. "v1" keeps the 24 Nov lettering exactly. assets/edition_look.json picks.
+# k: today's design, kerned; v2: k plus quiet, separated small lines; v2+<fonts>: v2 in a new type system
+FONT_SETS = {
+    # (font key, weight, size px, tracking em, uppercase, line height) per voice; (key, weight, size, lh) per gloss
+    "caslon": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02), "wide": ("caslond", None, 62, 0.16, True, 1.10),
+                         "condensed": ("instr", None, 84, 0.0, False, 1.0)},
+               "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+               "keys": ("caslond", "instr")},
+    "instrument": {"voice": {"italic": ("instr_i", None, 96, -0.01, False, 1.0), "wide": ("instr", None, 70, 0.10, True, 1.05),
+                             "condensed": ("instr", None, 104, -0.01, False, 1.0)},
+                   "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+                   "keys": ("instr_i", "instr")},
+    # David loved caslon and roman (28 Nov): Caslon Display for the literary voice, spaced Roman capitals
+    # for the second voice, one Caslon Text gloss throughout so the series keeps one voice
+    "caslon-roman": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02),
+                               "wide": ("corm", 500, 62, 0.20, True, 1.1), "condensed": ("marc", None, 54, 0.18, True, 1.10)},
+                     "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+                     "keys": ("caslond", "corm", "marc")},
+    # fashion authority (Vogue, Ledger); David, 28 Nov: best on Sleeve, Bleed and Frame
+    "didone": {"voice": {"italic": ("gloock", None, 80, -0.01, False, 1.05), "wide": ("gloock", None, 54, 0.12, True, 1.10),
+                         "condensed": ("gloock", None, 72, -0.01, False, 1.05)},
+               "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+               "keys": ("gloock",)},
+    "roman": {"voice": {"italic": ("corm", 500, 64, 0.20, True, 1.1), "wide": ("marc", None, 56, 0.18, True, 1.10),
+                        "condensed": ("corm", 500, 60, 0.20, True, 1.1)},
+              "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("corm_i", 500, 46, 1.28), "sans": ("corm_i", 500, 46, 1.28)},
+              "keys": ("corm", "marc")},
+}
+# v2+rotate: each night a font system suited to its template, rotating by date (David, 28 Nov)
+ROTATION = ("caslon", "instrument", "didone", "roman")
+DIDONE_TEMPLATES = ("S1_SLEEVE", "S1_BLEED", "S1_FRAME")
+LETTERINGS = ("v1", "k", "v2", "v2+rotate") + tuple("v2+" + f for f in FONT_SETS)
+_LETTERING: contextvars.ContextVar = contextvars.ContextVar("edition_lettering", default="v1")
+GLOSS_SPEC_V2 = {
+    "italic": ("goudy_i", None, 48, 1.27),
+    "roman": ("goudy", None, 47, 1.27),
+}
+# v2 pairs: the gloss is always Goudy; beside the italic word it is the roman (concord within one family)
+PAIRS_V2: dict[str, tuple[str, ...]] = {"italic": ("roman",), "wide": ("italic",), "condensed": ("italic",)}
+# the quiet line: Goudy roman in true small caps with old-style figures, solid ink (never an alpha wash)
+# the quiet small lines (David, 28 Nov: quieter than v1, date and credit apart): small tracked capitals
+# in solid light grey (never an alpha wash), the date written out, the credit as the name alone
+COL_SPEC_V2 = ("darker", 500, 21, 0.13, 1.30)
+COL_FEATURES = ("kern",)
+COL_INK_V2 = {"light": (136, 140, 146), "dark": (118, 126, 136)}
+# a word must out-rank its gloss: its cap height at least this many times the gloss x-height
+WORD_OVER_GLOSS = 1.6
+WALL_GLOSS_XH = 14.6  # the Wall label's gloss x-height in px on the 1200 grid (v2)
+
+
+@lru_cache(maxsize=1024)
+def _has_glyph(ch: str) -> bool:
+    """True when the small-line face draws this character (not its missing-glyph box)."""
+    if not ch.strip():
+        return True
+    # the name is drawn in the small-line face (Darker Grotesque), so check that face
+    font = ImageFont.truetype(str(FONT_DIR / FONT_FILES[COL_SPEC_V2[0]]), 40, layout_engine=ImageFont.Layout.BASIC)
+    return bytes(font.getmask(ch)) != bytes(font.getmask(chr(0xFFFF)))
+
+
+ENGINE_LABELS = frozenset({"editorial synthesis", "unsplash photography", "unknown"})
+# v2 tightens the spaced capitals so the gaps never outgrow the letters (tracking in em)
+V2_TRACKING = {"wide": 0.17, "condensed": 0.06}
+
+
+def lettering() -> str:
+    return _LETTERING.get()
+
+
+class use_lettering:
+    """Context manager: plan and draw with this lettering, restoring the previous one afterwards."""
+
+    def __init__(self, name: str):
+        self.name = name if name in LETTERINGS else "v1"
+        self.token = None
+
+    def __enter__(self):
+        self.token = _LETTERING.set(self.name)
+        return self
+
+    def __exit__(self, *exc):
+        _LETTERING.reset(self.token)
+        return False
+
+
+def date_line(date_iso: str) -> str:
+    d = dt.date.fromisoformat(date_iso[:10])
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+
+
+def name_line(date_iso: str, credit: str) -> str:
+    """The photographer's name alone, or "" (engine labels and names the font cannot draw are dropped)."""
+    q = quiet_line(date_iso, credit)
+    return q.split(" · ", 1)[1] if " · " in q else ""
+
+
+def quiet_line(date_iso: str, credit: str) -> str:
+    """v2's one small line: the date written out, then the photographer's name ("Photograph by" dropped)."""
+    d = dt.date.fromisoformat(date_iso[:10])
+    date = f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+    name = " ".join("".join(ch for ch in str(credit or "") if ord(ch) < 0x2000).split())
+    for lead in ("Photograph by ", "Photo by ", "Photograph: ", "Photo: "):
+        if name.startswith(lead):
+            name = name[len(lead):]
+    if name.lower() in ENGINE_LABELS:
+        name = ""  # never print an engine label where a photographer's name belongs
+    if name and not all(_has_glyph(ch) for ch in name):
+        name = ""  # a name the font cannot draw (for example Cyrillic) is left to the README's credit
+    return f"{date} · {name}" if name else date
+
+
+def shaping_available() -> bool:
+    """True when Pillow can shape text (raqm): kerning, ligatures and OpenType features."""
+    try:
+        return bool(_pil_features.check("raqm"))
+    except Exception:
+        return False
+
+
 FONT_FILES = {
+    "caslond": "LibreCaslonDisplay-Regular.ttf",
+    "caslon": "LibreCaslonText-Variable.ttf",
+    "caslon_i": "LibreCaslonText-Italic-Variable.ttf",
+    "instr": "InstrumentSerif-Regular.ttf",
+    "instr_i": "InstrumentSerif-Italic.ttf",
+    "corm": "CormorantGaramond.ttf",
+    "corm_i": "CormorantGaramond-Italic.ttf",
+    "marc": "Marcellus-Regular.ttf",
+    "gloock": "Gloock-Regular.ttf",
     "goudy": "SortsMillGoudy-Regular.ttf",
     "goudy_i": "SortsMillGoudy-Italic.ttf",
     "darker": "DarkerGrotesque-Variable.ttf",
@@ -73,12 +204,12 @@ FONT_FILES = {
 }
 
 
-@lru_cache(maxsize=256)
-def _font(key: str, weight: Optional[int], size: int) -> ImageFont.FreeTypeFont:
-    # Basic layout everywhere: the same metrics on the Mac where plates are designed and on the
-    # Linux runner where they are published (raqm, when present, would add kerning and ligatures
-    # that glyph-by-glyph drawing at double resolution cannot reproduce).
-    font = ImageFont.truetype(str(FONT_DIR / FONT_FILES[key]), size, layout_engine=ImageFont.Layout.BASIC)
+@lru_cache(maxsize=512)
+def _font(key: str, weight: Optional[int], size: int, shaped: bool = False) -> ImageFont.FreeTypeFont:
+    # v1: basic layout everywhere (no kerning). v2 shapes with raqm when it is available, so kerning
+    # pairs and ligatures apply; each shaped line is measured and drawn at its own canvas size.
+    engine = ImageFont.Layout.RAQM if shaped else ImageFont.Layout.BASIC
+    font = ImageFont.truetype(str(FONT_DIR / FONT_FILES[key]), size, layout_engine=engine)
     if weight is not None:
         font.set_variation_by_axes([weight])
     return font
@@ -158,6 +289,8 @@ class Style:
     line_height: float
     key: str
     weight: Optional[int]
+    shaped: bool = False  # v2: raqm layout, so kerning, ligatures and features apply
+    features: tuple = ()  # OpenType features for shaped text (for example true small caps)
     # the layout-grid style this one was scaled from: advances follow it, so lines keep their measure
     grid: Optional["Style"] = field(default=None, repr=False, compare=False)
 
@@ -166,11 +299,20 @@ class Style:
         if factor == 1:
             return self
         size = self.size * factor
+        if self.shaped:
+            # shaped lines measure and draw with their own (larger) font, kerning included
+            return replace(self, font=_font(self.key, self.weight, round(size), True), size=size,
+                           tracking=self.tracking * factor, line_height=self.line_height * factor, grid=None)
         return replace(self, font=_font(self.key, self.weight, round(size)), size=size,
                        tracking=self.tracking * factor, line_height=self.line_height * factor, grid=self)
 
+    def _feat(self):
+        return list(self.features) if self.features else None
+
     def advance(self, text: str) -> float:
         """Pen advance; a scaled style follows its grid style's advances, times the scale."""
+        if self.shaped:
+            return float(self.font.getlength(text, features=self._feat()))
         if self.grid is None:
             return float(self.font.getlength(text))
         return self.grid.advance(text) * self.size / self.grid.size
@@ -184,6 +326,8 @@ class Style:
             return 0.0
         if not self.tracking:
             return self.advance(text)
+        if self.shaped:
+            return self.advance(text) + self.tracking * (len(text) - 1)
         return sum(self.advance(ch) for ch in text) + self.tracking * (len(text) - 1)
 
     def ascent_descent(self):
@@ -194,22 +338,101 @@ class Style:
         return (self.line_height - (asc + desc)) / 2 + asc
 
 
-def _style(key, weight, size, tracking_em, upper, lh) -> Style:
+def _v2() -> bool:
+    return _LETTERING.get().startswith("v2")
+
+
+def _shaped_layer() -> bool:
+    return _LETTERING.get() == "k" or _v2()
+
+
+def _fontset() -> Optional[dict]:
+    name = _LETTERING.get()
+    if name == "v2+rotate":
+        return FONT_SETS["caslon"]  # the base for planning; resolve_plan picks the night's system
+    return FONT_SETS.get(name[3:]) if name.startswith("v2+") else None
+
+
+def voice_factor(table: dict, voice: str) -> float:
+    """A per-voice size factor chosen by the lettering's case: a system that sets this voice in capitals
+    takes the capitals' factor, one that sets it in lower case takes the italic's (the v1 names assume
+    italic = lower case, wide and condensed = capitals)."""
+    fs = _fontset()
+    if fs is None:
+        return table[voice]
+    upper = fs["voice"][voice][4]
+    if upper and voice == "italic":
+        return table["wide"]
+    if not upper and voice != "italic":
+        return table["italic"]
+    return table[voice]
+
+
+def font_set_for(template: str, date_iso: str) -> str:
+    """The night's font system for this template: rotating by date among the systems that suit it."""
+    pool = [s for s in ROTATION if s != "didone" or template in DIDONE_TEMPLATES]
+    o = dt.date.fromisoformat(date_iso[:10]).toordinal()
+    # o // 4 decouples the system from the word voice (which cycles on o % 4), so every system meets
+    # every voice; consecutive nights still differ
+    return pool[(o + o // 4) % len(pool)]
+
+
+def resolve_plan(plan, photo, *, word: str, gloss: str, date_iso: str, credit: str):
+    """For v2+rotate, the plan with the night's concrete font system (on-photo placement re-measured)."""
+    if getattr(plan, "lettering", "v1") != "v2+rotate":
+        return plan
+    lett = "v2+" + font_set_for(plan.template, date_iso)
+    placement = plan.placement
+    if plan.template in ON_PHOTO:
+        with use_lettering(lett):
+            placed = place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, word, gloss, date_iso, credit)
+        if placed is None:
+            lett = "v2+caslon"  # the base system the plan was measured in
+        else:
+            placement = placed
+    return replace(plan, lettering=lett, placement=placement)
+
+
+# Libre Caslon's standard ligatures include a historical long s (s t): never wanted on a plate
+NO_LIGA_KEYS = ("caslon", "caslon_i", "caslond")
+
+
+def _style(key, weight, size, tracking_em, upper, lh, feats: tuple = ()) -> Style:
     s = max(8, round(size))
-    return Style(_font(key, weight, s), s, tracking_em * s, upper, lh * s, key, weight)
+    if key in NO_LIGA_KEYS and feats:
+        feats = tuple(f for f in feats if f != "liga") + ("-liga", "-dlig", "-hlig")
+    shaped = _shaped_layer() and shaping_available()
+    return Style(_font(key, weight, s, shaped), s, tracking_em * s, upper, lh * s, key, weight,
+                 shaped, feats if shaped else ())
 
 
 def voice_style(voice: str, factor: float = 1.0) -> Style:
+    fs = _fontset()
+    if fs is not None:
+        key, weight, size, tr, up, lh = fs["voice"][voice]
+        return _style(key, weight, size * factor, tr, up, lh, ("kern", "liga"))
     key, weight, size, tr, up, lh = VOICE_SPEC[voice]
-    return _style(key, weight, size * factor, tr, up, lh)
+    if _v2():
+        tr = V2_TRACKING.get(voice, tr)
+    return _style(key, weight, size * factor, tr, up, lh, ("kern", "liga"))
 
 
-def gloss_style(face: str, factor: float = 1.0, lh: Optional[float] = None) -> Style:
-    key, weight, size, line = GLOSS_SPEC[face]
-    return _style(key, weight, size * factor, 0.0, False, lh or line)
+def gloss_face_v2(face: str) -> str:
+    """v2 sets every gloss in Goudy: the sans gloss becomes the roman."""
+    return face if face in GLOSS_SPEC_V2 else "roman"
+
+
+def gloss_style(face: str, factor: float = 1.0, lh: Optional[float] = None, floor: float = 0.0) -> Style:
+    # v2 keeps the v1 gloss faces and sizes (David, 28 Nov: the larger gloss read as clutter)
+    fs = _fontset()
+    key, weight, size, line = (fs["gloss"] if fs is not None else GLOSS_SPEC)[face]
+    return _style(key, weight, size * factor, 0.0, False, lh or line, ("kern", "liga"))
 
 
 def col_style(factor: float = 1.0, tracking_em: Optional[float] = None) -> Style:
+    if _v2():
+        key, weight, size, tr, lh = COL_SPEC_V2
+        return _style(key, weight, size, tr, True, lh, COL_FEATURES)
     key, weight, size, tr, lh = COL_SPEC
     return _style(key, weight, size * factor, tr if tracking_em is None else tracking_em, True, lh)
 
@@ -262,12 +485,65 @@ def wrap_greedy(text: str, st: Style, max_width: float) -> list:
             cur.append(w)
     if cur:
         lines.append(" ".join(cur))
+    if _v2() and len(lines) > 1:
+        return balance_lines(text, st, max_width, len(lines)) or lines
     return lines
+
+
+def balance_lines(text: str, st: Style, max_width: float, count: int) -> Optional[list]:
+    """v2: the most even break into count (or count + 1) lines; never a one-word last line, never a line
+    ending on a small word. None when no break satisfies the rules."""
+    from itertools import combinations
+
+    words = text.split()
+    if len(words) > 16:
+        return None  # a gloss is at most 12 words; never search breaks for a longer text
+    best, _cost = _balance(words, st, max_width, count)
+    return best
+
+
+def _balance(words, st, max_width, count):
+    from itertools import combinations
+
+    best, best_cost = None, None
+    for k in (count - 1, count, count + 1):
+        if k < 1:
+            continue
+        if k > len(words):
+            break
+        for cuts in combinations(range(1, len(words)), k - 1):
+            bounds = (0,) + cuts + (len(words),)
+            lines = [" ".join(words[a:b]) for a, b in zip(bounds, bounds[1:])]
+            widths = [st.width(l) for l in lines]
+            if max(widths) > max_width:
+                continue
+            if len(words) >= 4 and len(lines[-1].split()) < 2:
+                continue
+            cost = sum((max_width - w) ** 2 for w in widths[:-1]) + 0.5 * (max_width - widths[-1]) ** 2
+            # a line ending on a small word costs, and a stub of a line costs more
+            cost += 0.5 * max_width ** 2 * sum(1 for l in lines[:-1] if _small(l.split()[-1]))
+            cost += max_width ** 2 * sum(1 for w in widths[:-1] if w < 0.55 * max_width)
+            cost += max(0, k - count) * max_width ** 2  # an extra line only when nothing else works
+            if best_cost is None or cost < best_cost:
+                best, best_cost = lines, cost
+    return best, best_cost
 
 
 def _draw_text(draw, x, baseline, text, st: Style, fill) -> float:
     """Draw text with its pen at x and return the pen position after it."""
     text = st.prep(text)
+    if st.shaped:
+        feats = st._feat()
+        if st.tracking:
+            # each glyph at its kerned pen position plus the tracking, so pairs keep their kerning
+            for i, ch in enumerate(text):
+                if ch.strip():
+                    # pen of glyph i inside one shaped run: kerning to its left neighbour included
+                    pen = st.advance(text[:i + 1]) - st.advance(ch) + st.tracking * i
+                    draw.text((x + pen, baseline), ch, font=st.font, fill=fill, anchor="ls", features=feats)
+            return x + st.width(text)
+        draw.text((x, baseline), text, font=st.font, fill=fill, anchor="ls", features=feats)
+        return x + st.advance(text)
     if st.tracking:
         for ch in text:
             draw.text((x, baseline), ch, font=st.font, fill=fill, anchor="ls")
@@ -305,6 +581,7 @@ class NightPlan:
     centred: bool
     placement: Optional[dict] = field(default=None, compare=False)
     setting: str = "standard"  # "large" gives the photograph about one sixth more width (Plate, Sleeve, Entry, Wall)
+    lettering: str = "v1"  # "v2": SIY-279 lettering (shaped, readable gloss, one quiet line)
 
 
 def edition_number(date_iso: str) -> int:
@@ -321,12 +598,19 @@ def device_for(template: str, colour_on: bool, ordinal: int) -> str:
 
 
 def plan_night(date_iso: str, history: Sequence[str], photo: Image.Image, *, word: str, gloss: str,
-               credit: str) -> NightPlan:
+               credit: str, lettering: str = "v1") -> NightPlan:
     """Choose the night's template and treatment. history is most recent first."""
+    with use_lettering(lettering) as ctx:
+        return replace(_plan_night(date_iso, history, photo, word=word, gloss=gloss, credit=credit),
+                       lettering=ctx.name)
+
+
+def _plan_night(date_iso: str, history: Sequence[str], photo: Image.Image, *, word: str, gloss: str,
+                credit: str) -> NightPlan:
     o = dt.date.fromisoformat(date_iso[:10]).toordinal()
     facts = analyse_photo(photo)
     voice = VOICE_CYCLE[o % 4]
-    faces = PAIRS[voice]
+    faces = (PAIRS_V2 if _v2() else PAIRS)[voice]
     face = faces[(o // 4) % len(faces)]
     colour_on = facts.colour is not None and o % 2 == 0
     recent = [h for h in history if h in TEMPLATES]
@@ -496,8 +780,43 @@ def render_edition_pair(photo, *, word, gloss, date_iso, credit, plan: NightPlan
     captions=False leaves the number, date and credit undrawn; the layout is unchanged (comparison renders).
     """
     facts = analyse_photo(photo)
-    return tuple(_render(photo, word, gloss, date_iso, credit, plan, facts, th, scale, captions)
-                 for th in ("light", "dark"))
+    with use_lettering(getattr(plan, "lettering", "v1")):
+        return tuple(_render(photo, word, gloss, date_iso, credit, plan, facts, th, scale, captions)
+                     for th in ("light", "dark"))
+
+
+def col_fill(plan, theme: str):
+    """The small lines' fill: the quiet solid grey in every v2 lettering, v1's ink wash otherwise."""
+    if str(getattr(plan, "lettering", "v1")).startswith("v2"):
+        return _rgba(COL_INK_V2[theme])
+    return _rgba(THEMES[theme]["ink"], COL_ALPHA)
+
+
+def _builder(template: str):
+    return {"S1_PLATE": _layout_plate, "S1_SLEEVE": _layout_sleeve, "S1_BLEED": _layout_bleed,
+            "S1_ENTRY": _layout_entry, "S1_WALL": _layout_wall}[template]
+
+
+def _cap(st: Style) -> float:
+    box = st.font.getbbox(st.prep("H"), anchor="ls", features=st._feat()) if st.shaped \
+        else st.font.getbbox(st.prep("H"), anchor="ls")
+    return float(-box[1])
+
+
+def _xh(st: Style) -> float:
+    box = st.font.getbbox("x", anchor="ls", features=st._feat()) if st.shaped else st.font.getbbox("x", anchor="ls")
+    return float(-box[1])
+
+
+def word_for(voice: str, word: str, limit: float, factor: float, gst: Optional[Style]) -> Style:
+    """The fitted word; in v2, a capitals voice that would not out-rank its gloss gives way to the italic."""
+    st = fit_word(voice, word, limit, factor)
+    if _v2() and gst is not None and st.upper and _cap(st) < WORD_OVER_GLOSS * _xh(gst):
+        # capitals that would not out-rank the gloss give way to the system's lower-case voice, if it has one
+        lower = next((v for v in VOICES if not voice_style(v).upper), None)
+        if lower is not None:
+            st = fit_word(lower, word, limit, max(factor, SK[lower]))
+    return st
 
 
 def _scaled_line(text, st: Style, align, x, base, s: int):
@@ -531,7 +850,7 @@ def _render(photo, word, gloss, date_iso, credit, plan, facts, theme, s=SCALE, c
         for role, text, st, align, x, base in texts:
             if role == "col" and not captions:
                 continue
-            fill = {"word": _rgba(word_fill), "gloss": _rgba(ink), "col": _rgba(ink, COL_ALPHA)}[role]
+            fill = {"word": _rgba(word_fill), "gloss": _rgba(ink), "col": col_fill(plan, theme)}[role]
             _draw_line(draw, x, base, text, st, fill, align, _rgba(stop_fill) if role == "gloss" else None)
 
     return _composite(canvas, paint)
@@ -578,7 +897,17 @@ def plan_fits(plan: NightPlan, word: str, gloss: str, date_iso: str, credit: str
         left = x if align == "left" else (x - w / 2 if align == "center" else x - w)
         if left < PLATE_MARGIN or left + w > WIDTH - PLATE_MARGIN:
             return False
+    if _v2():
+        word_st = next((st for role, _t, st, *_r in texts if role == "word"), None)
+        gloss_st = next((st for role, _t, st, *_r in texts if role == "gloss"), None)
+        if word_st is not None and gloss_st is not None and _cap(word_st) < WORD_OVER_GLOSS * _xh(gloss_st):
+            return False  # the word must out-rank its gloss
     return True
+
+
+def word_takes_colour(st: Style) -> bool:
+    """Thin Cormorant capitals fade in colour on a photograph (art review, 28 Nov): keep them in ink."""
+    return not (st.key == "corm" and st.upper)
 
 
 def _render_on_photo(photo, word, gloss, date_iso, credit, plan, facts, s=SCALE):
@@ -589,6 +918,8 @@ def _render_on_photo(photo, word, gloss, date_iso, credit, plan, facts, s=SCALE)
     base = _fit_photo(photo, (WIDTH * s, 800 * s))
     ink = PHOTO_INK[pl["ink"]]
     colour = facts.colour if plan.colour_on else None
+    if colour and not word_takes_colour(pl["lines"][0][1]):
+        colour = None
     word_fill = _towards(colour, pl["word_bg"], 7.0) if colour else ink
     stop_fill = _towards(colour, pl.get("stop_bg", pl["word_bg"]), 3.0) if colour else ink
 
@@ -616,7 +947,7 @@ def _layout_plate(plan, word, gloss, date_iso, credit):
     ph = pw * 2 // 3
     photo_box = ((WIDTH - pw) // 2, y, pw, ph)
     y += ph + 38
-    wst = fit_word(plan.voice, word, pw)
+    wst = word_for(plan.voice, word, pw, 1.0, gloss_style(plan.gloss_face))
     ops.append(_txt("word", word, wst, "center", cx, y + wst.baseline_in_line()))
     y += wst.line_height
     if plan.device == "rule":
@@ -624,7 +955,7 @@ def _layout_plate(plan, word, gloss, date_iso, credit):
         ops.append(("rule", cx - 23, y))
         y += 26
     else:
-        y += 28
+        y += 16 if _v2() else 28  # v2: the word and its gloss bind as a pair
     gst = gloss_style(plan.gloss_face)
     for g in break_gloss(gloss, gst, pw):
         ops.append(_txt("gloss", g, gst, "center", cx, y + gst.baseline_in_line()))
@@ -639,11 +970,13 @@ def _layout_sleeve(plan, word, gloss, date_iso, credit):
     if plan.device == "rule":
         ops.append(("rule", left, y))
         y += 24
-    wst = fit_word(plan.voice, word, 640)
+    wst = word_for(plan.voice, word, 640, 1.0, gloss_style(plan.gloss_face))
     base = y + wst.baseline_in_line()
     ops.append(_txt("word", word, wst, "left", left, base))
     cst = col_style()
-    ops.append(_txt("col", colophon_text(date_iso, credit, "short")[0], cst, "right", right, base))
+    # v2: the date alone at the top right on the word's baseline; the name alone at the foot (apart, quiet)
+    top_text = date_line(date_iso) if _v2() else colophon_text(date_iso, credit, "short")[0]
+    ops.append(_txt("col", top_text, cst, "right", right, base))
     y += wst.line_height + 30
     pw = right - left
     ph = pw * 2 // 3
@@ -651,11 +984,11 @@ def _layout_sleeve(plan, word, gloss, date_iso, credit):
     y += ph + 28
     gst = gloss_style(plan.gloss_face)
     first = y + gst.baseline_in_line()
-    credit_text = colophon_text(date_iso, credit, "cred")[0]
+    credit_text = name_line(date_iso, credit) if _v2() else colophon_text(date_iso, credit, "cred")[0]
     beside = min(640, right - cst.width(credit_text) - left - 64)
     glines = break_gloss(gloss, gst, beside) if beside >= 420 else None
     credit_beside = glines is not None and len(glines) <= 2
-    if credit_beside:
+    if credit_beside and credit_text:
         ops.append(_txt("col", credit_text, cst, "right", right, first))
     else:
         # The credit cannot sit beside a balanced gloss: give the gloss the full measure and
@@ -666,7 +999,7 @@ def _layout_sleeve(plan, word, gloss, date_iso, credit):
     for g in glines:
         ops.append(_txt("gloss", g, gst, "left", left, y + gst.baseline_in_line()))
         y += gst.line_height
-    if not credit_beside:
+    if not credit_beside and credit_text:
         y += 10
         ops.append(_txt("col", credit_text, cst, "right", right, y + cst.baseline_in_line()))
         y += cst.line_height
@@ -677,18 +1010,19 @@ def _layout_bleed(plan, word, gloss, date_iso, credit):
     ops, y = [], 800
     photo_box = (0, 0, WIDTH, 800)
     if plan.device == "rule":
-        ops.append(("rule", (WIDTH / 2 - 23) if plan.centred else 58, y))
+        # v2: the rule sits in the band, clear of the photograph's edge
+        ops.append(("rule", (WIDTH / 2 - 23) if plan.centred else 58, y + 14 if _v2() else y))
     y += 30
     gst = gloss_style(plan.gloss_face)
     if plan.centred:
-        wst = fit_word(plan.voice, word, 1084, SK[plan.voice])
+        wst = word_for(plan.voice, word, 1084, voice_factor(SK, plan.voice), gst)
         ops.append(_txt("word", word, wst, "center", WIDTH / 2, y + wst.baseline_in_line()))
         y += wst.line_height + 12
         for g in break_gloss(gloss, gst, 1084):
             ops.append(_txt("gloss", g, gst, "center", WIDTH / 2, y + gst.baseline_in_line()))
             y += gst.line_height
     else:
-        wst = fit_word(plan.voice, word, 520, SK[plan.voice])
+        wst = word_for(plan.voice, word, 520, voice_factor(SK, plan.voice), gst)
         glines = break_gloss(gloss, gst, 1084 - wst.width(word) - 56)
         ops.append(_txt("word", word, wst, "left", 58, y + wst.baseline_in_line()))
         gy = y + wst.baseline_in_line() - gst.baseline_in_line()
@@ -705,14 +1039,14 @@ def _layout_entry(plan, word, gloss, date_iso, credit):
     ph = round(width * 2 / 3)
     photo_box = (left, y, width, ph)
     y += ph
-    if plan.device == "rule":
+    if plan.device == "rule" and not _v2():  # v2: no accent rule on Entry (it read as a macron)
         y += 34
         ops.append(("rule", left, y))
         y += 22
     else:
         y += 38
-    wst = fit_word(plan.voice, word, 560, EK[plan.voice])
     gst = gloss_style(plan.gloss_face, lh=1.36)
+    wst = word_for(plan.voice, word, 560, voice_factor(EK, plan.voice), gst)
     indent, gap = 1.1 * gst.size, 0.6 * gst.size
     words = gloss.split()
     head_w = wst.width(word) + gap
@@ -741,7 +1075,14 @@ def _layout_entry(plan, word, gloss, date_iso, credit):
         ops.append(_txt("gloss", r, gst, "left", left + indent, base))
     y = base + (gst.line_height - gst.baseline_in_line()) + 18
     cst = col_style()
-    for c in colophon_text(date_iso, credit, "two"):
+    if _v2():
+        # apart: the date as a folio above the photograph's right edge, the name closing the entry
+        ops.append(_txt("col", date_line(date_iso), cst, "right", left + width, 76 - 16))
+        name = name_line(date_iso, credit)
+        lines = [name] if name else []
+    else:
+        lines = colophon_text(date_iso, credit, "two")
+    for c in lines:
         ops.append(_txt("col", c, cst, "right", left + width, y + cst.baseline_in_line()))
         y += cst.line_height
     return ops, y + 84, photo_box
@@ -751,21 +1092,44 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     ops = []
     if plan.setting == "large":
         pw, ph, px, py = 858, 572, 48, 96
+    elif _v2():
+        # a little less photograph gives the label a 360 px measure, so the gloss keeps whole lines
+        pw, ph, px, py = 648, 432, 96, 110
     else:
         pw, ph, px, py = 735, 490, 96, 110
-    x = px + pw + (30 if plan.setting == "large" else 41)
+    x = px + pw + (30 if plan.setting == "large" else (48 if _v2() else 41))
     width = (WIDTH - PLATE_MARGIN) - x
     foot = py + ph
     photo_box = (px, py, pw, ph)
-    wst = fit_word(plan.voice, word, width, 0.6)
-    gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
+    if _v2():
+        fs = _fontset()
+        # one x-height (about 14.6 px, Caslon Text at 34 px) whatever the system's gloss face
+        probe = gloss_style(plan.gloss_face)
+        gst = gloss_style(plan.gloss_face, WALL_GLOSS_XH / (_xh(probe) / probe.size) / probe.size, 1.30)
+        wst = word_for(plan.voice, word, width, voice_factor({"italic": 0.70, "wide": 0.9, "condensed": 0.9}, plan.voice), gst)
+    else:
+        gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
+        wst = word_for(plan.voice, word, width, 0.6, gst)
     glines = wrap_greedy(gloss, gst, width)
     cst = col_style(26 / 23, 0.09)
-    clines = colophon_text(date_iso, credit, "museum")
-    height = wst.line_height + 12 + gst.line_height * len(glines) + 18 + cst.line_height * len(clines)
+    tag = None
+    if _v2():
+        # David, 28 Nov: the label side read as cluttered; the date sits above the photograph and the
+        # photographer below it, both flush with its right edge, so the label holds only word and gloss
+        ops.append(_txt("col", date_line(date_iso), cst, "right", px + pw, py - 16))
+        name = name_line(date_iso, credit)
+        if name:
+            ops.append(_txt("col", name, cst, "right", px + pw, py + ph + 16 + cst.baseline_in_line()))
+        clines = []
+    else:
+        clines = colophon_text(date_iso, credit, "museum")
+    height = wst.line_height + 12 + gst.line_height * len(glines) + (18 + cst.line_height * len(clines) if clines else 0)
     if plan.device == "rule":
         height += 20
     y = foot - height
+    if tag:
+        ops.append(_txt("col", tag, cst, "left", x, y + cst.baseline_in_line()))
+        y += cst.line_height + 10
     ops.append(_txt("word", word, wst, "left", x, y + wst.baseline_in_line()))
     y += wst.line_height + 12
     if plan.device == "rule":

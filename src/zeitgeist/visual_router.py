@@ -314,7 +314,7 @@ def route_and_render_visual(
 # ---------------------------------------------------------------------------
 
 import base64
-from dataclasses import asdict, field
+from dataclasses import asdict, field, replace
 from datetime import datetime, timezone
 import html
 from io import BytesIO
@@ -353,6 +353,18 @@ def edition_look_director_enabled(root: Path) -> bool:
         return False
     return (isinstance(data, dict) and data.get("director") is True
             and os.environ.get("ZEITGEIST_LIVE_LLM") == "1" and bool(os.environ.get("GEMINI_API_KEY", "").strip()))
+
+
+def edition_look_lettering(root: Path) -> str:
+    """The lettering the switch file asks for ("v2" for SIY-279); anything else or no file means "v1"."""
+    try:
+        data = json.loads((Path(root) / EDITION_LOOK_SWITCH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "v1"
+    value = str(data.get("lettering", "v1")).strip().lower() if isinstance(data, dict) else "v1"
+    from src.zeitgeist.edition_look import LETTERINGS
+
+    return value if value in LETTERINGS else "v1"
 
 
 def _edition_history(root: Path, history, date_iso: str = "") -> list:
@@ -429,35 +441,50 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
 
 
 def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, history, credit: str,
-                         director: bool = False, thesis: str = ""):
+                         director: bool = False, thesis: str = "", lettering: str = "v1"):
     """Plan and draw the S1 plates; any failure returns None so the current look renders instead.
 
     With the director on, its plan is tried first; None or a failure to draw it means rotation decides.
+    With lettering "v2" (SIY-279), a v2 failure falls back to the v1 lettering by rotation before the
+    current look is used, so a lettering fault never costs the S1 plate.
     """
     try:
         from src.zeitgeist import edition_look
 
-        plans = []
-        if director:
-            chosen = _art_director_plan(hero_img, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso,
-                                        history=history, credit=credit)
-            if chosen is not None:
-                plans.append(chosen)
-        plans.append(None)  # rotation
-        for index, plan in enumerate(plans):
+        letterings = [lettering, "v1"] if lettering != "v1" else ["v1"]
+        for li, lett in enumerate(letterings):
             try:
-                if plan is None:
-                    plan = edition_look.plan_night(date_iso, list(history or ()), hero_img, word=word, gloss=gloss,
-                                                   credit=credit)
-                light, dark = edition_look.render_edition_pair(
-                    hero_img, word=word, gloss=gloss, date_iso=date_iso, credit=credit, plan=plan
-                )
-                encoded = [encode_plate(plate) for plate in (light, dark)]
-                return plan.template, encoded[0], encoded[1]
+                with edition_look.use_lettering(lett):
+                    plans = []
+                    if director and li == 0:
+                        chosen = _art_director_plan(hero_img, word=word, gloss=gloss, thesis=thesis,
+                                                    date_iso=date_iso, history=history, credit=credit)
+                        if chosen is not None:
+                            plans.append(replace(chosen, lettering=lett))
+                    plans.append(None)  # rotation
+                    for index, plan in enumerate(plans):
+                        try:
+                            if plan is None:
+                                plan = edition_look.plan_night(date_iso, list(history or ()), hero_img, word=word,
+                                                               gloss=gloss, credit=credit, lettering=lett)
+                            if lett == "v2+rotate":
+                                plan = edition_look.resolve_plan(plan, hero_img, word=word, gloss=gloss,
+                                                                 date_iso=date_iso, credit=credit)
+                            light, dark = edition_look.render_edition_pair(
+                                hero_img, word=word, gloss=gloss, date_iso=date_iso, credit=credit, plan=plan
+                            )
+                            encoded = [encode_plate(plate) for plate in (light, dark)]
+                            logger.info("[edition_lettering] lettering=%s template=%s shaped=%s", plan.lettering, plan.template,
+                                        edition_look.shaping_available())
+                            return plan.template, encoded[0], encoded[1]
+                        except Exception:
+                            if index == len(plans) - 1:
+                                raise
+                            logger.exception("art director plan failed to draw; rotation decides")
             except Exception:
-                if index == len(plans) - 1:
+                if li == len(letterings) - 1:
                     raise
-                logger.exception("art director plan failed to draw; rotation decides")
+                logger.exception("lettering %s failed; drawing with v1 lettering", lett)
         return None
     except Exception:  # never lose an edition to the new look
         logger.exception("edition look failed; rendering the current look instead")
@@ -1986,6 +2013,7 @@ def select_and_render_pulse_assets(
             credit=_edition_credit(attribution, visual_medium, credit_label),
             director=edition_look_director_enabled(root),
             thesis=thesis,
+            lettering=edition_look_lettering(root),
         )
     if look_plates is not None:
         chosen_archetype, light_bytes, dark_bytes = look_plates

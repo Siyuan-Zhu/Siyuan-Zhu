@@ -131,6 +131,7 @@ class Option:
     centred: bool
     placement: Optional[dict]
     soft: tuple = ()   # soft line-break flaws left after the best break, passed to the brief
+    lettering: str = ""  # the concrete lettering this option was measured and will be drawn in (SIY-279)
 
 
 # ---- line breaks, measured in code ------------------------------------------------------------------
@@ -174,7 +175,7 @@ def _option_id(template: str, voice: str, setting: str, centred: bool) -> str:
 
 def to_plan(option: Option, *, colour_on: bool, device: str) -> L.NightPlan:
     return L.NightPlan(option.template, option.voice, option.gloss_face, colour_on, device, option.centred,
-                       option.placement, option.setting)
+                       option.placement, option.setting, lettering=option.lettering or L.lettering())
 
 
 def build_options(photo: Image.Image, *, word: str, gloss: str, date_iso: str, credit: str,
@@ -194,9 +195,33 @@ def build_options(photo: Image.Image, *, word: str, gloss: str, date_iso: str, c
 
     options: list[Option] = []
     required_voice: dict[str, str] = {}
+    rotating = L.lettering() == "v2+rotate"
     for template in L.ORDER:
         if template in banned:
             continue
+        # under v2+rotate each template is measured, judged and drawn in the system it will ship in
+        lett = ("v2+" + L.font_set_for(template, date_iso)) if rotating else L.lettering()
+        with L.use_lettering(lett):
+            options.extend(_template_options(template, photo, word, gloss, date_iso, credit, facts, colour_on, o,
+                                             face_for, lett))
+    if not options:
+        return [], None
+
+    def last_use(t: str) -> int:
+        return recent.index(t) if t in recent else 10_000
+
+    templates = sorted({op.template for op in options}, key=lambda t: (-last_use(t), L.ORDER.index(t)))
+    lru = templates[0]
+    bleed_centred = sum(1 for h in recent if h == "S1_BLEED") % 2 == 0
+    pool = [op for op in options if op.template == lru]
+    pick = next((op for op in pool if op.voice == rotation_voice and op.setting == "standard"
+                 and (lru != "S1_BLEED" or op.centred == bleed_centred)), pool[0])
+    return options, pick.id
+
+
+def _template_options(template, photo, word, gloss, date_iso, credit, facts, colour_on, o, face_for, lett):
+    options: list[Option] = []
+    if True:
         for voice in L.VOICES:
             face = face_for(voice)
             if template == "S1_CAESURA":
@@ -212,26 +237,14 @@ def build_options(photo: Image.Image, *, word: str, gloss: str, date_iso: str, c
                 variants = [(s, False) for s in SETTINGS.get(template, ("standard",))]
             for setting, centred in variants:
                 option = Option(_option_id(template, voice, setting, centred), template, voice, face, setting,
-                                centred, placement)
+                                centred, placement, lettering=lett)
                 plan = to_plan(option, colour_on=colour_on, device=L.device_for(template, colour_on, o))
                 if not L.plan_fits(plan, word, gloss, date_iso, credit):
                     continue
                 hard, soft = option_flags(plan, word, gloss, date_iso, credit)
                 if not hard:
                     options.append(replace(option, soft=tuple(soft)))
-    if not options:
-        return [], None
-
-    def last_use(t: str) -> int:
-        return recent.index(t) if t in recent else 10_000
-
-    templates = sorted({op.template for op in options}, key=lambda t: (-last_use(t), L.ORDER.index(t)))
-    lru = templates[0]
-    bleed_centred = sum(1 for h in recent if h == "S1_BLEED") % 2 == 0
-    pool = [op for op in options if op.template == lru]
-    pick = next((op for op in pool if op.voice == rotation_voice and op.setting == "standard"
-                 and (lru != "S1_BLEED" or op.centred == bleed_centred)), pool[0])
-    return options, pick.id
+    return options
 
 
 # ---- the director -----------------------------------------------------------------------------------
