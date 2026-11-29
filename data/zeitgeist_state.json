@@ -8,10 +8,10 @@
     "too_sunny": 0,
     "too_heavy": 0
   },
-  "publication_id": "cfc0c3f224decb63af05",
+  "publication_id": "852b64af7ce99bb3d6c2",
   "published_at": "2026-11-29T08:53:34.000268Z",
   "schema_version": 3,
-  "state_version": 34,
+  "state_version": 35,
   "text_quadrant": "margin_right",
   "updated_at": "2026-11-29T08:53:34.000268Z",
   "visitor_mood_tally": {
@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Narthex",
   "media_provenance": {
-    "provider": "unsplash",
-    "camera_model": "NIKON Z 6",
-    "allowance_exception": false,
-    "basis": "camera_reported",
     "source_claim": {
+      "process": "unknown",
       "statement": "",
-      "kind": "none",
-      "process": "unknown"
+      "kind": "none"
     },
-    "version": 1,
-    "camera_make": "NIKON CORPORATION",
-    "source_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
-    "source_statement_sha256": "",
     "classification": "PHOTOGRAPHY",
-    "asset_id": "LCW4EWNW7Fw"
+    "source_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
+    "camera_make": "NIKON CORPORATION",
+    "provider": "unsplash",
+    "basis": "camera_reported",
+    "camera_model": "NIKON Z 6",
+    "asset_id": "LCW4EWNW7Fw",
+    "version": 1,
+    "allowance_exception": false,
+    "source_statement_sha256": ""
   },
   "analysis": {
     "arousal": 54.0,
@@ -78,8 +78,8 @@
     ],
     "commissioned_thesis": "As late-autumn gratitude recedes, the day's strongest signal settles into an intentional posture of waiting. Rather than rushing into celebration, attention gathers at the entrance of the Advent calendar\u2014a transitional space where communal reflection, liturgical pacing, and quiet anticipation orient people toward what is approaching. Narthex names this architectural pause between ordinary bustle and sacred arrival, capturing a climate defined less by spectacle than by prepared stillness.",
     "critic_scores": {
-      "semantic_alignment": 0.94,
-      "composite": 0.922
+      "composite": 0.922,
+      "semantic_alignment": 0.94
     },
     "date": "2026-11-29",
     "fallback_webp_path": "assets/pulse/2026-11-29.webp",
@@ -94,7 +94,7 @@
       "too_heavy": 0
     },
     "orbit_sources_matched": [],
-    "publication_id": "cfc0c3f224decb63af05",
+    "publication_id": "852b64af7ce99bb3d6c2",
     "published_at": "2026-11-29T08:53:34.000268Z",
     "quote": "A quiet vestibule of expectant arrival.",
     "quote_attribution": "Editorial Director Synthesis",
@@ -123,6 +123,11 @@
     "window_hours": 96,
     "word": "Narthex",
     "media_provenance": {
+      "allowance_exception": false,
+      "camera_model": "NIKON Z 6",
+      "asset_id": "LCW4EWNW7Fw",
+      "source_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
+      "camera_make": "NIKON CORPORATION",
       "basis": "camera_reported",
       "source_claim": {
         "statement": "",
@@ -132,12 +137,7 @@
       "classification": "PHOTOGRAPHY",
       "version": 1,
       "source_statement_sha256": "",
-      "provider": "unsplash",
-      "source_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
-      "allowance_exception": false,
-      "camera_model": "NIKON Z 6",
-      "camera_make": "NIKON CORPORATION",
-      "asset_id": "LCW4EWNW7Fw"
+      "provider": "unsplash"
     }
   }
 }

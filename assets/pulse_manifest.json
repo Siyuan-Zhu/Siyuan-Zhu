@@ -6,9 +6,9 @@
   "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "8b0ffc8dab57ac383fcc5970ca4487a41ea0d3702882061564ad3810ce5bde1c",
-    "assets/daily_pulse_dark.webp": "41992f61ab1c776ae11547417f7b2c77b43bd76e51103b5cc643ff9c59986453",
-    "assets/daily_pulse.svg": "b825a9144fd3683924ee103cada6f3afe462acf4d86e38b2f679943ac4360122",
+    "assets/daily_pulse_light.webp": "f8b5e446e1d9bf6c660be7d6b53bdf80750be6b227d9e7a4a14736b53774bb0d",
+    "assets/daily_pulse_dark.webp": "2fcd66f56fb1ac3e50cf2f65cc905bba74da0dae90c0b5c25e8e18f73a7da51b",
+    "assets/daily_pulse.svg": "236a590d647f2e8bc4679949da79824853fcb13f619c71dfb45a73f79ae4fb70",
     "assets/pulse/2026-11-29.webp": "fde7fdf800e020ff02bfe9bbc0a9b99741dbbbed429f5d992accfa0547d99689"
   },
   "media_provenance": {
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "cfc0c3f224decb63af05"
+  "publication_id": "852b64af7ce99bb3d6c2"
 }
