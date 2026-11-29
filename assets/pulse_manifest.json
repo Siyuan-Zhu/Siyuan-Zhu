@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-11-28",
-  "word": "Vigil",
-  "gloss": "Watchful stillness before a promised arrival.",
-  "archetype": "S1_FRAME",
+  "date": "2026-11-29",
+  "word": "Narthex",
+  "gloss": "A quiet vestibule of expectant arrival.",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "a5992fd2681d744f6ac254b17e5d0d9876fe8400153627ba72e22d911df8bb2c",
-    "assets/daily_pulse_dark.webp": "a5992fd2681d744f6ac254b17e5d0d9876fe8400153627ba72e22d911df8bb2c",
-    "assets/daily_pulse.svg": "75390dd11ad9802f3b77f07f1daaf65a1c26012a24e266900dee539499e587eb",
-    "assets/pulse/2026-11-28.webp": "ecf9632209bc0ed3b50ca14d3ec3a32c0faa37ea01aa03d297a4d0dfc4f10de2"
+    "assets/daily_pulse_light.webp": "8b0ffc8dab57ac383fcc5970ca4487a41ea0d3702882061564ad3810ce5bde1c",
+    "assets/daily_pulse_dark.webp": "41992f61ab1c776ae11547417f7b2c77b43bd76e51103b5cc643ff9c59986453",
+    "assets/daily_pulse.svg": "b825a9144fd3683924ee103cada6f3afe462acf4d86e38b2f679943ac4360122",
+    "assets/pulse/2026-11-29.webp": "fde7fdf800e020ff02bfe9bbc0a9b99741dbbbed429f5d992accfa0547d99689"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "0uRJY0sStM0",
-    "source_url": "https://unsplash.com/photos/0uRJY0sStM0",
-    "camera_make": "Canon",
-    "camera_model": "Canon EOS 1300D",
+    "asset_id": "LCW4EWNW7Fw",
+    "source_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON Z 6",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "7208af091a5fb7bf8b1e"
+  "publication_id": "cfc0c3f224decb63af05"
 }
