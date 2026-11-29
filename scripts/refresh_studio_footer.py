@@ -26,9 +26,15 @@ from src.zeitgeist.publication import verify_publication_bundle, write_publicati
 from src.zeitgeist.publication_commit import PublicationWorkspace, publish_bundle
 
 
-CORRECTABLE = ('STUDIO_MONOGRAPH', 'LITERARY_JOURNAL')
+# S1 Plate keeps its word row and photograph above the gloss, so only the gloss needs redrawing.
+EDITION_PLATES = ('S1_PLATE',)
+CORRECTABLE = ('STUDIO_MONOGRAPH', 'LITERARY_JOURNAL') + EDITION_PLATES
 COMMIT_MESSAGES = {'STUDIO_MONOGRAPH': 'fix(pulse): remove Studio Monograph footer prefix [skip ci]',
-                   'LITERARY_JOURNAL': 'fix(pulse): apply Gallery label layout to the Literary Journal edition [skip ci]'}
+                   'LITERARY_JOURNAL': 'fix(pulse): apply Gallery label layout to the Literary Journal edition [skip ci]',
+                   'S1_PLATE': "fix(pulse): redraw the edition's gloss in the current typography [skip ci]"}
+# Re-rendered rows above the gloss must reproduce the published plate (lossy WebP): mean level difference
+# per channel, the largest single difference, and the photograph's tolerance against the archived copy.
+ABOVE_MEAN, ABOVE_PEAK, PHOTO_MEAN = 1.0, 96, 8.0
 
 
 def _unchanged_outside(old, saved, boxes):
@@ -40,6 +46,69 @@ def _unchanged_outside(old, saved, boxes):
     diff = ImageChops.difference(old.convert('RGB'), saved.convert('RGB'))
     # Mask every channel: a grayscale conversion would hide one-level changes.
     return ImageChops.multiply(diff, Image.merge('RGB', (mask, mask, mask))).getbbox() is None
+
+
+def _switch_lettering(root: Path) -> str:
+    from src.zeitgeist.visual_router import edition_look_lettering
+    return edition_look_lettering(root)
+
+
+def _mean(diff) -> float:
+    from PIL import ImageStat
+    return max(ImageStat.Stat(diff).mean)
+
+
+def _replate(root: Path, before: dict, attribution: dict, archive: Path) -> dict:
+    """S1 Plate in the current typography: the published word row and photograph, the gloss redrawn.
+
+    The art director's plan is not stored, so each plausible plan is drawn and the one whose rows above the
+    gloss reproduce the published plate is kept; the published photograph pixels are then put back.
+    """
+    from dataclasses import replace
+    from src.zeitgeist import edition_look as L
+    from src.zeitgeist.visual_router import _edition_credit
+    if not L.shaping_available():
+        raise ValueError('Shaped text unavailable; refusing an unkerned re-render')
+    lettering = _switch_lettering(root)
+    word, gloss, date = before['word'], before['gloss'], before['date']
+    credit = _edition_credit(attribution, before['medium'], 'Editorial Synthesis')
+    with Image.open(archive) as source:
+        photo = source.convert('RGB')
+    old = {}
+    for theme in ('light', 'dark'):
+        with Image.open(root / f'assets/daily_pulse_{theme}.webp') as source:
+            old[theme] = source.convert('RGB')
+    pairs = L.PAIRS_V2 if lettering.startswith('v2') else L.PAIRS
+    with L.use_lettering(lettering):
+        base = L.plan_night(date, [], photo, word=word, gloss=gloss, credit=credit, lettering=lettering)
+    candidates = [(voice, face, setting, colour_on, device) for voice in L.VOICE_SPEC for face in pairs[voice]
+                  for setting in ('standard', 'large')
+                  for colour_on, device in ((False, 'none'), (True, 'word'), (True, 'rule'))]
+    # the night's own rotation first: it is what the art director most often keeps
+    candidates.sort(key=lambda c: (c[0] != base.voice, c[2] != base.setting, c[4] != base.device))
+    for voice, face, setting, colour_on, device in candidates:
+        plan = replace(base, template='S1_PLATE', placement=None, voice=voice, gloss_face=face,
+                       setting=setting, colour_on=colour_on, device=device)
+        if lettering == 'v2+rotate':
+            plan = L.resolve_plan(plan, photo, word=word, gloss=gloss, date_iso=date, credit=credit)
+        with L.use_lettering(plan.lettering):
+            ops, _height, (px, py, pw, ph) = L._layout_plate(plan, word, gloss, date, credit)
+        first = next(op for op in ops if op[0] == 'text' and op[1] == 'gloss')
+        top = int((first[6] - first[3].baseline_in_line()) * L.SCALE)
+        box = tuple(int(v * L.SCALE) for v in (px, py, px + pw, py + ph))
+        plates = dict(zip(('light', 'dark'), L.render_edition_pair(
+            photo, word=word, gloss=gloss, date_iso=date, credit=credit, plan=plan)))
+        if any(plates[t].width != old[t].width or old[t].height < top for t in plates):
+            continue
+        if any(_mean(ImageChops.difference(plates[t].crop(box), old[t].crop(box))) > PHOTO_MEAN for t in plates):
+            continue
+        for t in plates:
+            plates[t].paste(old[t].crop(box), box[:2])
+        diffs = [ImageChops.difference(plates[t].crop((0, 0, plates[t].width, top)),
+                                       old[t].crop((0, 0, old[t].width, top))) for t in plates]
+        if all(_mean(d) < ABOVE_MEAN and max(hi for _lo, hi in d.getextrema()) <= ABOVE_PEAK for d in diffs):
+            return {'plates': plates, 'top': top}
+    raise ValueError('No plan reproduces the published plate above the gloss; refusing to redraw it')
 
 
 def correct_assets(root: Path, expected_id: str, *, media_plan=None) -> dict:
@@ -55,6 +124,9 @@ def correct_assets(root: Path, expected_id: str, *, media_plan=None) -> dict:
         if str(e.get('date', ''))[:10] == before['date'])
     attribution = {'photographer_name': entry.get('unsplash_photographer') or entry.get('artwork_artist')}
     archive = root / f"assets/pulse/{before['date']}.webp"
+    if archetype in EDITION_PLATES:
+        from src.zeitgeist.visual_router import encode_plate
+        replated = _replate(root, before, attribution, archive)
     if archetype == 'LITERARY_JOURNAL':
         # Re-render from the accepted edition's own archived source photograph.
         with Image.open(archive) as source:
@@ -65,6 +137,14 @@ def correct_assets(root: Path, expected_id: str, *, media_plan=None) -> dict:
         path = root / f'assets/daily_pulse_{theme}.webp'
         with Image.open(path) as source:
             old = source.convert('RGB')
+        if archetype in EDITION_PLATES:
+            path.write_bytes(encode_plate(replated['plates'][theme]))
+            with Image.open(path) as saved:
+                top = replated['top']
+                diff = ImageChops.difference(saved.convert('RGB').crop((0, 0, old.width, top)), old.crop((0, 0, old.width, top)))
+            if _mean(diff) >= ABOVE_MEAN:
+                raise ValueError('Saved plate drifted from the published plate above the gloss')
+            continue
         if archetype == 'LITERARY_JOURNAL':
             new = _render_literary_journal_plate(hero, word=before['word'], gloss=before['gloss'], thesis='',
                 date_str=before['date'], attribution=attribution, visual_medium=before['medium'],
