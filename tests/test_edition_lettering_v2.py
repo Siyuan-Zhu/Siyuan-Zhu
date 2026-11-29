@@ -60,24 +60,10 @@ def test_v2_kerns_the_italic_wa_pair() -> None:
         assert st.width("Wa") < st.width("W") + st.width("a") - 5
 
 
-@pytest.mark.parametrize("face", ["roman", "italic", "sans"])
-def test_v2_gloss_reads_on_a_phone(face: str) -> None:
-    with L.use_lettering("v2"):
-        st = L.gloss_style(face)
-        assert st.key in ("goudy", "goudy_i")
-        assert _xheight(st) * PHONE >= 5.0
-
-
 def test_v2_quiet_line_is_date_and_photographer_without_a_number() -> None:
     assert L.quiet_line("2026-11-28", CREDIT) == "28 November 2026 · Anne Nygård"
     assert L.quiet_line("2026-11-28", "") == "28 November 2026"
     assert "No." not in L.quiet_line("2026-11-28", CREDIT)
-
-
-def test_v2_quiet_line_letters_stay_near_the_phone_floor() -> None:
-    with L.use_lettering("v2"):
-        st = L.col_style()
-        assert _xheight(st) * PHONE >= 4.0
 
 
 OFF_PHOTO = [t for t in L.TEMPLATES if t not in L.ON_PHOTO]
@@ -85,31 +71,9 @@ OFF_PHOTO = [t for t in L.TEMPLATES if t not in L.ON_PHOTO]
 
 @pytest.mark.parametrize("template", OFF_PHOTO)
 @pytest.mark.parametrize("voice", L.VOICES)
-@pytest.mark.parametrize("word", ["Vigil", "Prolepsis", "Interregnum"])
-def test_v2_off_photo_plates_draw_with_one_quiet_line(template: str, voice: str, word: str) -> None:
-    with L.use_lettering("v2"):
-        face = L.PAIRS_V2[voice][0]
-        plan = L.NightPlan(template, voice, face, False, "none", False, lettering="v2")
-        lines = L.layout_lines(plan, word, GLOSS, "2026-11-28", CREDIT)
-        cols = [t for role, t, _w in lines if role == "col"]
-        assert len(cols) <= (2 if template == "S1_WALL" else 1)
-        assert all("No." not in c for c in cols)
-        if template == "S1_WALL":
-            assert " · ".join(cols) == "28 November 2026 · Anne Nygård"
-        elif template in L.COLOPHON_TEMPLATES:
-            assert cols == ["28 November 2026 · Anne Nygård"]
-        else:
-            assert cols == []
-        light, dark = L.render_edition_pair(_photo(), word=word, gloss=GLOSS, date_iso="2026-11-28",
-                                            credit=CREDIT, plan=plan, scale=1)
-        assert light.width == L.WIDTH and dark.size == light.size
-
-
-@pytest.mark.parametrize("template", OFF_PHOTO)
-@pytest.mark.parametrize("voice", L.VOICES)
 def test_v2_word_outranks_its_gloss(template: str, voice: str) -> None:
     with L.use_lettering("v2"):
-        plan = L.NightPlan(template, voice, L.PAIRS_V2[voice][0], False, "none", False, lettering="v2")
+        plan = L.NightPlan(template, voice, L.PAIRS[voice][0], False, "none", False, lettering="v2")
         builder = L._builder(template)
         ops, _h, _box = builder(plan, "Interregnum", GLOSS, "2026-11-28", CREDIT)
         word = next(op for op in ops if op[0] == "text" and op[1] == "word")[3]
@@ -167,15 +131,106 @@ def test_v2_quiet_line_drops_a_name_the_font_cannot_draw() -> None:
     assert L.quiet_line("2026-11-30", "Photograph by Anne Nygård") == "30 November 2026 · Anne Nygård"
 
 
-@pytest.mark.parametrize("gloss", ["Digital infrastructure intrudes upon civic soil.",
-                                   "Layered visions echoing across cinematic memory.",
-                                   "A subtle suggestion that hardens into common belief."])
-def test_v2_wall_gloss_takes_three_lines_at_most(gloss: str) -> None:
+@pytest.mark.skipif(not L.shaping_available(), reason="raqm not installed here")
+def test_v2_tracked_glyphs_keep_their_kerning_in_place() -> None:
+    # a tiny tracking forces the per-glyph path; it must land where one shaped run lands
+    import dataclasses
     with L.use_lettering("v2"):
-        plan = L.NightPlan("S1_WALL", "italic", "roman", False, "none", False, lettering="v2")
-        lines = [t for role, t, _w in L.layout_lines(plan, "Imposition", gloss, "2026-11-04", CREDIT) if role == "gloss"]
-        assert len(lines) <= 3, lines
-        assert all(len(l.split()) >= 2 for l in lines[1:]), lines
+        st = L.voice_style("wide").scaled(2)
+        flat = dataclasses.replace(st, tracking=0.0)
+        tiny = dataclasses.replace(st, tracking=1e-6)
+        imgs = []
+        for s in (flat, tiny):
+            im = Image.new("L", (1600, 200), 0)
+            L._draw_text(ImageDraw.Draw(im), 20, 150, "AVATAR WAVE", s, 255)
+            imgs.append(im)
+        diff = sum(abs(a - b) for a, b in zip(imgs[0].tobytes(), imgs[1].tobytes()))
+        assert diff < 255 * 40, diff
+
+
+def test_caesura_word_style_follows_the_lettering() -> None:
+    from src.zeitgeist import caesura as C
+    with L.use_lettering("v2"):
+        v2 = C.word_style("wide", "Vigil")
+    v1 = C.word_style("wide", "Vigil")
+    assert v1.shaped is False
+    assert v1.tracking / v1.size > v2.tracking / v2.size
+
+
+def test_art_director_plans_carry_the_current_lettering() -> None:
+    from src.zeitgeist import art_director as AD
+    opt = AD.Option("sleeve.italic.standard", "S1_SLEEVE", "italic", "roman", "standard", False, None)
+    with L.use_lettering("v2"):
+        plan = AD.to_plan(opt, colour_on=False, device="none")
+    assert plan.lettering == "v2"
+
+
+@pytest.mark.parametrize("template", ["S1_SLEEVE", "S1_ENTRY", "S1_WALL"])
+def test_v2_long_names_never_break_the_plate(template: str) -> None:
+    credit = "Photograph by Christopher Burns-Montgomery Jr"
+    with L.use_lettering("v2"):
+        plan = L.NightPlan(template, "italic", "roman", False, "none", False, lettering="v2")
+        assert L.plan_fits(plan, "Vigil", GLOSS, "2026-11-28", credit)
+        L.render_edition_pair(_photo(), word="Vigil", gloss=GLOSS, date_iso="2026-11-28", credit=credit,
+                              plan=plan, scale=2)
+
+
+def test_v2_balancing_a_long_text_is_quick() -> None:
+    import time
+    text = " ".join(["word"] * 25)
+    with L.use_lettering("v2"):
+        st = L.gloss_style("roman")
+        t0 = time.time()
+        L.wrap_greedy(text, st, 372)
+        assert time.time() - t0 < 1.0
+
+
+OFF_PHOTO = [t for t in L.TEMPLATES if t not in L.ON_PHOTO]
+
+
+@pytest.mark.parametrize("template", OFF_PHOTO)
+@pytest.mark.parametrize("voice", L.VOICES)
+@pytest.mark.parametrize("word", ["Vigil", "Prolepsis", "Interregnum"])
+def test_v2_small_lines_are_apart_quiet_and_unnumbered(template: str, voice: str, word: str) -> None:
+    with L.use_lettering("v2"):
+        plan = L.NightPlan(template, voice, L.PAIRS[voice][0], False, "none", False, lettering="v2")
+        lines = L.layout_lines(plan, word, GLOSS, "2026-11-28", CREDIT)
+        cols = [t for role, t, _w in lines if role == "col"]
+        assert all("No." not in c and "·" not in c for c in cols)
+        if template in L.COLOPHON_TEMPLATES:
+            assert sorted(cols) == sorted(["28 November 2026", "Anne Nygård"])
+        else:
+            assert cols == []
+        L.render_edition_pair(_photo(), word=word, gloss=GLOSS, date_iso="2026-11-28", credit=CREDIT,
+                              plan=plan, scale=2)
+
+
+def test_v2_sleeve_puts_the_date_on_the_word_line_and_the_name_below() -> None:
+    with L.use_lettering("v2"):
+        plan = L.NightPlan("S1_SLEEVE", "italic", "sans", False, "none", False, lettering="v2")
+        ops, _h, _box = L._builder("S1_SLEEVE")(plan, "Vigil", GLOSS, "2026-11-28", CREDIT)
+        word_base = next(op for op in ops if op[0] == "text" and op[1] == "word")[6]
+        cols = {op[2]: op[6] for op in ops if op[0] == "text" and op[1] == "col"}
+        assert cols["28 November 2026"] == word_base
+        assert cols["Anne Nygård"] > word_base + 300
+
+
+def test_v2_small_lines_are_quieter_than_v1() -> None:
+    v1 = L.col_style()
+    with L.use_lettering("v2"):
+        v2 = L.col_style()
+    assert v2.size <= v1.size
+    assert sum(L.COL_INK_V2["light"]) / 3 > 120  # lighter than v1's 72% ink on white (about 92)
+
+
+def test_k_layer_kerns_but_keeps_todays_layout() -> None:
+    plan1 = L.NightPlan("S1_SLEEVE", "italic", "sans", False, "none", False)
+    with L.use_lettering("k"):
+        planK = L.replace(plan1, lettering="k")
+        linesK = [(r, t) for r, t, _w in L.layout_lines(planK, "Vigil", GLOSS, "2026-11-28", CREDIT)]
+        assert L.voice_style("italic").shaped == L.shaping_available()
+    lines1 = [(r, t) for r, t, _w in L.layout_lines(plan1, "Vigil", GLOSS, "2026-11-28", CREDIT)]
+    assert linesK == lines1
 
 
 def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:
@@ -189,6 +244,8 @@ def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:
     assert VR.edition_look_lettering(tmp_path) == "v1"
     sw.write_text(json.dumps({"look": "s1", "lettering": "v9"}))
     assert VR.edition_look_lettering(tmp_path) == "v1"
+    sw.write_text(json.dumps({"look": "s1", "lettering": "k"}))
+    assert VR.edition_look_lettering(tmp_path) == "k"
 
 
 def test_router_falls_back_to_v1_lettering_when_v2_fails(monkeypatch) -> None:

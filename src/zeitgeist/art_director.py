@@ -174,7 +174,7 @@ def _option_id(template: str, voice: str, setting: str, centred: bool) -> str:
 
 def to_plan(option: Option, *, colour_on: bool, device: str) -> L.NightPlan:
     return L.NightPlan(option.template, option.voice, option.gloss_face, colour_on, device, option.centred,
-                       option.placement, option.setting)
+                       option.placement, option.setting, lettering=L.lettering())
 
 
 def build_options(photo: Image.Image, *, word: str, gloss: str, date_iso: str, credit: str,

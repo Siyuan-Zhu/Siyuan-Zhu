@@ -69,7 +69,7 @@ COL_ALPHA = 0.72
 # Lettering v2 (SIY-279): shaped text (kerning, ligatures, true small caps), a gloss readable on a
 # phone, one Goudy family for word, gloss and the small line, and one quiet line (date and photographer)
 # placed by the composition. "v1" keeps the 24 Nov lettering exactly. assets/edition_look.json picks.
-LETTERINGS = ("v1", "v2")
+LETTERINGS = ("v1", "k", "v2")  # k: today's design, kerned; v2: k plus quiet, separated small lines
 _LETTERING: contextvars.ContextVar = contextvars.ContextVar("edition_lettering", default="v1")
 GLOSS_SPEC_V2 = {
     "italic": ("goudy_i", None, 48, 1.27),
@@ -78,9 +78,11 @@ GLOSS_SPEC_V2 = {
 # v2 pairs: the gloss is always Goudy; beside the italic word it is the roman (concord within one family)
 PAIRS_V2: dict[str, tuple[str, ...]] = {"italic": ("roman",), "wide": ("italic",), "condensed": ("italic",)}
 # the quiet line: Goudy roman in true small caps with old-style figures, solid ink (never an alpha wash)
-COL_SPEC_V2 = ("goudy", None, 38, 0.05, 1.30)
-COL_FEATURES = ("smcp", "c2sc", "kern", "liga")
-COL_INK_V2 = {"light": (84, 88, 94), "dark": (176, 183, 192)}
+# the quiet small lines (David, 28 Nov: quieter than v1, date and credit apart): small tracked capitals
+# in solid light grey (never an alpha wash), the date written out, the credit as the name alone
+COL_SPEC_V2 = ("darker", 500, 21, 0.13, 1.30)
+COL_FEATURES = ("kern",)
+COL_INK_V2 = {"light": (136, 140, 146), "dark": (118, 126, 136)}
 # a word must out-rank its gloss: its cap height at least this many times the gloss x-height
 WORD_OVER_GLOSS = 1.6
 
@@ -117,6 +119,17 @@ class use_lettering:
     def __exit__(self, *exc):
         _LETTERING.reset(self.token)
         return False
+
+
+def date_line(date_iso: str) -> str:
+    d = dt.date.fromisoformat(date_iso[:10])
+    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+
+
+def name_line(date_iso: str, credit: str) -> str:
+    """The photographer's name alone, or "" (engine labels and names the font cannot draw are dropped)."""
+    q = quiet_line(date_iso, credit)
+    return q.split(" · ", 1)[1] if " · " in q else ""
 
 
 def quiet_line(date_iso: str, credit: str) -> str:
@@ -288,9 +301,13 @@ def _v2() -> bool:
     return _LETTERING.get() == "v2"
 
 
+def _shaped_layer() -> bool:
+    return _LETTERING.get() in ("k", "v2")
+
+
 def _style(key, weight, size, tracking_em, upper, lh, feats: tuple = ()) -> Style:
     s = max(8, round(size))
-    shaped = _v2() and shaping_available()
+    shaped = _shaped_layer() and shaping_available()
     return Style(_font(key, weight, s, shaped), s, tracking_em * s, upper, lh * s, key, weight,
                  shaped, feats if shaped else ())
 
@@ -307,24 +324,16 @@ def gloss_face_v2(face: str) -> str:
     return face if face in GLOSS_SPEC_V2 else "roman"
 
 
-def gloss_style(face: str, factor: float = 1.0, lh: Optional[float] = None, floor: float = 0.9) -> Style:
-    if _v2():
-        key, weight, size, line = GLOSS_SPEC_V2[gloss_face_v2(face)]
-        if factor != 1.0:
-            # a template that shrank the v1 gloss keeps the v2 floor instead (readable at 308 px)
-            factor = max(factor, floor)
-        return _style(key, weight, size * factor, 0.0, False, lh or line, ("kern", "liga"))
+def gloss_style(face: str, factor: float = 1.0, lh: Optional[float] = None, floor: float = 0.0) -> Style:
+    # v2 keeps the v1 gloss faces and sizes (David, 28 Nov: the larger gloss read as clutter)
     key, weight, size, line = GLOSS_SPEC[face]
-    return _style(key, weight, size * factor, 0.0, False, lh or line)
+    return _style(key, weight, size * factor, 0.0, False, lh or line, ("kern", "liga"))
 
 
 def col_style(factor: float = 1.0, tracking_em: Optional[float] = None) -> Style:
     if _v2():
         key, weight, size, tr, lh = COL_SPEC_V2
-        if shaping_available():
-            return _style(key, weight, size, tr, False, lh, COL_FEATURES)
-        # no shaping: capitals at a small-cap height stand in (only if raqm is missing at run time)
-        return _style(key, weight, size * 0.82, 0.08, True, lh)
+        return _style(key, weight, size, tr, True, lh, COL_FEATURES)
     key, weight, size, tr, lh = COL_SPEC
     return _style(key, weight, size * factor, tr if tracking_em is None else tracking_em, True, lh)
 
@@ -388,7 +397,8 @@ def balance_lines(text: str, st: Style, max_width: float, count: int) -> Optiona
     from itertools import combinations
 
     words = text.split()
-    best, best_cost = None, None
+    if len(words) > 16:
+        return None  # a gloss is at most 12 words; never search breaks for a longer text
     best, _cost = _balance(words, st, max_width, count)
     return best
 
@@ -429,7 +439,8 @@ def _draw_text(draw, x, baseline, text, st: Style, fill) -> float:
             # each glyph at its kerned pen position plus the tracking, so pairs keep their kerning
             for i, ch in enumerate(text):
                 if ch.strip():
-                    pen = st.advance(text[:i]) + st.tracking * i
+                    # pen of glyph i inside one shaped run: kerning to its left neighbour included
+                    pen = st.advance(text[:i + 1]) - st.advance(ch) + st.tracking * i
                     draw.text((x + pen, baseline), ch, font=st.font, fill=fill, anchor="ls", features=feats)
             return x + st.width(text)
         draw.text((x, baseline), text, font=st.font, fill=fill, anchor="ls", features=feats)
@@ -843,8 +854,9 @@ def _layout_sleeve(plan, word, gloss, date_iso, credit):
     base = y + wst.baseline_in_line()
     ops.append(_txt("word", word, wst, "left", left, base))
     cst = col_style()
-    if not _v2():
-        ops.append(_txt("col", colophon_text(date_iso, credit, "short")[0], cst, "right", right, base))
+    # v2: the date alone at the top right on the word's baseline; the name alone at the foot (apart, quiet)
+    top_text = date_line(date_iso) if _v2() else colophon_text(date_iso, credit, "short")[0]
+    ops.append(_txt("col", top_text, cst, "right", right, base))
     y += wst.line_height + 30
     pw = right - left
     ph = pw * 2 // 3
@@ -852,13 +864,11 @@ def _layout_sleeve(plan, word, gloss, date_iso, credit):
     y += ph + 28
     gst = gloss_style(plan.gloss_face)
     first = y + gst.baseline_in_line()
-    # v2: the one quiet line (date and photographer) sits on the gloss's first baseline, flush with the
-    # photograph's right edge; the word stands alone above, like an ECM sleeve.
-    credit_text = quiet_line(date_iso, credit) if _v2() else colophon_text(date_iso, credit, "cred")[0]
+    credit_text = name_line(date_iso, credit) if _v2() else colophon_text(date_iso, credit, "cred")[0]
     beside = min(640, right - cst.width(credit_text) - left - 64)
     glines = break_gloss(gloss, gst, beside) if beside >= 420 else None
     credit_beside = glines is not None and len(glines) <= 2
-    if credit_beside:
+    if credit_beside and credit_text:
         ops.append(_txt("col", credit_text, cst, "right", right, first))
     else:
         # The credit cannot sit beside a balanced gloss: give the gloss the full measure and
@@ -869,7 +879,7 @@ def _layout_sleeve(plan, word, gloss, date_iso, credit):
     for g in glines:
         ops.append(_txt("gloss", g, gst, "left", left, y + gst.baseline_in_line()))
         y += gst.line_height
-    if not credit_beside:
+    if not credit_beside and credit_text:
         y += 10
         ops.append(_txt("col", credit_text, cst, "right", right, y + cst.baseline_in_line()))
         y += cst.line_height
@@ -944,7 +954,14 @@ def _layout_entry(plan, word, gloss, date_iso, credit):
         ops.append(_txt("gloss", r, gst, "left", left + indent, base))
     y = base + (gst.line_height - gst.baseline_in_line()) + 18
     cst = col_style()
-    for c in ([quiet_line(date_iso, credit)] if _v2() else colophon_text(date_iso, credit, "two")):
+    if _v2():
+        # apart: the date as a folio above the photograph's right edge, the name closing the entry
+        ops.append(_txt("col", date_line(date_iso), cst, "right", left + width, 76 - 16))
+        name = name_line(date_iso, credit)
+        lines = [name] if name else []
+    else:
+        lines = colophon_text(date_iso, credit, "two")
+    for c in lines:
         ops.append(_txt("col", c, cst, "right", left + width, y + cst.baseline_in_line()))
         y += cst.line_height
     return ops, y + 84, photo_box
@@ -954,31 +971,33 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     ops = []
     if plan.setting == "large":
         pw, ph, px, py = 858, 572, 48, 96
-    elif _v2():
-        # a little less photograph gives the museum label a measure the larger gloss can breathe in
-        pw, ph, px, py = 640, 427, 96, 110
     else:
         pw, ph, px, py = 735, 490, 96, 110
-    x = px + pw + (30 if plan.setting == "large" else (44 if _v2() else 41))
+    x = px + pw + (30 if plan.setting == "large" else 41)
     width = (WIDTH - PLATE_MARGIN) - x
     foot = py + ph
     photo_box = (px, py, pw, ph)
-    if _v2():
-        # the museum label's narrow measure takes a slightly smaller gloss so lines stay whole
-        gst = gloss_style(plan.gloss_face, 0.81, 1.3, floor=0.81)
-    else:
-        gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
+    gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
     wst = word_for(plan.voice, word, width, 0.6, gst)
     glines = wrap_greedy(gloss, gst, width)
     cst = col_style(26 / 23, 0.09)
-    # v2: the label in museum order: title (the word), description (the gloss), then date and photographer
-    clines = [quiet_line(date_iso, credit)] if _v2() else colophon_text(date_iso, credit, "museum")
-    if _v2() and cst.width(clines[0]) > width:
-        clines = clines[0].split(" · ")  # a narrow label stacks date over photographer, as museum labels do
+    tag = None
+    if _v2():
+        # apart: the date as a tag above the title, the photographer alone at the foot of the label
+        tag = date_line(date_iso)
+        name = name_line(date_iso, credit)
+        clines = [name] if name and cst.width(name) <= width else []
+    else:
+        clines = colophon_text(date_iso, credit, "museum")
     height = wst.line_height + 12 + gst.line_height * len(glines) + 18 + cst.line_height * len(clines)
+    if tag:
+        height += cst.line_height + 10
     if plan.device == "rule":
         height += 20
     y = foot - height
+    if tag:
+        ops.append(_txt("col", tag, cst, "left", x, y + cst.baseline_in_line()))
+        y += cst.line_height + 10
     ops.append(_txt("word", word, wst, "left", x, y + wst.baseline_in_line()))
     y += wst.line_height + 12
     if plan.device == "rule":

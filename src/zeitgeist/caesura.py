@@ -40,8 +40,12 @@ K_LO = MIN_C * 0.056 - 0.05    # dark ink: ground must stay above this luminance
 
 # ---- lettering ---------------------------------------------------------------
 
-@lru_cache(maxsize=64)
 def word_style(voice: str, word: str) -> L.Style:
+    return _word_style(voice, word, L.lettering())
+
+
+@lru_cache(maxsize=64)
+def _word_style(voice: str, word: str, lettering: str) -> L.Style:
     st = L.voice_style(voice, WORD_FACTOR[voice])
     caps = st.upper or word.isupper()
     if caps and len(word) > 8:

@@ -362,7 +362,7 @@ def edition_look_lettering(root: Path) -> str:
     except (OSError, ValueError):
         return "v1"
     value = str(data.get("lettering", "v1")).strip().lower() if isinstance(data, dict) else "v1"
-    return value if value in ("v1", "v2") else "v1"
+    return value if value in ("v1", "k", "v2") else "v1"
 
 
 def _edition_history(root: Path, history, date_iso: str = "") -> list:
@@ -449,7 +449,7 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
     try:
         from src.zeitgeist import edition_look
 
-        letterings = [lettering, "v1"] if lettering == "v2" else ["v1"]
+        letterings = [lettering, "v1"] if lettering in ("k", "v2") else ["v1"]
         for li, lett in enumerate(letterings):
             try:
                 with edition_look.use_lettering(lett):
