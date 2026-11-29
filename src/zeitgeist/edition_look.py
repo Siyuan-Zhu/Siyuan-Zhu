@@ -73,8 +73,9 @@ COL_ALPHA = 0.72
 # One gloss for every type system (David, 29 Nov 2026): Cormorant at regular weight, its hairlines akin
 # to the display faces; Caslon Text read heavy beside them. The gloss takes the posture the word lacks:
 # italic beside an upright word, upright only beside Instrument's italic word.
-THIN_GLOSS = {face: ("corm_i", 400, 46, 1.28) for face in ("italic", "roman", "sans")}
-THIN_GLOSS_UPRIGHT = {"italic": ("corm_i", 400, 46, 1.28), "roman": ("corm", 400, 44, 1.28), "sans": ("corm", 400, 44, 1.28)}
+# The upright is set 47 px against the italic's 46 so the two x-heights match (0.386 and 0.395 em).
+THIN_GLOSS = {"italic": ("corm_i", 400, 46, 1.28), "roman": ("corm_i", 400, 46, 1.28), "sans": ("corm_i", 400, 46, 1.28)}
+THIN_GLOSS_UPRIGHT = {"italic": ("corm_i", 400, 46, 1.28), "roman": ("corm", 400, 47, 1.28), "sans": ("corm", 400, 47, 1.28)}
 FONT_SETS = {
     # (font key, weight, size px, tracking em, uppercase, line height) per voice; (key, weight, size, lh) per gloss
     "caslon": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02), "wide": ("caslond", None, 62, 0.16, True, 1.10),
@@ -1106,7 +1107,7 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     photo_box = (px, py, pw, ph)
     if _v2():
         fs = _fontset()
-        # one x-height (about 14.6 px, Caslon Text at 34 px) whatever the system's gloss face
+        # one x-height (WALL_GLOSS_XH, inherited from the earlier Caslon Text gloss) whatever the system's gloss face
         probe = gloss_style(plan.gloss_face)
         gst = gloss_style(plan.gloss_face, WALL_GLOSS_XH / (_xh(probe) / probe.size) / probe.size, 1.30)
         wst = word_for(plan.voice, word, width, voice_factor({"italic": 0.70, "wide": 0.9, "condensed": 0.9}, plan.voice), gst)
