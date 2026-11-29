@@ -26,9 +26,17 @@ from src.zeitgeist.publication import verify_publication_bundle, write_publicati
 from src.zeitgeist.publication_commit import PublicationWorkspace, publish_bundle
 
 
-CORRECTABLE = ('STUDIO_MONOGRAPH', 'LITERARY_JOURNAL')
+# S1 Plate keeps its word row and photograph above the gloss, so only the gloss needs redrawing.
+EDITION_PLATES = ('S1_PLATE',)
+CORRECTABLE = ('STUDIO_MONOGRAPH', 'LITERARY_JOURNAL') + EDITION_PLATES
 COMMIT_MESSAGES = {'STUDIO_MONOGRAPH': 'fix(pulse): remove Studio Monograph footer prefix [skip ci]',
-                   'LITERARY_JOURNAL': 'fix(pulse): apply Gallery label layout to the Literary Journal edition [skip ci]'}
+                   'LITERARY_JOURNAL': 'fix(pulse): apply Gallery label layout to the Literary Journal edition [skip ci]',
+                   'S1_PLATE': "fix(pulse): redraw the edition's gloss in the current typography [skip ci]"}
+# Re-rendered rows above the gloss must reproduce the published plate (lossy WebP): mean level difference
+# per channel, the largest single difference, and the photograph's tolerance against the archived copy.
+# A gloss band (or two candidate plates) closer than GLOSS_SAME is the same drawing.
+# Measured 29 Nov: the right plan differs by about 1 (mean) and 13 (peak) in the text band; wrong plans by 146+.
+ABOVE_MEAN, ABOVE_PEAK, PHOTO_MEAN, GLOSS_SAME = 2.0, 96, 8.0, 1.0
 
 
 def _unchanged_outside(old, saved, boxes):
@@ -42,8 +50,112 @@ def _unchanged_outside(old, saved, boxes):
     return ImageChops.multiply(diff, Image.merge('RGB', (mask, mask, mask))).getbbox() is None
 
 
+def _switch_lettering(root: Path) -> str:
+    from src.zeitgeist.visual_router import edition_look_lettering
+    return edition_look_lettering(root)
+
+
+def _mean(diff) -> float:
+    from PIL import ImageStat
+    return max(ImageStat.Stat(diff).mean)
+
+
+def _matches(plates: dict, old: dict, box: tuple, rows: int) -> bool:
+    """Rows [0, rows) reproduce the published plate: no stray mark anywhere, and the text band below the
+    photograph (where the word and any rule sit) within the mean tolerance."""
+    for t in plates:
+        width = plates[t].width
+        if old[t].height < rows or plates[t].height < rows:
+            return False
+        diff = ImageChops.difference(plates[t].crop((0, 0, width, rows)), old[t].crop((0, 0, width, rows)))
+        if max(hi for _lo, hi in diff.getextrema()) > ABOVE_PEAK:
+            return False
+        if rows > box[3] and _mean(diff.crop((0, box[3], width, rows))) >= ABOVE_MEAN:
+            return False
+    return True
+
+
+def _replate(root: Path, before: dict, attribution: dict, archive: Path) -> dict:
+    """S1 Plate in the current typography: the published word row and photograph, the gloss redrawn.
+
+    The art director's plan is not stored, so each plausible plan is drawn and kept when its rows above the
+    gloss reproduce the published plate; the published photograph pixels are then put back. A plan whose
+    gloss starts higher can match only because it stops looking sooner (a night with the colour rule), so
+    every match is re-checked down to the lowest gloss top among the matches, and the survivors must agree.
+    """
+    from dataclasses import replace
+    from src.zeitgeist import edition_look as L
+    from src.zeitgeist.visual_router import _edition_credit
+    if not L.shaping_available():
+        raise ValueError('Shaped text unavailable; refusing an unkerned re-render')
+    lettering = _switch_lettering(root)
+    word, gloss, date = before['word'], before['gloss'], before['date']
+    credit = _edition_credit(attribution, before['medium'], 'Editorial Synthesis')
+    with Image.open(archive) as source:
+        photo = source.convert('RGB')
+    old = {}
+    for theme in ('light', 'dark'):
+        with Image.open(root / f'assets/daily_pulse_{theme}.webp') as source:
+            old[theme] = source.convert('RGB')
+    if any(image.width != L.WIDTH * L.SCALE for image in old.values()):
+        raise ValueError('The published plate was reduced to fit the byte budget; refusing to redraw it')
+    pairs = L.PAIRS_V2 if lettering.startswith('v2') else L.PAIRS
+    with L.use_lettering(lettering):
+        base = L.plan_night(date, [], photo, word=word, gloss=gloss, credit=credit, lettering=lettering)
+    candidates = [(voice, face, setting, colour_on, device) for voice in L.VOICE_SPEC for face in pairs[voice]
+                  for setting in ('standard', 'large')
+                  for colour_on, device in ((False, 'none'), (True, 'word'), (True, 'rule'))]
+    matches = []
+    for voice, face, setting, colour_on, device in candidates:
+        plan = replace(base, template='S1_PLATE', placement=None, voice=voice, gloss_face=face,
+                       setting=setting, colour_on=colour_on, device=device)
+        if lettering == 'v2+rotate':
+            plan = L.resolve_plan(plan, photo, word=word, gloss=gloss, date_iso=date, credit=credit)
+        with L.use_lettering(plan.lettering):
+            ops, _height, (px, py, pw, ph) = L._layout_plate(plan, word, gloss, date, credit)
+        first = next(op for op in ops if op[0] == 'text' and op[1] == 'gloss')
+        top = int((first[6] - first[3].baseline_in_line()) * L.SCALE)
+        box = tuple(int(v * L.SCALE) for v in (px, py, px + pw, py + ph))
+        plates = dict(zip(('light', 'dark'), L.render_edition_pair(
+            photo, word=word, gloss=gloss, date_iso=date, credit=credit, plan=plan)))
+        if any(plates[t].width != old[t].width for t in plates):
+            continue
+        if any(_mean(ImageChops.difference(plates[t].crop(box), old[t].crop(box))) > PHOTO_MEAN for t in plates):
+            continue
+        for t in plates:
+            plates[t].paste(old[t].crop(box), box[:2])
+        if _matches(plates, old, box, top):
+            matches.append({'plates': plates, 'top': top, 'box': box})
+    if not matches:
+        raise ValueError('No plan reproduces the published plate above the gloss; refusing to redraw it')
+    reach = max(m['top'] for m in matches)
+    survivors = [m for m in matches if _matches(m['plates'], old, m['box'], min(reach, m['plates']['light'].height))]
+    survivors = [m for m in survivors if m['top'] == reach] or survivors
+    if not survivors or any(_mean(ImageChops.difference(m['plates'][t], survivors[0]['plates'][t])) >= GLOSS_SAME
+                            for m in survivors[1:] for t in m['plates']
+                            if m['plates'][t].size == survivors[0]['plates'][t].size) \
+            or len({m['plates']['light'].size for m in survivors}) > 1:
+        raise ValueError('More than one plan reproduces the published plate; refusing to guess')
+    chosen = survivors[0]
+    top = chosen['top']
+    if all(chosen['plates'][t].size == old[t].size and max(hi for _lo, hi in ImageChops.difference(
+            chosen['plates'][t].crop((0, top, old[t].width, old[t].height)),
+            old[t].crop((0, top, old[t].width, old[t].height))).getextrema()) <= ABOVE_PEAK for t in old):
+        raise ValueError('The gloss is already in the current typography; nothing to redraw')
+    return chosen
+
+
+def _resize_svg(svg: str, width: int, height: int) -> str:
+    """The SVG frame and its embedded image take the redrawn plate's size (the gloss can change its height)."""
+    svg = re.sub(r'(<svg\b[^>]*?)\swidth="\d+"\s+height="\d+"\s+viewBox="0 0 \d+ \d+"',
+                 lambda m: f'{m.group(1)} width="{width}" height="{height}" viewBox="0 0 {width} {height}"', svg, count=1)
+    return re.sub(r'(<image\b[^>]*?)\swidth="\d+"\s+height="\d+"',
+                  lambda m: f'{m.group(1)} width="{width}" height="{height}"', svg, count=1)
+
+
 def correct_assets(root: Path, expected_id: str, *, media_plan=None) -> dict:
-    """Studio Monograph: footer pixels only. Literary Journal: re-render from the archive. Archive kept."""
+    """Studio Monograph: footer pixels only. Literary Journal: re-render from the archive. S1 Plate: the gloss
+    redrawn in the current typography over the published word row and photograph. Archive kept."""
     before = verify_publication_bundle(root, require_current_pulse=True)
     archetype = before['archetype']
     if (before['publication_id'] != expected_id or archetype not in CORRECTABLE
@@ -55,6 +167,9 @@ def correct_assets(root: Path, expected_id: str, *, media_plan=None) -> dict:
         if str(e.get('date', ''))[:10] == before['date'])
     attribution = {'photographer_name': entry.get('unsplash_photographer') or entry.get('artwork_artist')}
     archive = root / f"assets/pulse/{before['date']}.webp"
+    if archetype in EDITION_PLATES:
+        from src.zeitgeist.visual_router import encode_plate
+        replated = _replate(root, before, attribution, archive)
     if archetype == 'LITERARY_JOURNAL':
         # Re-render from the accepted edition's own archived source photograph.
         with Image.open(archive) as source:
@@ -65,6 +180,14 @@ def correct_assets(root: Path, expected_id: str, *, media_plan=None) -> dict:
         path = root / f'assets/daily_pulse_{theme}.webp'
         with Image.open(path) as source:
             old = source.convert('RGB')
+        if archetype in EDITION_PLATES:
+            path.write_bytes(encode_plate(replated['plates'][theme]))
+            with Image.open(path) as saved:
+                top = replated['top']
+                diff = ImageChops.difference(saved.convert('RGB').crop((0, 0, old.width, top)), old.crop((0, 0, old.width, top)))
+            if _mean(diff) >= ABOVE_MEAN:
+                raise ValueError('Saved plate drifted from the published plate above the gloss')
+            continue
         if archetype == 'LITERARY_JOURNAL':
             new = _render_literary_journal_plate(hero, word=before['word'], gloss=before['gloss'], thesis='',
                 date_str=before['date'], attribution=attribution, visual_medium=before['medium'],
@@ -87,6 +210,9 @@ def correct_assets(root: Path, expected_id: str, *, media_plan=None) -> dict:
                         f'data:image/webp;base64,{encoded}', svg)
     if count != 1:
         raise ValueError('Expected one embedded accepted artwork')
+    if archetype in EDITION_PLATES:
+        with Image.open(root / 'assets/daily_pulse_dark.webp') as plate:
+            svg = _resize_svg(svg, *plate.size)
     path.write_text(svg)
     return write_publication_manifest(root, date=before['date'], word=before['word'],
         gloss=before['gloss'], archetype=before['archetype'], medium='DIGITAL_ARTWORK' if media_plan else before['medium'],
