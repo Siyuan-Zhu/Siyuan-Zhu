@@ -70,30 +70,36 @@ COL_ALPHA = 0.72
 # phone, one Goudy family for word, gloss and the small line, and one quiet line (date and photographer)
 # placed by the composition. "v1" keeps the 24 Nov lettering exactly. assets/edition_look.json picks.
 # k: today's design, kerned; v2: k plus quiet, separated small lines; v2+<fonts>: v2 in a new type system
+# One gloss for every type system (David, 29 Nov 2026): Cormorant at regular weight, its hairlines akin
+# to the display faces; Caslon Text read heavy beside them. The gloss takes the posture the word lacks:
+# italic beside an upright word, upright only beside Instrument's italic word.
+# The upright is set 47 px against the italic's 46 so the two x-heights match (0.386 and 0.395 em).
+THIN_GLOSS = {"italic": ("corm_i", 400, 46, 1.28), "roman": ("corm_i", 400, 46, 1.28), "sans": ("corm_i", 400, 46, 1.28)}
+THIN_GLOSS_UPRIGHT = {"italic": ("corm_i", 400, 46, 1.28), "roman": ("corm", 400, 47, 1.28), "sans": ("corm", 400, 47, 1.28)}
 FONT_SETS = {
     # (font key, weight, size px, tracking em, uppercase, line height) per voice; (key, weight, size, lh) per gloss
     "caslon": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02), "wide": ("caslond", None, 62, 0.16, True, 1.10),
                          "condensed": ("instr", None, 84, 0.0, False, 1.0)},
-               "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+               "gloss": THIN_GLOSS,
                "keys": ("caslond", "instr")},
     "instrument": {"voice": {"italic": ("instr_i", None, 96, -0.01, False, 1.0), "wide": ("instr", None, 70, 0.10, True, 1.05),
                              "condensed": ("instr", None, 104, -0.01, False, 1.0)},
-                   "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+                   "gloss": THIN_GLOSS_UPRIGHT,
                    "keys": ("instr_i", "instr")},
     # David loved caslon and roman (28 Nov): Caslon Display for the literary voice, spaced Roman capitals
-    # for the second voice, one Caslon Text gloss throughout so the series keeps one voice
+    # for the second voice
     "caslon-roman": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02),
                                "wide": ("corm", 500, 62, 0.20, True, 1.1), "condensed": ("marc", None, 54, 0.18, True, 1.10)},
-                     "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+                     "gloss": THIN_GLOSS,
                      "keys": ("caslond", "corm", "marc")},
     # fashion authority (Vogue, Ledger); David, 28 Nov: best on Sleeve, Bleed and Frame
     "didone": {"voice": {"italic": ("gloock", None, 80, -0.01, False, 1.05), "wide": ("gloock", None, 54, 0.12, True, 1.10),
                          "condensed": ("gloock", None, 72, -0.01, False, 1.05)},
-               "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
+               "gloss": THIN_GLOSS,
                "keys": ("gloock",)},
     "roman": {"voice": {"italic": ("corm", 500, 64, 0.20, True, 1.1), "wide": ("marc", None, 56, 0.18, True, 1.10),
                         "condensed": ("corm", 500, 60, 0.20, True, 1.1)},
-              "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("corm_i", 500, 46, 1.28), "sans": ("corm_i", 500, 46, 1.28)},
+              "gloss": THIN_GLOSS,
               "keys": ("corm", "marc")},
 }
 # v2+rotate: each night a font system suited to its template, rotating by date (David, 28 Nov)
@@ -189,8 +195,6 @@ def shaping_available() -> bool:
 
 FONT_FILES = {
     "caslond": "LibreCaslonDisplay-Regular.ttf",
-    "caslon": "LibreCaslonText-Variable.ttf",
-    "caslon_i": "LibreCaslonText-Italic-Variable.ttf",
     "instr": "InstrumentSerif-Regular.ttf",
     "instr_i": "InstrumentSerif-Italic.ttf",
     "corm": "CormorantGaramond.ttf",
@@ -394,7 +398,7 @@ def resolve_plan(plan, photo, *, word: str, gloss: str, date_iso: str, credit: s
 
 
 # Libre Caslon's standard ligatures include a historical long s (s t): never wanted on a plate
-NO_LIGA_KEYS = ("caslon", "caslon_i", "caslond")
+NO_LIGA_KEYS = ("caslond",)
 
 
 def _style(key, weight, size, tracking_em, upper, lh, feats: tuple = ()) -> Style:
@@ -1103,7 +1107,7 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     photo_box = (px, py, pw, ph)
     if _v2():
         fs = _fontset()
-        # one x-height (about 14.6 px, Caslon Text at 34 px) whatever the system's gloss face
+        # one x-height (WALL_GLOSS_XH, inherited from the earlier Caslon Text gloss) whatever the system's gloss face
         probe = gloss_style(plan.gloss_face)
         gst = gloss_style(plan.gloss_face, WALL_GLOSS_XH / (_xh(probe) / probe.size) / probe.size, 1.30)
         wst = word_for(plan.voice, word, width, voice_factor({"italic": 0.70, "wide": 0.9, "condensed": 0.9}, plan.voice), gst)
