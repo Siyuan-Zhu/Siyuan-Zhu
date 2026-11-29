@@ -120,10 +120,11 @@ WALL_GLOSS_XH = 14.6  # the Wall label's gloss x-height in px on the 1200 grid (
 
 @lru_cache(maxsize=1024)
 def _has_glyph(ch: str) -> bool:
-    """True when Sorts Mill Goudy draws this character (not its missing-glyph box)."""
+    """True when the small-line face draws this character (not its missing-glyph box)."""
     if not ch.strip():
         return True
-    font = ImageFont.truetype(str(FONT_DIR / FONT_FILES["goudy"]), 40, layout_engine=ImageFont.Layout.BASIC)
+    # the name is drawn in the small-line face (Darker Grotesque), so check that face
+    font = ImageFont.truetype(str(FONT_DIR / FONT_FILES[COL_SPEC_V2[0]]), 40, layout_engine=ImageFont.Layout.BASIC)
     return bytes(font.getmask(ch)) != bytes(font.getmask(chr(0xFFFF)))
 
 
@@ -784,6 +785,13 @@ def render_edition_pair(photo, *, word, gloss, date_iso, credit, plan: NightPlan
                      for th in ("light", "dark"))
 
 
+def col_fill(plan, theme: str):
+    """The small lines' fill: the quiet solid grey in every v2 lettering, v1's ink wash otherwise."""
+    if str(getattr(plan, "lettering", "v1")).startswith("v2"):
+        return _rgba(COL_INK_V2[theme])
+    return _rgba(THEMES[theme]["ink"], COL_ALPHA)
+
+
 def _builder(template: str):
     return {"S1_PLATE": _layout_plate, "S1_SLEEVE": _layout_sleeve, "S1_BLEED": _layout_bleed,
             "S1_ENTRY": _layout_entry, "S1_WALL": _layout_wall}[template]
@@ -803,8 +811,11 @@ def _xh(st: Style) -> float:
 def word_for(voice: str, word: str, limit: float, factor: float, gst: Optional[Style]) -> Style:
     """The fitted word; in v2, a capitals voice that would not out-rank its gloss gives way to the italic."""
     st = fit_word(voice, word, limit, factor)
-    if _v2() and gst is not None and voice != "italic" and _cap(st) < WORD_OVER_GLOSS * _xh(gst):
-        st = fit_word("italic", word, limit, max(factor, SK["italic"]) if voice != "italic" else factor)
+    if _v2() and gst is not None and st.upper and _cap(st) < WORD_OVER_GLOSS * _xh(gst):
+        # capitals that would not out-rank the gloss give way to the system's lower-case voice, if it has one
+        lower = next((v for v in VOICES if not voice_style(v).upper), None)
+        if lower is not None:
+            st = fit_word(lower, word, limit, max(factor, SK[lower]))
     return st
 
 
@@ -839,8 +850,7 @@ def _render(photo, word, gloss, date_iso, credit, plan, facts, theme, s=SCALE, c
         for role, text, st, align, x, base in texts:
             if role == "col" and not captions:
                 continue
-            col = _rgba(COL_INK_V2[theme]) if getattr(plan, "lettering", "v1") == "v2" else _rgba(ink, COL_ALPHA)
-            fill = {"word": _rgba(word_fill), "gloss": _rgba(ink), "col": col}[role]
+            fill = {"word": _rgba(word_fill), "gloss": _rgba(ink), "col": col_fill(plan, theme)}[role]
             _draw_line(draw, x, base, text, st, fill, align, _rgba(stop_fill) if role == "gloss" else None)
 
     return _composite(canvas, paint)
@@ -887,6 +897,11 @@ def plan_fits(plan: NightPlan, word: str, gloss: str, date_iso: str, credit: str
         left = x if align == "left" else (x - w / 2 if align == "center" else x - w)
         if left < PLATE_MARGIN or left + w > WIDTH - PLATE_MARGIN:
             return False
+    if _v2():
+        word_st = next((st for role, _t, st, *_r in texts if role == "word"), None)
+        gloss_st = next((st for role, _t, st, *_r in texts if role == "gloss"), None)
+        if word_st is not None and gloss_st is not None and _cap(word_st) < WORD_OVER_GLOSS * _xh(gloss_st):
+            return False  # the word must out-rank its gloss
     return True
 
 

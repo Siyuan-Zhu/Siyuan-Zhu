@@ -233,7 +233,7 @@ def test_k_layer_kerns_but_keeps_todays_layout() -> None:
     assert linesK == lines1
 
 
-@pytest.mark.parametrize("fonts", ["caslon", "instrument", "roman", "caslon-roman"])
+@pytest.mark.parametrize("fonts", ["caslon", "instrument", "roman", "caslon-roman", "didone"])
 @pytest.mark.parametrize("template", L.TEMPLATES)
 def test_font_systems_draw_every_template(fonts: str, template: str) -> None:
     lett = "v2+" + fonts
@@ -382,6 +382,59 @@ def test_v2_wall_gloss_has_one_x_height_across_systems(lett: str) -> None:
         ops, _h, _box = L._builder("S1_WALL")(plan, "Imposition", GLOSS, "2026-11-04", CREDIT)
         gst = next(op for op in ops if op[0] == "text" and op[1] == "gloss")[3]
         assert 13.5 <= L._xh(gst) <= 16.0, L._xh(gst)
+
+
+@pytest.mark.parametrize("lett", ["v2", "v2+caslon", "v2+roman", "v2+didone"])
+def test_every_v2_system_draws_small_lines_in_the_quiet_grey(lett: str) -> None:
+    plan = L.NightPlan("S1_SLEEVE", "italic", "roman", False, "none", False, lettering=lett)
+    assert L.col_fill(plan, "light") == L._rgba(L.COL_INK_V2["light"])
+    assert L.col_fill(plan, "dark") == L._rgba(L.COL_INK_V2["dark"])
+
+
+def test_director_options_carry_the_nights_system() -> None:
+    from src.zeitgeist import art_director as AD
+    day = "2026-12-01"
+    with L.use_lettering("v2+rotate"):
+        options, _req = AD.build_options(_photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso=day, credit=CREDIT,
+                                         history=[])
+    assert options
+    for opt in options:
+        plan = AD.to_plan(opt, colour_on=False, device="none")
+        assert plan.lettering == "v2+" + L.font_set_for(opt.template, day)
+
+
+@pytest.mark.parametrize("setting", ["standard", "large"])
+def test_a_wall_word_out_ranks_its_gloss_or_the_option_is_refused(setting: str) -> None:
+    with L.use_lettering("v2+roman"):
+        for voice in L.VOICES:
+            plan = L.NightPlan("S1_WALL", voice, "italic", False, "none", False, setting=setting, lettering="v2+roman")
+            ops, _h, _box = L._builder("S1_WALL")(plan, "Interregnum", GLOSS, "2026-12-01", CREDIT)
+            word = next(op for op in ops if op[0] == "text" and op[1] == "word")[3]
+            gst = next(op for op in ops if op[0] == "text" and op[1] == "gloss")[3]
+            ok = L._cap(word) >= L.WORD_OVER_GLOSS * L._xh(gst)
+            assert ok or not L.plan_fits(plan, "Interregnum", GLOSS, "2026-12-01", CREDIT)
+
+
+def test_resolve_plan_keeps_the_base_system_when_the_night_cannot_be_placed(monkeypatch) -> None:
+    with L.use_lettering("v2+rotate"):
+        plan = L.NightPlan("S1_FRAME", "italic", "roman", False, "none", False, placement={"lines": []},
+                           lettering="v2+rotate")
+    day = next(d for d in (f"2026-12-{i:02d}" for i in range(1, 20)) if L.font_set_for("S1_FRAME", d) != "caslon")
+    monkeypatch.setattr(L, "place_on_photo", lambda *a, **k: None)
+    out = L.resolve_plan(plan, _photo(), word="Vigil", gloss=GLOSS, date_iso=day, credit=CREDIT)
+    assert out.lettering == "v2+caslon" and out.placement == {"lines": []}
+
+
+def test_router_falls_back_to_v1_when_the_rotation_fails(monkeypatch) -> None:
+    from src.zeitgeist import visual_router as VR
+    monkeypatch.setattr(L, "resolve_plan", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("rotation broke")))
+    out = VR._render_edition_look(_photo(), word="Vigil", gloss=GLOSS, date_iso="2026-12-03", history=[],
+                                  credit=CREDIT, director=False, lettering="v2+rotate")
+    assert out is not None
+
+
+def test_names_are_checked_against_the_font_that_draws_them() -> None:
+    assert L.name_line("2026-11-28", "Photograph by Nguyễn Văn An") == "Nguyễn Văn An"
 
 
 def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:

@@ -467,8 +467,9 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
                             if plan is None:
                                 plan = edition_look.plan_night(date_iso, list(history or ()), hero_img, word=word,
                                                                gloss=gloss, credit=credit, lettering=lett)
-                            plan = edition_look.resolve_plan(plan, hero_img, word=word, gloss=gloss,
-                                                             date_iso=date_iso, credit=credit)
+                            if lett == "v2+rotate":
+                                plan = edition_look.resolve_plan(plan, hero_img, word=word, gloss=gloss,
+                                                                 date_iso=date_iso, credit=credit)
                             light, dark = edition_look.render_edition_pair(
                                 hero_img, word=word, gloss=gloss, date_iso=date_iso, credit=credit, plan=plan
                             )
