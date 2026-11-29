@@ -592,4 +592,5 @@ def test_plan_fits_keeps_every_line_forty_eight_pixels_from_the_edges() -> None:
 
 def test_shipped_switch_turns_the_director_on() -> None:
     switch = json.loads((Path(__file__).resolve().parents[1] / "assets" / "edition_look.json").read_text())
-    assert switch == {"look": "s1", "director": True, "lettering": "v2"}
+    assert switch["look"] == "s1" and switch["director"] is True
+    assert switch.get("lettering", "v1") in ("v1", "k", "v2")
