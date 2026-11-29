@@ -76,23 +76,23 @@ FONT_SETS = {
                          "condensed": ("instr", None, 84, 0.0, False, 1.0)},
                "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
                "keys": ("caslond", "instr")},
-    "instrument": {"voice": {"italic": ("instr_i", None, 110, -0.01, False, 1.0), "wide": ("instr", None, 70, 0.14, True, 1.05),
+    "instrument": {"voice": {"italic": ("instr_i", None, 96, -0.01, False, 1.0), "wide": ("instr", None, 70, 0.10, True, 1.05),
                              "condensed": ("instr", None, 104, -0.01, False, 1.0)},
                    "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
                    "keys": ("instr_i", "instr")},
     # David loved caslon and roman (28 Nov): Caslon Display for the literary voice, spaced Roman capitals
     # for the second voice, one Caslon Text gloss throughout so the series keeps one voice
     "caslon-roman": {"voice": {"italic": ("caslond", None, 100, -0.005, False, 1.02),
-                               "wide": ("corm", 500, 62, 0.24, True, 1.1), "condensed": ("marc", None, 54, 0.18, True, 1.10)},
+                               "wide": ("corm", 500, 62, 0.20, True, 1.1), "condensed": ("marc", None, 54, 0.18, True, 1.10)},
                      "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
                      "keys": ("caslond", "corm", "marc")},
     # fashion authority (Vogue, Ledger); David, 28 Nov: best on Sleeve, Bleed and Frame
-    "didone": {"voice": {"italic": ("gloock", None, 92, -0.01, False, 1.05), "wide": ("gloock", None, 58, 0.14, True, 1.10),
-                         "condensed": ("instr", None, 96, 0.0, False, 1.0)},
+    "didone": {"voice": {"italic": ("gloock", None, 80, -0.01, False, 1.05), "wide": ("gloock", None, 54, 0.12, True, 1.10),
+                         "condensed": ("gloock", None, 72, -0.01, False, 1.05)},
                "gloss": {"italic": ("caslon_i", 400, 40, 1.30), "roman": ("caslon", 400, 38, 1.30), "sans": ("caslon", 400, 38, 1.30)},
-               "keys": ("gloock", "instr")},
-    "roman": {"voice": {"italic": ("corm", 500, 64, 0.24, True, 1.1), "wide": ("marc", None, 56, 0.18, True, 1.10),
-                        "condensed": ("corm", 500, 60, 0.22, True, 1.1)},
+               "keys": ("gloock",)},
+    "roman": {"voice": {"italic": ("corm", 500, 64, 0.20, True, 1.1), "wide": ("marc", None, 56, 0.18, True, 1.10),
+                        "condensed": ("corm", 500, 60, 0.20, True, 1.1)},
               "gloss": {"italic": ("corm_i", 500, 46, 1.28), "roman": ("corm_i", 500, 46, 1.28), "sans": ("corm_i", 500, 46, 1.28)},
               "keys": ("corm", "marc")},
 }
@@ -351,10 +351,28 @@ def _fontset() -> Optional[dict]:
     return FONT_SETS.get(name[3:]) if name.startswith("v2+") else None
 
 
+def voice_factor(table: dict, voice: str) -> float:
+    """A per-voice size factor chosen by the lettering's case: a system that sets this voice in capitals
+    takes the capitals' factor, one that sets it in lower case takes the italic's (the v1 names assume
+    italic = lower case, wide and condensed = capitals)."""
+    fs = _fontset()
+    if fs is None:
+        return table[voice]
+    upper = fs["voice"][voice][4]
+    if upper and voice == "italic":
+        return table["wide"]
+    if not upper and voice != "italic":
+        return table["italic"]
+    return table[voice]
+
+
 def font_set_for(template: str, date_iso: str) -> str:
     """The night's font system for this template: rotating by date among the systems that suit it."""
     pool = [s for s in ROTATION if s != "didone" or template in DIDONE_TEMPLATES]
-    return pool[dt.date.fromisoformat(date_iso[:10]).toordinal() % len(pool)]
+    o = dt.date.fromisoformat(date_iso[:10]).toordinal()
+    # o // 4 decouples the system from the word voice (which cycles on o % 4), so every system meets
+    # every voice; consecutive nights still differ
+    return pool[(o + o // 4) % len(pool)]
 
 
 def resolve_plan(plan, photo, *, word: str, gloss: str, date_iso: str, credit: str):
@@ -871,6 +889,11 @@ def plan_fits(plan: NightPlan, word: str, gloss: str, date_iso: str, credit: str
     return True
 
 
+def word_takes_colour(st: Style) -> bool:
+    """Thin Cormorant capitals fade in colour on a photograph (art review, 28 Nov): keep them in ink."""
+    return not (st.key == "corm" and st.upper)
+
+
 def _render_on_photo(photo, word, gloss, date_iso, credit, plan, facts, s=SCALE):
     pl = plan.placement or place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, word, gloss,
                                           date_iso, credit, facts)
@@ -879,6 +902,8 @@ def _render_on_photo(photo, word, gloss, date_iso, credit, plan, facts, s=SCALE)
     base = _fit_photo(photo, (WIDTH * s, 800 * s))
     ink = PHOTO_INK[pl["ink"]]
     colour = facts.colour if plan.colour_on else None
+    if colour and not word_takes_colour(pl["lines"][0][1]):
+        colour = None
     word_fill = _towards(colour, pl["word_bg"], 7.0) if colour else ink
     stop_fill = _towards(colour, pl.get("stop_bg", pl["word_bg"]), 3.0) if colour else ink
 
@@ -914,7 +939,7 @@ def _layout_plate(plan, word, gloss, date_iso, credit):
         ops.append(("rule", cx - 23, y))
         y += 26
     else:
-        y += 28
+        y += 16 if _v2() else 28  # v2: the word and its gloss bind as a pair
     gst = gloss_style(plan.gloss_face)
     for g in break_gloss(gloss, gst, pw):
         ops.append(_txt("gloss", g, gst, "center", cx, y + gst.baseline_in_line()))
@@ -969,18 +994,19 @@ def _layout_bleed(plan, word, gloss, date_iso, credit):
     ops, y = [], 800
     photo_box = (0, 0, WIDTH, 800)
     if plan.device == "rule":
-        ops.append(("rule", (WIDTH / 2 - 23) if plan.centred else 58, y))
+        # v2: the rule sits in the band, clear of the photograph's edge
+        ops.append(("rule", (WIDTH / 2 - 23) if plan.centred else 58, y + 14 if _v2() else y))
     y += 30
     gst = gloss_style(plan.gloss_face)
     if plan.centred:
-        wst = word_for(plan.voice, word, 1084, SK[plan.voice], gst)
+        wst = word_for(plan.voice, word, 1084, voice_factor(SK, plan.voice), gst)
         ops.append(_txt("word", word, wst, "center", WIDTH / 2, y + wst.baseline_in_line()))
         y += wst.line_height + 12
         for g in break_gloss(gloss, gst, 1084):
             ops.append(_txt("gloss", g, gst, "center", WIDTH / 2, y + gst.baseline_in_line()))
             y += gst.line_height
     else:
-        wst = word_for(plan.voice, word, 520, SK[plan.voice], gst)
+        wst = word_for(plan.voice, word, 520, voice_factor(SK, plan.voice), gst)
         glines = break_gloss(gloss, gst, 1084 - wst.width(word) - 56)
         ops.append(_txt("word", word, wst, "left", 58, y + wst.baseline_in_line()))
         gy = y + wst.baseline_in_line() - gst.baseline_in_line()
@@ -997,14 +1023,14 @@ def _layout_entry(plan, word, gloss, date_iso, credit):
     ph = round(width * 2 / 3)
     photo_box = (left, y, width, ph)
     y += ph
-    if plan.device == "rule":
+    if plan.device == "rule" and not _v2():  # v2: no accent rule on Entry (it read as a macron)
         y += 34
         ops.append(("rule", left, y))
         y += 22
     else:
         y += 38
     gst = gloss_style(plan.gloss_face, lh=1.36)
-    wst = word_for(plan.voice, word, 560, EK[plan.voice], gst)
+    wst = word_for(plan.voice, word, 560, voice_factor(EK, plan.voice), gst)
     indent, gap = 1.1 * gst.size, 0.6 * gst.size
     words = gloss.split()
     head_w = wst.width(word) + gap
@@ -1050,14 +1076,23 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     ops = []
     if plan.setting == "large":
         pw, ph, px, py = 858, 572, 48, 96
+    elif _v2():
+        # a little less photograph gives the label a 360 px measure, so the gloss keeps whole lines
+        pw, ph, px, py = 648, 432, 96, 110
     else:
         pw, ph, px, py = 735, 490, 96, 110
-    x = px + pw + (30 if plan.setting == "large" else 41)
+    x = px + pw + (30 if plan.setting == "large" else (48 if _v2() else 41))
     width = (WIDTH - PLATE_MARGIN) - x
     foot = py + ph
     photo_box = (px, py, pw, ph)
-    gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
-    wst = word_for(plan.voice, word, width, 0.6, gst)
+    if _v2():
+        fs = _fontset()
+        base = (fs["gloss"] if fs is not None else GLOSS_SPEC)[plan.gloss_face][2]
+        gst = gloss_style(plan.gloss_face, 34 / base, 1.30)
+        wst = word_for(plan.voice, word, width, voice_factor({"italic": 0.70, "wide": 0.9, "condensed": 0.9}, plan.voice), gst)
+    else:
+        gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)
+        wst = word_for(plan.voice, word, width, 0.6, gst)
     glines = wrap_greedy(gloss, gst, width)
     cst = col_style(26 / 23, 0.09)
     tag = None

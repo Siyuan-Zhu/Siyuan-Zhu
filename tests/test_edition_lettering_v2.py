@@ -326,6 +326,55 @@ def test_router_resolves_the_rotation(monkeypatch) -> None:
     assert seen[0].startswith("v2+") and seen[0] != "v2+rotate"
 
 
+def test_rotation_reaches_didone_with_every_voice() -> None:
+    import datetime as dtm
+    pairs = set()
+    for i in range(64):
+        d = dtm.date(2026, 12, 1) + dtm.timedelta(days=i)
+        voice = L.VOICE_CYCLE[d.toordinal() % 4]
+        if L.font_set_for("S1_SLEEVE", d.isoformat()) == "didone":
+            pairs.add(voice)
+    assert pairs >= {"italic", "wide", "condensed"}
+    with L.use_lettering("v2+didone"):
+        assert {L.voice_style(v).key for v in L.VOICES} == {"gloock"}
+
+
+def test_capitals_are_sized_as_capitals_whatever_the_voice_name() -> None:
+    with L.use_lettering("v2+roman"):
+        assert L.voice_factor(L.EK, "italic") == L.EK["wide"]
+    with L.use_lettering("v2+caslon"):
+        assert L.voice_factor(L.EK, "italic") == L.EK["italic"]
+
+
+@pytest.mark.parametrize("lett", ["v2", "v2+caslon", "v2+roman", "v2+instrument"])
+@pytest.mark.parametrize("gloss", ["Digital infrastructure intrudes upon civic soil.",
+                                   "The critical threshold where everything turns at once.",
+                                   GLOSS])
+def test_v2_wall_label_breathes(lett: str, gloss: str) -> None:
+    with L.use_lettering(lett):
+        plan = L.NightPlan("S1_WALL", "italic", "roman", False, "none", False, lettering=lett)
+        ops, _h, (px, py, pw, ph) = L._builder("S1_WALL")(plan, "Imposition", gloss, "2026-11-04", CREDIT)
+        glines = [op[2] for op in ops if op[0] == "text" and op[1] == "gloss"]
+        assert len(glines) <= 3, glines
+        assert all(len(g.split()) >= 2 for g in glines[1:]), glines
+        assert pw == 648
+
+
+def test_v2_entry_draws_no_accent_rule() -> None:
+    with L.use_lettering("v2"):
+        plan = L.NightPlan("S1_ENTRY", "italic", "roman", True, "rule", False, lettering="v2")
+        ops, _h, _box = L._builder("S1_ENTRY")(plan, "Apocrypha", GLOSS, "2026-11-22", CREDIT)
+        assert not any(op[0] == "rule" for op in ops)
+
+
+def test_thin_roman_capitals_on_a_photograph_never_take_colour() -> None:
+    with L.use_lettering("v2+roman"):
+        st = L.voice_style("italic")
+        assert L.word_takes_colour(st) is False
+    with L.use_lettering("v2+caslon"):
+        assert L.word_takes_colour(L.voice_style("italic")) is True
+
+
 def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:
     from src.zeitgeist import visual_router as VR
 
