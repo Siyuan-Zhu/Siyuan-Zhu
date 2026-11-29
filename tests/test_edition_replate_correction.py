@@ -30,11 +30,14 @@ def hero():
     return image
 
 
-def published_plan(lettering):
+PLAIN = dict(voice='wide', gloss_face='italic', colour_on=False, device='none', setting='standard')
+RULE = dict(voice='wide', gloss_face='italic', colour_on=True, device='rule', setting='standard')
+
+
+def published_plan(lettering, **kwargs):
     with L.use_lettering(lettering):
         plan = L.plan_night(DATE, [], hero(), word=WORD, gloss=GLOSS, credit=CREDIT, lettering=lettering)
-        plan = replace(plan, template='S1_PLATE', placement=None, voice='wide', gloss_face='italic',
-                       colour_on=False, device='none', setting='standard')
+        plan = replace(plan, template='S1_PLATE', placement=None, **(kwargs or PLAIN))
         if lettering == 'v2+rotate':
             plan = L.resolve_plan(plan, hero(), word=WORD, gloss=GLOSS, date_iso=DATE, credit=CREDIT)
     return plan
@@ -47,8 +50,7 @@ def heavier_gloss(monkeypatch):
     L._font.cache_clear()
 
 
-@pytest.fixture
-def accepted(tmp_path, monkeypatch):
+def publish(tmp_path, monkeypatch, *, heavier=True, **plan_kwargs):
     monkeypatch.setenv('STATE_STORE_BACKEND', 'json')
     for name in ('assets', 'data', 'config', 'variants'):
         shutil.copytree(ROOT / name, tmp_path / name)
@@ -63,16 +65,19 @@ def accepted(tmp_path, monkeypatch):
                  mood_votes={'spot_on': 0, 'too_sunny': 0, 'too_heavy': 0})
     hero().save(tmp_path / entry['fallback_webp_path'], format='WEBP', quality=85)
     with monkeypatch.context() as m:
-        heavier_gloss(m)
+        if heavier:
+            heavier_gloss(m)
         plates = L.render_edition_pair(hero(), word=WORD, gloss=GLOSS, date_iso=DATE, credit=CREDIT,
-                                       plan=published_plan(lettering))
+                                       plan=published_plan(lettering, **plan_kwargs))
     L._font.cache_clear()
     for theme, plate in zip(('light', 'dark'), plates):
         (tmp_path / f'assets/daily_pulse_{theme}.webp').write_bytes(encode_plate(plate))
     encoded = base64.b64encode((tmp_path / 'assets/daily_pulse_dark.webp').read_bytes()).decode()
+    w, h = plates[1].size
     (tmp_path / 'assets/daily_pulse.svg').write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" data-publication-layout="curatorial"><metadata id="mood-votes">{}'
-        '</metadata><image href="data:image/webp;base64,' + encoded + '"/></svg>')
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+        'data-publication-layout="curatorial"><metadata id="mood-votes">{}'
+        f'</metadata><image width="{w}" height="{h}" href="data:image/webp;base64,' + encoded + '"/></svg>')
     manifest = write_publication_manifest(tmp_path, date=DATE, word=WORD, gloss=GLOSS,
         archetype='S1_PLATE', medium='PHOTOGRAPHY', archive_path=entry['fallback_webp_path'])
     entry['publication_id'] = manifest['publication_id']
@@ -85,8 +90,13 @@ def accepted(tmp_path, monkeypatch):
     return tmp_path, manifest, plates
 
 
-def _gloss_top(lettering):
-    plan = published_plan(lettering)
+@pytest.fixture
+def accepted(tmp_path, monkeypatch):
+    return publish(tmp_path, monkeypatch)
+
+
+def _gloss_top(lettering, **kwargs):
+    plan = published_plan(lettering, **kwargs)
     with L.use_lettering(plan.lettering):
         ops, _h, _box = L._layout_plate(plan, WORD, GLOSS, DATE, CREDIT)
     first = next(op for op in ops if op[0] == 'text' and op[1] == 'gloss')
@@ -113,6 +123,8 @@ def test_only_the_gloss_is_redrawn_and_the_photograph_keeps_its_published_pixels
         assert max(ImageStat.Stat(below).mean) > 2.0  # the gloss changed
     svg = (root / 'assets/daily_pulse.svg').read_text()
     assert base64.b64encode((root / 'assets/daily_pulse_dark.webp').read_bytes()).decode() in svg
+    w, h = Image.open(root / 'assets/daily_pulse_dark.webp').size
+    assert f'width="{w}" height="{h}" viewBox="0 0 {w} {h}"' in svg and f'<image width="{w}" height="{h}"' in svg
     assert 'typography' in footer.COMMIT_MESSAGES['S1_PLATE'] and '[skip ci]' in footer.COMMIT_MESSAGES['S1_PLATE']
 
 
@@ -151,3 +163,44 @@ def test_a_different_publication_id_is_refused(accepted):
 @pytest.mark.parametrize('archetype', ['S1_FRAME', 'S1_SUBTITLE', 'S1_CAESURA'])
 def test_on_photo_editions_are_not_correctable(archetype):
     assert archetype not in footer.CORRECTABLE
+
+
+@needs_shaping
+def test_a_night_with_the_colour_rule_keeps_its_rule(tmp_path, monkeypatch):
+    root, manifest, _ = publish(tmp_path, monkeypatch, **RULE)
+    old_plates = [Image.open(root / f'assets/daily_pulse_{t}.webp').convert('RGB') for t in ('light', 'dark')]
+    footer.correct_assets(root, manifest['publication_id'])
+    lettering = footer._switch_lettering(root)
+    top = _gloss_top(lettering, **RULE)
+    expected = L.render_edition_pair(hero(), word=WORD, gloss=GLOSS, date_iso=DATE, credit=CREDIT,
+                                     plan=published_plan(lettering, **RULE))
+    for theme, old, want in zip(('light', 'dark'), old_plates, expected):
+        new = Image.open(root / f'assets/daily_pulse_{theme}.webp').convert('RGB')
+        assert new.size == want.size
+        above = ImageChops.difference(new.crop((0, 0, new.width, top)), old.crop((0, 0, old.width, top)))
+        assert max(ImageStat.Stat(above).mean) < 1.0
+
+
+@needs_shaping
+def test_a_gloss_already_in_the_current_typography_is_left_alone(tmp_path, monkeypatch):
+    root, manifest, _ = publish(tmp_path, monkeypatch, heavier=False)
+    with pytest.raises(ValueError, match='already'):
+        footer.correct_assets(root, manifest['publication_id'])
+
+
+def test_a_plate_reduced_by_the_byte_budget_is_refused(accepted):
+    root, manifest, old_plates = accepted
+    if not L.shaping_available():
+        pytest.skip('raqm not installed here')
+    for theme, old in zip(('light', 'dark'), old_plates):
+        old.resize((1800, round(old.height * 0.75))).save(root / f'assets/daily_pulse_{theme}.webp', format='WEBP')
+    manifest = write_publication_manifest(root, date=DATE, word=WORD, gloss=GLOSS,
+        archetype='S1_PLATE', medium='PHOTOGRAPHY', archive_path=f'assets/pulse/{DATE}.webp')
+    pulse = json.loads((root / 'data/zeitgeist_state.json').read_text())
+    pulse['publication_id'] = pulse['published_pulse']['publication_id'] = manifest['publication_id']
+    (root / 'data/zeitgeist_state.json').write_text(json.dumps(pulse))
+    feed = json.loads((root / 'data/pulse_feed.json').read_text())
+    feed['entries'][0]['publication_id'] = manifest['publication_id']
+    (root / 'data/pulse_feed.json').write_text(json.dumps(feed))
+    with pytest.raises(ValueError, match='byte budget'):
+        footer.correct_assets(root, manifest['publication_id'])
