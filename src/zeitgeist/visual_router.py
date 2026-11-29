@@ -469,7 +469,8 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
                                 hero_img, word=word, gloss=gloss, date_iso=date_iso, credit=credit, plan=plan
                             )
                             encoded = [encode_plate(plate) for plate in (light, dark)]
-                            logger.info("[edition_lettering] lettering=%s template=%s", lett, plan.template)
+                            logger.info("[edition_lettering] lettering=%s template=%s shaped=%s", lett, plan.template,
+                                        edition_look.shaping_available())
                             return plan.template, encoded[0], encoded[1]
                         except Exception:
                             if index == len(plans) - 1:
