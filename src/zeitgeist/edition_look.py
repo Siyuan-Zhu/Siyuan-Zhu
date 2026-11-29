@@ -115,6 +115,7 @@ COL_FEATURES = ("kern",)
 COL_INK_V2 = {"light": (136, 140, 146), "dark": (118, 126, 136)}
 # a word must out-rank its gloss: its cap height at least this many times the gloss x-height
 WORD_OVER_GLOSS = 1.6
+WALL_GLOSS_XH = 14.6  # the Wall label's gloss x-height in px on the 1200 grid (v2)
 
 
 @lru_cache(maxsize=1024)
@@ -1087,8 +1088,9 @@ def _layout_wall(plan, word, gloss, date_iso, credit):
     photo_box = (px, py, pw, ph)
     if _v2():
         fs = _fontset()
-        base = (fs["gloss"] if fs is not None else GLOSS_SPEC)[plan.gloss_face][2]
-        gst = gloss_style(plan.gloss_face, 34 / base, 1.30)
+        # one x-height (about 14.6 px, Caslon Text at 34 px) whatever the system's gloss face
+        probe = gloss_style(plan.gloss_face)
+        gst = gloss_style(plan.gloss_face, WALL_GLOSS_XH / (_xh(probe) / probe.size) / probe.size, 1.30)
         wst = word_for(plan.voice, word, width, voice_factor({"italic": 0.70, "wide": 0.9, "condensed": 0.9}, plan.voice), gst)
     else:
         gst = gloss_style(plan.gloss_face, 33 / GLOSS_SPEC[plan.gloss_face][2], 1.32)

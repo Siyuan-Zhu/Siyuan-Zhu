@@ -375,6 +375,15 @@ def test_thin_roman_capitals_on_a_photograph_never_take_colour() -> None:
         assert L.word_takes_colour(L.voice_style("italic")) is True
 
 
+@pytest.mark.parametrize("lett", ["v2", "v2+caslon", "v2+roman", "v2+instrument", "v2+didone"])
+def test_v2_wall_gloss_has_one_x_height_across_systems(lett: str) -> None:
+    with L.use_lettering(lett):
+        plan = L.NightPlan("S1_WALL", "italic", "italic", False, "none", False, lettering=lett)
+        ops, _h, _box = L._builder("S1_WALL")(plan, "Imposition", GLOSS, "2026-11-04", CREDIT)
+        gst = next(op for op in ops if op[0] == "text" and op[1] == "gloss")[3]
+        assert 13.5 <= L._xh(gst) <= 16.0, L._xh(gst)
+
+
 def test_router_reads_the_lettering_switch(tmp_path: Path) -> None:
     from src.zeitgeist import visual_router as VR
 
