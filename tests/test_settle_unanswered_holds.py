@@ -40,7 +40,7 @@ def setup(monkeypatch, reservations=None, ledger_changes=None):
     ledger, policy, _ = fixtures()
     policy = with_approved_reload(policy)
     sha = auto.digest(policy)
-    ledger.update(cash_ceiling_usd='10.00', credit_only_providers=['apify', 'bfl'], automatic_policy_sha256=sha)
+    ledger.update(cash_ceiling_usd=policy['cash_ceiling_usd'], credit_only_providers=['apify', 'bfl'], automatic_policy_sha256=sha)
     ledger['reservations'] = reservations if reservations is not None else {
         'native': hold('gemini', 'generate_content:gemini-2.5-flash', '0.054777'),
         'carried': hold('bfl', 'image', '0.12', origin_month='2026-09', carried_from_month='2026-09'),
