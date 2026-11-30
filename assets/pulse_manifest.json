@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-11-29",
-  "word": "Narthex",
-  "gloss": "A quiet vestibule of expectant arrival.",
-  "archetype": "S1_PLATE",
+  "date": "2026-11-30",
+  "word": "Matins",
+  "gloss": "Dawn devotion tuned to an approaching light.",
+  "archetype": "S1_SUBTITLE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "f8b5e446e1d9bf6c660be7d6b53bdf80750be6b227d9e7a4a14736b53774bb0d",
-    "assets/daily_pulse_dark.webp": "2fcd66f56fb1ac3e50cf2f65cc905bba74da0dae90c0b5c25e8e18f73a7da51b",
-    "assets/daily_pulse.svg": "236a590d647f2e8bc4679949da79824853fcb13f619c71dfb45a73f79ae4fb70",
-    "assets/pulse/2026-11-29.webp": "fde7fdf800e020ff02bfe9bbc0a9b99741dbbbed429f5d992accfa0547d99689"
+    "assets/daily_pulse_light.webp": "d451e944cff2582e5dbd0f25cf50f1eae48769f2f800f2a93087dfd41b6d55e8",
+    "assets/daily_pulse_dark.webp": "d451e944cff2582e5dbd0f25cf50f1eae48769f2f800f2a93087dfd41b6d55e8",
+    "assets/daily_pulse.svg": "484725f58e1def04670408b01fa73624ec3992adc10640c502ea6874047a83df",
+    "assets/pulse/2026-11-30.webp": "8144d5c1929e4faeb55b6a1d26aa0cb2cdb1a6e5845acd4c3caded6a46a1aa0c"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "LCW4EWNW7Fw",
-    "source_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON Z 6",
+    "asset_id": "nUmWcosrrM0",
+    "source_url": "https://unsplash.com/photos/nUmWcosrrM0",
+    "camera_make": "Panasonic",
+    "camera_model": "DC-G91",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "852b64af7ce99bb3d6c2"
+  "publication_id": "5dd46e64231e75231cb2"
 }

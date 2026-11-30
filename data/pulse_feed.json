@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Jutta Elisabeth",
+      "artwork_source": "Unsplash",
+      "artwork_title": "Matins",
+      "artwork_url": "https://unsplash.com/photos/nUmWcosrrM0",
+      "cluster_keywords": [
+        "hope",
+        "advent",
+        "bibleproject",
+        "season bibleproject",
+        "bibleproject com"
+      ],
+      "commissioned_thesis": "As the calendar pivots toward the Advent season, the strongest pulse in today's climate is a deliberate turn toward expectant waiting. Rather than passive nostalgia, the mood reflects an active, communal discipline of hope\u2014orienting attention toward an approaching horizon while still standing in the quiet dark of early winter.",
+      "critic_scores": {
+        "semantic_alignment": 0.94,
+        "composite": 0.902
+      },
+      "date": "2026-11-30",
+      "fallback_webp_path": "assets/pulse/2026-11-30.webp",
+      "flux_model": null,
+      "gloss": "Dawn devotion tuned to an approaching light.",
+      "headline": "Matins \u2014 Dawn devotion tuned to an approaching light.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/nUmWcosrrM0",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "5dd46e64231e75231cb2",
+      "published_at": "2026-11-30T08:53:56.297035Z",
+      "quote": "Dawn devotion tuned to an approaching light.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "As the calendar pivots toward the Advent season, the strongest pulse in today's climate is a deliberate turn toward expectant waiting. Rather than passive nostalgia, the mood reflects an active, communal discipline of hope\u2014orienting attention toward an approaching horizon while still standing in the quiet dark of early winter.",
+      "top_macro_themes": [
+        "hope",
+        "advent",
+        "bibleproject",
+        "season bibleproject",
+        "bibleproject com"
+      ],
+      "top_orbit_themes": [
+        "hope",
+        "advent",
+        "bibleproject",
+        "season bibleproject",
+        "bibleproject com"
+      ],
+      "unsplash_photographer": "Jutta Elisabeth",
+      "unsplash_profile_url": "https://unsplash.com/@juttaelisabeth",
+      "updated_at": "2026-11-30T08:53:56.297035Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "Matins",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "nUmWcosrrM0",
+        "source_url": "https://unsplash.com/photos/nUmWcosrrM0",
+        "camera_make": "Panasonic",
+        "camera_model": "DC-G91",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Peter Herrmann",
       "artwork_source": "Unsplash",
       "artwork_title": "Narthex",
@@ -1838,8 +1914,8 @@
       "visual_tier_used": "PHOTOGRAPHY",
       "window_hours": 96,
       "word": "Relic",
-      "photo_selection_policy": "owner-approved-best-safe-photo",
       "photo_selection_policy_date": "2026-11-07",
+      "photo_selection_policy": "owner-approved-best-safe-photo",
       "media_provenance": {
         "version": 1,
         "classification": "PHOTOGRAPHY",
@@ -2250,8 +2326,8 @@
       "visual_tier_used": "DIGITAL_ARTWORK",
       "window_hours": 96,
       "word": "Insinuation",
-      "photo_selection_policy": "owner-approved-best-safe-photo",
       "photo_selection_policy_date": "2026-11-01",
+      "photo_selection_policy": "owner-approved-best-safe-photo",
       "media_provenance": {
         "version": 1,
         "classification": "DIGITAL_ARTWORK",
@@ -2342,6 +2418,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-11-29T08:53:34.000268Z",
+  "updated_at": "2026-11-30T08:53:56.297035Z",
   "version": "2.0"
 }
