@@ -8,7 +8,8 @@ A hold qualifies by rule: not settled, no submitted_at, provider_request_id, usa
 reference, observed amount or freeze marker, and created at least 24 hours ago. Any other open hold
 makes the script refuse entirely. Plan by default; --apply with the planned digest makes one
 conditional commit of the ledger and a durable receipt. A repeated or uncertain dispatch reconciles
-from that receipt.
+from that receipt. One booking per month: a later run reports the receipt and exits non-zero while
+any hold is still open.
 """
 import argparse
 import copy
@@ -21,7 +22,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.state_store import _commit_documents, PublicationConflict, PublicationOutcomeUnknown
 from src.zeitgeist import spend_successor
-from src.zeitgeist.automatic_spend import _time, assert_credit_only_funding, cash_exposure, digest, validate_policy
+from src.zeitgeist.automatic_spend import _time, assert_credit_only_funding, cash_exposure, digest
 from src.zeitgeist.automatic_spend_runtime import PrivateFirestoreStore
 from src.zeitgeist.spend_guard import money
 
@@ -47,6 +48,8 @@ def _reason(record, now):
     """Why an open hold cannot be booked, or None when it qualifies."""
     if not isinstance(record, dict):
         return 'unreadable'
+    if record.get('status') != 'reserved':
+        return 'not reserved'
     for key, reason in _REASONS:
         if record.get(key) is not None:
             return reason
@@ -136,8 +139,11 @@ def settle(store, policy_sha, *, month=None, apply=False, expected_plan_sha=None
     month = month or now.astimezone(timezone.utc).strftime('%Y-%m')
     if not re.fullmatch(r'\d{4}-\d{2}', month):
         raise RuntimeError('Month must be YYYY-MM')
+    # By digest only, as the December installer reads the policy it replaces: a later spend release
+    # may reject this policy's shape, and booking at the full hold can never raise what is counted.
     policy = store.read('policy_' + policy_sha).to_dict()
-    validate_policy(policy, policy_sha, now)
+    if not policy or digest(policy) != policy_sha:
+        raise RuntimeError('Installed policy does not match its digest')
     snapshot = store.read(month)
     if not snapshot.exists:
         raise RuntimeError('Ledger for the month not found')
@@ -212,7 +218,8 @@ def main(argv=None, *, store=None, now=None):
         print(json.dumps({'error': type(exc).__name__}, sort_keys=True))
         return 1
     print(json.dumps(result, sort_keys=True))
-    return 0
+    # One booking per month: holds opened after it stay open, and the exit code says so.
+    return 1 if result.get('open_holds_after') else 0
 
 
 if __name__ == '__main__':

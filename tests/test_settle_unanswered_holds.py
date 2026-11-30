@@ -232,3 +232,41 @@ def test_main_prints_json_and_a_refusal_prints_a_fixed_text_only(monkeypatch, ca
     assert settle.main([], store=wire.store, now=NOW) == 1
     out = capsys.readouterr().out
     assert 'odd' not in out and 'open hold' in json.loads(out)['error']
+
+
+def test_the_policy_is_checked_by_digest_so_a_later_release_can_still_book(monkeypatch):
+    # The next spend release rejects today's installed policy shape; the booking must still run.
+    wire, sha, _, _ = setup(monkeypatch)
+    def rejects(*args, **kwargs):
+        raise RuntimeError('rejected by a later release')
+    monkeypatch.setattr(auto, 'validate_policy', rejects)
+    monkeypatch.setattr(settle, 'validate_policy', rejects, raising=False)
+    assert run(wire, sha)['booked_count'] == 3
+
+
+def test_a_policy_that_does_not_match_its_digest_is_refused(monkeypatch):
+    wire, sha, ledger, policy = setup(monkeypatch)
+    wire.docs['policy_' + sha] = dict(policy, cash_ceiling_usd='99.00')
+    with pytest.raises(RuntimeError, match='digest'):
+        run(wire, sha)
+    assert_untouched(wire, ledger)
+
+
+def test_a_hold_in_any_state_but_reserved_is_refused(monkeypatch):
+    wire, sha, ledger, _ = setup(monkeypatch, {
+        'odd': hold('gemini', 'generate_content:gemini-2.5-flash', '0.05', status='released')})
+    with pytest.raises(RuntimeError, match='not reserved'):
+        run(wire, sha)
+    assert_untouched(wire, ledger)
+
+
+def test_main_exits_non_zero_when_a_hold_opened_after_the_booking(monkeypatch, capsys):
+    wire, sha, _, _ = setup(monkeypatch)
+    plan = run(wire, sha)
+    run(wire, sha, apply=True, expected_plan_sha=plan['plan_sha256'])
+    wire.docs[MONTH]['reservations']['later'] = hold('gemini', 'generate_content:gemini-2.5-flash', '0.05')
+    monkeypatch.setenv('SPEND_POLICY_SHA256', sha)
+    capsys.readouterr()
+    assert settle.main([], store=wire.store, now=NOW) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out['mode'] == 'already_booked' and out['open_holds_after'] == 1
