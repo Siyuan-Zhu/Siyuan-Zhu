@@ -356,6 +356,9 @@ def test_main_pins_the_install_receipt_to_the_reviewed_policy(monkeypatch, capsy
     monkeypatch.setattr(rollback_module, 'PrivateFirestoreStore', lambda *a, **k: wire.store)
     monkeypatch.setattr(rollback_module, 'INSTALLED_POLICY_SHA256', pin)
     monkeypatch.setenv('SPEND_POLICY_SHA256', pin)
+    # main reads the wall clock; pin it to the fixture's month so the receipt check is the one under test.
+    original = rollback_module.rollback
+    monkeypatch.setattr(rollback_module, 'rollback', lambda store, **kw: original(store, now=NOW, **kw))
     posts = len(wire.posts)
     code = rollback_module.main([])
     out = capsys.readouterr().out.strip().splitlines()
