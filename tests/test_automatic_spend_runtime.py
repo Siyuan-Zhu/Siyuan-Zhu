@@ -482,3 +482,99 @@ def test_handoff_notices_are_deduplicated_by_notice_id_source_first():
     notices = runtime.MaintenanceResult('handed_off', 'handoff', '2026-12', twin).owner_spend_notices()
     ids = [x['notice_id'] for x in notices]
     assert len(ids) == len(set(ids)) == 1 and notices == auto.owner_spend_notices(plan['source_after'])
+
+
+# 1 Dec 2026: the first handoff after a full month of holds failed with HTTP 400. The intent held the
+# whole plan, which holds the source ledger twice, and a ledger near half of Firestore's 1 MiB document
+# limit made it too large. Nothing was written. Synthetic holds only.
+FIRESTORE_DOCUMENT_LIMIT = 1_048_576
+
+
+def firestore_size(value):
+    """Firestore's storage size of a value (https://firebase.google.com/docs/firestore/storage-size)."""
+    if value is None or isinstance(value, bool):
+        return 1
+    if isinstance(value, (int, float)):
+        return 8
+    if isinstance(value, str):
+        return len(value.encode()) + 1
+    if isinstance(value, list):
+        return sum(firestore_size(item) for item in value)
+    return sum(len(str(key).encode()) + 1 + firestore_size(item) for key, item in value.items())
+
+
+class SizeLimitedWire(PrivateWire):
+    """Rejects an oversized document the way Firestore does: HTTP 400 INVALID_ARGUMENT, nothing written."""
+    def urlopen(self, request, **kwargs):
+        if request.method == "POST":
+            for write in json.loads(request.data)["writes"]:
+                fields = {k: stores._firestore_value_to_py(v) for k, v in write["update"]["fields"].items()}
+                if firestore_size(fields) > FIRESTORE_DOCUMENT_LIMIT:
+                    body = json.dumps({"error": {"status": "INVALID_ARGUMENT"}}).encode()
+                    raise HTTPError(request.full_url, 400, "document too large", {}, io.BytesIO(body))
+        return super().urlopen(request, **kwargs)
+
+
+def month_of_holds(count, now):
+    from tests.test_automatic_spend import OP
+    ledger, policy, obs = fixtures(now)
+    start, end = "2026-11-26T00:00:00Z", "2026-12-25T23:59:59.999Z"
+    ledger.update(month="2026-11", budget_window_start="2026-11-01T00:00:00+00:00")
+    ledger["providers"]["apify"].update(allowance_period_id=start + "/" + end,
+                                        allowance_starts_at=start, allowance_expires_at=end)
+    obs["apify"]["billing"]["usage_cycle"] = {"startAt": start, "endAt": end}
+    rates = {"input_token_usd_per_million": ".30", "output_token_usd_per_million": "2.50",
+             "approved_input_token_usd_per_million": ".30", "approved_output_token_usd_per_million": "2.50"}
+    for i in range(count):
+        rid = "synthetic-%04d" % i
+        receipt = {"schema_version": 1, "accounting_policy": "provider_usage_v1", "reservation_id": rid,
+                   "provider": "gemini", "operation": OP, "credential_fingerprint": "a" * 16,
+                   "provider_request_id": "response-%04d" % i, "request_sha256": "c" * 64,
+                   "observed_at": "2026-11-15T08:50:02+00:00", "accounted_gross_usd": "0.0009",
+                   "accounting_basis": "conservative_response_usage", "evidence_sha256": "d" * 64}
+        ledger["reservations"][rid] = {
+            "provider": "gemini", "operation": OP, "max_gross_usd": "0.001", "status": "settled",
+            "created_at": "2026-11-15T08:50:00+00:00", "submitted_at": "2026-11-15T08:50:01+00:00",
+            "allowance_period_id": None, "actual_gross_usd": "0.0009",
+            "billing_reference": "provider_usage_v1:" + "b" * 64, "provider_request_id": "response-%04d" % i,
+            "request_sha256": "c" * 64, "credential_fingerprint": "a" * 16,
+            "request_context": dict(rates, admitted_input_tokens=1000, max_output_tokens=200),
+            "usage_receipt": receipt}
+    return ledger, policy, obs
+
+
+def test_month_handoff_fits_firestore_after_a_full_month_of_holds(monkeypatch):
+    now = datetime(2026, 12, 1, 8, 47, tzinfo=timezone.utc)
+    ledger, policy, obs = month_of_holds(450, now)
+    assert FIRESTORE_DOCUMENT_LIMIT // 2 < firestore_size(ledger) < FIRESTORE_DOCUMENT_LIMIT
+    sha = auto.digest(policy)
+    wire = SizeLimitedWire(monkeypatch, {"policy_" + sha: policy, "2026-11": ledger})
+    result = run(wire, sha, lambda policy_copy, observed_now: copy.deepcopy(obs), now)
+    assert result.status == "handed_off" and result.month == "2026-12"
+    intent = wire.docs["handoff_2026-12"]
+    assert intent["status"] == "complete" and firestore_size(intent) < 4096
+    assert intent["plan"]["destination_after_sha256"] == auto.digest(wire.docs["2026-12"])
+    assert intent["plan"]["source_after_sha256"] == auto.digest(wire.docs["2026-11"])
+    assert wire.docs["2026-11"]["closed_for_rollover"] is True
+    assert wire.docs["2026-12"]["reservations"] == {}
+    # The next run refreshes December; it never repeats the handoff.
+    assert run(wire, sha, lambda policy_copy, observed_now: copy.deepcopy(obs), now).status == "refreshed"
+
+
+def test_intent_record_still_detects_a_divergent_readback(monkeypatch):
+    now = datetime(2026, 12, 1, 8, 47, tzinfo=timezone.utc)
+    ledger, policy, obs = month_of_holds(3, now)
+    sha = auto.digest(policy)
+    plan = auto.prepare_month_handoff(ledger, policy, obs, expected_policy_sha=sha,
+        source_identity=dict(auto.TARGET, document_id="2026-11", update_time=now.isoformat()), now=now)
+    record = auto.handoff_intent_record(plan)
+    assert auto.reconcile_month_handoff(record, plan["source_after"], plan["destination_after"])["status"] == "known_committed"
+    changed = copy.deepcopy(plan["destination_after"])
+    changed["reservations"]["concurrent"] = {"provider": "gemini"}
+    with pytest.raises(SpendBlocked, match="divergent"):
+        auto.reconcile_month_handoff(record, plan["source_after"], changed)
+    with pytest.raises(SpendBlocked, match="divergent"):
+        auto.reconcile_month_handoff(record, None, plan["destination_after"])
+    tampered = dict(record, destination_after_sha256=auto.digest(changed))
+    with pytest.raises(SpendBlocked, match="digest mismatch"):
+        auto.reconcile_month_handoff(tampered, plan["source_after"], changed)

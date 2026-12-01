@@ -180,12 +180,14 @@ def _reconcile_pending(store, intent_id, intent_snapshot, *, apply):
     plan = intent.get("plan") if isinstance(intent, dict) else None
     if not isinstance(plan, dict) or intent.get("status") != "pending":
         raise SpendBlocked("Invalid private handoff intent")
+    accounting.verify_handoff_plan(plan)
+    month = accounting.handoff_destination_month(plan)
     source = store.read(plan["source_identity"]["document_id"])
-    destination = store.read(plan["destination_after"]["month"])
+    destination = store.read(month)
     accounting.reconcile_month_handoff(plan, _data(source), _data(destination))
     if apply:
         _complete_intent(store, intent_id, intent_snapshot, intent)
-    return MaintenanceResult("reconciled" if apply else "reconciliation_ready", "handoff", plan["destination_after"]["month"], plan)
+    return MaintenanceResult("reconciled" if apply else "reconciliation_ready", "handoff", month, plan)
 
 
 # Reviewed one-time policy successors, in the order they were applied.
@@ -256,7 +258,7 @@ def maintain_spend_control(store, *, expected_policy_sha, observer: Callable,
                 raise SpendBlocked("Rejected handoff state requires reconciliation")
             # Check the recorded plan digest, without treating it as a committed
             # canonical state. The replacement below uses fresh reads/metadata.
-            accounting.reconcile_month_handoff(plan, plan["source_after"], plan["destination_after"])
+            accounting.verify_handoff_plan(plan)
             rejection_history = _rejected_history(intent)
             if not rejection_history or rejection_history[-1].get("plan_sha256") != plan["plan_sha256"]:
                 raise SpendBlocked("Handoff rejection evidence is incomplete")
@@ -293,8 +295,9 @@ def maintain_spend_control(store, *, expected_policy_sha, observer: Callable,
             expected_policy_sha=expected_policy_sha, source_identity=identity, now=now)
     if not apply:
         return MaintenanceResult("planned", "handoff", month, plan)
+    # The intent keeps the plan's digests, not its payloads: it must fit one Firestore document.
     intent = {"schema_version": 1, "status": "pending", "policy_sha256": expected_policy_sha,
-              "plan": plan}
+              "plan": accounting.handoff_intent_record(plan)}
     if rejection_history:
         intent.update(rejected_plan_history=rejection_history,
                       rejected_plan_history_sha256=accounting.digest(rejection_history))

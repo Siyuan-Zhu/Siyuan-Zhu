@@ -1035,11 +1035,49 @@ def prepare_month_handoff(source, policy, observation, *, expected_policy_sha, s
     return plan
 
 
+def handoff_intent_record(plan):
+    """The part of a handoff plan its private intent stores: identity plus each write's exact digest.
+
+    The full plan holds the source ledger twice. A month of holds is about half of Firestore's
+    1 MiB document limit, so an intent holding the full plan cannot be written (1 Dec 2026).
+    The digests prove the same exact readback as the payloads did.
+    """
+    verify_handoff_plan(plan)
+    record = {'schema_version': 2, 'handoff_id': plan['handoff_id'], 'plan_sha256': plan['plan_sha256'],
+              'source_identity': copy.deepcopy(plan['source_identity']),
+              'source_before_sha256': plan['source_before_sha256'],
+              'source_after_sha256': digest(plan['source_after']),
+              'destination_month': plan['destination_after']['month'],
+              'destination_after_sha256': digest(plan['destination_after'])}
+    record['record_sha256'] = digest(record)
+    return record
+
+
+def verify_handoff_plan(plan):
+    """A full plan (schema 1) or an intent record (schema 2) whose own digest still holds."""
+    if not isinstance(plan, dict):
+        raise SpendBlocked('Month handoff plan digest mismatch')
+    key = 'record_sha256' if plan.get('schema_version') == 2 else 'plan_sha256'
+    if plan.get(key) != digest({k: v for k, v in plan.items() if k != key}):
+        raise SpendBlocked('Month handoff plan digest mismatch')
+
+
+def handoff_destination_month(plan):
+    return plan['destination_month'] if plan.get('schema_version') == 2 else plan['destination_after']['month']
+
+
 def reconcile_month_handoff(plan, source_readback, destination_readback):
     """Known committed only for both exact owned payloads; never dispatch or retry."""
-    if plan.get('plan_sha256') != digest({k:v for k,v in plan.items() if k != 'plan_sha256'}):
-        raise SpendBlocked('Month handoff plan digest mismatch')
-    if source_readback != plan['source_after'] or destination_readback != plan['destination_after']:
+    verify_handoff_plan(plan)
+    if plan.get('schema_version') == 2:
+        try:
+            same = (digest(source_readback) == plan['source_after_sha256']
+                    and digest(destination_readback) == plan['destination_after_sha256'])
+        except (TypeError, ValueError):
+            same = False
+    else:
+        same = source_readback == plan['source_after'] and destination_readback == plan['destination_after']
+    if not same:
         raise SpendBlocked('Month handoff unknown or divergent; do not redispatch')
     return {'status': 'known_committed', 'handoff_id': plan['handoff_id']}
 
