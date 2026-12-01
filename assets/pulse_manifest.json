@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-11-30",
-  "word": "Matins",
-  "gloss": "Dawn devotion tuned to an approaching light.",
-  "archetype": "S1_SUBTITLE",
+  "date": "2026-12-01",
+  "word": "Ingathering",
+  "gloss": "The seasonal harvest of gratitude and assembly.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "d451e944cff2582e5dbd0f25cf50f1eae48769f2f800f2a93087dfd41b6d55e8",
-    "assets/daily_pulse_dark.webp": "d451e944cff2582e5dbd0f25cf50f1eae48769f2f800f2a93087dfd41b6d55e8",
-    "assets/daily_pulse.svg": "484725f58e1def04670408b01fa73624ec3992adc10640c502ea6874047a83df",
-    "assets/pulse/2026-11-30.webp": "8144d5c1929e4faeb55b6a1d26aa0cb2cdb1a6e5845acd4c3caded6a46a1aa0c"
+    "assets/daily_pulse_light.webp": "d0ce991acc007be228b9ffb3154681ef9e44bca16d978654fc5a058c712bd7f6",
+    "assets/daily_pulse_dark.webp": "0949480b06e5ec0618b32885d8fc179718a33cbd6453cc5a32602e40924502da",
+    "assets/daily_pulse.svg": "23c7420f71a0ec7846e63901e538037556bfd299208047f026fe02c3f0527fb5",
+    "assets/pulse/2026-12-01.webp": "5085a5ead40d24e25b5da7073dc9cd7135114aa89e0e7ad585ac1b05ca8a9bee"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "nUmWcosrrM0",
-    "source_url": "https://unsplash.com/photos/nUmWcosrrM0",
-    "camera_make": "Panasonic",
-    "camera_model": "DC-G91",
+    "asset_id": "0Kq0aRjZ6x4",
+    "source_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
+    "camera_make": "Leica",
+    "camera_model": "R4",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "5dd46e64231e75231cb2"
+  "publication_id": "316cd765476556556ec5"
 }

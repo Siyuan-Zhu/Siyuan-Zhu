@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Joana Abreu",
+      "artwork_source": "Unsplash",
+      "artwork_title": "Ingathering",
+      "artwork_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
+      "cluster_keywords": [
+        "service",
+        "season",
+        "happy thanksgiving",
+        "check out",
+        "groups"
+      ],
+      "commissioned_thesis": "As late autumn crests toward Thanksgiving, the day's strongest pulse is an intentional turn toward embodied community. Across staggered morning rhythms and neighborhood circles, isolated routines give way to shared sanctuaries where gratitude is practiced aloud rather than kept private. Ingathering captures this double motion: the quiet harvesting of thankfulness and the physical drawing-in of neighbors to celebrate the season together.",
+      "critic_scores": {
+        "semantic_alignment": 0.88,
+        "composite": 0.859
+      },
+      "date": "2026-12-01",
+      "fallback_webp_path": "assets/pulse/2026-12-01.webp",
+      "flux_model": null,
+      "gloss": "The seasonal harvest of gratitude and assembly.",
+      "headline": "Ingathering \u2014 The seasonal harvest of gratitude and assembly.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "316cd765476556556ec5",
+      "published_at": "2026-12-01T13:56:07.702566Z",
+      "quote": "The seasonal harvest of gratitude and assembly.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "As late autumn crests toward Thanksgiving, the day's strongest pulse is an intentional turn toward embodied community. Across staggered morning rhythms and neighborhood circles, isolated routines give way to shared sanctuaries where gratitude is practiced aloud rather than kept private. Ingathering captures this double motion: the quiet harvesting of thankfulness and the physical drawing-in of neighbors to celebrate the season together.",
+      "top_macro_themes": [
+        "service",
+        "season",
+        "happy thanksgiving",
+        "check out",
+        "groups"
+      ],
+      "top_orbit_themes": [
+        "service",
+        "season",
+        "happy thanksgiving",
+        "check out",
+        "groups"
+      ],
+      "unsplash_photographer": "Joana Abreu",
+      "unsplash_profile_url": "https://unsplash.com/@joanacabreu",
+      "updated_at": "2026-12-01T13:56:07.702566Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "Ingathering",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "0Kq0aRjZ6x4",
+        "source_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
+        "camera_make": "Leica",
+        "camera_model": "R4",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Jutta Elisabeth",
       "artwork_source": "Unsplash",
       "artwork_title": "Matins",
@@ -2418,6 +2494,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-11-30T08:53:56.297035Z",
+  "updated_at": "2026-12-01T13:56:07.702566Z",
   "version": "2.0"
 }

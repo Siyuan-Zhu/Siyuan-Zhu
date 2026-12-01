@@ -1,7 +1,4 @@
 {
-  "last_move_timestamp": 1794851589.8350031,
-  "round_over": false,
-  "current_turn_color": "RED",
   "past_rounds": [
     {
       "round_id": 1,
@@ -694,21 +691,7 @@
       ]
     }
   ],
-  "yellow_contributors": {},
-  "winning_cells": [],
-  "winner": null,
-  "round_id": 3,
-  "turn": 3,
-  "updated_at": "2026-11-06T03:23:55Z",
-  "finisher_handle": null,
-  "last_move_epoch": 1794851589.8350031,
   "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
-  "last_move": {
-    "move_id": "col3"
-  },
-  "last_mover": "Siyuan-Zhu",
-  "game_key": "connect4",
-  "status": "ACTIVE",
   "move_history": [
     {
       "turn": 1,
@@ -751,20 +734,15 @@
       "bot_reply": ""
     }
   ],
-  "last_bot_move": "col5",
-  "active_game": "connect4",
-  "bitboard_p1": 805306368,
-  "episode_trace": [
-    "00000000040000000000000000",
-    "00000000040000000010000000",
-    "000000000c0000000010000000",
-    "000000000c0000000010010000"
-  ],
+  "game_key": "connect4",
+  "round_id": 3,
+  "bitboard_p2": 1073758208,
+  "last_challenger_move": "col5",
+  "mode": "VS_BOT",
   "red_contributors": {
     "Siyuan-Zhu": 2
   },
-  "mode": "VS_BOT",
-  "moves_this_round": 4,
+  "finisher_handle": null,
   "board": [
     [
       0,
@@ -821,8 +799,19 @@
       0
     ]
   ],
-  "bitboard_p2": 1073758208,
+  "active_game": "connect4",
+  "last_mover": "Siyuan-Zhu",
+  "winning_cells": [],
+  "turn": 3,
+  "current_turn_color": "RED",
+  "last_move_timestamp": 1794851589.8350031,
+  "last_bot_move": "col5",
+  "winner": null,
+  "moves_this_round": 4,
+  "state_version": 28,
+  "yellow_contributors": {},
   "schema_version": "2.0",
+  "bitboard_p1": 805306368,
   "last_elo_delta": 0,
   "move_log": [
     {
@@ -866,13 +855,21 @@
       "bot_reply": ""
     }
   ],
+  "last_move": {
+    "move_id": "col3"
+  },
+  "status": "ACTIVE",
+  "updated_at": "2026-11-06T03:23:55Z",
+  "last_move_epoch": 1794851589.8350031,
   "rate_limits": {},
-  "last_challenger_move": "col5",
-  "state_version": 28,
+  "episode_trace": [
+    "00000000040000000000000000",
+    "00000000040000000010000000",
+    "000000000c0000000010000000",
+    "000000000c0000000010010000"
+  ],
+  "round_over": false,
   "board_state": {
-    "last_move_timestamp": 1794851589.8350031,
-    "round_over": false,
-    "current_turn_color": "RED",
     "past_rounds": [
       {
         "round_id": 1,
@@ -1565,21 +1562,7 @@
         ]
       }
     ],
-    "yellow_contributors": {},
-    "winning_cells": [],
-    "winner": null,
-    "round_id": 3,
-    "turn": 3,
-    "updated_at": "2026-11-06T03:23:55Z",
-    "finisher_handle": null,
-    "last_move_epoch": 1794851589.8350031,
     "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
-    "last_move": {
-      "move_id": "col3"
-    },
-    "last_mover": "Siyuan-Zhu",
-    "game_key": "connect4",
-    "status": "ACTIVE",
     "move_history": [
       {
         "turn": 1,
@@ -1622,20 +1605,15 @@
         "bot_reply": ""
       }
     ],
-    "last_bot_move": "col5",
-    "active_game": "connect4",
-    "bitboard_p1": 805306368,
-    "episode_trace": [
-      "00000000040000000000000000",
-      "00000000040000000010000000",
-      "000000000c0000000010000000",
-      "000000000c0000000010010000"
-    ],
+    "game_key": "connect4",
+    "round_id": 3,
+    "bitboard_p2": 1073758208,
+    "last_challenger_move": "col5",
+    "mode": "VS_BOT",
     "red_contributors": {
       "Siyuan-Zhu": 2
     },
-    "mode": "VS_BOT",
-    "moves_this_round": 4,
+    "finisher_handle": null,
     "board": [
       [
         0,
@@ -1692,8 +1670,19 @@
         0
       ]
     ],
-    "bitboard_p2": 1073758208,
+    "active_game": "connect4",
+    "last_mover": "Siyuan-Zhu",
+    "winning_cells": [],
+    "turn": 3,
+    "current_turn_color": "RED",
+    "last_move_timestamp": 1794851589.8350031,
+    "last_bot_move": "col5",
+    "winner": null,
+    "moves_this_round": 4,
+    "state_version": 28,
+    "yellow_contributors": {},
     "schema_version": "2.0",
+    "bitboard_p1": 805306368,
     "last_elo_delta": 0,
     "move_log": [
       {
@@ -1737,8 +1726,19 @@
         "bot_reply": ""
       }
     ],
+    "last_move": {
+      "move_id": "col3"
+    },
+    "status": "ACTIVE",
+    "updated_at": "2026-11-06T03:23:55Z",
+    "last_move_epoch": 1794851589.8350031,
     "rate_limits": {},
-    "last_challenger_move": "col5",
-    "state_version": 28
+    "episode_trace": [
+      "00000000040000000000000000",
+      "00000000040000000010000000",
+      "000000000c0000000010000000",
+      "000000000c0000000010010000"
+    ],
+    "round_over": false
   }
 }
