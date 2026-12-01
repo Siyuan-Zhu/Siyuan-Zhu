@@ -482,3 +482,143 @@ def test_handoff_notices_are_deduplicated_by_notice_id_source_first():
     notices = runtime.MaintenanceResult('handed_off', 'handoff', '2026-12', twin).owner_spend_notices()
     ids = [x['notice_id'] for x in notices]
     assert len(ids) == len(set(ids)) == 1 and notices == auto.owner_spend_notices(plan['source_after'])
+
+
+# 1 Dec 2026: the first handoff after a full month of holds stopped spend maintenance. On main the
+# private intent held the whole plan, and the plan holds the source ledger twice (source_after and
+# writes[0].after). A November ledger that still fits one Firestore document, so every November refresh
+# could write it, makes that intent larger than the 1 MiB document limit. Firestore refuses the whole
+# commit (HTTP 400 INVALID_ARGUMENT) and nothing is written.
+FIRESTORE_DOCUMENT_LIMIT = 1_048_576
+DOCUMENT_PREFIX = "projects/git-readme-features/databases/(default)/documents/"
+
+
+def firestore_size(value):
+    """Firestore's storage size of a value (https://firebase.google.com/docs/firestore/storage-size)."""
+    if value is None or isinstance(value, bool):
+        return 1
+    if isinstance(value, (int, float)):
+        return 8
+    if isinstance(value, str):
+        return len(value.encode()) + 1
+    if isinstance(value, list):
+        return sum(firestore_size(item) for item in value)
+    return sum(len(str(key).encode()) + 1 + firestore_size(item) for key, item in value.items())
+
+
+def firestore_document_size(document_id, fields):
+    """Document name (each path segment, plus 16), its fields, plus 32 bytes per document."""
+    name = sum(len(part.encode()) + 1 for part in ("spend_control", document_id)) + 16
+    return name + firestore_size(fields) + 32
+
+
+class SizeLimitedWire(PrivateWire):
+    """Rejects an oversized document the way Firestore does: HTTP 400 INVALID_ARGUMENT, nothing written."""
+    def urlopen(self, request, **kwargs):
+        if request.method == "POST":
+            for write in json.loads(request.data)["writes"]:
+                document_id = write["update"]["name"].split("/spend_control/", 1)[1]
+                fields = {k: stores._firestore_value_to_py(v) for k, v in write["update"]["fields"].items()}
+                if firestore_document_size(document_id, fields) > FIRESTORE_DOCUMENT_LIMIT:
+                    self.rejected_oversized = getattr(self, "rejected_oversized", 0) + 1
+                    body = json.dumps({"error": {"status": "INVALID_ARGUMENT"}}).encode()
+                    raise HTTPError(request.full_url, 400, "document too large", {}, io.BytesIO(body))
+        return super().urlopen(request, **kwargs)
+
+
+def production_hold(monkeypatch):
+    """One settled Gemini hold exactly as the production guard writes it: reserve, bind, usage receipt."""
+    from tests.test_automatic_guard import budget, client, generate
+    monkeypatch.setenv("GITHUB_RUN_ID", "46610126860")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    guard = budget()
+    api, calls = client(guard)
+    generate(api)
+    (reservation_id, record), = guard.ledger.document["reservations"].items()
+    assert len(calls) == 1 and record["status"] == "settled" and record["execution_owner"]
+    return reservation_id, record
+
+
+def month_of_holds(monkeypatch, count, now):
+    """A November ledger holding `count` copies of the production hold, each under its own uuid key."""
+    import hashlib
+    ledger, policy, obs = fixtures(now)
+    start, end = "2026-11-26T00:00:00Z", "2026-12-25T23:59:59.999Z"
+    ledger.update(month="2026-11", budget_window_start="2026-11-01T00:00:00+00:00")
+    ledger["providers"]["apify"].update(allowance_period_id=start + "/" + end,
+                                        allowance_starts_at=start, allowance_expires_at=end)
+    obs["apify"]["billing"]["usage_cycle"] = {"startAt": start, "endAt": end}
+    template_id, template = production_hold(monkeypatch)
+    for i in range(count):
+        rid = hashlib.sha256(b"hold-%d" % i).hexdigest()[:len(template_id)]
+        record = copy.deepcopy(template)
+        response = ("%0" + str(len(template["provider_request_id"])) + "d") % i
+        record.update(provider_request_id=response, request_sha256=hashlib.sha256(rid.encode()).hexdigest())
+        record["usage_receipt"].update(reservation_id=rid, provider_request_id=response,
+                                       request_sha256=record["request_sha256"])
+        ledger["reservations"][rid] = record
+    return ledger, policy, obs
+
+
+def test_month_handoff_fits_firestore_after_a_month_of_production_holds(monkeypatch):
+    now = datetime(2026, 12, 1, 8, 47, tzinfo=timezone.utc)
+    ledger, policy, obs = month_of_holds(monkeypatch, 500, now)
+    sha = auto.digest(policy)
+    # The November ledger fits one document, so each November refresh could write it ...
+    assert FIRESTORE_DOCUMENT_LIMIT // 2 < firestore_document_size("2026-11", ledger) < FIRESTORE_DOCUMENT_LIMIT
+    # ... but an intent holding the full plan, as main wrote it, does not.
+    plan = auto.prepare_month_handoff(ledger, policy, copy.deepcopy(obs), expected_policy_sha=sha,
+        source_identity=dict(auto.TARGET, document_id="2026-11", update_time=now.isoformat()), now=now)
+    full_plan_intent = {"schema_version": 1, "status": "pending", "policy_sha256": sha, "plan": plan}
+    assert firestore_document_size("handoff_2026-12", full_plan_intent) > FIRESTORE_DOCUMENT_LIMIT
+    wire = SizeLimitedWire(monkeypatch, {"policy_" + sha: policy, "2026-11": ledger})
+    result = run(wire, sha, lambda policy_copy, observed_now: copy.deepcopy(obs), now)
+    assert result.status == "handed_off" and result.month == "2026-12"
+    assert getattr(wire, "rejected_oversized", 0) == 0
+    intent = wire.docs["handoff_2026-12"]
+    assert intent["status"] == "complete" and firestore_document_size("handoff_2026-12", intent) < 4096
+    assert intent["plan"]["destination_after_sha256"] == auto.digest(wire.docs["2026-12"])
+    assert intent["plan"]["source_after_sha256"] == auto.digest(wire.docs["2026-11"])
+    assert wire.docs["2026-11"]["closed_for_rollover"] is True
+    assert wire.docs["2026-12"]["reservations"] == {}
+    # The next run refreshes December; it never repeats the handoff.
+    assert run(wire, sha, lambda policy_copy, observed_now: copy.deepcopy(obs), now).status == "refreshed"
+
+
+def test_an_oversized_private_write_is_refused_whole_and_reports_maintenance_unavailable(monkeypatch):
+    """The public trail such a refusal leaves: one RuntimeError, no write, the generic spend_other alert."""
+    from scripts.maintain_spend_control import public_failure
+    from src.zeitgeist import owner_reasons
+    ledger, policy, _ = fixtures(NOW)
+    sha = auto.digest(policy)
+    wire = SizeLimitedWire(monkeypatch, {"policy_" + sha: policy, ledger["month"]: ledger})
+    before = copy.deepcopy(wire.docs)
+    oversized = {"schema_version": 1, "status": "pending", "plan": {"padding": "x" * FIRESTORE_DOCUMENT_LIMIT}}
+    with pytest.raises(RuntimeError) as raised:
+        wire.store.commit([("handoff_2026-12", oversized, wire.store.read("handoff_2026-12"))])
+    assert type(raised.value) is RuntimeError and str(raised.value) == "Canonical atomic commit rejected (HTTP 400)"
+    assert wire.rejected_oversized == 1 and wire.docs == before
+    summary = public_failure(raised.value)
+    assert summary == {"code": "maintenance-unavailable", "error_type": "RuntimeError"}
+    code, reason = owner_reasons.resolve(stage="spend_maintenance", **summary)
+    assert code == "maintenance-unavailable" and reason == owner_reasons.REASONS["spend_other"]
+    assert reason.tonight.startswith("No edition work started and nothing was spent.")
+
+
+def test_intent_record_still_detects_a_divergent_readback(monkeypatch):
+    now = datetime(2026, 12, 1, 8, 47, tzinfo=timezone.utc)
+    ledger, policy, obs = month_of_holds(monkeypatch, 3, now)
+    sha = auto.digest(policy)
+    plan = auto.prepare_month_handoff(ledger, policy, obs, expected_policy_sha=sha,
+        source_identity=dict(auto.TARGET, document_id="2026-11", update_time=now.isoformat()), now=now)
+    record = auto.handoff_intent_record(plan)
+    assert auto.reconcile_month_handoff(record, plan["source_after"], plan["destination_after"])["status"] == "known_committed"
+    changed = copy.deepcopy(plan["destination_after"])
+    changed["reservations"]["concurrent"] = {"provider": "gemini"}
+    with pytest.raises(SpendBlocked, match="divergent"):
+        auto.reconcile_month_handoff(record, plan["source_after"], changed)
+    with pytest.raises(SpendBlocked, match="divergent"):
+        auto.reconcile_month_handoff(record, None, plan["destination_after"])
+    tampered = dict(record, destination_after_sha256=auto.digest(changed))
+    with pytest.raises(SpendBlocked, match="digest mismatch"):
+        auto.reconcile_month_handoff(tampered, plan["source_after"], changed)
