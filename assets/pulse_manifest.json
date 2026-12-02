@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-01",
-  "word": "Ingathering",
-  "gloss": "The seasonal harvest of gratitude and assembly.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-02",
+  "word": "Aquarelle",
+  "gloss": "A translucent wash of renewed chromatic ease.",
+  "archetype": "S1_SLEEVE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "d0ce991acc007be228b9ffb3154681ef9e44bca16d978654fc5a058c712bd7f6",
-    "assets/daily_pulse_dark.webp": "0949480b06e5ec0618b32885d8fc179718a33cbd6453cc5a32602e40924502da",
-    "assets/daily_pulse.svg": "23c7420f71a0ec7846e63901e538037556bfd299208047f026fe02c3f0527fb5",
-    "assets/pulse/2026-12-01.webp": "5085a5ead40d24e25b5da7073dc9cd7135114aa89e0e7ad585ac1b05ca8a9bee"
+    "assets/daily_pulse_light.webp": "dac686a9c84d430a875007b9983cf4e88fb0b16de0e218074c273320d71396ec",
+    "assets/daily_pulse_dark.webp": "ecf84145ada3c6aed00e97738762eb897ed5f005cc57930abc5fe255693c0d68",
+    "assets/daily_pulse.svg": "e1ee79d6e9c61f66b6e9860a606a7e7827fc6480499ebd8584de75e2769089f8",
+    "assets/pulse/2026-12-02.webp": "add76b5eb2fb92906d921b30c64468843db2fd9c2bec171af3ebfd66af79170c"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "0Kq0aRjZ6x4",
-    "source_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
-    "camera_make": "Leica",
-    "camera_model": "R4",
+    "asset_id": "ZL8UKfJ1wtQ",
+    "source_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
+    "camera_make": "Canon",
+    "camera_model": "CanoScan LiDE 220",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "316cd765476556556ec5"
+  "publication_id": "fe45031bde09bb836c64"
 }

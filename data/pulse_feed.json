@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Kseniya Lapteva",
+      "artwork_source": "Unsplash",
+      "artwork_title": "Aquarelle",
+      "artwork_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
+      "cluster_keywords": [
+        "pantone",
+        "splash",
+        "aqua splash",
+        "splash its",
+        "aqua"
+      ],
+      "commissioned_thesis": "The anointing of a vivid aquatic hue for the year ahead marks a decisive break from seasons of cautious, beige minimalism. Rather than an aggressive neon jolt, this chromatic comeback arrives like a cool, water-thinned wash\u2014refreshing the visual field with lightness, clarity, and unapologetic delight. In a culture weary of monochrome restraint, Aquarelle names the moment pigment returns not as noise, but as relief.",
+      "critic_scores": {
+        "semantic_alignment": 0.94,
+        "composite": 0.906
+      },
+      "date": "2026-12-02",
+      "fallback_webp_path": "assets/pulse/2026-12-02.webp",
+      "flux_model": null,
+      "gloss": "A translucent wash of renewed chromatic ease.",
+      "headline": "Aquarelle \u2014 A translucent wash of renewed chromatic ease.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "fe45031bde09bb836c64",
+      "published_at": "2026-12-02T07:07:30.842990Z",
+      "quote": "A translucent wash of renewed chromatic ease.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "The anointing of a vivid aquatic hue for the year ahead marks a decisive break from seasons of cautious, beige minimalism. Rather than an aggressive neon jolt, this chromatic comeback arrives like a cool, water-thinned wash\u2014refreshing the visual field with lightness, clarity, and unapologetic delight. In a culture weary of monochrome restraint, Aquarelle names the moment pigment returns not as noise, but as relief.",
+      "top_macro_themes": [
+        "pantone",
+        "splash",
+        "aqua splash",
+        "splash its",
+        "aqua"
+      ],
+      "top_orbit_themes": [
+        "pantone",
+        "splash",
+        "aqua splash",
+        "splash its",
+        "aqua"
+      ],
+      "unsplash_photographer": "Kseniya Lapteva",
+      "unsplash_profile_url": "https://unsplash.com/@ksushlapush",
+      "updated_at": "2026-12-02T07:07:30.842990Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "Aquarelle",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "ZL8UKfJ1wtQ",
+        "source_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
+        "camera_make": "Canon",
+        "camera_model": "CanoScan LiDE 220",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Joana Abreu",
       "artwork_source": "Unsplash",
       "artwork_title": "Ingathering",
@@ -2494,6 +2570,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-12-01T13:56:07.702566Z",
+  "updated_at": "2026-12-02T07:07:30.842990Z",
   "version": "2.0"
 }
