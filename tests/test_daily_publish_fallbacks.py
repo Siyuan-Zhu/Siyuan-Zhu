@@ -1,4 +1,5 @@
-"""A failed daily stage keeps the last good edition live, says so, and leaves public evidence."""
+"""A failed daily stage keeps the last good edition live, retries only bounded transient reads, and
+writes the public spend code to the log and the receipt artifact."""
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -146,27 +147,6 @@ def test_inline_spend_retry_is_bounded(bundle, tmp_path, monkeypatch, case):
     assert json.loads(receipt.read_text())['failure_code'] == 'transient-anonymous-price-read'
 
 
-@pytest.mark.parametrize('message,code', [
-    ('Deterministic failure already recorded for this source revision', 'deterministic-failure-recorded'),
-    ('Another edition claim is active', 'claim-active'),
-    ('Storage unavailable: PRIVATE host detail', 'freshness-unclassified'),
-])
-def test_freshness_refusal_records_its_public_code_not_its_text(bundle, tmp_path, monkeypatch, message, code):
-    root, pulse, store, published = bundle
-    receipt = tmp_path / 'receipt.json'
-
-    def refused(*args):
-        raise RuntimeError(message)
-
-    monkeypatch.setattr(daily, 'publication_due', refused)
-    with pytest.raises(RuntimeError):
-        daily.refresh(root, store=store, now=_next_day(published), runner=None,
-                      env={'DAILY_OUTCOME_PATH': str(receipt)})
-    outcome = json.loads(receipt.read_text())
-    assert outcome['stage'] == 'freshness' and outcome['failure_code'] == code
-    assert 'PRIVATE' not in receipt.read_text()
-
-
 def test_completion_keeps_the_public_failure_evidence(bundle, tmp_path):
     from src.zeitgeist.daily_outcomes import complete_outcome
     root, pulse, store, published = bundle
@@ -186,89 +166,24 @@ def test_completion_keeps_the_public_failure_evidence(bundle, tmp_path):
     assert final['previous_edition_date'] == str(published)
 
 
-# Diagnosis bundle -------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('failing', [MAINTAIN, 'scripts/run_zeitgeist.py', 'scripts/build_readme.py'])
+def test_any_failed_stage_keeps_the_last_good_edition_and_records_which_one(bundle, tmp_path, failing):
+    root, pulse, store, published = bundle
+    receipt, output = tmp_path / 'receipt.json', tmp_path / 'github-output'
+    before = {str(p.relative_to(root)): p.read_bytes() for d in ('assets', 'data') for p in (root / d).rglob('*') if p.is_file()}
 
-ENV = {'GITHUB_REPOSITORY': 'Siyuan-Zhu/Siyuan-Zhu', 'GITHUB_RUN_ID': '46610126860', 'GITHUB_RUN_ATTEMPT': '1',
-       'GITHUB_SHA': 'd675143c324cab436c991b5d4535e50c21c3f227', 'GEMINI_API_KEY': 'never-export-this-secret'}
+    def runner(command, **kwargs):
+        if command[1] == failing:
+            raise subprocess.CalledProcessError(1, command)
 
-
-def _failed_spend_outcome():
-    return {'schema_version': 1, 'edition_date': '2026-12-01', 'run_id': '46610126860', 'run_attempt': '1',
-            'source_revision': ENV['GITHUB_SHA'], 'trigger': 'workflow_dispatch', 'stage': 'spend_maintenance',
-            'status': 'failed', 'canonical_commit': 'not_attempted', 'git_publication': 'not_started',
-            'failure_category': 'spend_control', 'failure_code': 'maintenance-unavailable',
-            'failure_error_type': 'RuntimeError', 'previous_publication_id': '0123456789abcdef0123',
-            'previous_edition_date': '2026-11-30', 'recovery_action': 'inspect_spend_control',
-            'artifact_name': 'publication-recovery-46610126860-1'}
-
-
-def test_diagnosis_names_stage_code_run_sha_and_the_live_edition():
-    from src.zeitgeist import diagnosis
-    result = diagnosis.build(_failed_spend_outcome(), ENV)
-    assert result['stage'] == 'spend_maintenance'
-    assert result['public_code'] == 'maintenance-unavailable' and result['error_type'] == 'RuntimeError'
-    assert result['run_url'] == 'https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/runs/46610126860/attempts/1'
-    assert result['source_revision'] == ENV['GITHUB_SHA']
-    assert result['public_edition'] == {'state': 'last_good_kept', 'date': '2026-11-30',
-                                        'publication_id': '0123456789abcdef0123'}
-    assert result['reason']['class'] == 'owner-approve'  # RuntimeError in the spend CLI: our code, needs review
-    assert 'scripts/maintain_spend_control.py' in result['starting_points']
-    assert all((ROOT / path).exists() for path in result['starting_points'])
-    handoff = diagnosis.handoff_markdown(result)
-    for fact in (result['run_url'], ENV['GITHUB_SHA'], 'spend_maintenance', 'maintenance-unavailable',
-                 '2026-11-30', 'failing test', 'draft PR', 'Do not dispatch', 'SPEND_POLICY_SHA256'):
-        assert fact in handoff
-    assert 'never-export-this-secret' not in json.dumps(result) + handoff
-
-
-@pytest.mark.parametrize('status', ['published', 'already_current', 'held_for_review'])
-def test_no_diagnosis_for_a_healthy_night(status):
-    from src.zeitgeist import diagnosis
-    assert diagnosis.build(dict(_failed_spend_outcome(), status=status), ENV) is None
-
-
-def test_a_failed_push_does_not_claim_the_old_edition_is_still_live():
-    from src.zeitgeist import diagnosis
-    outcome = dict(_failed_spend_outcome(), stage='publication', failure_category='publication',
-                   git_publication='failed', status='requires_reconciliation', failure_code=None)
-    assert diagnosis.build(outcome, ENV)['public_edition']['state'] == 'unknown'
-
-
-def test_bundle_script_writes_artifact_files_and_job_summary_and_never_fails(tmp_path, capsys):
-    from scripts import write_diagnosis_bundle as bundle_script
-    (tmp_path / '.daily-outcomes').mkdir()
-    (tmp_path / '.daily-outcomes/attempt.json').write_text(json.dumps(_failed_spend_outcome()))
-    summary = tmp_path / 'step-summary.md'
-    env = dict(ENV, GITHUB_STEP_SUMMARY=str(summary))
-    assert bundle_script.main(root=tmp_path, env=env) == 0
-    written = json.loads((tmp_path / '.daily-outcomes/diagnosis.json').read_text())
-    assert written['public_code'] == 'maintenance-unavailable'
-    assert 'maintenance-unavailable' in (tmp_path / '.daily-outcomes/fix-handoff.md').read_text()
-    assert '2026-11-30' in summary.read_text()
-    assert {'diagnosis': written} in _json_lines(capsys.readouterr().out)
-    (tmp_path / '.daily-outcomes/attempt.json').write_text('{corrupt')
-    assert bundle_script.main(root=tmp_path, env=env) == 0
-    assert json.loads((tmp_path / '.daily-outcomes/diagnosis.json').read_text())['stage'] == 'unknown'
-
-
-def test_bundle_script_removes_a_stale_bundle_after_a_healthy_night(tmp_path):
-    from scripts import write_diagnosis_bundle as bundle_script
-    (tmp_path / '.daily-outcomes').mkdir()
-    (tmp_path / '.daily-outcomes/diagnosis.json').write_text('{}')
-    (tmp_path / '.daily-outcomes/attempt.json').write_text(json.dumps(dict(_failed_spend_outcome(), status='published')))
-    assert bundle_script.main(root=tmp_path, env=ENV) == 0
-    assert not (tmp_path / '.daily-outcomes/diagnosis.json').exists()
-
-
-def test_daily_workflow_writes_and_preserves_the_diagnosis_bundle():
-    text = (ROOT / '.github/workflows/daily_zeitgeist.yml').read_text()
-    job = text.split('  synthesize-pulse:', 1)[1]
-    final = job.index('      - name: Finalize actual daily and Git publication outcomes')
-    step = job.index('      - name: Write public diagnosis bundle')
-    upload = job.index('      - name: Preserve daily outcome and any publication recovery assets')
-    assert final < step < upload
-    block = job[step:upload]
-    assert 'if: always()' in block and 'write_diagnosis_bundle.py' in block
-    assert 'secrets.' not in block
-    assert '.daily-outcomes/diagnosis.json' in job[upload:]
-    assert '.daily-outcomes/fix-handoff.md' in job[upload:]
+    with pytest.raises(subprocess.CalledProcessError):
+        daily.refresh(root, store=store, now=_next_day(published), runner=runner,
+                      env={'DAILY_OUTCOME_PATH': str(receipt), 'GITHUB_OUTPUT': str(output),
+                           'SPEND_POLICY_SHA256': 'pinned'})
+    assert output.read_text() == 'publish_required=false\n'  # the push step never runs
+    after = {str(p.relative_to(root)): p.read_bytes() for d in ('assets', 'data') for p in (root / d).rglob('*') if p.is_file()}
+    assert after == before
+    outcome = json.loads(receipt.read_text())
+    assert outcome['status'] == 'failed' and outcome['canonical_commit'] != 'committed'
+    assert outcome['previous_edition_date'] == str(published)
+    assert outcome['previous_publication_id'] == pulse['publication_id']

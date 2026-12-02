@@ -99,10 +99,6 @@ def save_outcome(path, outcome):
             clean['failure_error_type'] = kind
         if code == 'transient-anonymous-price-read' and outcome.get('retry_not_before') is not None:
             clean['retry_not_before'] = _iso(outcome.get('retry_not_before'))
-    elif clean['stage'] == 'freshness':
-        from .owner_reasons import FRESHNESS_CODES
-        if isinstance(code, str) and code in FRESHNESS_CODES:
-            clean['failure_code'] = code
     clean['previous_edition_date'] = _iso(outcome.get('previous_edition_date'), day=True)
     clean['artifact_name']=(f"publication-recovery-{clean['run_id']}-{clean['run_attempt']}"
         if clean['run_id'] and clean['run_attempt'] else None)
@@ -143,14 +139,6 @@ def parse_spend_summary(stdout):
             or ('retry_not_before' in value and _iso(value['retry_not_before']) is None)):
         return None
     return value
-
-
-def freshness_code(error):
-    """A refusal's public slug from the fixed message table; the message itself is never kept."""
-    from .owner_reasons import FRESHNESS_MESSAGES
-    args = getattr(error, 'args', ())
-    message = args[0] if len(args) == 1 and isinstance(args[0], str) else None
-    return FRESHNESS_MESSAGES.get(message, 'freshness-unclassified')
 
 
 def observe_committed_publication(root, store, outcome):
@@ -219,8 +207,6 @@ def record_failure(root, path, outcome, error, *, store=None):
             outcome.update(status='requires_reconciliation',recovery_action='reconcile_retained_publication')
         elif outcome['stage']=='readme_build':
             outcome['recovery_action']='inspect_canonical_outcome'
-    if outcome['stage']=='freshness':
-        outcome['failure_code']=freshness_code(error)
     if outcome['stage']=='freshness' and outcome['recovery_action']=='inspect_outcome_before_retry':
         outcome.update(failure_category=category if category!='unknown' else 'readiness',
                        recovery_action='inspect_readiness')

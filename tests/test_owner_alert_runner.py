@@ -313,8 +313,7 @@ def test_workflow_owner_steps_are_generic_and_quiet():
     names = list(steps)
     final = names.index('Finalize actual daily and Git publication outcomes')
     assert names[final + 1:final + 3] == ['Finalize owner notice', 'Finalize owner summary']
-    assert names[final + 3] == 'Write public diagnosis bundle'
-    assert names[final + 4].startswith('Preserve daily outcome')
+    assert names[final + 3].startswith('Preserve daily outcome')
     for body in (failure, summary):
         assert 'secrets.' not in body
         assert 'id:' not in body
@@ -330,16 +329,9 @@ def test_workflow_owner_steps_are_generic_and_quiet():
     assert 'id-token: write' in head
 
 
-DIAGNOSIS_PATHS = ('            .daily-outcomes/diagnosis.json\n', '            .daily-outcomes/fix-handoff.md\n')
-
-
 def test_workflow_artifact_path_unchanged_from_origin_main():
-    # The public diagnosis bundle is the one reviewed addition; every other artifact path stays pinned.
     def paths(text):
-        tail = text.split('          path: |\n')[-1]
-        for entry in DIAGNOSIS_PATHS:
-            tail = tail.replace(entry, '')
-        return tail
+        return text.split('          path: |\n')[-1]
     current = paths(WORKFLOW.read_text())
     base = subprocess.run(['git', 'show', 'origin/main:.github/workflows/daily_zeitgeist.yml'],
                           cwd=ROOT, capture_output=True, text=True)

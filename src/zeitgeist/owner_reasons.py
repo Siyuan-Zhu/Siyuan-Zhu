@@ -211,7 +211,6 @@ SPEND_ERROR_TYPES = frozenset({'PublicationConflict', 'PublicationOutcomeUnknown
     'URLError', 'HTTPStatusError', 'ReadTimeout', 'ConnectTimeout', 'ConnectError', 'TimeoutError',
     'ConnectionError', 'ValueError', 'TypeError', 'KeyError', 'JSONDecodeError', 'RuntimeError',
     'OSError', 'PermissionError', 'FileExistsError', 'FileNotFoundError', 'UnexpectedError'})
-FRESHNESS_CODES = frozenset(FRESHNESS_MESSAGES.values()) | {'freshness-unclassified'}
 _B1_CODE = 'automatic-provider-metadata-or-credential-binding-failed'
 _B1_KEY = {'credential_rejected': 'b1_credential_rejected', 'provider_unreachable': 'b1_provider_unreachable',
            'metadata_incomplete': 'b1_metadata_incomplete', 'credential_missing': 'b1_credential_missing',
