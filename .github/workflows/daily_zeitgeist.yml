@@ -272,6 +272,10 @@ jobs:
           FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
         run: python3 scripts/owner_alert_step.py --outcome success
 
+      - name: Write public diagnosis bundle
+        if: always()
+        run: python3 scripts/write_diagnosis_bundle.py
+
       - name: Preserve daily outcome and any publication recovery assets
         if: always()
         uses: actions/upload-artifact@v4
@@ -282,6 +286,8 @@ jobs:
           if-no-files-found: ignore
           path: |
             .daily-outcomes/attempt.json
+            .daily-outcomes/diagnosis.json
+            .daily-outcomes/fix-handoff.md
             .publication-recovery/*/assets/
             .publication-recovery/*/README.md
             .publication-recovery/*/variants/

@@ -94,6 +94,7 @@ def test_short_transient_spend_read_retries_once_inline_and_publishes(bundle, tm
     clock = _frozen_clock(monkeypatch, now)
     slept, calls = [], []
     output = tmp_path / 'github-output'
+    marker = root / daily.MARKER
 
     def sleep(seconds):
         slept.append(seconds)
@@ -102,6 +103,8 @@ def test_short_transient_spend_read_retries_once_inline_and_publishes(bundle, tm
     def runner(command, **kwargs):
         calls.append(command[1])
         if len(calls) == 1:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()  # the CLI alerted the owner about the transient read
             value = _summary(clock[0], code='transient-anonymous-price-read', retryable=True,
                              retry_not_before=(clock[0] + timedelta(seconds=30)).isoformat())
             raise subprocess.CalledProcessError(75, command, output=json.dumps(value))
@@ -110,6 +113,7 @@ def test_short_transient_spend_read_retries_once_inline_and_publishes(bundle, tm
                          env={'GITHUB_OUTPUT': str(output), 'SPEND_POLICY_SHA256': 'pinned'}) is True
     assert calls == [MAINTAIN, MAINTAIN, 'scripts/run_zeitgeist.py', 'scripts/build_readme.py']
     assert slept == [30.0]
+    assert not marker.exists()  # a later failure in this run still alerts the owner
     assert output.read_text().endswith('publish_required=true\n')
     assert any(line.get('spend_maintenance', {}).get('code') == 'transient-anonymous-price-read'
                for line in _json_lines(capsys.readouterr().out))

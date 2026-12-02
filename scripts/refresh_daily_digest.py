@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +21,8 @@ if str(ROOT) not in sys.path:
 
 from src.state_store import get_state_store
 from src.zeitgeist.owner_alert import MARKER, notify
-from src.zeitgeist.daily_outcomes import new_outcome, receipt_path, save_outcome, record_failure, observe_committed_publication
+from src.zeitgeist.daily_outcomes import (new_outcome, receipt_path, save_outcome, record_failure,
+    observe_committed_publication, parse_spend_summary)
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle
 
 
@@ -65,7 +67,39 @@ def retryable_maintenance_failure(error, *, now):
         return None
 
 
-def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run):
+# A zero-write transient pricing read whose Retry-After lands this soon is honoured inside the job once,
+# so the last catch-up of the night is not lost to a short blip. Longer waits go to the next catch-up.
+INLINE_SPEND_RETRY_SECONDS = 120
+
+
+def maintain_spend(runner, root, outcome, *, sleep):
+    """Run the spend CLI, print its validated public summary on failure, and retry once inline only when
+    the CLI itself proved a zero-write transient read that may be retried within INLINE_SPEND_RETRY_SECONDS."""
+    command = [sys.executable, 'scripts/maintain_spend_control.py', '--apply']
+    env = {**os.environ, 'ZEITGEIST_RUN_STARTED_AT': outcome['started_at']}
+    for attempt in (1, 2):
+        try:
+            runner(command, cwd=root, check=True, capture_output=True, text=True, env=env)
+            return
+        except subprocess.CalledProcessError as error:
+            summary = parse_spend_summary(error.stdout)
+            if summary is not None:
+                print(json.dumps({'spend_maintenance': summary, 'exit_code': error.returncode}, sort_keys=True),
+                      flush=True)
+                outcome.update(failure_code=summary['code'], failure_error_type=summary.get('error_type'))
+            now = datetime.now(timezone.utc)
+            retry_at = retryable_maintenance_failure(error, now=now)
+            if attempt == 2 or retry_at is None:
+                raise
+            delay = (datetime.fromisoformat(retry_at) - now).total_seconds()
+            if delay > INLINE_SPEND_RETRY_SECONDS:
+                raise
+            # The CLI's transient alert must not silence the alert for a later failure of this run.
+            (Path(root) / MARKER).unlink(missing_ok=True)
+            sleep(delay)
+
+
+def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run, sleep=time.sleep):
     try:
         (Path(root) / MARKER).unlink(missing_ok=True)  # a stale marker must never silence a later alert
     except Exception:
@@ -96,8 +130,10 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
             repo_root=root, backend='firestore',
             collection_prefix=env.get('FIRESTORE_COLLECTION_PREFIX', ''))
         due = publication_due(root, store, target_date)
-        identity = json.loads((Path(root) / 'assets/pulse_manifest.json').read_text())['publication_id']
-        outcome.update(publication_id=identity, previous_publication_id=identity)
+        live = json.loads((Path(root) / 'assets/pulse_manifest.json').read_text())
+        identity = live['publication_id']
+        outcome.update(publication_id=identity, previous_publication_id=identity,
+                       previous_edition_date=live['date'])
         if not due:
             outcome.update(status='already_current', canonical_commit='not_required',
                            git_publication='not_required', recovery_action='none')
@@ -115,9 +151,7 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
         if env.get('SPEND_POLICY_SHA256'):
             outcome['stage'] = 'spend_maintenance'
             save_outcome(receipt, outcome)
-            runner([sys.executable, 'scripts/maintain_spend_control.py', '--apply'],
-                   cwd=root, check=True, capture_output=True, text=True,
-                   env={**os.environ, 'ZEITGEIST_RUN_STARTED_AT': outcome['started_at']})
+            maintain_spend(runner, root, outcome, sleep=sleep)
         if execution is not None:
             execution.transition('generation')
         outcome['stage'] = 'generation'
