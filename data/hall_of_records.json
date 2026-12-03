@@ -1,17 +1,21 @@
 {
+  "state_version": 2,
+  "schema_version": "1.0",
+  "current_round_log": [],
+  "bot_elo": 1206,
+  "active_game_key": "connect4",
+  "active_stakes": {},
   "players": {
     "Siyuan-Zhu": {
+      "draws": 0,
+      "last_played_at": "2026-11-16T17:48:47Z",
       "losses": 2,
       "wins": 0,
-      "elo": 794,
       "finishes": 0,
-      "last_played_at": "2026-11-16T17:48:47Z",
-      "draws": 0
+      "elo": 794
     }
   },
-  "active_game_key": "connect4",
-  "past_rounds": [],
-  "current_round_log": [],
+  "round_id": 1,
   "recent_rounds": [
     {
       "settled_at": "2026-11-16T17:48:47Z",
@@ -38,9 +42,5 @@
       "house_delta": 3
     }
   ],
-  "state_version": 2,
-  "bot_elo": 1206,
-  "schema_version": "1.0",
-  "round_id": 1,
-  "active_stakes": {}
+  "past_rounds": []
 }

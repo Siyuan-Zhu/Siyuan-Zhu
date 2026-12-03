@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-02",
-  "word": "Aquarelle",
-  "gloss": "A translucent wash of renewed chromatic ease.",
-  "archetype": "S1_SLEEVE",
+  "date": "2026-12-03",
+  "word": "Cordon Sanitaire",
+  "gloss": "A quarantine line drawn around volatile power.",
+  "archetype": "S1_FRAME",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "dac686a9c84d430a875007b9983cf4e88fb0b16de0e218074c273320d71396ec",
-    "assets/daily_pulse_dark.webp": "ecf84145ada3c6aed00e97738762eb897ed5f005cc57930abc5fe255693c0d68",
-    "assets/daily_pulse.svg": "e1ee79d6e9c61f66b6e9860a606a7e7827fc6480499ebd8584de75e2769089f8",
-    "assets/pulse/2026-12-02.webp": "add76b5eb2fb92906d921b30c64468843db2fd9c2bec171af3ebfd66af79170c"
+    "assets/daily_pulse_light.webp": "5590734883c55196f96448e5f7697531b477a512ea3caac634c64e4e09977e9f",
+    "assets/daily_pulse_dark.webp": "5590734883c55196f96448e5f7697531b477a512ea3caac634c64e4e09977e9f",
+    "assets/daily_pulse.svg": "f0e33fad1e37b712ba35abdc0cd3cc1d0f5969cb2940053316d975e7dad03343",
+    "assets/pulse/2026-12-03.webp": "36c82b3a87aab5f05829191d3b0a77ffde8c88bc151de8be6e441ed2f2f2aede"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "ZL8UKfJ1wtQ",
-    "source_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
-    "camera_make": "Canon",
-    "camera_model": "CanoScan LiDE 220",
+    "asset_id": "xScfyxth0U0",
+    "source_url": "https://unsplash.com/photos/xScfyxth0U0",
+    "camera_make": "SONY",
+    "camera_model": "ILCE-7RM5",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "fe45031bde09bb836c64"
+  "publication_id": "271f4a9810f1f357c90b"
 }

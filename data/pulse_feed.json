@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Declan Sun",
+      "artwork_source": "Unsplash",
+      "artwork_title": "Cordon Sanitaire",
+      "artwork_url": "https://unsplash.com/photos/xScfyxth0U0",
+      "cluster_keywords": [
+        "gap",
+        "too dangerous",
+        "dangerous",
+        "daniel",
+        "rsi"
+      ],
+      "commissioned_thesis": "Across the AI ecosystem, the defining tension has shifted from pure capability races to the legitimacy of the barriers built around them. As open-weight releases narrow the geopolitical gap and forecasts of recursive self-improvement move into the near term, frontier labs face mounting challenges to the protective walls they maintain in the name of safety. Cordon Sanitaire captures this fraught boundary: a line drawn to contain perceived existential volatility that critics increasingly view as an untenable monopoly, forcing a candid reckoning over what can\u2014and should\u2014remain quarantined.",
+      "critic_scores": {
+        "semantic_alignment": 0.88,
+        "composite": 0.882
+      },
+      "date": "2026-12-03",
+      "fallback_webp_path": "assets/pulse/2026-12-03.webp",
+      "flux_model": null,
+      "gloss": "A quarantine line drawn around volatile power.",
+      "headline": "Cordon Sanitaire \u2014 A quarantine line drawn around volatile power.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/xScfyxth0U0",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "271f4a9810f1f357c90b",
+      "published_at": "2026-12-03T07:07:22.003331Z",
+      "quote": "A quarantine line drawn around volatile power.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "Across the AI ecosystem, the defining tension has shifted from pure capability races to the legitimacy of the barriers built around them. As open-weight releases narrow the geopolitical gap and forecasts of recursive self-improvement move into the near term, frontier labs face mounting challenges to the protective walls they maintain in the name of safety. Cordon Sanitaire captures this fraught boundary: a line drawn to contain perceived existential volatility that critics increasingly view as a",
+      "top_macro_themes": [
+        "gap",
+        "too dangerous",
+        "dangerous",
+        "daniel",
+        "rsi"
+      ],
+      "top_orbit_themes": [
+        "gap",
+        "too dangerous",
+        "dangerous",
+        "daniel",
+        "rsi"
+      ],
+      "unsplash_photographer": "Declan Sun",
+      "unsplash_profile_url": "https://unsplash.com/@declansun",
+      "updated_at": "2026-12-03T07:07:22.003331Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "Cordon Sanitaire",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "xScfyxth0U0",
+        "source_url": "https://unsplash.com/photos/xScfyxth0U0",
+        "camera_make": "SONY",
+        "camera_model": "ILCE-7RM5",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Kseniya Lapteva",
       "artwork_source": "Unsplash",
       "artwork_title": "Aquarelle",
@@ -2066,8 +2142,8 @@
       "visual_tier_used": "PHOTOGRAPHY",
       "window_hours": 96,
       "word": "Relic",
-      "photo_selection_policy_date": "2026-11-07",
       "photo_selection_policy": "owner-approved-best-safe-photo",
+      "photo_selection_policy_date": "2026-11-07",
       "media_provenance": {
         "version": 1,
         "classification": "PHOTOGRAPHY",
@@ -2478,8 +2554,8 @@
       "visual_tier_used": "DIGITAL_ARTWORK",
       "window_hours": 96,
       "word": "Insinuation",
-      "photo_selection_policy_date": "2026-11-01",
       "photo_selection_policy": "owner-approved-best-safe-photo",
+      "photo_selection_policy_date": "2026-11-01",
       "media_provenance": {
         "version": 1,
         "classification": "DIGITAL_ARTWORK",
@@ -2570,6 +2646,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-12-02T07:07:30.842990Z",
+  "updated_at": "2026-12-03T07:07:22.003331Z",
   "version": "2.0"
 }
