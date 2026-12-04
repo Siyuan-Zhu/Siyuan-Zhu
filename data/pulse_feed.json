@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Jon Moore",
+      "artwork_source": "Unsplash",
+      "artwork_title": "SEEPAGE",
+      "artwork_url": "https://unsplash.com/photos/QyBNzUB6wlk",
+      "cluster_keywords": [
+        "nvidia",
+        "jensen huang",
+        "jensen",
+        "china",
+        "huang"
+      ],
+      "commissioned_thesis": "Modern statecraft treats frontier semiconductors like a dammed reservoir, erected through export controls and bipartisan resolve to keep strategic compute within allied borders. Yet today's Senate scrutiny of Nvidia reveals a quieter physical truth: under immense commercial and geopolitical pressure, high-value silicon behaves less like a guarded vault asset and more like groundwater, finding microscopic seams in global distribution networks and trickling past the very barriers meant to contain it.",
+      "critic_scores": {
+        "semantic_alignment": 0.92,
+        "composite": 0.892
+      },
+      "date": "2026-12-04",
+      "fallback_webp_path": "assets/pulse/2026-12-04.webp",
+      "flux_model": null,
+      "gloss": "Quiet leakage past walls built to hold.",
+      "headline": "SEEPAGE \u2014 Quiet leakage past walls built to hold.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/QyBNzUB6wlk",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "fb447f124797a078f58d",
+      "published_at": "2026-12-04T08:53:40.529089Z",
+      "quote": "Quiet leakage past walls built to hold.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "Modern statecraft treats frontier semiconductors like a dammed reservoir, erected through export controls and bipartisan resolve to keep strategic compute within allied borders. Yet today's Senate scrutiny of Nvidia reveals a quieter physical truth: under immense commercial and geopolitical pressure, high-value silicon behaves less like a guarded vault asset and more like groundwater, finding microscopic seams in global distribution networks and trickling past the very barriers meant to contain ",
+      "top_macro_themes": [
+        "nvidia",
+        "jensen huang",
+        "jensen",
+        "china",
+        "huang"
+      ],
+      "top_orbit_themes": [
+        "nvidia",
+        "jensen huang",
+        "jensen",
+        "china",
+        "huang"
+      ],
+      "unsplash_photographer": "Jon Moore",
+      "unsplash_profile_url": "https://unsplash.com/@thejmoore",
+      "updated_at": "2026-12-04T08:53:40.529089Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "SEEPAGE",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "QyBNzUB6wlk",
+        "source_url": "https://unsplash.com/photos/QyBNzUB6wlk",
+        "camera_make": "Canon",
+        "camera_model": "Canon EOS 5DS R",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Declan Sun",
       "artwork_source": "Unsplash",
       "artwork_title": "Cordon Sanitaire",
@@ -2142,8 +2218,8 @@
       "visual_tier_used": "PHOTOGRAPHY",
       "window_hours": 96,
       "word": "Relic",
-      "photo_selection_policy": "owner-approved-best-safe-photo",
       "photo_selection_policy_date": "2026-11-07",
+      "photo_selection_policy": "owner-approved-best-safe-photo",
       "media_provenance": {
         "version": 1,
         "classification": "PHOTOGRAPHY",
@@ -2554,8 +2630,8 @@
       "visual_tier_used": "DIGITAL_ARTWORK",
       "window_hours": 96,
       "word": "Insinuation",
-      "photo_selection_policy": "owner-approved-best-safe-photo",
       "photo_selection_policy_date": "2026-11-01",
+      "photo_selection_policy": "owner-approved-best-safe-photo",
       "media_provenance": {
         "version": 1,
         "classification": "DIGITAL_ARTWORK",
@@ -2646,6 +2722,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-12-03T07:07:22.003331Z",
+  "updated_at": "2026-12-04T08:53:40.529089Z",
   "version": "2.0"
 }

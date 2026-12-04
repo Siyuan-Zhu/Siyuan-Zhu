@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-03",
-  "word": "Cordon Sanitaire",
-  "gloss": "A quarantine line drawn around volatile power.",
-  "archetype": "S1_FRAME",
+  "date": "2026-12-04",
+  "word": "SEEPAGE",
+  "gloss": "Quiet leakage past walls built to hold.",
+  "archetype": "S1_ENTRY",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "5590734883c55196f96448e5f7697531b477a512ea3caac634c64e4e09977e9f",
-    "assets/daily_pulse_dark.webp": "5590734883c55196f96448e5f7697531b477a512ea3caac634c64e4e09977e9f",
-    "assets/daily_pulse.svg": "f0e33fad1e37b712ba35abdc0cd3cc1d0f5969cb2940053316d975e7dad03343",
-    "assets/pulse/2026-12-03.webp": "36c82b3a87aab5f05829191d3b0a77ffde8c88bc151de8be6e441ed2f2f2aede"
+    "assets/daily_pulse_light.webp": "b25b91d5ef35921ae3cdfdbd7b7a0a41d6fc98d5c2b2534a6cf889b358f4707a",
+    "assets/daily_pulse_dark.webp": "b6b003b74f98b1594d20aa3ab4fbf92fc69bbe70317f3a8630d34581c50e4c55",
+    "assets/daily_pulse.svg": "62094d52a186bd9b69dadf59efc7c404c14549558d6f6647ab33f3d72c433086",
+    "assets/pulse/2026-12-04.webp": "28ec15bad7c02c6d5f695f519e5b7f798efcc047c7b674223fef871f97c491d6"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "xScfyxth0U0",
-    "source_url": "https://unsplash.com/photos/xScfyxth0U0",
-    "camera_make": "SONY",
-    "camera_model": "ILCE-7RM5",
+    "asset_id": "QyBNzUB6wlk",
+    "source_url": "https://unsplash.com/photos/QyBNzUB6wlk",
+    "camera_make": "Canon",
+    "camera_model": "Canon EOS 5DS R",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "271f4a9810f1f357c90b"
+  "publication_id": "fb447f124797a078f58d"
 }
