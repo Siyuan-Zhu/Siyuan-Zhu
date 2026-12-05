@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-04",
-  "word": "SEEPAGE",
-  "gloss": "Quiet leakage past walls built to hold.",
-  "archetype": "S1_ENTRY",
+  "date": "2026-12-05",
+  "word": "Portcullis",
+  "gloss": "A contested gate holding back volatile power.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "b25b91d5ef35921ae3cdfdbd7b7a0a41d6fc98d5c2b2534a6cf889b358f4707a",
-    "assets/daily_pulse_dark.webp": "b6b003b74f98b1594d20aa3ab4fbf92fc69bbe70317f3a8630d34581c50e4c55",
-    "assets/daily_pulse.svg": "62094d52a186bd9b69dadf59efc7c404c14549558d6f6647ab33f3d72c433086",
-    "assets/pulse/2026-12-04.webp": "28ec15bad7c02c6d5f695f519e5b7f798efcc047c7b674223fef871f97c491d6"
+    "assets/daily_pulse_light.webp": "1d7570cf2bed8db8326f65be272f67281a79d07503dcb00dbaf9606f0d3c2b43",
+    "assets/daily_pulse_dark.webp": "74df254c6e206c85ecdd8a6dc05a55ed41f8b21d375d424e1e02da3b36240b9b",
+    "assets/daily_pulse.svg": "89a3f4d240569a45664651913e85b58b44fc42a92081bac28874b5b658568b65",
+    "assets/pulse/2026-12-05.webp": "9e32144c817082d1103f8cd7dcf3e5b826acfd2d08bfcda868e1dd70ef0045fd"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "QyBNzUB6wlk",
-    "source_url": "https://unsplash.com/photos/QyBNzUB6wlk",
-    "camera_make": "Canon",
-    "camera_model": "Canon EOS 5DS R",
+    "asset_id": "au-Kr_lw8k4",
+    "source_url": "https://unsplash.com/photos/au-Kr_lw8k4",
+    "camera_make": "SONY",
+    "camera_model": "ILCE-6100",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "fb447f124797a078f58d"
+  "publication_id": "22e4b8202b94e3a7d19a"
 }

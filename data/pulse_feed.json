@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Ivan Aleksic",
+      "artwork_source": "Unsplash",
+      "artwork_title": "Portcullis",
+      "artwork_url": "https://unsplash.com/photos/au-Kr_lw8k4",
+      "cluster_keywords": [
+        "gap",
+        "too dangerous",
+        "dangerous",
+        "daniel",
+        "rsi"
+      ],
+      "commissioned_thesis": "Today's climate centers on the straining barrier between technological containment and open proliferation. As open-weight releases narrow international capability gaps and expectations of recursive self-improvement draw nearer, protective walls once framed as essential safeguards are increasingly challenged as untenable bottlenecks. A portcullis\u2014heavy, suspended, and perpetually poised between raising and dropping\u2014captures this precarious standoff between geopolitical deterrence, institutional caution, and the demand for an honest reckoning.",
+      "critic_scores": {
+        "semantic_alignment": 0.94,
+        "composite": 0.922
+      },
+      "date": "2026-12-05",
+      "fallback_webp_path": "assets/pulse/2026-12-05.webp",
+      "flux_model": null,
+      "gloss": "A contested gate holding back volatile power.",
+      "headline": "Portcullis \u2014 A contested gate holding back volatile power.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/au-Kr_lw8k4",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "22e4b8202b94e3a7d19a",
+      "published_at": "2026-12-05T07:07:03.641915Z",
+      "quote": "A contested gate holding back volatile power.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "Today's climate centers on the straining barrier between technological containment and open proliferation. As open-weight releases narrow international capability gaps and expectations of recursive self-improvement draw nearer, protective walls once framed as essential safeguards are increasingly challenged as untenable bottlenecks. A portcullis\u2014heavy, suspended, and perpetually poised between raising and dropping\u2014captures this precarious standoff between geopolitical deterrence, institutional c",
+      "top_macro_themes": [
+        "gap",
+        "too dangerous",
+        "dangerous",
+        "daniel",
+        "rsi"
+      ],
+      "top_orbit_themes": [
+        "gap",
+        "too dangerous",
+        "dangerous",
+        "daniel",
+        "rsi"
+      ],
+      "unsplash_photographer": "Ivan Aleksic",
+      "unsplash_profile_url": "https://unsplash.com/@ivalex",
+      "updated_at": "2026-12-05T07:07:03.641915Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "Portcullis",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "au-Kr_lw8k4",
+        "source_url": "https://unsplash.com/photos/au-Kr_lw8k4",
+        "camera_make": "SONY",
+        "camera_model": "ILCE-6100",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Jon Moore",
       "artwork_source": "Unsplash",
       "artwork_title": "SEEPAGE",
@@ -2218,8 +2294,8 @@
       "visual_tier_used": "PHOTOGRAPHY",
       "window_hours": 96,
       "word": "Relic",
-      "photo_selection_policy_date": "2026-11-07",
       "photo_selection_policy": "owner-approved-best-safe-photo",
+      "photo_selection_policy_date": "2026-11-07",
       "media_provenance": {
         "version": 1,
         "classification": "PHOTOGRAPHY",
@@ -2630,8 +2706,8 @@
       "visual_tier_used": "DIGITAL_ARTWORK",
       "window_hours": 96,
       "word": "Insinuation",
-      "photo_selection_policy_date": "2026-11-01",
       "photo_selection_policy": "owner-approved-best-safe-photo",
+      "photo_selection_policy_date": "2026-11-01",
       "media_provenance": {
         "version": 1,
         "classification": "DIGITAL_ARTWORK",
@@ -2722,6 +2798,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-12-04T08:53:40.529089Z",
+  "updated_at": "2026-12-05T07:07:03.641915Z",
   "version": "2.0"
 }
