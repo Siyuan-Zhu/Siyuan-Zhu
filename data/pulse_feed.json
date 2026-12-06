@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Lilishia Gounder",
+      "artwork_source": "Unsplash",
+      "artwork_title": "BREVIARY",
+      "artwork_url": "https://unsplash.com/photos/BEBspjsE-bo",
+      "cluster_keywords": [
+        "gospelpartner",
+        "watch",
+        "through",
+        "speak",
+        "lord"
+      ],
+      "commissioned_thesis": "Across the day's strongest signals, spiritual guidance is functioning less as distant doctrine and more as an intimate, portable operating manual for modern unease. Listeners are turning to brief teachings, spoken affirmations, and accessible scripture prompts to steady financial anxiety, reframe setbacks, and use inner peace as a practical compass. Like a classic pocket breviary carried through ordinary hours, this devotional pulse compresses enduring reassurance into repeatable daily rhythms designed to be opened on demand.",
+      "critic_scores": {
+        "semantic_alignment": 0.96,
+        "composite": 0.936
+      },
+      "date": "2026-12-06",
+      "fallback_webp_path": "assets/pulse/2026-12-06.webp",
+      "flux_model": null,
+      "gloss": "A pocket compendium of daily counsel and calm.",
+      "headline": "BREVIARY \u2014 A pocket compendium of daily counsel and calm.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/BEBspjsE-bo",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "e20b3c093823e4cccd37",
+      "published_at": "2026-12-06T07:07:44.087922Z",
+      "quote": "A pocket compendium of daily counsel and calm.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "Across the day's strongest signals, spiritual guidance is functioning less as distant doctrine and more as an intimate, portable operating manual for modern unease. Listeners are turning to brief teachings, spoken affirmations, and accessible scripture prompts to steady financial anxiety, reframe setbacks, and use inner peace as a practical compass. Like a classic pocket breviary carried through ordinary hours, this devotional pulse compresses enduring reassurance into repeatable daily rhythms d",
+      "top_macro_themes": [
+        "gospelpartner",
+        "watch",
+        "through",
+        "speak",
+        "lord"
+      ],
+      "top_orbit_themes": [
+        "gospelpartner",
+        "watch",
+        "through",
+        "speak",
+        "lord"
+      ],
+      "unsplash_photographer": "Lilishia Gounder",
+      "unsplash_profile_url": "https://unsplash.com/@lilishia",
+      "updated_at": "2026-12-06T07:07:44.087922Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "BREVIARY",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "BEBspjsE-bo",
+        "source_url": "https://unsplash.com/photos/BEBspjsE-bo",
+        "camera_make": "Canon",
+        "camera_model": "EOS R50",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Ivan Aleksic",
       "artwork_source": "Unsplash",
       "artwork_title": "Portcullis",
@@ -2798,6 +2874,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-12-05T07:07:03.641915Z",
+  "updated_at": "2026-12-06T07:07:44.087922Z",
   "version": "2.0"
 }

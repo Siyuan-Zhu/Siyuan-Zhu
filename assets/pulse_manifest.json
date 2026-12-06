@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-05",
-  "word": "Portcullis",
-  "gloss": "A contested gate holding back volatile power.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-06",
+  "word": "BREVIARY",
+  "gloss": "A pocket compendium of daily counsel and calm.",
+  "archetype": "S1_WALL",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "1d7570cf2bed8db8326f65be272f67281a79d07503dcb00dbaf9606f0d3c2b43",
-    "assets/daily_pulse_dark.webp": "74df254c6e206c85ecdd8a6dc05a55ed41f8b21d375d424e1e02da3b36240b9b",
-    "assets/daily_pulse.svg": "89a3f4d240569a45664651913e85b58b44fc42a92081bac28874b5b658568b65",
-    "assets/pulse/2026-12-05.webp": "9e32144c817082d1103f8cd7dcf3e5b826acfd2d08bfcda868e1dd70ef0045fd"
+    "assets/daily_pulse_light.webp": "4bf7271b8cc0bf0f8d777c30404924da9c6c3b7cb0441aa732889da4013c5e1e",
+    "assets/daily_pulse_dark.webp": "d28f4d1fa75361255c1e20ff33aeb24d6cd9c798da4240a12018a0a8419290b3",
+    "assets/daily_pulse.svg": "39365c7ca5973e437bf0794102d86a141430df566555a036013387693435539a",
+    "assets/pulse/2026-12-06.webp": "a0ab760f31a583d4c92f83a8c9847c0d6552b0f8c972f7717b4344da228036c4"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "au-Kr_lw8k4",
-    "source_url": "https://unsplash.com/photos/au-Kr_lw8k4",
-    "camera_make": "SONY",
-    "camera_model": "ILCE-6100",
+    "asset_id": "BEBspjsE-bo",
+    "source_url": "https://unsplash.com/photos/BEBspjsE-bo",
+    "camera_make": "Canon",
+    "camera_model": "EOS R50",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "22e4b8202b94e3a7d19a"
+  "publication_id": "e20b3c093823e4cccd37"
 }
