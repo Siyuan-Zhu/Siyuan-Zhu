@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-06",
-  "word": "BREVIARY",
-  "gloss": "A pocket compendium of daily counsel and calm.",
-  "archetype": "S1_WALL",
+  "date": "2026-12-07",
+  "word": "Parvis",
+  "gloss": "A forecourt where warm welcome meets ritual.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "4bf7271b8cc0bf0f8d777c30404924da9c6c3b7cb0441aa732889da4013c5e1e",
-    "assets/daily_pulse_dark.webp": "d28f4d1fa75361255c1e20ff33aeb24d6cd9c798da4240a12018a0a8419290b3",
-    "assets/daily_pulse.svg": "39365c7ca5973e437bf0794102d86a141430df566555a036013387693435539a",
-    "assets/pulse/2026-12-06.webp": "a0ab760f31a583d4c92f83a8c9847c0d6552b0f8c972f7717b4344da228036c4"
+    "assets/daily_pulse_light.webp": "f22494e6439981786008168908cec83dd2e6f4c1cc6124a0f9f96b4f944da36a",
+    "assets/daily_pulse_dark.webp": "62b2ad5a26c9e4344041d8dbe6eea3710f27dedff2159b783dcd4d21a52d685d",
+    "assets/daily_pulse.svg": "3ddf5f9b41f2e2fdac888e4d0f3ad544badf97e2b6e73fb5328b2a1691fb43cf",
+    "assets/pulse/2026-12-07.webp": "c05de9768800f521e03f7c3ac095bcc28447f1891f2bad7e53748dcd246aa018"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "BEBspjsE-bo",
-    "source_url": "https://unsplash.com/photos/BEBspjsE-bo",
-    "camera_make": "Canon",
-    "camera_model": "EOS R50",
+    "asset_id": "hDCK8Y37zaU",
+    "source_url": "https://unsplash.com/photos/hDCK8Y37zaU",
+    "camera_make": "SONY",
+    "camera_model": "ILCE-7M3",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "e20b3c093823e4cccd37"
+  "publication_id": "7f85462525cd6d44eebb"
 }

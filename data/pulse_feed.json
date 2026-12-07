@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Chelaxy Designs",
+      "artwork_source": "Unsplash",
+      "artwork_title": "Parvis",
+      "artwork_url": "https://unsplash.com/photos/hDCK8Y37zaU",
+      "cluster_keywords": [
+        "sunday",
+        "see you",
+        "you",
+        "service",
+        "tomorrow"
+      ],
+      "commissioned_thesis": "As winter settles in, the day's strongest pulse gathers not inside the solemnity of the sanctuary itself, but on its animated threshold. Across the orbit, the mood is defined by anticipatory hospitality: invitations cast ahead of Sunday morning, seasonal drinks poured in communal cafes, and households beckoned into familiar morning hours of shared generosity. Parvis names this vital civic-sacred forecourt\u2014the sunlit, steam-warmed space where casual belonging softens the approach to weekly ritual.",
+      "critic_scores": {
+        "semantic_alignment": 0.9,
+        "composite": 0.894
+      },
+      "date": "2026-12-07",
+      "fallback_webp_path": "assets/pulse/2026-12-07.webp",
+      "flux_model": null,
+      "gloss": "A forecourt where warm welcome meets ritual.",
+      "headline": "Parvis \u2014 A forecourt where warm welcome meets ritual.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/hDCK8Y37zaU",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "7f85462525cd6d44eebb",
+      "published_at": "2026-12-07T07:08:43.156511Z",
+      "quote": "A forecourt where warm welcome meets ritual.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "As winter settles in, the day's strongest pulse gathers not inside the solemnity of the sanctuary itself, but on its animated threshold. Across the orbit, the mood is defined by anticipatory hospitality: invitations cast ahead of Sunday morning, seasonal drinks poured in communal cafes, and households beckoned into familiar morning hours of shared generosity. Parvis names this vital civic-sacred forecourt\u2014the sunlit, steam-warmed space where casual belonging softens the approach to weekly ritual",
+      "top_macro_themes": [
+        "sunday",
+        "see you",
+        "you",
+        "service",
+        "tomorrow"
+      ],
+      "top_orbit_themes": [
+        "sunday",
+        "see you",
+        "you",
+        "service",
+        "tomorrow"
+      ],
+      "unsplash_photographer": "Chelaxy Designs",
+      "unsplash_profile_url": "https://unsplash.com/@chelaxydp",
+      "updated_at": "2026-12-07T07:08:43.156511Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "Parvis",
+      "media_provenance": {
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "asset_id": "hDCK8Y37zaU",
+        "source_url": "https://unsplash.com/photos/hDCK8Y37zaU",
+        "camera_make": "SONY",
+        "camera_model": "ILCE-7M3",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_statement_sha256": "",
+        "allowance_exception": false
+      }
+    },
+    {
       "artwork_artist": "Lilishia Gounder",
       "artwork_source": "Unsplash",
       "artwork_title": "BREVIARY",
@@ -2874,6 +2950,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-12-06T07:07:44.087922Z",
+  "updated_at": "2026-12-07T07:08:43.156511Z",
   "version": "2.0"
 }

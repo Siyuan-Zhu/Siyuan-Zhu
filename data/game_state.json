@@ -1,15 +1,29 @@
 {
-  "moves_this_round": 4,
-  "bitboard_p1": 805306368,
-  "rate_limits": {},
-  "last_mover": "Siyuan-Zhu",
-  "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
   "red_contributors": {
     "Siyuan-Zhu": 2
   },
-  "mode": "VS_BOT",
-  "winner": null,
+  "current_turn_color": "RED",
+  "active_game": "connect4",
+  "rate_limits": {},
+  "last_elo_delta": 0,
+  "last_move_epoch": 1794851589.8350031,
+  "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
+  "round_over": false,
+  "schema_version": "2.0",
   "winning_cells": [],
+  "episode_trace": [
+    "00000000040000000000000000",
+    "00000000040000000010000000",
+    "000000000c0000000010000000",
+    "000000000c0000000010010000"
+  ],
+  "last_challenger_move": "col5",
+  "mode": "VS_BOT",
+  "last_move": {
+    "move_id": "col3"
+  },
+  "status": "ACTIVE",
+  "turn": 3,
   "move_history": [
     {
       "turn": 1,
@@ -52,14 +66,6 @@
       "bot_reply": ""
     }
   ],
-  "yellow_contributors": {},
-  "schema_version": "2.0",
-  "last_move": {
-    "move_id": "col3"
-  },
-  "updated_at": "2026-11-06T03:23:55Z",
-  "finisher_handle": null,
-  "last_challenger_move": "col5",
   "board": [
     [
       0,
@@ -116,6 +122,60 @@
       0
     ]
   ],
+  "state_version": 28,
+  "move_log": [
+    {
+      "turn": 1,
+      "player": "@Siyuan-Zhu",
+      "side": "RED",
+      "col": 5,
+      "summary": "Dropped in col 5",
+      "move_id": "col5",
+      "player_move": "Dropped in col 5",
+      "bot_reply": "Answered col 3"
+    },
+    {
+      "turn": 1,
+      "player": "House-Bot",
+      "side": "YELLOW",
+      "col": 3,
+      "summary": "Answered col 3",
+      "move_id": "col3",
+      "player_move": "Answered col 3",
+      "bot_reply": ""
+    },
+    {
+      "turn": 2,
+      "player": "@Siyuan-Zhu",
+      "side": "RED",
+      "col": 5,
+      "summary": "Dropped in col 5",
+      "move_id": "col5",
+      "player_move": "Dropped in col 5",
+      "bot_reply": "Answered col 5"
+    },
+    {
+      "turn": 2,
+      "player": "House-Bot",
+      "side": "YELLOW",
+      "col": 5,
+      "summary": "Answered col 5",
+      "move_id": "col5",
+      "player_move": "Answered col 5",
+      "bot_reply": ""
+    }
+  ],
+  "last_move_timestamp": 1794851589.8350031,
+  "winner": null,
+  "yellow_contributors": {},
+  "finisher_handle": null,
+  "round_id": 3,
+  "bitboard_p1": 805306368,
+  "moves_this_round": 4,
+  "game_key": "connect4",
+  "last_mover": "Siyuan-Zhu",
+  "bitboard_p2": 1073758208,
+  "last_bot_move": "col5",
   "past_rounds": [
     {
       "round_id": 1,
@@ -808,79 +868,33 @@
       ]
     }
   ],
-  "current_turn_color": "RED",
-  "game_key": "connect4",
-  "turn": 3,
-  "status": "ACTIVE",
-  "last_move_epoch": 1794851589.8350031,
-  "round_id": 3,
-  "bitboard_p2": 1073758208,
-  "last_bot_move": "col5",
-  "round_over": false,
-  "move_log": [
-    {
-      "turn": 1,
-      "player": "@Siyuan-Zhu",
-      "side": "RED",
-      "col": 5,
-      "summary": "Dropped in col 5",
-      "move_id": "col5",
-      "player_move": "Dropped in col 5",
-      "bot_reply": "Answered col 3"
-    },
-    {
-      "turn": 1,
-      "player": "House-Bot",
-      "side": "YELLOW",
-      "col": 3,
-      "summary": "Answered col 3",
-      "move_id": "col3",
-      "player_move": "Answered col 3",
-      "bot_reply": ""
-    },
-    {
-      "turn": 2,
-      "player": "@Siyuan-Zhu",
-      "side": "RED",
-      "col": 5,
-      "summary": "Dropped in col 5",
-      "move_id": "col5",
-      "player_move": "Dropped in col 5",
-      "bot_reply": "Answered col 5"
-    },
-    {
-      "turn": 2,
-      "player": "House-Bot",
-      "side": "YELLOW",
-      "col": 5,
-      "summary": "Answered col 5",
-      "move_id": "col5",
-      "player_move": "Answered col 5",
-      "bot_reply": ""
-    }
-  ],
-  "episode_trace": [
-    "00000000040000000000000000",
-    "00000000040000000010000000",
-    "000000000c0000000010000000",
-    "000000000c0000000010010000"
-  ],
-  "active_game": "connect4",
-  "last_move_timestamp": 1794851589.8350031,
-  "state_version": 28,
-  "last_elo_delta": 0,
+  "updated_at": "2026-11-06T03:23:55Z",
   "board_state": {
-    "moves_this_round": 4,
-    "bitboard_p1": 805306368,
-    "rate_limits": {},
-    "last_mover": "Siyuan-Zhu",
-    "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
     "red_contributors": {
       "Siyuan-Zhu": 2
     },
-    "mode": "VS_BOT",
-    "winner": null,
+    "current_turn_color": "RED",
+    "active_game": "connect4",
+    "rate_limits": {},
+    "last_elo_delta": 0,
+    "last_move_epoch": 1794851589.8350031,
+    "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
+    "round_over": false,
+    "schema_version": "2.0",
     "winning_cells": [],
+    "episode_trace": [
+      "00000000040000000000000000",
+      "00000000040000000010000000",
+      "000000000c0000000010000000",
+      "000000000c0000000010010000"
+    ],
+    "last_challenger_move": "col5",
+    "mode": "VS_BOT",
+    "last_move": {
+      "move_id": "col3"
+    },
+    "status": "ACTIVE",
+    "turn": 3,
     "move_history": [
       {
         "turn": 1,
@@ -923,14 +937,6 @@
         "bot_reply": ""
       }
     ],
-    "yellow_contributors": {},
-    "schema_version": "2.0",
-    "last_move": {
-      "move_id": "col3"
-    },
-    "updated_at": "2026-11-06T03:23:55Z",
-    "finisher_handle": null,
-    "last_challenger_move": "col5",
     "board": [
       [
         0,
@@ -987,6 +993,60 @@
         0
       ]
     ],
+    "state_version": 28,
+    "move_log": [
+      {
+        "turn": 1,
+        "player": "@Siyuan-Zhu",
+        "side": "RED",
+        "col": 5,
+        "summary": "Dropped in col 5",
+        "move_id": "col5",
+        "player_move": "Dropped in col 5",
+        "bot_reply": "Answered col 3"
+      },
+      {
+        "turn": 1,
+        "player": "House-Bot",
+        "side": "YELLOW",
+        "col": 3,
+        "summary": "Answered col 3",
+        "move_id": "col3",
+        "player_move": "Answered col 3",
+        "bot_reply": ""
+      },
+      {
+        "turn": 2,
+        "player": "@Siyuan-Zhu",
+        "side": "RED",
+        "col": 5,
+        "summary": "Dropped in col 5",
+        "move_id": "col5",
+        "player_move": "Dropped in col 5",
+        "bot_reply": "Answered col 5"
+      },
+      {
+        "turn": 2,
+        "player": "House-Bot",
+        "side": "YELLOW",
+        "col": 5,
+        "summary": "Answered col 5",
+        "move_id": "col5",
+        "player_move": "Answered col 5",
+        "bot_reply": ""
+      }
+    ],
+    "last_move_timestamp": 1794851589.8350031,
+    "winner": null,
+    "yellow_contributors": {},
+    "finisher_handle": null,
+    "round_id": 3,
+    "bitboard_p1": 805306368,
+    "moves_this_round": 4,
+    "game_key": "connect4",
+    "last_mover": "Siyuan-Zhu",
+    "bitboard_p2": 1073758208,
+    "last_bot_move": "col5",
     "past_rounds": [
       {
         "round_id": 1,
@@ -1679,66 +1739,6 @@
         ]
       }
     ],
-    "current_turn_color": "RED",
-    "game_key": "connect4",
-    "turn": 3,
-    "status": "ACTIVE",
-    "last_move_epoch": 1794851589.8350031,
-    "round_id": 3,
-    "bitboard_p2": 1073758208,
-    "last_bot_move": "col5",
-    "round_over": false,
-    "move_log": [
-      {
-        "turn": 1,
-        "player": "@Siyuan-Zhu",
-        "side": "RED",
-        "col": 5,
-        "summary": "Dropped in col 5",
-        "move_id": "col5",
-        "player_move": "Dropped in col 5",
-        "bot_reply": "Answered col 3"
-      },
-      {
-        "turn": 1,
-        "player": "House-Bot",
-        "side": "YELLOW",
-        "col": 3,
-        "summary": "Answered col 3",
-        "move_id": "col3",
-        "player_move": "Answered col 3",
-        "bot_reply": ""
-      },
-      {
-        "turn": 2,
-        "player": "@Siyuan-Zhu",
-        "side": "RED",
-        "col": 5,
-        "summary": "Dropped in col 5",
-        "move_id": "col5",
-        "player_move": "Dropped in col 5",
-        "bot_reply": "Answered col 5"
-      },
-      {
-        "turn": 2,
-        "player": "House-Bot",
-        "side": "YELLOW",
-        "col": 5,
-        "summary": "Answered col 5",
-        "move_id": "col5",
-        "player_move": "Answered col 5",
-        "bot_reply": ""
-      }
-    ],
-    "episode_trace": [
-      "00000000040000000000000000",
-      "00000000040000000010000000",
-      "000000000c0000000010000000",
-      "000000000c0000000010010000"
-    ],
-    "active_game": "connect4",
-    "last_move_timestamp": 1794851589.8350031,
-    "state_version": 28,
-    "last_elo_delta": 0
+    "updated_at": "2026-11-06T03:23:55Z"
   }
 }
