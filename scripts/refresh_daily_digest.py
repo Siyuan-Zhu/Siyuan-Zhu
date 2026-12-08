@@ -20,7 +20,8 @@ if str(ROOT) not in sys.path:
 
 from src.state_store import get_state_store
 from src.zeitgeist.owner_alert import MARKER, notify
-from src.zeitgeist.daily_outcomes import new_outcome, receipt_path, save_outcome, record_failure, observe_committed_publication
+from src.zeitgeist.daily_outcomes import (new_outcome, receipt_path, save_outcome, record_failure,
+    observe_committed_publication, parse_spend_summary)
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle
 
 
@@ -115,9 +116,18 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
         if env.get('SPEND_POLICY_SHA256'):
             outcome['stage'] = 'spend_maintenance'
             save_outcome(receipt, outcome)
-            runner([sys.executable, 'scripts/maintain_spend_control.py', '--apply'],
-                   cwd=root, check=True, capture_output=True, text=True,
-                   env={**os.environ, 'ZEITGEIST_RUN_STARTED_AT': outcome['started_at']})
+            try:
+                runner([sys.executable, 'scripts/maintain_spend_control.py', '--apply'],
+                       cwd=root, check=True, capture_output=True, text=True,
+                       env={**os.environ, 'ZEITGEIST_RUN_STARTED_AT': outcome['started_at']})
+            except subprocess.CalledProcessError as error:
+                # The CLI's summary is public by construction; re-validate it, then make it visible.
+                summary = parse_spend_summary(error.stdout)
+                if summary is not None:
+                    print(json.dumps({'spend_maintenance': summary, 'exit_code': error.returncode},
+                                     sort_keys=True), flush=True)
+                    outcome.update(failure_code=summary['code'], failure_error_type=summary.get('error_type'))
+                raise
         if execution is not None:
             execution.transition('generation')
         outcome['stage'] = 'generation'
