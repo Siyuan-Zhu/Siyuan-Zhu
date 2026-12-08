@@ -56,7 +56,7 @@ def test_blocked_spend_maintenance_prints_and_records_its_public_code(bundle, tm
 
 
 @pytest.mark.parametrize('mutation', ['extra_field', 'unknown_code', 'unknown_error_type', 'oversized',
-                                      'not_json', 'duplicate_key'])
+                                      'not_json', 'duplicate_key', 'retryable_false', 'naive_retry_time'])
 def test_unrecognised_spend_output_is_never_printed_or_recorded(bundle, tmp_path, capsys, mutation):
     root, pulse, store, published = bundle
     now = _next_day(published)
@@ -65,10 +65,13 @@ def test_unrecognised_spend_output_is_never_printed_or_recorded(bundle, tmp_path
     if mutation == 'extra_field': value['detail'] = 'PRIVATE ledger text'
     if mutation == 'unknown_code': value['code'] = 'PRIVATE-provider-said-so'
     if mutation == 'unknown_error_type': value['error_type'] = 'PRIVATEError'
+    if mutation == 'retryable_false': value['retryable'] = False
+    if mutation == 'naive_retry_time': value['retry_not_before'] = '2026-12-08T07:05:00'
     raw = json.dumps(value)
-    if mutation == 'oversized': raw = json.dumps({**value, 'pad': 'PRIVATE' * 400})
+    # Each case below is valid in every respect except the one guard it names.
+    if mutation == 'oversized': raw = raw[:-1] + ' ' * 2100 + '}'  # valid fields, only the size cap rejects
     if mutation == 'not_json': raw = 'Traceback (most recent call last): PRIVATE token sk-123'
-    if mutation == 'duplicate_key': raw = raw[:-1] + ', "code": "PRIVATE-second-code"}'
+    if mutation == 'duplicate_key': raw = raw[:-1] + ', "code": "budget-admission-rejected"}'
     _blocked_run(root, store, now, receipt, raw)
     out = capsys.readouterr().out
     assert 'PRIVATE' not in out and 'spend_maintenance' not in out
