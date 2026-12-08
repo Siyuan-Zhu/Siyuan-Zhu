@@ -32,6 +32,8 @@ def validate_retry_not_before(raw, *, now):
 
 
 class TransientPublicRead(SpendBlocked):
+    transient_code = 'transient-anonymous-price-read'
+
     def __init__(self, *, not_before, observed_at):
         validate_retry_not_before(not_before.isoformat(), now=observed_at)
         super().__init__('Temporary anonymous public pricing read unavailable')

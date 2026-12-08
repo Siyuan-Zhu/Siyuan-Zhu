@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 
 from src.state_store import get_state_store
 from src.zeitgeist.owner_alert import MARKER, notify
+from src.zeitgeist.owner_reasons import TRANSIENT_SPEND_CODES
 from src.zeitgeist.daily_outcomes import (new_outcome, receipt_path, save_outcome, record_failure,
     observe_committed_publication, parse_spend_summary)
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle
@@ -57,7 +58,7 @@ def retryable_maintenance_failure(error, *, now):
         value=json.loads(error.stdout,object_pairs_hook=unique)
         if (not isinstance(value,dict) or set(value)!={'status','operation','month','code','retryable','retry_not_before'}
                 or value['status']!='blocked' or value['operation']!='maintenance'
-                or value['code']!='transient-anonymous-price-read' or value['retryable'] is not True
+                or value['code'] not in TRANSIENT_SPEND_CODES or value['retryable'] is not True
                 or value['month']!=now.strftime('%Y-%m')):
             return None
         deadline=validate_retry_not_before(value['retry_not_before'],now=now)
@@ -166,7 +167,7 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
                     execution.transition('preflight_retryable',failure_category='transient_anonymous_price_read',
                         retry_not_before=retry_at,now=observed_now)
                     outcome.update(status='failed',failure_category='spend_control',
-                        failure_code='transient-anonymous-price-read',retry_not_before=retry_at,
+                        failure_code=(parse_spend_summary(error.stdout) or {}).get('code'),retry_not_before=retry_at,
                         recovery_action='wait_configured_catchup',canonical_commit='not_attempted')
                     save_outcome(receipt,outcome)
                 else:
