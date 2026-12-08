@@ -33,6 +33,7 @@ def new_outcome(env, now, edition_date):
 
 _GUIDANCE = {
     'none':'No action is required for this attempt.',
+    'wait_provider_catchup':'A proven zero-write failure to reach a provider may retry at the next configured catch-up after its lease expires. This authorizes no paid or uncertain-write replay.',
     'wait_configured_catchup':'A proven zero-write anonymous pricing-read failure may retry at the next configured catch-up after its lease and Retry-After expire, within the three-claim edition limit. This authorizes no paid or uncertain-write replay.',
     'inspect_outcome_before_retry':'Inspect this run and its outcome before choosing a recovery. Do not replay moves or votes.',
     'inspect_canonical_outcome':'Inspect the canonical publication identity and retained run artifacts. Do not resubmit an uncertain mutation.',

@@ -316,9 +316,22 @@ def test_a_reply_that_cannot_be_read_is_a_refusal_not_an_outage(monkeypatch, pro
     assert not isinstance(refused.value, runtime.TransientProviderRead)
 
 
+NOT_NETWORK = {'value-error': ValueError('PRIVATE'), 'too-many-redirects': httpx.TooManyRedirects('PRIVATE'),
+               'decoding-error': httpx.DecodingError('PRIVATE')}
+
+
+@pytest.mark.parametrize('error', NOT_NETWORK.values(), ids=NOT_NETWORK)
+def test_an_error_that_is_not_a_network_failure_is_a_refusal_not_an_outage(monkeypatch, error):
+    answering(monkeypatch, {'bfl': error}, httpx.ConnectTimeout('PRIVATE'))
+    with pytest.raises(SpendBlocked) as refused:
+        runtime.observe_provider_metadata(preflight_policy(), KEYS, NOW)
+    assert not isinstance(refused.value, runtime.TransientProviderRead)
+
+
 def test_the_preflight_marks_only_a_request_that_got_no_answer(monkeypatch):
     answering(monkeypatch, {'bfl': (200, '<html>maintenance</html>')}, httpx.ConnectTimeout('PRIVATE-DETAIL'))
-    report = provider_preflight.run_preflight(runtime.httpx.Client(), KEYS, now=NOW)
+    env = {**KEYS, 'APIFY_INSTAGRAM_BUILD': '0.0.648'}  # observe_provider_metadata takes the pinned build from the policy
+    report = provider_preflight.run_preflight(runtime.httpx.Client(), env, now=NOW)
     assert report['gemini']['transport_error'] is True and report['apify']['transport_error'] is True
     assert report['bfl']['status'] == 'unavailable' and 'transport_error' not in report['bfl']
     assert 'PRIVATE' not in json.dumps(report)

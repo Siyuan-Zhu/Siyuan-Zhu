@@ -41,10 +41,10 @@ class TransientProviderRead(SpendBlocked):
 
 
 def _unreachable(fresh):
-    """A transport failure or a retryable status. Google answers a bad key with 400 and BFL a lack of
-    credit with 402: those, and 401/403, are refusals."""
+    """A request that got no answer, or a retryable status. An unreadable reply is not an outage, and
+    Google answers a bad key with 400 and BFL a lack of credit with 402: those, and 401/403, are refusals."""
     return (fresh.get("status") == "unavailable"
-            and (fresh.get("http_status") is None or fresh.get("http_status") in TRANSIENT_STATUSES))
+            and (fresh.get("transport_error") is True or fresh.get("http_status") in TRANSIENT_STATUSES))
 
 
 @dataclass

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | {'budget-admission-rejected'}
 PUBLIC_ERROR_TYPES = SPEND_ERROR_TYPES - {'UnexpectedError'}
 OBSERVATION_KEYS = frozenset({'schema_version','observed_at','mode','metadata_ok','gemini','bfl','apify','price_snapshots'})
-PROVIDER_KEYS = frozenset({'status','http_status','credential_fingerprint','account_fingerprint',
+PROVIDER_KEYS = frozenset({'status','http_status','transport_error','credential_fingerprint','account_fingerprint',
     'billing','billing_status','free_tier_verified','inference_performed','required_models',
     'available_required_models','missing_models','balance_credits','cash_allowance_verified',
     'auto_topup_status','credit_expiry_status','tariff_status','generation_performed','request_made',
