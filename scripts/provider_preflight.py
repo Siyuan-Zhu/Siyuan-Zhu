@@ -78,7 +78,9 @@ def request_json(client, method, url, **kwargs):
         raise MetadataUnavailable()
     try:
         response = client.request(method, url, **kwargs)
-    except httpx.TransportError:
+    except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+        # No answer: the network failed, the request timed out, or the peer broke the protocol. Our own malformed
+        # request (LocalProtocolError, for example a token ending in whitespace), a bad URL or a proxy is not.
         raise MetadataUnavailable(transport=True) from None
     except Exception:
         raise MetadataUnavailable() from None
