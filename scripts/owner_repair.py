@@ -239,7 +239,7 @@ def refusal_reason(refusal: Refusal, edition: str) -> Reason:
                      'The page will not start a fourth attempt. Inspect it in a build session.'),
         'lease': ("A run is still holding today's edition, try in " + str(minutes) + ' minutes',
                   'Run plan:retry-today again after that.'),
-        'wait': ('The price page asked us to wait, try in ' + str(minutes) + ' minutes',
+        'wait': ('A price page or a provider check asked us to wait, try in ' + str(minutes) + ' minutes',
                  'The catch-up runs may retry on their own. Otherwise run plan:retry-today again after that.'),
         'not-retryable': ("This kind of stop is not one the page can retry",
                           'It needs a reviewed fix first. Look at it in a build session.'),
@@ -259,7 +259,8 @@ def refusal_reason(refusal: Refusal, edition: str) -> Reason:
 
 def _plan_reason(plan: dict, code: str) -> Reason:
     if plan['claim_stage'] == 'preflight_retryable':
-        cause = 'The last run stopped because a public price page asked us to wait; that wait is over.'
+        cause = ('The last run stopped because a public price page or a provider check was briefly'
+                 ' unavailable; that wait is over.')
     else:
         cause = 'The last run stopped at the spending check, before any paid call.'
     return _reason(

@@ -351,6 +351,15 @@ def test_plan_refuses_unless_maintenance_plan_is_planned(stdout, rc):
     assert len(runner.calls) == 1
 
 
+def test_the_owner_page_does_not_call_a_provider_outage_a_price_page_wait():
+    """SIY-624: a preflight_retryable claim may now come from a provider check, not only a price page."""
+    wait = repair.refusal_reason(repair.Refusal('wait', minutes=5), EDITION).headline.lower()
+    assert 'provider' in wait and 'wait' in wait
+    plan = {'claim_stage': 'preflight_retryable', 'edition_date': EDITION}
+    cause = repair._plan_reason(plan, 'CODE').tonight.lower()
+    assert 'provider' in cause and 'price page' in cause
+
+
 def test_maintenance_runner_timeout_refuses():
     def runner(cmd, **kw):
         raise subprocess.TimeoutExpired(cmd, 1)
