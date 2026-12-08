@@ -35,9 +35,10 @@ class MetadataUnavailable(RuntimeError):
 class PinnedBuildGone(MetadataUnavailable):
     """The pinned Apify build's own record answered 404: Apify deleted the build."""
 
-    def __init__(self, observed_default=None):
+    def __init__(self, observed_default=None, pinned_id=None):
         super().__init__(404)
         self.observed_default = observed_default
+        self.pinned_id = pinned_id
 
 
 class ApifyBuildMissing(RuntimeError):
@@ -248,7 +249,7 @@ def _exact_apify_build(get, actor, configured_build, configured_build_id=None):
         build = get("/actor-builds/" + immutable_id)
     except MetadataUnavailable as exc:
         if exc.status == 404:
-            raise PinnedBuildGone(default_number) from None
+            raise PinnedBuildGone(default_number, immutable_id) from None
         raise
     if (
         build.get("id") != immutable_id
@@ -358,40 +359,42 @@ def _newest_apify_build(get, client, headers, actor, pinned_build, pinned_contra
     }
 
 
-def _fallback_apify_build(get, client, headers, actor):
+def _fallback_apify_build(get, client, headers, actor, pinned_number, pinned_id):
     """The actor's tagged latest build when the pinned build is gone, held to the same checks as the pin.
 
     It must be a SUCCEEDED build of this actor whose input contract and Apify's own input validation both pass.
-    Anything else raises ApifyBuildMissing: there is no build to run.
+    No such build raises ApifyBuildMissing. An outage while checking it raises MetadataUnavailable: an outage is not
+    a missing build. Only the expected failures are mapped; a programming error propagates.
     """
+    tagged = actor.get("taggedBuilds")
+    latest = tagged.get("latest") if isinstance(tagged, dict) else None
+    build_id = latest.get("buildId") if isinstance(latest, dict) else None
+    if not isinstance(build_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", build_id):
+        raise ApifyBuildMissing()
     try:
-        tagged = actor.get("taggedBuilds")
-        latest = tagged.get("latest") if isinstance(tagged, dict) else None
-        build_id = latest.get("buildId") if isinstance(latest, dict) else None
-        if not isinstance(build_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", build_id):
-            raise ApifyBuildMissing()
-        try:
-            build = get("/actor-builds/" + build_id)
-        except MetadataUnavailable as exc:
-            if exc.status == 404:
-                raise ApifyBuildMissing() from None
-            raise  # an outage or a refusal says nothing about whether the build exists
-        number = build.get("buildNumber")
-        if (build.get("id") != build_id or build.get("actId") not in {APIFY_ACTOR_ID, APIFY_ACTOR}
-                or not isinstance(number, str) or not re.fullmatch(r"\d+\.\d+\.\d+", number)
-                or build.get("status") != "SUCCEEDED"):
-            raise ApifyBuildMissing()
-        image = build.get("imageDigest")
-        if image is not None and (not isinstance(image, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", image)):
-            raise ApifyBuildMissing()
-        contract = _build_contract(client, headers, build)
-    except (ApifyBuildMissing, MetadataUnavailable):
-        raise
-    except Exception:
-        raise ApifyBuildMissing() from None
+        build = get("/actor-builds/" + build_id)
+    except MetadataUnavailable as exc:
+        if exc.status == 404:
+            raise ApifyBuildMissing() from None
+        raise  # an outage or a refusal says nothing about whether the build exists
+    number = build.get("buildNumber")
+    if (build.get("id") != build_id or build.get("actId") not in {APIFY_ACTOR_ID, APIFY_ACTOR}
+            or not isinstance(number, str) or not re.fullmatch(r"\d+\.\d+\.\d+", number)
+            or build.get("status") != "SUCCEEDED"):
+        raise ApifyBuildMissing()
+    if build_id == pinned_id or number == pinned_number:
+        raise MetadataUnavailable()  # the pin answered 404 yet the latest tag names it: the reads disagree
+    image = build.get("imageDigest")
+    if image is not None and (not isinstance(image, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", image)):
+        raise ApifyBuildMissing()
+    contract = _build_contract(client, headers, build)
     contract_ok, validation_ok, validation, _, _ = contract
-    if validation.get("legacy_plural_status") is None or validation.get("correct_singular_status") is None:
-        raise MetadataUnavailable()  # a transport error is not evidence that the input changed
+    legacy, correct = validation.get("legacy_plural_status"), validation.get("correct_singular_status")
+    if legacy is None or correct is None:
+        raise MetadataUnavailable(transport=True)  # no answer from validate-input is not evidence of a bad build
+    for status in (legacy, correct):
+        if status not in (200, 400):
+            raise MetadataUnavailable(status)  # 429/5xx/401/403/...: not Apify judging the build
     if not contract_ok or not validation_ok:
         raise ApifyBuildMissing()
     return build, contract
@@ -426,7 +429,9 @@ def inspect_apify(client, token, configured_build, now, *, configured_build_id=N
     except PinnedBuildGone as gone:
         # Apify deleted the pinned build. The actor's latest build may stand in for it, but only after passing the
         # checks the pin passes; spend maintenance decides whether the policy allows using it.
-        build, pinned_contract = _fallback_apify_build(get, client, headers, actor)
+        build, pinned_contract = _fallback_apify_build(
+            get, client, headers, actor, configured_build, gone.pinned_id
+        )
         observed_default = gone.observed_default
         pin_gone = True
     observed = build["buildNumber"]
