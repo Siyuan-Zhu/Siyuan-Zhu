@@ -297,8 +297,11 @@ def test_plan_code_alphabet_and_normalisation():
     (claim(stage='preflight', lease_until=(NOW + timedelta(minutes=7)).isoformat()), 'lease'),
     (claim(lease_until=(NOW + timedelta(minutes=7)).isoformat()), 'lease'),
     (claim(attempt=3, failure_category='generation'), 'attempts'),
+    (claim(attempt=3, stage='preflight_retryable', failure_category='pricing',
+           retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()), 'not-retryable'),
     (claim(attempt=3, stage='preflight_retryable', failure_category='transient_anonymous_price_read',
-           retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()), 'attempts'),
+           updated_at=(NOW - timedelta(minutes=5)).isoformat(),
+           retry_not_before=(NOW + timedelta(minutes=12)).isoformat()), 'wait'),
     (claim(failure_category='freshness'), 'not-retryable'),
     (claim(publication_id='pub1'), 'reconcile'),
     (claim(stage='preflight_retryable', failure_category='pricing',
@@ -348,6 +351,15 @@ def test_plan_refuses_unless_maintenance_plan_is_planned(stdout, rc):
     assert len(runner.calls) == 1
 
 
+def test_the_owner_page_does_not_call_a_provider_outage_a_price_page_wait():
+    """SIY-624: a preflight_retryable claim may now come from a provider check, not only a price page."""
+    wait = repair.refusal_reason(repair.Refusal('wait', minutes=5), EDITION).headline.lower()
+    assert 'provider' in wait and 'wait' in wait
+    plan = {'claim_stage': 'preflight_retryable', 'edition_date': EDITION}
+    cause = repair._plan_reason(plan, 'CODE').tonight.lower()
+    assert 'provider' in cause and 'price page' in cause
+
+
 def test_maintenance_runner_timeout_refuses():
     def runner(cmd, **kw):
         raise subprocess.TimeoutExpired(cmd, 1)
@@ -360,6 +372,10 @@ def test_maintenance_runner_timeout_refuses():
     claim(attempt=3),  # blocked/spend_maintenance is exempt from the attempt bound, as in claim()
     claim(attempt=5),
     claim(stage='preflight_retryable', failure_category='transient_anonymous_price_read',
+          retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()),
+    claim(attempt=3, stage='preflight_retryable', failure_category='transient_anonymous_price_read',
+          retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()),  # a proven pre-inference retry is exempt, as in claim()
+    claim(attempt=5, stage='preflight_retryable', failure_category='transient_anonymous_price_read',
           retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()),
 ])
 def test_plan_allows_retryable_claims(claim_value):

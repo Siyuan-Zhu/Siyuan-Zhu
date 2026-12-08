@@ -50,8 +50,10 @@ class EditionExecution:
             if prior['stage']=='blocked' and prior.get('source_revision')==source_revision:
                 raise RuntimeError('Deterministic failure already recorded for this source revision')
             # The bound caps attempts that may reach paid inference. Spend maintenance runs
-            # before any provider call, so its block (with a new source revision) never counts.
-            pre_inference=prior['stage']=='blocked' and prior.get('failure_category')=='spend_maintenance'
+            # before any provider call, so its block (with a new source revision) never counts. Nor does
+            # a retryable claim: the checks above proved its failure came before any inference.
+            pre_inference=(prior['stage']=='blocked' and prior.get('failure_category')=='spend_maintenance'
+                           ) or prior['stage']=='preflight_retryable'
             if prior.get('attempt',0)>=3 and not pre_inference:
                 raise RuntimeError('Edition attempt bound reached; inspect before recovery')
         value={'schema_version':1,'edition_date':self.edition,'owner':self.owner,

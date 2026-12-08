@@ -33,7 +33,8 @@ def new_outcome(env, now, edition_date):
 
 _GUIDANCE = {
     'none':'No action is required for this attempt.',
-    'wait_configured_catchup':'A proven zero-write anonymous pricing-read failure may retry at the next configured catch-up after its lease and Retry-After expire, within the three-claim edition limit. This authorizes no paid or uncertain-write replay.',
+    'wait_provider_catchup':'A proven zero-write failure to reach a provider may retry at the next configured catch-up after its lease expires. This authorizes no paid or uncertain-write replay.',
+    'wait_configured_catchup':'A proven zero-write anonymous pricing-read failure may retry at the next configured catch-up after its lease and Retry-After expire. This authorizes no paid or uncertain-write replay.',
     'inspect_outcome_before_retry':'Inspect this run and its outcome before choosing a recovery. Do not replay moves or votes.',
     'inspect_canonical_outcome':'Inspect the canonical publication identity and retained run artifacts. Do not resubmit an uncertain mutation.',
     'reconcile_retained_publication':'Reconcile the exact committed publication using its retained artwork and latest visitor state. Do not generate another digest or restore stale state.',
@@ -90,13 +91,13 @@ def save_outcome(path, outcome):
         clean['failure_code'] = code if isinstance(code,str) and code in INGESTION_FAILURE_CODES else 'source-collection-unavailable'
         clean['collection_health'] = public_collection_health(outcome.get('collection_health'))
     if clean['failure_category'] == 'spend_control':
-        from .owner_reasons import SPEND_CODES, SPEND_ERROR_TYPES
+        from .owner_reasons import SPEND_CODES, SPEND_ERROR_TYPES, TRANSIENT_SPEND_CODES
         code, kind = outcome.get('failure_code'), outcome.get('failure_error_type')
         if isinstance(code, str) and code in SPEND_CODES:
             clean['failure_code'] = code
         if isinstance(kind, str) and kind in SPEND_ERROR_TYPES:
             clean['failure_error_type'] = kind
-        if code == 'transient-anonymous-price-read' and outcome.get('retry_not_before') is not None:
+        if code in TRANSIENT_SPEND_CODES and outcome.get('retry_not_before') is not None:
             clean['retry_not_before'] = _iso(outcome.get('retry_not_before'))
     clean['artifact_name']=(f"publication-recovery-{clean['run_id']}-{clean['run_attempt']}"
         if clean['run_id'] and clean['run_attempt'] else None)

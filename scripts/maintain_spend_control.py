@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.zeitgeist.automatic_spend_runtime import (
-    PrivateFirestoreStore, maintain_spend_control, observe_provider_metadata,
+    PrivateFirestoreStore, TransientProviderRead, maintain_spend_control, observe_provider_metadata,
 )
 from src.zeitgeist import owner_alert
 from src.zeitgeist.owner_reasons import SPEND_ERROR_TYPES
@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | {'budget-admission-rejected'}
 PUBLIC_ERROR_TYPES = SPEND_ERROR_TYPES - {'UnexpectedError'}
 OBSERVATION_KEYS = frozenset({'schema_version','observed_at','mode','metadata_ok','gemini','bfl','apify','price_snapshots'})
-PROVIDER_KEYS = frozenset({'status','http_status','credential_fingerprint','account_fingerprint',
+PROVIDER_KEYS = frozenset({'status','http_status','transport_error','credential_fingerprint','account_fingerprint',
     'billing','billing_status','free_tier_verified','inference_performed','required_models',
     'available_required_models','missing_models','balance_credits','cash_allowance_verified',
     'auto_topup_status','credit_expiry_status','tariff_status','generation_performed','request_made',
@@ -168,7 +168,7 @@ def main(argv=None):
         now = datetime.now(timezone.utc)
         summary={'status':'blocked','operation':'maintenance',
                  'month':now.strftime('%Y-%m'),**public_failure(error)}
-        if (isinstance(error, TransientPublicRead) and report['stage']=='observing'
+        if (isinstance(error, (TransientPublicRead, TransientProviderRead)) and report['stage']=='observing'
                 and store is not None and store.write_attempts == 0):
             try:
                 validate_retry_not_before(error.retry_not_before, now=now)
@@ -176,7 +176,7 @@ def main(argv=None):
                 pass  # A malformed/expired classification never authorizes a retry.
             else:
                 temporary=True
-                summary.update(code='transient-anonymous-price-read', retryable=True,
+                summary.update(code=error.transient_code, retryable=True,
                                retry_not_before=error.retry_not_before)
         if args.apply:
             try:

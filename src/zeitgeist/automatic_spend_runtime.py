@@ -19,7 +19,32 @@ from src.state_store import (
     _commit_documents,
 )
 from . import automatic_spend as accounting
+from .owner_reasons import PROVIDER_UNREACHABLE_CODE
+from .public_tariff_http import TRANSIENT_STATUSES, validate_retry_not_before
 from .spend_guard import SpendBlocked
+
+PROVIDER_RETRY_DELAY = timedelta(minutes=5)
+
+
+class TransientProviderRead(SpendBlocked):
+    """No provider refused us, and at least one answered nothing usable. Nothing was written.
+
+    Its message is the refusal's, so a caller that does not prove the read was zero-write reports the
+    refusal exactly as before.
+    """
+    transient_code = PROVIDER_UNREACHABLE_CODE
+
+    def __init__(self, *, not_before, observed_at):
+        validate_retry_not_before(not_before.isoformat(), now=observed_at)
+        super().__init__("Provider metadata or credential binding failed")
+        self.retry_not_before = not_before.isoformat()
+
+
+def _unreachable(fresh):
+    """A request that got no answer, or a retryable status. An unreadable reply is not an outage, and
+    Google answers a bad key with 400 and BFL a lack of credit with 402: those, and 401/403, are refusals."""
+    return (fresh.get("status") == "unavailable"
+            and (fresh.get("transport_error") is True or fresh.get("http_status") in TRANSIENT_STATUSES))
 
 
 @dataclass
@@ -95,14 +120,22 @@ def observe_provider_metadata(policy, env: Mapping[str, str], now):
     # A re-bindable provider's token is bound to the ledger by prepare_refresh, after
     # its account identity is verified; the policy keeps only its first fingerprint.
     from .automatic_spend import REBINDABLE_CREDENTIALS, gemini_metadata_verified
+    unreachable = False
     for name, pinned in policy["providers"].items():
         fresh = report.get(name, {})
         # A missing model that serves only an optional operation disables it in the refresh.
         verified = (gemini_metadata_verified(fresh, pinned["account"]["operation_caps_usd"]) if name == "gemini"
                     else fresh.get("status") == "metadata_verified")
-        if (not verified or (name not in REBINDABLE_CREDENTIALS and
-                fresh.get("credential_fingerprint") != pinned["account"]["credential_fingerprint"])):
+        key_differs = (name not in REBINDABLE_CREDENTIALS and
+                fresh.get("credential_fingerprint") != pinned["account"]["credential_fingerprint"])
+        if _unreachable(fresh) and not (key_differs and fresh.get("credential_fingerprint") is not None):
+            unreachable = True  # nothing was learned about this provider; the others are still checked
+            continue
+        if not verified or key_differs:
             raise SpendBlocked("Provider metadata or credential binding failed")
+    if unreachable:
+        raise TransientProviderRead(not_before=(now + PROVIDER_RETRY_DELAY).astimezone(timezone.utc),
+                                    observed_at=now)
     report["price_snapshots"] = {}
     for name, pinned in policy["providers"].items():
         mode = pinned.get("price_evidence_mode", "dynamic_snapshot")

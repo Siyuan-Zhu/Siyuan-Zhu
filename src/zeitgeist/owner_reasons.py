@@ -200,8 +200,12 @@ _CATEGORY_KEY = {c: 'cat_' + c for c in (
     'spend_control', 'readiness', 'publication', 'unknown', 'startup')}
 _CATEGORY_STAGES = frozenset({'generation', 'readme_build', 'publication', 'startup'})
 
+# Zero-write observation failures that a later catch-up may retry (exit 75, claim preflight_retryable).
+PROVIDER_UNREACHABLE_CODE = 'transient-provider-unreachable'
+TRANSIENT_SPEND_CODES = frozenset({'transient-anonymous-price-read', PROVIDER_UNREACHABLE_CODE})
 _EXTRA_SPEND_CODES = frozenset({'budget-admission-rejected', 'maintenance-unavailable',
-                                'transient-anonymous-price-read', 'private-report-unavailable',
+                                'transient-anonymous-price-read', PROVIDER_UNREACHABLE_CODE,
+                                'private-report-unavailable',
                                 'apify-newer-build-input-changed', 'apify-newer-build-unavailable',
                                 'apify-price-in-band'})
 _SPEND_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | _EXTRA_SPEND_CODES
@@ -222,6 +226,7 @@ _P = 'automatic-'
 # Codes named in spike rows B2-B9 are pinned here, ahead of the keyword rules.
 _EXPLICIT = {
     'transient-anonymous-price-read': 'spend_transient',
+    PROVIDER_UNREACHABLE_CODE: 'b1_provider_unreachable',
     'apify-newer-build-input-changed': 'spend_apify_newer_input',
     'apify-newer-build-unavailable': 'spend_apify_newer_unavailable',
     'apify-price-in-band': 'spend_apify_price_in_band',

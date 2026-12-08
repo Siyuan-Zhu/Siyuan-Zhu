@@ -27,8 +27,9 @@ MODEL_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 class MetadataUnavailable(RuntimeError):
-    def __init__(self, status=None):
+    def __init__(self, status=None, transport=False):
         self.status = status
+        self.transport = transport  # the request itself got no answer; an unreadable reply does not
 
 
 def decimal_amount(value):
@@ -77,6 +78,13 @@ def request_json(client, method, url, **kwargs):
         raise MetadataUnavailable()
     try:
         response = client.request(method, url, **kwargs)
+    except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+        # No answer: the network failed, the request timed out, or the peer broke the protocol. Our own malformed
+        # request (LocalProtocolError, for example a token ending in whitespace), a bad URL or a proxy is not.
+        raise MetadataUnavailable(transport=True) from None
+    except Exception:
+        raise MetadataUnavailable() from None
+    try:
         if response.status_code >= 400:
             raise MetadataUnavailable(response.status_code)
         return json.loads(response.text, parse_float=Decimal)
@@ -567,6 +575,7 @@ def run_preflight(client, env: Mapping[str, str], *, now=None, required_models=N
             report[name] = {
                 "status": "unavailable",
                 "http_status": exc.status,
+                **({"transport_error": True} if exc.transport else {}),
                 "error": "Provider metadata request failed; raw error omitted",
             }
         except Exception:
@@ -577,6 +586,8 @@ def run_preflight(client, env: Mapping[str, str], *, now=None, required_models=N
             }
     if keys.get("gemini"):
         report["gemini"].update(credential_identity(keys["gemini"]))
+    if keys.get("bfl") and report["bfl"]["status"] == "unavailable":
+        report["bfl"]["credential_fingerprint"] = credential_identity(keys["bfl"])["credential_fingerprint"]
     report["metadata_ok"] = all(
         report[name]["status"] == "metadata_verified" for name in keys
     )
