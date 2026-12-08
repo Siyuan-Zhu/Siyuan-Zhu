@@ -8,14 +8,17 @@ provider takes it too, and that every refusal stays exit 2 / blocked.
 """
 import copy
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import subprocess
 
+import httpx
 import pytest
 
 from scripts import maintain_spend_control as cli, provider_preflight, refresh_daily_digest as daily
 from src.zeitgeist import automatic_spend_runtime as runtime, edition_execution
-from tests.test_automatic_spend import NOW
+from src.zeitgeist.spend_guard import SpendBlocked
+from tests.test_automatic_spend import NOW, fixtures
 from tests.test_automatic_spend_runtime import _NoNetworkClient, setup
 from tests.test_daily_digest_freshness import bundle  # noqa: F401  (fixture)
 from tests.test_edition_execution import Memory
@@ -24,14 +27,20 @@ REFUSED = 'automatic-provider-metadata-or-credential-binding-failed'
 UNREACHABLE = 'transient-provider-unreachable'
 PRICE_READ = 'transient-anonymous-price-read'
 APPROVED_GEMINI_KEY = 'a' * 16
+APPROVED_KEYS = {'gemini': APPROVED_GEMINI_KEY, 'bfl': 'b' * 16}
 
 
-def unavailable(provider, http_status=None, fingerprint=APPROVED_GEMINI_KEY):
-    """What run_preflight reports when a provider answered nothing usable."""
+def unavailable(provider, http_status=None, fingerprint=None, transport=False):
+    """What run_preflight reports when a provider answered nothing usable.
+
+    `transport` marks a request that never got an answer; an unreadable reply has neither a status nor that mark.
+    """
     def change(obs):
         report = {'status': 'unavailable', 'http_status': http_status}
-        if provider == 'gemini':  # the runner's key is fingerprinted locally, even when the request failed
-            report['credential_fingerprint'] = fingerprint
+        if transport:
+            report['transport_error'] = True
+        if provider in APPROVED_KEYS:  # the runner's key is fingerprinted locally, even when the request failed
+            report['credential_fingerprint'] = fingerprint or APPROVED_KEYS[provider]
         obs[provider] = report
     return change
 
@@ -68,15 +77,15 @@ def run_cli(monkeypatch, capsys, change):
 
 
 UNREACHABLE_CASES = {
-    'gemini-transport-error': unavailable('gemini'),
+    'gemini-transport-error': unavailable('gemini', transport=True),
     'gemini-429': unavailable('gemini', 429),
     'gemini-500': unavailable('gemini', 500),
     'gemini-502': unavailable('gemini', 502),
     'gemini-503': unavailable('gemini', 503),
     'gemini-504': unavailable('gemini', 504),
-    'bfl-transport-error': unavailable('bfl'),
+    'bfl-transport-error': unavailable('bfl', transport=True),
     'apify-503': unavailable('apify', 503),
-    'two-providers-unreachable': together(unavailable('gemini'), unavailable('bfl', 503)),
+    'two-providers-unreachable': together(unavailable('gemini', transport=True), unavailable('bfl', 503)),
 }
 
 
@@ -104,7 +113,11 @@ REFUSED_CASES = {
     'unreachable-but-key-changed': unavailable('gemini', 503, fingerprint='f' * 16),
     'unreachable-then-rejected': together(unavailable('gemini', 503), unavailable('bfl', 401)),
     'rejected-then-unreachable': together(unavailable('gemini', 401), unavailable('bfl', 503)),
-    'unreachable-and-credentials-missing': together(unavailable('gemini'), replaced('apify', {'status': 'missing_credentials'})),
+    'unreachable-and-credentials-missing': together(unavailable('gemini', transport=True),
+                                                    replaced('apify', {'status': 'missing_credentials'})),
+    'unreadable-reply': unavailable('gemini'),
+    'unreadable-reply-then-unreachable': together(unavailable('bfl'), unavailable('gemini', transport=True)),
+    'bfl-key-changed-and-503': unavailable('bfl', 503, fingerprint='f' * 16),
 }
 
 
@@ -165,7 +178,12 @@ def test_a_deferred_spend_failure_lets_the_same_commit_retry_at_the_next_catch_u
     stage, recorded, later, commands, memory = first_run_then_catch_up(
         bundle, monkeypatch, tmp_path, returncode=75, code=code)
     assert stage == 'preflight_retryable'
-    assert recorded['failure_code'] == code and recorded['recovery_action'] == 'wait_configured_catchup'
+    assert recorded['failure_code'] == code
+    if code == UNREACHABLE:
+        assert recorded['recovery_action'] == 'wait_provider_catchup'
+        assert 'provider' in recorded['recovery_guidance'] and 'pricing' not in recorded['recovery_guidance']
+    else:
+        assert recorded['recovery_action'] == 'wait_configured_catchup'
     assert recorded['retry_not_before'] is not None and recorded['canonical_commit'] == 'not_attempted'
     assert later is True and memory.value['attempt'] == 2
     assert commands.count('scripts/run_zeitgeist.py') == 1
@@ -228,3 +246,93 @@ def test_the_unreachable_code_is_a_known_self_heal_reason_for_the_owner():
     public, reason = owner_reasons.resolve(stage='spend_maintenance', code=UNREACHABLE, sub_cause='provider_unreachable')
     assert public == UNREACHABLE and reason.cls == 'self-heal'
     assert 'could not be reached' in reason.headline and 'retries on its own' in reason.tonight
+
+
+# The real preflight: what counts as "could not be reached" -------------------------------------------------------
+
+KEYS = {'GEMINI_API_KEY': 'g' * 24, 'BFL_API_KEY': 'b' * 24, 'APIFY_TOKEN': 'a' * 24}
+HOSTS = {'gemini': 'generativelanguage.googleapis.com', 'bfl': 'api.bfl.ai', 'apify': 'api.apify.com'}
+
+
+def fingerprint(key):
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def preflight_policy(bfl_key=KEYS['BFL_API_KEY']):
+    policy = copy.deepcopy(fixtures()[1])
+    policy['providers']['gemini']['account']['credential_fingerprint'] = fingerprint(KEYS['GEMINI_API_KEY'])
+    policy['providers']['bfl']['account']['credential_fingerprint'] = fingerprint(bfl_key)
+    return policy
+
+
+class Reply:
+    def __init__(self, status, text):
+        self.status_code, self.text = status, text
+
+
+def answering(monkeypatch, replies, default):
+    """The real run_preflight over a client that answers by host: an exception is raised, a (status, body) returned."""
+    class Client:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+
+        def request(self, method, url, **kwargs):
+            action = next((a for host, a in replies.items() if HOSTS[host] in url), default)
+            if isinstance(action, Exception):
+                raise action
+            return Reply(*action)
+    monkeypatch.setattr(runtime.httpx, 'Client', Client)
+
+
+NO_ANSWER = {'connect-timeout': httpx.ConnectTimeout('PRIVATE'), 'connect-error': httpx.ConnectError('PRIVATE'),
+             'read-timeout': httpx.ReadTimeout('PRIVATE'), 'http-503': (503, ''), 'http-429': (429, '{}')}
+
+
+@pytest.mark.parametrize('failure', NO_ANSWER.values(), ids=NO_ANSWER)
+def test_no_answer_or_a_retryable_status_from_every_provider_is_an_outage(monkeypatch, failure):
+    answering(monkeypatch, {}, failure)
+    with pytest.raises(runtime.TransientProviderRead):
+        runtime.observe_provider_metadata(preflight_policy(), KEYS, NOW)
+
+
+UNREADABLE = {
+    'bfl-html-page': ('bfl', (200, '<html>maintenance</html>')),
+    'bfl-no-credits-field': ('bfl', (200, '{}')),
+    'bfl-credits-not-a-number': ('bfl', (200, '{"credits": "many"}')),
+    'bfl-json-list': ('bfl', (200, '[]')),
+    'bfl-redirect-without-body': ('bfl', (301, '')),
+    'gemini-models-not-a-list': ('gemini', (200, '{"models": {"a": 1}}')),
+    'gemini-json-list': ('gemini', (200, '[]')),
+    'apify-data-missing': ('apify', (200, '{}')),
+}
+
+
+@pytest.mark.parametrize('provider,reply', UNREADABLE.values(), ids=UNREADABLE)
+def test_a_reply_that_cannot_be_read_is_a_refusal_not_an_outage(monkeypatch, provider, reply):
+    answering(monkeypatch, {provider: reply}, httpx.ConnectTimeout('PRIVATE'))
+    with pytest.raises(SpendBlocked) as refused:
+        runtime.observe_provider_metadata(preflight_policy(), KEYS, NOW)
+    assert not isinstance(refused.value, runtime.TransientProviderRead)
+
+
+def test_the_preflight_marks_only_a_request_that_got_no_answer(monkeypatch):
+    answering(monkeypatch, {'bfl': (200, '<html>maintenance</html>')}, httpx.ConnectTimeout('PRIVATE-DETAIL'))
+    report = provider_preflight.run_preflight(runtime.httpx.Client(), KEYS, now=NOW)
+    assert report['gemini']['transport_error'] is True and report['apify']['transport_error'] is True
+    assert report['bfl']['status'] == 'unavailable' and 'transport_error' not in report['bfl']
+    assert 'PRIVATE' not in json.dumps(report)
+
+
+def test_a_changed_bfl_key_is_refused_even_when_its_read_gets_no_answer(monkeypatch):
+    answering(monkeypatch, {}, httpx.ConnectTimeout('PRIVATE'))
+    with pytest.raises(SpendBlocked) as refused:
+        runtime.observe_provider_metadata(preflight_policy(bfl_key='the-approved-bfl-key'), KEYS, NOW)
+    assert not isinstance(refused.value, runtime.TransientProviderRead)
+
+
+def test_an_unavailable_bfl_report_still_carries_the_runner_key_fingerprint(monkeypatch):
+    answering(monkeypatch, {}, httpx.ConnectTimeout('PRIVATE'))
+    report = provider_preflight.run_preflight(runtime.httpx.Client(), KEYS, now=NOW)
+    assert report['bfl']['status'] == 'unavailable'
+    assert report['bfl']['credential_fingerprint'] == fingerprint(KEYS['BFL_API_KEY'])
