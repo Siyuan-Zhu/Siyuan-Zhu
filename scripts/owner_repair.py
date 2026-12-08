@@ -155,8 +155,10 @@ def _check_claim(prior, now):
         raise Refusal('not-retryable')
     if prior.get('publication_id'):
         raise Refusal('reconcile')
-    # The attempt bound, with claim()'s pre-inference exemption for spend maintenance blocks.
-    pre_inference = stage == 'blocked' and prior.get('failure_category') == 'spend_maintenance'
+    # The attempt bound, with claim()'s pre-inference exemptions: spend maintenance blocks and, once its
+    # category is checked below, a retryable claim.
+    pre_inference = ((stage == 'blocked' and prior.get('failure_category') == 'spend_maintenance')
+                     or stage == 'preflight_retryable')
     attempt = prior.get('attempt', 0)
     if type(attempt) is not int or attempt < 0:
         raise Refusal('not-retryable')
