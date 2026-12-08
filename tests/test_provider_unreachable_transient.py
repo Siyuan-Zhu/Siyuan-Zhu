@@ -9,8 +9,11 @@ provider takes it too, and that every refusal stays exit 2 / blocked.
 import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
+import http.server
 import json
+import socket
 import subprocess
+import threading
 
 import httpx
 import pytest
@@ -184,6 +187,8 @@ def test_a_deferred_spend_failure_lets_the_same_commit_retry_at_the_next_catch_u
         assert 'provider' in recorded['recovery_guidance'] and 'pricing' not in recorded['recovery_guidance']
     else:
         assert recorded['recovery_action'] == 'wait_configured_catchup'
+        assert 'anonymous pricing-read' in recorded['recovery_guidance']
+    assert 'three-claim' not in recorded['recovery_guidance'] and 'edition limit' not in recorded['recovery_guidance']
     assert recorded['retry_not_before'] is not None and recorded['canonical_commit'] == 'not_attempted'
     assert later is True and memory.value['attempt'] == 2
     assert commands.count('scripts/run_zeitgeist.py') == 1
@@ -292,7 +297,10 @@ def answering(monkeypatch, replies, default):
 
 
 NO_ANSWER = {'connect-timeout': httpx.ConnectTimeout('PRIVATE'), 'connect-error': httpx.ConnectError('PRIVATE'),
-             'read-timeout': httpx.ReadTimeout('PRIVATE'), 'http-503': (503, ''), 'http-429': (429, '{}')}
+             'read-timeout': httpx.ReadTimeout('PRIVATE'), 'read-error': httpx.ReadError('PRIVATE'),
+             'write-error': httpx.WriteError('PRIVATE'), 'pool-timeout': httpx.PoolTimeout('PRIVATE'),
+             'remote-protocol-error': httpx.RemoteProtocolError('PRIVATE'), 'http-503': (503, ''),
+             'http-429': (429, '{}')}
 
 
 @pytest.mark.parametrize('failure', NO_ANSWER.values(), ids=NO_ANSWER)
@@ -340,12 +348,15 @@ def test_a_reply_that_cannot_be_read_is_a_refusal_not_an_outage(monkeypatch, rep
 
 
 NOT_NETWORK = {'value-error': ValueError('PRIVATE'), 'too-many-redirects': httpx.TooManyRedirects('PRIVATE'),
-               'decoding-error': httpx.DecodingError('PRIVATE')}
+               'decoding-error': httpx.DecodingError('PRIVATE'),
+               'local-protocol-error': httpx.LocalProtocolError('PRIVATE'),
+               'unsupported-protocol': httpx.UnsupportedProtocol('PRIVATE'), 'proxy-error': httpx.ProxyError('PRIVATE')}
 
 
+@pytest.mark.parametrize('provider', ['gemini', 'bfl', 'apify'])
 @pytest.mark.parametrize('error', NOT_NETWORK.values(), ids=NOT_NETWORK)
-def test_an_error_that_is_not_a_network_failure_is_a_refusal_not_an_outage(monkeypatch, error):
-    answering(monkeypatch, {'bfl': error}, httpx.ConnectTimeout('PRIVATE'))
+def test_an_error_that_is_not_a_network_failure_is_a_refusal_not_an_outage(monkeypatch, provider, error):
+    answering(monkeypatch, {provider: error}, httpx.ConnectTimeout('PRIVATE'))
     with pytest.raises(SpendBlocked) as refused:
         runtime.observe_provider_metadata(preflight_policy(), KEYS, NOW)
     assert not isinstance(refused.value, runtime.TransientProviderRead)
@@ -482,3 +493,73 @@ def test_a_failure_that_may_have_reached_paid_work_still_stops_at_the_attempt_bo
     with pytest.raises(RuntimeError, match='Edition attempt bound reached'):
         run(NEW, provider_down=False)
     assert commands == []
+
+
+@pytest.mark.parametrize('error', NOT_NETWORK.values(), ids=NOT_NETWORK)
+def test_a_malformed_request_to_apify_exits_2_through_the_real_preflight_and_cli(monkeypatch, capsys, error):
+    """SIY-624 round 3: the Apify token is re-bindable, so no fingerprint catches a bad one; it must still refuse."""
+    code, summary, wire = run_cli_with_real_preflight(monkeypatch, capsys, {'apify': error}, httpx.ConnectTimeout('PRIVATE'))
+    assert code == 2 and summary['code'] == REFUSED and 'retryable' not in summary
+    assert wire.posts == []
+
+
+# The real HTTP client, against a loopback server ------------------------------------------------------------------
+
+@pytest.fixture
+def loopback():
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"data": {}}'
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+    server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f'http://127.0.0.1:{server.server_address[1]}'
+    server.shutdown()
+    server.server_close()
+
+
+def real_request(base, token):
+    with httpx.Client(timeout=5, follow_redirects=False) as client:
+        return provider_preflight.request_json(client, 'GET', base + '/v2/users/me',
+                                               headers={'Authorization': 'Bearer ' + token})
+
+
+def test_a_valid_token_reads_through_the_real_http_client(loopback):
+    assert real_request(loopback, 'abc') == {'data': {}}
+
+
+@pytest.mark.parametrize('token', ['abc\n', 'abc\r', 'abc\t', 'abc '], ids=['newline', 'return', 'tab', 'space'])
+def test_a_malformed_token_is_not_an_outage_through_the_real_http_client(loopback, token):
+    """h11 refuses to send a header that ends in whitespace or holds a control character: our fault, not the provider's."""
+    with pytest.raises(provider_preflight.MetadataUnavailable) as failure:
+        real_request(loopback, token)
+    assert failure.value.transport is False and failure.value.status is None
+
+
+def test_nothing_listening_is_still_an_outage_through_the_real_http_client():
+    probe = socket.socket()
+    probe.bind(('127.0.0.1', 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    with pytest.raises(provider_preflight.MetadataUnavailable) as failure:
+        real_request(f'http://127.0.0.1:{port}', 'abc')
+    assert failure.value.transport is True
+
+
+# The receipt must match the attempt limit as it now is --------------------------------------------------------
+
+def test_no_receipt_guidance_promises_the_three_claim_limit_any_more():
+    """A retryable claim is exempt from the limit (e1d97a2), so a receipt must not say it is bounded by it."""
+    from src.zeitgeist.daily_outcomes import _GUIDANCE
+    for action in ('wait_configured_catchup', 'wait_provider_catchup'):
+        text = _GUIDANCE[action]
+        assert 'after its lease' in text and 'authorizes no paid or uncertain-write replay' in text
+    assert 'anonymous pricing-read' in _GUIDANCE['wait_configured_catchup']
+    for action, text in _GUIDANCE.items():
+        assert 'three-claim' not in text and 'edition limit' not in text, action
