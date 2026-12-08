@@ -4,6 +4,7 @@ The fallback applies only when the pinned build's own record answers 404, and on
 SUCCEEDED and passes the same input contract as the pin. Anything else fails closed with its own code.
 """
 import json
+from datetime import datetime
 
 import httpx
 import pytest
@@ -28,9 +29,11 @@ def not_found():
 
 
 def deleted_pin(*, latest_status='SUCCEEDED', latest_http=200, required=('username',), legacy_refused=True,
-                tagged='keep', validate_error=False, pin_http=404):
+                tagged='keep', validate_error=False, pin_http=404, legacy_http=None, correct_http=None,
+                latest_number=LATEST, pin_answers_after_404=False):
     """An Apify whose pinned build is gone (the real failure), with a latest build shaped by the arguments."""
     base, requests = provider_client(default_build=LATEST)
+    pin_calls = []
 
     def handler(request):
         path = request.url.path
@@ -40,15 +43,24 @@ def deleted_pin(*, latest_status='SUCCEEDED', latest_http=200, required=('userna
                 raise httpx.ConnectError('connection reset')
             body = json.loads(request.content)
             if 'usernames' in body:
+                if legacy_http is not None:
+                    return httpx.Response(legacy_http, json={'error': {'type': 'x'}})
                 return httpx.Response(400 if legacy_refused else 200, json={'valid': not legacy_refused})
+            if correct_http is not None:
+                return httpx.Response(correct_http, json={'error': {'type': 'x'}})
             return httpx.Response(200, json={'valid': True})
         if path == '/v2/actor-builds/' + PIN_ID:
+            seen = pin_calls.append(1) or len(pin_calls)
+            if pin_answers_after_404 and seen > 1:
+                body = base._transport.handle_request(request).json()
+                body['data'].update(id=PIN_ID, buildNumber=PIN)
+                return httpx.Response(200, json=body)
             return not_found() if pin_http == 404 else httpx.Response(pin_http, json={'error': {'type': 'x'}})
         if path == '/v2/actor-builds/' + LATEST_ID:
             if latest_http != 200:
                 return httpx.Response(latest_http, json={'error': {'type': 'record-not-found'}})
             body = base._transport.handle_request(request).json()
-            body['data'].update(buildNumber=LATEST, status=latest_status)
+            body['data'].update(buildNumber=latest_number, status=latest_status)
             body['data']['inputSchema']['required'] = list(required)
             return httpx.Response(200, json=body)
         response = base._transport.handle_request(request)
@@ -340,3 +352,95 @@ def test_a_refresh_that_ran_on_the_fallback_build_alerts_the_owner_to_re_pin(mon
     result.plan = plan
     maintenance._tell_owner_about_the_apify_build(result)
     assert sent == [{'stage': 'spend_maintenance', 'code': 'apify-pinned-build-missing'}]
+
+
+# ---- review fixes: an outage is not a missing build; a code bug is not a missing build ------------------------
+
+OUTAGE_STATUSES = [429, 500, 502, 503]
+
+
+def cli_exit(monkeypatch, tmp_path, capsys, report):
+    """Run the maintenance CLI on a report taken from the real preflight; return (exit code, alert calls)."""
+    class NoWrites:
+        def commit(self, values):
+            pytest.fail('No accounting write permitted')
+    calls = []
+    monkeypatch.setattr(maintenance, 'ROOT', tmp_path)
+    monkeypatch.setattr(maintenance, 'PrivateFirestoreStore', NoWrites)
+    monkeypatch.setattr(owner_alert, 'emit', lambda entry, **kw: True)
+    real = owner_alert.notify
+    monkeypatch.setattr(owner_alert, 'notify', lambda **kw: calls.append(kw) or real(**kw))
+    monkeypatch.setattr(provider_preflight, 'run_preflight', lambda *a, **k: {
+        'observed_at': 'x', 'gemini': {'status': 'metadata_verified', 'credential_fingerprint': 'bbbbbb2222222222'},
+        'apify': report})
+    monkeypatch.setattr(maintenance, 'maintain_spend_control', lambda store, **kw: kw['observer'](POLICY, SPEND_NOW))
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return SPEND_NOW
+    monkeypatch.setattr(maintenance, 'datetime', Frozen)
+    code = maintenance.main(['--apply'])
+    capsys.readouterr()
+    return code, calls
+
+
+@pytest.mark.parametrize('field', ['legacy_http', 'correct_http'])
+@pytest.mark.parametrize('status', OUTAGE_STATUSES)
+def test_R1_validate_input_outage_on_the_fallback(monkeypatch, tmp_path, capsys, field, status):
+    client, _ = deleted_pin(**{field: status})
+    report = apify(client)
+    assert report['status'] == 'unavailable' and report['http_status'] == status
+    assert 'pinned_build_missing' not in report
+    code, calls = cli_exit(monkeypatch, tmp_path, capsys, report)
+    assert code == 75                       # the same exit a 429/5xx on the pin already gives
+    assert [c['sub_cause'] for c in calls] == ['provider_unreachable']   # never "no usable scraper build"
+
+
+def test_R1_a_connection_error_validating_the_fallback_is_a_transport_outage(monkeypatch, tmp_path, capsys):
+    client, _ = deleted_pin(validate_error=True)
+    report = apify(client)
+    assert report['status'] == 'unavailable' and report['http_status'] is None
+    assert report['transport_error'] is True
+    assert cli_exit(monkeypatch, tmp_path, capsys, report)[0] == 75
+
+
+@pytest.mark.parametrize('field', ['legacy_http', 'correct_http'])
+@pytest.mark.parametrize('status', [401, 403, 404, 422])
+def test_R1_any_other_validate_input_status_on_the_fallback_is_unavailable_not_missing(field, status):
+    client, _ = deleted_pin(**{field: status})
+    report = apify(client)
+    assert report['status'] == 'unavailable' and report['http_status'] == status
+    assert 'transport_error' not in report
+
+
+def test_R1_a_refused_input_on_the_fallback_is_still_a_missing_build():
+    # 400 on the correct field is Apify saying the build rejects our input: nothing to run.
+    client, _ = deleted_pin(correct_http=400)
+    assert apify(client)['status'] == 'apify_build_missing'
+
+
+def test_R2_a_code_bug_inside_the_fallback_is_not_reported_as_a_missing_build(monkeypatch):
+    client, _ = deleted_pin()
+
+    def broken(*args, **kwargs):
+        raise TypeError('bug')
+    monkeypatch.setattr(provider_preflight, '_build_contract', broken)
+    report = apify(client)
+    assert report['status'] != 'apify_build_missing'
+    assert report['status'] == 'unavailable' and 'pinned_build_missing' not in report
+
+
+def test_F2_a_latest_tag_that_points_at_the_pinned_build_is_not_a_fallback():
+    # The pin's record answered 404, yet the latest tag names the same build and its record now answers 200.
+    client, _ = deleted_pin(tagged={'latest': {'buildId': PIN_ID, 'buildNumber': PIN}}, pin_answers_after_404=True)
+    report = apify(client)
+    assert report['status'] == 'unavailable'
+    assert 'pinned_build_missing' not in report and report.get('build_pin_verified') is not True
+
+
+def test_F2_a_latest_build_with_the_pinned_number_is_not_a_fallback():
+    client, _ = deleted_pin(latest_number=PIN)
+    report = apify(client)
+    assert report['status'] == 'unavailable'
+    assert 'pinned_build_missing' not in report
