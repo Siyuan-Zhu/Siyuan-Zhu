@@ -1,0 +1,1 @@
+Public repo: no Claude signatures (no 'Generated with Claude Code' footers, no Co-Authored-By: Claude trailers), no issue-tracker IDs, no session links, and no PR comments from sessions; review findings stay off the PR.
