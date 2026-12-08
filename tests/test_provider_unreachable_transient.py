@@ -271,14 +271,20 @@ class Reply:
 
 
 def answering(monkeypatch, replies, default):
-    """The real run_preflight over a client that answers by host: an exception is raised, a (status, body) returned."""
+    """The real run_preflight over a client that answers by URL: an exception is raised, a (status, body) returned.
+
+    A key is a provider name (its host) or a URL fragment; the longest fragment that matches wins.
+    """
+    needles = [(HOSTS.get(key, key), action) for key, action in replies.items()]
+
     class Client:
         def __init__(self, **kwargs): pass
         def __enter__(self): return self
         def __exit__(self, *exc): return False
 
         def request(self, method, url, **kwargs):
-            action = next((a for host, a in replies.items() if HOSTS[host] in url), default)
+            matching = [(len(needle), action) for needle, action in needles if needle in url]
+            action = max(matching, key=lambda match: match[0])[1] if matching else default
             if isinstance(action, Exception):
                 raise action
             return Reply(*action)
@@ -296,21 +302,38 @@ def test_no_answer_or_a_retryable_status_from_every_provider_is_an_outage(monkey
         runtime.observe_provider_metadata(preflight_policy(), KEYS, NOW)
 
 
+APIFY = provider_preflight.APIFY_BASE
+ACTOR = provider_preflight.APIFY_ACTOR
+ACTOR_ID = provider_preflight.APIFY_ACTOR_ID
+APIFY_ACCOUNT = {f'{APIFY}/users/me': (200, '{"data": {}}'), f'{APIFY}/actors/{ACTOR}/builds/default': (404, '')}
+
+
+def apify_actor(**fields):
+    return {**APIFY_ACCOUNT, f'{APIFY}/actors/{ACTOR}': (200, json.dumps({'data': fields}))}
+
+
 UNREADABLE = {
-    'bfl-html-page': ('bfl', (200, '<html>maintenance</html>')),
-    'bfl-no-credits-field': ('bfl', (200, '{}')),
-    'bfl-credits-not-a-number': ('bfl', (200, '{"credits": "many"}')),
-    'bfl-json-list': ('bfl', (200, '[]')),
-    'bfl-redirect-without-body': ('bfl', (301, '')),
-    'gemini-models-not-a-list': ('gemini', (200, '{"models": {"a": 1}}')),
-    'gemini-json-list': ('gemini', (200, '[]')),
-    'apify-data-missing': ('apify', (200, '{}')),
+    'bfl-html-page': {'bfl': (200, '<html>maintenance</html>')},
+    'bfl-no-credits-field': {'bfl': (200, '{}')},
+    'bfl-credits-not-a-number': {'bfl': (200, '{"credits": "many"}')},
+    'bfl-credits-a-boolean': {'bfl': (200, '{"credits": true}')},
+    'bfl-json-list': {'bfl': (200, '[]')},
+    'bfl-redirect-without-body': {'bfl': (301, '')},
+    'gemini-models-not-a-list': {'gemini': (200, '{"models": {"a": 1}}')},
+    'gemini-json-list': {'gemini': (200, '[]')},
+    'gemini-repeating-page-token': {'gemini': (200, '{"models": [], "nextPageToken": "t"}')},
+    'apify-data-missing': {'apify': (200, '{}')},
+    'apify-actor-id-mismatch': apify_actor(id='someone-elses-actor'),
+    'apify-build-number-mismatch': {
+        **apify_actor(id=ACTOR_ID, taggedBuilds={}),
+        f'{APIFY}/actor-builds/immutable-test-build': (200, json.dumps(
+            {'data': {'id': 'immutable-test-build', 'actId': ACTOR_ID, 'buildNumber': '9.9.9'}}))},
 }
 
 
-@pytest.mark.parametrize('provider,reply', UNREADABLE.values(), ids=UNREADABLE)
-def test_a_reply_that_cannot_be_read_is_a_refusal_not_an_outage(monkeypatch, provider, reply):
-    answering(monkeypatch, {provider: reply}, httpx.ConnectTimeout('PRIVATE'))
+@pytest.mark.parametrize('replies', UNREADABLE.values(), ids=UNREADABLE)
+def test_a_reply_that_cannot_be_read_is_a_refusal_not_an_outage(monkeypatch, replies):
+    answering(monkeypatch, replies, httpx.ConnectTimeout('PRIVATE'))
     with pytest.raises(SpendBlocked) as refused:
         runtime.observe_provider_metadata(preflight_policy(), KEYS, NOW)
     assert not isinstance(refused.value, runtime.TransientProviderRead)
@@ -349,3 +372,113 @@ def test_an_unavailable_bfl_report_still_carries_the_runner_key_fingerprint(monk
     report = provider_preflight.run_preflight(runtime.httpx.Client(), KEYS, now=NOW)
     assert report['bfl']['status'] == 'unavailable'
     assert report['bfl']['credential_fingerprint'] == fingerprint(KEYS['BFL_API_KEY'])
+
+
+def run_cli_with_real_preflight(monkeypatch, capsys, replies, default):
+    """The real preflight, observer and controller through the CLI; only the client and the clock are stubbed."""
+    wire, sha, _, _ = setup(monkeypatch)
+    monkeypatch.setenv('SPEND_POLICY_SHA256', sha)
+    for name, value in (('GEMINI_API_KEY', 'gemini-key'), ('BFL_API_KEY', 'bfl-key'), ('APIFY_TOKEN', 'apify-key')):
+        monkeypatch.setenv(name, value)
+    fingerprints = {'gemini-key': 'a' * 16, 'bfl-key': 'b' * 16}  # the keys the fixture ledger approved
+    monkeypatch.setattr(provider_preflight, 'credential_identity',
+                        lambda key: {'credential_fingerprint': fingerprints[key], 'masked_last4': '...'})
+    answering(monkeypatch, replies, default)
+    monkeypatch.setattr(cli, 'PrivateFirestoreStore', lambda: wire.store)
+    controller = cli.maintain_spend_control
+    monkeypatch.setattr(cli, 'maintain_spend_control', lambda store, **kw: controller(store, now=NOW, **kw))
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+    monkeypatch.setattr(cli, 'datetime', Frozen)
+    return cli.main(['--apply']), json.loads(capsys.readouterr().out), wire
+
+
+@pytest.mark.parametrize('replies', UNREADABLE.values(), ids=UNREADABLE)
+def test_every_unreadable_reply_exits_2_through_the_real_preflight_and_cli(monkeypatch, capsys, replies):
+    code, summary, wire = run_cli_with_real_preflight(monkeypatch, capsys, replies, httpx.ConnectTimeout('PRIVATE'))
+    assert code == 2 and summary['code'] == REFUSED and 'retryable' not in summary
+    assert wire.posts == []
+
+
+@pytest.mark.parametrize('failure', NO_ANSWER.values(), ids=NO_ANSWER)
+def test_no_answer_from_every_provider_exits_75_through_the_real_preflight_and_cli(monkeypatch, capsys, failure):
+    code, summary, wire = run_cli_with_real_preflight(monkeypatch, capsys, {}, failure)
+    assert code == 75 and summary['code'] == UNREACHABLE and summary['retryable'] is True
+    assert wire.posts == []
+
+
+# The Dec 8 shape: an outage across several catch-ups must not use up the edition ---------------------------------
+
+OLD, NEW, FIXED = 'a' * 40, 'b' * 40, 'c' * 40
+
+
+def claim_doc(clock, *, stage, category, attempt, revision):
+    start = clock[0] - timedelta(hours=8)
+    return {'schema_version': 1, 'edition_date': str(clock[0].date()), 'owner': 'github-old', 'source_revision': revision,
+            'trigger': 'workflow_dispatch', 'stage': stage, 'attempt': attempt, 'started_at': start.isoformat(),
+            'updated_at': start.isoformat(), 'lease_until': (start + timedelta(minutes=20)).isoformat(),
+            'publication_id': None, 'failure_category': category}
+
+
+def edition_day(bundle, monkeypatch, tmp_path, doc):
+    """The real refresh() and EditionExecution over the in-memory claim store, starting from `doc`."""
+    root, pulse, store, published = bundle
+    clock = [datetime.combine(published + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc).replace(hour=15)]
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+    monkeypatch.setattr(daily, 'datetime', Frozen)
+    monkeypatch.setattr(edition_execution, 'datetime', Frozen)
+    memory = Memory()
+    monkeypatch.setattr(edition_execution, '_commit_documents', memory.commit)
+    memory.value = doc(clock)
+    env = {'SPEND_POLICY_SHA256': 'pinned'}
+    monkeypatch.setattr(edition_execution, 'for_store', lambda *args: edition_execution.EditionExecution(
+        memory, edition=str(clock[0].date()), owner=env['GITHUB_RUN_ID']))
+    runs, commands = [], []
+
+    def run(revision, *, provider_down):
+        runs.append(revision)
+        env.update(GITHUB_SHA=revision, GITHUB_RUN_ID=f'run{len(runs)}',
+                   DAILY_OUTCOME_PATH=str(tmp_path / f'receipt{len(runs)}.json'))
+
+        def runner(command, **kwargs):
+            commands.append(command[1])
+            if provider_down and command[1] == 'scripts/maintain_spend_control.py':
+                summary = {'status': 'blocked', 'operation': 'maintenance', 'month': clock[0].strftime('%Y-%m'),
+                           'code': UNREACHABLE, 'retryable': True,
+                           'retry_not_before': (clock[0] + timedelta(minutes=5)).isoformat()}
+                raise subprocess.CalledProcessError(75, command, output=json.dumps(summary))
+        return daily.refresh(root, store=store, env=env, now=clock[0], runner=runner)
+    return clock, memory, run, commands
+
+
+@pytest.mark.parametrize('starting_attempt', [1, 2], ids=['attempt-1', 'attempt-2-the-dec-8-state'])
+@pytest.mark.parametrize('healthy_revision', [NEW, FIXED], ids=['same-revision', 'new-revision'])
+def test_an_outage_across_three_catch_ups_then_a_healthy_run_still_publishes(
+        bundle, monkeypatch, tmp_path, starting_attempt, healthy_revision):
+    clock, memory, run, commands = edition_day(bundle, monkeypatch, tmp_path, lambda clock: claim_doc(
+        clock, stage='blocked', category='spend_maintenance', attempt=starting_attempt, revision=OLD))
+    for later in (0, 37, 60):  # the merge's run, the next catch-up on the same commit, and the one after
+        clock[0] += timedelta(minutes=later)
+        with pytest.raises(subprocess.CalledProcessError):
+            run(NEW, provider_down=True)
+        assert memory.value['stage'] == 'preflight_retryable'
+    assert memory.value['attempt'] == starting_attempt + 3
+    clock[0] += timedelta(minutes=60)
+    assert run(healthy_revision, provider_down=False) is True
+    assert memory.value['stage'] == 'publication'
+    assert commands[-2:] == ['scripts/run_zeitgeist.py', 'scripts/build_readme.py']
+
+
+def test_a_failure_that_may_have_reached_paid_work_still_stops_at_the_attempt_bound(bundle, monkeypatch, tmp_path):
+    clock, memory, run, commands = edition_day(bundle, monkeypatch, tmp_path, lambda clock: claim_doc(
+        clock, stage='blocked', category='freshness', attempt=3, revision=OLD))
+    with pytest.raises(RuntimeError, match='Edition attempt bound reached'):
+        run(NEW, provider_down=False)
+    assert commands == []

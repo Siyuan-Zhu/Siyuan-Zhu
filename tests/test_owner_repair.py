@@ -297,8 +297,11 @@ def test_plan_code_alphabet_and_normalisation():
     (claim(stage='preflight', lease_until=(NOW + timedelta(minutes=7)).isoformat()), 'lease'),
     (claim(lease_until=(NOW + timedelta(minutes=7)).isoformat()), 'lease'),
     (claim(attempt=3, failure_category='generation'), 'attempts'),
+    (claim(attempt=3, stage='preflight_retryable', failure_category='pricing',
+           retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()), 'not-retryable'),
     (claim(attempt=3, stage='preflight_retryable', failure_category='transient_anonymous_price_read',
-           retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()), 'attempts'),
+           updated_at=(NOW - timedelta(minutes=5)).isoformat(),
+           retry_not_before=(NOW + timedelta(minutes=12)).isoformat()), 'wait'),
     (claim(failure_category='freshness'), 'not-retryable'),
     (claim(publication_id='pub1'), 'reconcile'),
     (claim(stage='preflight_retryable', failure_category='pricing',
@@ -360,6 +363,10 @@ def test_maintenance_runner_timeout_refuses():
     claim(attempt=3),  # blocked/spend_maintenance is exempt from the attempt bound, as in claim()
     claim(attempt=5),
     claim(stage='preflight_retryable', failure_category='transient_anonymous_price_read',
+          retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()),
+    claim(attempt=3, stage='preflight_retryable', failure_category='transient_anonymous_price_read',
+          retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()),  # a proven pre-inference retry is exempt, as in claim()
+    claim(attempt=5, stage='preflight_retryable', failure_category='transient_anonymous_price_read',
           retry_not_before=(NOW - timedelta(hours=1, minutes=55)).isoformat()),
 ])
 def test_plan_allows_retryable_claims(claim_value):

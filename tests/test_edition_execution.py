@@ -106,6 +106,40 @@ def test_other_failures_still_stop_at_the_attempt_bound(monkeypatch,category):
         b.claim(now=NOW+timedelta(minutes=21),source_revision='fixed',trigger='workflow_dispatch')
 
 
+def at_retryable_bound(monkeypatch, **changes):
+    memory,a,b=claim(monkeypatch)
+    values=dict(stage='preflight_retryable',failure_category='transient_anonymous_price_read',attempt=3,
+        updated_at=NOW.isoformat(),retry_not_before=(NOW+timedelta(minutes=5)).isoformat(),
+        lease_until=(NOW+timedelta(minutes=20)).isoformat())
+    values.update(changes)
+    memory.value.update(values)
+    return memory,b
+
+
+@pytest.mark.parametrize('source_revision',['abc','fixed'])
+def test_a_proven_pre_inference_retry_does_not_exhaust_the_attempt_bound(monkeypatch,source_revision):
+    """SIY-624: a provider outage that spans three catch-ups must not lock the edition for every commit."""
+    memory,b=at_retryable_bound(monkeypatch)
+    b.claim(now=NOW+timedelta(minutes=21),source_revision=source_revision,trigger='workflow_dispatch')
+    assert memory.value['stage']=='preflight' and memory.value['attempt']==4
+
+
+@pytest.mark.parametrize('changes',[{'failure_category':'pricing'},{'publication_id':'abc'}])
+def test_the_exemption_needs_the_retry_to_be_proven_pre_inference(monkeypatch,changes):
+    memory,b=at_retryable_bound(monkeypatch,**changes)
+    with pytest.raises(RuntimeError,match='proven pre-inference'):
+        b.claim(now=NOW+timedelta(minutes=21),source_revision='fixed',trigger='workflow_dispatch')
+
+
+def test_the_retry_deferral_and_lease_still_apply_at_the_bound(monkeypatch):
+    memory,b=at_retryable_bound(monkeypatch)
+    with pytest.raises(RuntimeError,match='Retry-After has not elapsed'):
+        b.claim(now=NOW+timedelta(minutes=2),source_revision='fixed',trigger='workflow_dispatch')
+    memory.value['retry_not_before']=(NOW+timedelta(minutes=1)).isoformat()
+    with pytest.raises(RuntimeError,match='Another edition claim is active'):
+        b.claim(now=NOW+timedelta(minutes=10),source_revision='fixed',trigger='workflow_dispatch')
+
+
 def test_a_spend_maintenance_block_still_needs_a_new_source_revision(monkeypatch):
     memory,b=at_bound(monkeypatch,'spend_maintenance')
     with pytest.raises(RuntimeError,match='Deterministic failure'):
