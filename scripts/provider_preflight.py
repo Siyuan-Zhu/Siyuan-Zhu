@@ -32,6 +32,18 @@ class MetadataUnavailable(RuntimeError):
         self.transport = transport  # the request itself got no answer; an unreadable reply does not
 
 
+class PinnedBuildGone(MetadataUnavailable):
+    """The pinned Apify build's own record answered 404: Apify deleted the build."""
+
+    def __init__(self, observed_default=None):
+        super().__init__(404)
+        self.observed_default = observed_default
+
+
+class ApifyBuildMissing(RuntimeError):
+    """The pinned build is gone and the actor has no usable latest build to use instead."""
+
+
 def decimal_amount(value):
     if value is None or isinstance(value, bool):
         return None
@@ -232,7 +244,12 @@ def _exact_apify_build(get, actor, configured_build, configured_build_id=None):
     if len(candidates) != 1:
         raise MetadataUnavailable()
     immutable_id = candidates.pop()
-    build = get("/actor-builds/" + immutable_id)
+    try:
+        build = get("/actor-builds/" + immutable_id)
+    except MetadataUnavailable as exc:
+        if exc.status == 404:
+            raise PinnedBuildGone(default_number) from None
+        raise
     if (
         build.get("id") != immutable_id
         or build.get("actId") not in {APIFY_ACTOR_ID, APIFY_ACTOR}
@@ -341,6 +358,45 @@ def _newest_apify_build(get, client, headers, actor, pinned_build, pinned_contra
     }
 
 
+def _fallback_apify_build(get, client, headers, actor):
+    """The actor's tagged latest build when the pinned build is gone, held to the same checks as the pin.
+
+    It must be a SUCCEEDED build of this actor whose input contract and Apify's own input validation both pass.
+    Anything else raises ApifyBuildMissing: there is no build to run.
+    """
+    try:
+        tagged = actor.get("taggedBuilds")
+        latest = tagged.get("latest") if isinstance(tagged, dict) else None
+        build_id = latest.get("buildId") if isinstance(latest, dict) else None
+        if not isinstance(build_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", build_id):
+            raise ApifyBuildMissing()
+        try:
+            build = get("/actor-builds/" + build_id)
+        except MetadataUnavailable as exc:
+            if exc.status == 404:
+                raise ApifyBuildMissing() from None
+            raise  # an outage or a refusal says nothing about whether the build exists
+        number = build.get("buildNumber")
+        if (build.get("id") != build_id or build.get("actId") not in {APIFY_ACTOR_ID, APIFY_ACTOR}
+                or not isinstance(number, str) or not re.fullmatch(r"\d+\.\d+\.\d+", number)
+                or build.get("status") != "SUCCEEDED"):
+            raise ApifyBuildMissing()
+        image = build.get("imageDigest")
+        if image is not None and (not isinstance(image, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", image)):
+            raise ApifyBuildMissing()
+        contract = _build_contract(client, headers, build)
+    except (ApifyBuildMissing, MetadataUnavailable):
+        raise
+    except Exception:
+        raise ApifyBuildMissing() from None
+    contract_ok, validation_ok, validation, _, _ = contract
+    if validation.get("legacy_plural_status") is None or validation.get("correct_singular_status") is None:
+        raise MetadataUnavailable()  # a transport error is not evidence that the input changed
+    if not contract_ok or not validation_ok:
+        raise ApifyBuildMissing()
+    return build, contract
+
+
 def inspect_apify(client, token, configured_build, now, *, configured_build_id=None):
     if not isinstance(configured_build, str) or not re.fullmatch(
         r"\d+\.\d+\.\d+", configured_build
@@ -361,11 +417,19 @@ def inspect_apify(client, token, configured_build, now, *, configured_build_id=N
     usage = get("/users/me/usage/monthly")
     limits = get("/users/me/limits")
     actor = get("/actors/" + APIFY_ACTOR)
-    build, observed_default = _exact_apify_build(
-        get, actor, configured_build, configured_build_id
-    )
+    pin_gone = False
+    try:
+        build, observed_default = _exact_apify_build(
+            get, actor, configured_build, configured_build_id
+        )
+        pinned_contract = _build_contract(client, headers, build)
+    except PinnedBuildGone as gone:
+        # Apify deleted the pinned build. The actor's latest build may stand in for it, but only after passing the
+        # checks the pin passes; spend maintenance decides whether the policy allows using it.
+        build, pinned_contract = _fallback_apify_build(get, client, headers, actor)
+        observed_default = gone.observed_default
+        pin_gone = True
     observed = build["buildNumber"]
-    pinned_contract = _build_contract(client, headers, build)
     contract_ok, validation_ok, validation, schema_sha, required = pinned_contract
     newest_build = _newest_apify_build(get, client, headers, actor, build, pinned_contract)
     active_prices = [
@@ -392,7 +456,7 @@ def inspect_apify(client, token, configured_build, now, *, configured_build_id=N
     billing = inspect_apify_billing(user, usage, limits, now)
     pin_ok = configured_build == observed and build.get("status") == "SUCCEEDED"
     ready = bool(
-        pin_ok
+        (pin_ok or pin_gone)
         and contract_ok
         and validation_ok
         and billing["status"] != "unknown"
@@ -411,6 +475,7 @@ def inspect_apify(client, token, configured_build, now, *, configured_build_id=N
         "actor_id": APIFY_ACTOR_ID,
         "input_schema_sha256": schema_sha,
         "build_pin_verified": pin_ok,
+        **({"pinned_build_missing": True} if pin_gone else {}),
         "build_id": build.get("id"),
         "image_digest": build.get("imageDigest"),
         "newest_build": newest_build,
@@ -571,6 +636,12 @@ def run_preflight(client, env: Mapping[str, str], *, now=None, required_models=N
             else:
                 result = inspect_bfl(client, key)
             report[name] = result
+        except ApifyBuildMissing:
+            report[name] = {
+                "status": "apify_build_missing",
+                "http_status": 404,
+                "error": "Apify has no usable scraper build; raw error omitted",
+            }
         except MetadataUnavailable as exc:
             report[name] = {
                 "status": "unavailable",

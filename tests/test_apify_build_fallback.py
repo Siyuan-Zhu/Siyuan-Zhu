@@ -109,7 +109,6 @@ UNUSABLE = [
     pytest.param({'latest_status': 'RUNNING'}, id='latest-still-building'),
     pytest.param({'required': ()}, id='latest-does-not-require-username'),
     pytest.param({'legacy_refused': False}, id='latest-accepts-the-legacy-field'),
-    pytest.param({'validate_error': True}, id='latest-cannot-be-validated'),
 ]
 
 
@@ -121,6 +120,15 @@ def test_a_deleted_pin_without_a_usable_latest_build_is_apify_build_missing(shap
     assert report['http_status'] == 404
     assert 'build_id' not in report and 'newest_build' not in report
     assert 'DO_NOT_DISCLOSE' not in json.dumps(report)
+
+
+@pytest.mark.parametrize('shape,http', [({'latest_http': 500}, 500), ({'latest_http': 503}, 503),
+                                          ({'validate_error': True}, None)])
+def test_an_outage_while_checking_the_latest_build_is_not_a_missing_build(shape, http):
+    # Nothing was learned about the build, so the report stays the unavailable provider it always was.
+    client, _ = deleted_pin(**shape)
+    report = apify(client)
+    assert report['status'] == 'unavailable' and report['http_status'] == http
 
 
 def test_apify_build_missing_is_not_provider_unreachable():
@@ -318,3 +326,17 @@ def test_the_private_report_keeps_the_fallback_evidence():
     private = maintenance.safe_observation({'apify': apify(client)}, [])
     kept = private['apify']
     assert kept['pinned_build_missing'] is True and kept['newest_build']['id'] == LATEST_ID
+
+
+def test_a_refresh_that_ran_on_the_fallback_build_alerts_the_owner_to_re_pin(monkeypatch):
+    sent = []
+    monkeypatch.setattr(owner_alert, 'notify', lambda **kw: sent.append(kw))
+    ledger, policy, observation = deleted_pin_observation()
+    plan = {'after': refresh(ledger, policy, observation)}
+
+    class Result:
+        status = 'refreshed'
+    result = Result()
+    result.plan = plan
+    maintenance._tell_owner_about_the_apify_build(result)
+    assert sent == [{'stage': 'spend_maintenance', 'code': 'apify-pinned-build-missing'}]
