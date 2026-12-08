@@ -20,16 +20,14 @@ from src.zeitgeist.automatic_spend_runtime import (
     PrivateFirestoreStore, maintain_spend_control, observe_provider_metadata,
 )
 from src.zeitgeist import owner_alert
+from src.zeitgeist.owner_reasons import SPEND_ERROR_TYPES
 from src.zeitgeist.spend_guard import SpendBlocked
 from src.zeitgeist.public_tariff_http import TransientPublicRead, validate_retry_not_before
 from scripts.promote_release_state import _private_write
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | {'budget-admission-rejected'}
-PUBLIC_ERROR_TYPES = frozenset({'PublicationConflict','PublicationOutcomeUnknown','HTTPError',
-    'URLError','HTTPStatusError','ReadTimeout','ConnectTimeout','ConnectError','TimeoutError',
-    'ConnectionError','ValueError','TypeError','KeyError','JSONDecodeError','RuntimeError',
-    'OSError','PermissionError','FileExistsError','FileNotFoundError'})
+PUBLIC_ERROR_TYPES = SPEND_ERROR_TYPES - {'UnexpectedError'}
 OBSERVATION_KEYS = frozenset({'schema_version','observed_at','mode','metadata_ok','gemini','bfl','apify','price_snapshots'})
 PROVIDER_KEYS = frozenset({'status','http_status','credential_fingerprint','account_fingerprint',
     'billing','billing_status','free_tier_verified','inference_performed','required_models',

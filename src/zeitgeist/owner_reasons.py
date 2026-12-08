@@ -205,6 +205,12 @@ _EXTRA_SPEND_CODES = frozenset({'budget-admission-rejected', 'maintenance-unavai
                                 'apify-newer-build-input-changed', 'apify-newer-build-unavailable',
                                 'apify-price-in-band'})
 _SPEND_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | _EXTRA_SPEND_CODES
+# The public vocabulary of the spend CLI's summary line, shared with the daily receipt.
+SPEND_CODES = _SPEND_CODES
+SPEND_ERROR_TYPES = frozenset({'PublicationConflict', 'PublicationOutcomeUnknown', 'HTTPError',
+    'URLError', 'HTTPStatusError', 'ReadTimeout', 'ConnectTimeout', 'ConnectError', 'TimeoutError',
+    'ConnectionError', 'ValueError', 'TypeError', 'KeyError', 'JSONDecodeError', 'RuntimeError',
+    'OSError', 'PermissionError', 'FileExistsError', 'FileNotFoundError', 'UnexpectedError'})
 _B1_CODE = 'automatic-provider-metadata-or-credential-binding-failed'
 _B1_KEY = {'credential_rejected': 'b1_credential_rejected', 'provider_unreachable': 'b1_provider_unreachable',
            'metadata_incomplete': 'b1_metadata_incomplete', 'credential_missing': 'b1_credential_missing',

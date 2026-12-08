@@ -89,10 +89,15 @@ def save_outcome(path, outcome):
         code=outcome.get('failure_code')
         clean['failure_code'] = code if isinstance(code,str) and code in INGESTION_FAILURE_CODES else 'source-collection-unavailable'
         clean['collection_health'] = public_collection_health(outcome.get('collection_health'))
-    if (clean['failure_category'] == 'spend_control' and
-            outcome.get('failure_code') == 'transient-anonymous-price-read'):
-        clean['failure_code'] = 'transient-anonymous-price-read'
-        clean['retry_not_before'] = _iso(outcome.get('retry_not_before'))
+    if clean['failure_category'] == 'spend_control':
+        from .owner_reasons import SPEND_CODES, SPEND_ERROR_TYPES
+        code, kind = outcome.get('failure_code'), outcome.get('failure_error_type')
+        if isinstance(code, str) and code in SPEND_CODES:
+            clean['failure_code'] = code
+        if isinstance(kind, str) and kind in SPEND_ERROR_TYPES:
+            clean['failure_error_type'] = kind
+        if code == 'transient-anonymous-price-read' and outcome.get('retry_not_before') is not None:
+            clean['retry_not_before'] = _iso(outcome.get('retry_not_before'))
     clean['artifact_name']=(f"publication-recovery-{clean['run_id']}-{clean['run_attempt']}"
         if clean['run_id'] and clean['run_attempt'] else None)
     path=Path(path)
@@ -103,6 +108,35 @@ def save_outcome(path, outcome):
         temporary=Path(handle.name)
     temporary.replace(path)
     return clean
+
+
+_SPEND_SUMMARY_KEYS = frozenset({'status', 'operation', 'month', 'code', 'error_type', 'retryable', 'retry_not_before'})
+
+
+def parse_spend_summary(stdout):
+    """The spend CLI's public summary line, validated again here; anything unexpected is dropped whole."""
+    from .owner_reasons import SPEND_CODES, SPEND_ERROR_TYPES
+    if not isinstance(stdout, str) or len(stdout) > 2048:
+        return None
+    def unique(pairs):
+        if len({key for key, _ in pairs}) != len(pairs):
+            raise ValueError('Duplicate summary field')
+        return dict(pairs)
+    try:
+        value = json.loads(stdout, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        return None
+    if (not isinstance(value, dict) or not set(value) <= _SPEND_SUMMARY_KEYS
+            or not {'status', 'operation', 'month', 'code'} <= set(value)
+            or value['status'] != 'blocked' or value['operation'] != 'maintenance'
+            or _match(value['month'], r'[0-9]{4}-[0-9]{2}') is None
+            or not isinstance(value['code'], str) or value['code'] not in SPEND_CODES
+            or not isinstance(value.get('error_type', 'RuntimeError'), str)
+            or value.get('error_type', 'RuntimeError') not in SPEND_ERROR_TYPES
+            or value.get('retryable', True) is not True
+            or ('retry_not_before' in value and _iso(value['retry_not_before']) is None)):
+        return None
+    return value
 
 
 def observe_committed_publication(root, store, outcome):
