@@ -22,7 +22,7 @@ from src.zeitgeist.owner_reasons import Reason, resolve
 
 MARKER = '.daily-outcomes/owner_alerted'
 SUB_CAUSES = frozenset({'credential_rejected', 'provider_unreachable', 'metadata_incomplete',
-                        'credential_missing', 'credential_not_approved'})
+                        'credential_missing', 'credential_not_approved', 'apify_build_missing'})
 CLASSES = frozenset({'owner-act', 'owner-approve', 'watch-on-it', 'self-heal',
                      'repair-plan', 'repair-result', 'recovered', 'heartbeat'})
 PROVIDERS = frozenset({'gemini', 'bfl', 'apify', 'unsplash'})
@@ -203,6 +203,8 @@ def sub_cause_from_observation(observation: Mapping | None, policy: Mapping | No
             details['http_status'] = http
         if http in (401, 403):
             return 'credential_rejected', details
+        if status == 'apify_build_missing':
+            return 'apify_build_missing', details
         if status == 'unavailable':
             return 'provider_unreachable', details
         if status == 'incomplete':

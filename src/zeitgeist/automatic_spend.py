@@ -37,7 +37,25 @@ PRICE_HOSTS = {'gemini': {'ai.google.dev'}, 'bfl': {'bfl.ai', 'docs.bfl.ai', 'he
 
 
 APIFY_BUILD_MODES = ('pinned', 'newest_safe')
-APIFY_FALLBACK_REASONS = ('apify_newer_build_input_changed', 'apify_newer_build_unavailable')
+APIFY_FALLBACK_REASONS = ('apify_newer_build_input_changed', 'apify_newer_build_unavailable', 'apify_pinned_build_missing')
+
+
+def apify_pinned_build_gone(fresh, pinned):
+    """True when Apify deleted the pinned build and this refresh validated the actor's latest build in its place.
+
+    Only under newest_safe, which runs the build this refresh resolves. The replacement must be a SUCCEEDED build whose
+    input contract and validation both held, and it must be the very build the report verified.
+    """
+    newest = fresh.get('newest_build')
+    return bool(
+        fresh.get('pinned_build_missing') is True
+        and pinned.get('actor_build_mode', 'pinned') == 'newest_safe'
+        and fresh.get('configured_build') == pinned['actor_build']
+        and isinstance(newest, dict) and not newest.get('unavailable') and newest.get('status') == 'SUCCEEDED'
+        and re.fullmatch(r'\d+\.\d+\.\d+', str(newest.get('number', '')))
+        and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(newest.get('id', '')))
+        and newest.get('contract_ok') is True and newest.get('validation_ok') is True
+        and newest['id'] == fresh.get('build_id'))
 
 
 def resolve_apify_build(fresh, pinned):
@@ -48,6 +66,8 @@ def resolve_apify_build(fresh, pinned):
     """
     pin = (pinned['actor_build'], pinned['actor_build_id'])
     newest = fresh.get('newest_build')
+    if apify_pinned_build_gone(fresh, pinned):
+        return newest['number'], newest['id'], 'apify_pinned_build_missing'
     if (not isinstance(newest, dict) or newest.get('unavailable') or newest.get('status') != 'SUCCEEDED'
             or not re.fullmatch(r'\d+\.\d+\.\d+', str(newest.get('number', '')))
             or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(newest.get('id', '')))):
@@ -931,11 +951,12 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
                 plan.get('isEnabled') is not True or money(plan.get('monthlyBasePriceUsd')) != 0 or
                 money(plan.get('monthlyUsageCreditsUsd')) != 5 or billing.get('active_actor_job_count') != 0 or
                 billing.get('cycle_matches_limits') is not True or billing.get('usage_matches_limits') is not True or
-                fresh.get('configured_build') != pinned['actor_build'] or fresh.get('build_pin_verified') is not True or
-                fresh.get('build_id') != pinned['actor_build_id'] or
-                (fresh.get('image_digest') is not None and pinned.get('actor_image_digest') is not None
-                 and fresh.get('image_digest') != pinned['actor_image_digest']) or
-                fresh.get('input_schema_sha256') != pinned['actor_schema_sha256']):
+                not (apify_pinned_build_gone(fresh, pinned) or (
+                    fresh.get('configured_build') == pinned['actor_build'] and fresh.get('build_pin_verified') is True and
+                    fresh.get('build_id') == pinned['actor_build_id'] and
+                    not (fresh.get('image_digest') is not None and pinned.get('actor_image_digest') is not None
+                         and fresh.get('image_digest') != pinned['actor_image_digest']) and
+                    fresh.get('input_schema_sha256') == pinned['actor_schema_sha256']))):
                 raise SpendBlocked('Apify account, free grant, usage cycle, build or pricing changed')
             # The price: the pinned terms exactly, or (under a policy that records them) within the band of them.
             terms = pinned.get('actor_pricing_terms')

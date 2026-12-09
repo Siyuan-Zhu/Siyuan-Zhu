@@ -29,6 +29,9 @@ REASONS = {
     'spend_apify_newer_unavailable': _r('watch-on-it', "Apify's newest scraper build could not be checked",
         'The edition ran on the last good Apify build. Nothing was lost or spent extra.',
         'Nothing to do unless this repeats for several nights; then check the build list on Apify.'),
+    'spend_apify_pinned_gone': _r('watch-on-it', 'Apify deleted the pinned scraper build',
+        'The edition ran on the current Apify build, which passed the same checks. Nothing was lost or spent extra.',
+        'Re-pin the spending policy to the build now in use, so the pinned build exists again.'),
     'spend_apify_price_in_band': _r('watch-on-it', 'Apify raised its scraper price, within the 30% cushion',
         'The edition ran at the new price. The rise is measured from the price you approved and stays in the free credit.',
         'Nothing to do unless you want to approve the new price as the base; a rise above 30% would stop the run.'),
@@ -85,6 +88,9 @@ REASONS = {
     'b1_credential_not_approved': _r('owner-act', 'The provider key is not the one the ledger was approved for',
         'No edition work started and nothing was spent. A key swap needs your approval first.',
         'Put the originally approved key back, or approve the key change through the reviewed path.'),
+    'b1_apify_build_missing': _r('owner-act', 'Apify has no usable scraper build',
+        'No edition work started and nothing was spent. The run stays blocked until Apify has a working build.',
+        'Open the scraper on Apify and check its build list: the approved build is gone and the newest one is missing, failed or changed its input. Fix the build, then approve a retry.'),
     'b1_unknown': _r('owner-act', 'A provider key or account check failed',
         'No edition work started and nothing was spent. The cause was not recorded.',
         'Run the credential check from the owner page to find out which provider and why.'),
@@ -207,7 +213,7 @@ _EXTRA_SPEND_CODES = frozenset({'budget-admission-rejected', 'maintenance-unavai
                                 'transient-anonymous-price-read', PROVIDER_UNREACHABLE_CODE,
                                 'private-report-unavailable',
                                 'apify-newer-build-input-changed', 'apify-newer-build-unavailable',
-                                'apify-price-in-band'})
+                                'apify-pinned-build-missing', 'apify-price-in-band'})
 _SPEND_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | _EXTRA_SPEND_CODES
 # The public vocabulary of the spend CLI's summary line, shared with the daily receipt.
 SPEND_CODES = _SPEND_CODES
@@ -218,7 +224,7 @@ SPEND_ERROR_TYPES = frozenset({'PublicationConflict', 'PublicationOutcomeUnknown
 _B1_CODE = 'automatic-provider-metadata-or-credential-binding-failed'
 _B1_KEY = {'credential_rejected': 'b1_credential_rejected', 'provider_unreachable': 'b1_provider_unreachable',
            'metadata_incomplete': 'b1_metadata_incomplete', 'credential_missing': 'b1_credential_missing',
-           'credential_not_approved': 'b1_credential_not_approved'}
+           'credential_not_approved': 'b1_credential_not_approved', 'apify_build_missing': 'b1_apify_build_missing'}
 _NETWORK_ERRORS = frozenset({'URLError', 'ReadTimeout', 'ConnectError', 'TimeoutError',
                              'ConnectTimeout', 'ConnectionError'})
 _CODE_BUG_ERRORS = frozenset({'TypeError', 'KeyError', 'ValueError', 'UnexpectedError'})
@@ -229,6 +235,7 @@ _EXPLICIT = {
     PROVIDER_UNREACHABLE_CODE: 'b1_provider_unreachable',
     'apify-newer-build-input-changed': 'spend_apify_newer_input',
     'apify-newer-build-unavailable': 'spend_apify_newer_unavailable',
+    'apify-pinned-build-missing': 'spend_apify_pinned_gone',
     'apify-price-in-band': 'spend_apify_price_in_band',
     _P + 'credential-change-waits-until-open-requests-for-this-provider-settle': 'spend_wait',
     _P + 'apify-build-differs-from-policy-pin': 'spend_build',
