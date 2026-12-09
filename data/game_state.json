@@ -1,71 +1,5 @@
 {
-  "red_contributors": {
-    "Siyuan-Zhu": 2
-  },
-  "current_turn_color": "RED",
-  "active_game": "connect4",
-  "rate_limits": {},
-  "last_elo_delta": 0,
-  "last_move_epoch": 1794851589.8350031,
-  "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
-  "round_over": false,
-  "schema_version": "2.0",
-  "winning_cells": [],
-  "episode_trace": [
-    "00000000040000000000000000",
-    "00000000040000000010000000",
-    "000000000c0000000010000000",
-    "000000000c0000000010010000"
-  ],
-  "last_challenger_move": "col5",
-  "mode": "VS_BOT",
-  "last_move": {
-    "move_id": "col3"
-  },
-  "status": "ACTIVE",
-  "turn": 3,
-  "move_history": [
-    {
-      "turn": 1,
-      "player": "@Siyuan-Zhu",
-      "side": "RED",
-      "col": 5,
-      "summary": "Dropped in col 5",
-      "move_id": "col5",
-      "player_move": "Dropped in col 5",
-      "bot_reply": "Answered col 3"
-    },
-    {
-      "turn": 1,
-      "player": "House-Bot",
-      "side": "YELLOW",
-      "col": 3,
-      "summary": "Answered col 3",
-      "move_id": "col3",
-      "player_move": "Answered col 3",
-      "bot_reply": ""
-    },
-    {
-      "turn": 2,
-      "player": "@Siyuan-Zhu",
-      "side": "RED",
-      "col": 5,
-      "summary": "Dropped in col 5",
-      "move_id": "col5",
-      "player_move": "Dropped in col 5",
-      "bot_reply": "Answered col 5"
-    },
-    {
-      "turn": 2,
-      "player": "House-Bot",
-      "side": "YELLOW",
-      "col": 5,
-      "summary": "Answered col 5",
-      "move_id": "col5",
-      "player_move": "Answered col 5",
-      "bot_reply": ""
-    }
-  ],
+  "last_mover": "Siyuan-Zhu",
   "board": [
     [
       0,
@@ -122,68 +56,63 @@
       0
     ]
   ],
-  "state_version": 28,
+  "bitboard_p2": 1073758208,
+  "round_id": 3,
+  "last_move_timestamp": 1794851589.8350031,
+  "last_move": {
+    "move_id": "col3"
+  },
+  "active_game": "connect4",
+  "updated_at": "2026-11-06T03:23:55Z",
+  "red_contributors": {
+    "Siyuan-Zhu": 2
+  },
+  "mode": "VS_BOT",
   "move_log": [
     {
-      "turn": 1,
       "player": "@Siyuan-Zhu",
-      "side": "RED",
-      "col": 5,
+      "bot_reply": "Answered col 3",
       "summary": "Dropped in col 5",
+      "col": 5,
       "move_id": "col5",
       "player_move": "Dropped in col 5",
-      "bot_reply": "Answered col 3"
+      "side": "RED",
+      "turn": 1
     },
     {
-      "turn": 1,
-      "player": "House-Bot",
-      "side": "YELLOW",
-      "col": 3,
       "summary": "Answered col 3",
+      "player": "House-Bot",
+      "col": 3,
       "move_id": "col3",
       "player_move": "Answered col 3",
+      "side": "YELLOW",
+      "turn": 1,
       "bot_reply": ""
     },
     {
-      "turn": 2,
-      "player": "@Siyuan-Zhu",
-      "side": "RED",
-      "col": 5,
-      "summary": "Dropped in col 5",
-      "move_id": "col5",
       "player_move": "Dropped in col 5",
-      "bot_reply": "Answered col 5"
+      "turn": 2,
+      "side": "RED",
+      "summary": "Dropped in col 5",
+      "bot_reply": "Answered col 5",
+      "move_id": "col5",
+      "player": "@Siyuan-Zhu",
+      "col": 5
     },
     {
-      "turn": 2,
       "player": "House-Bot",
-      "side": "YELLOW",
-      "col": 5,
-      "summary": "Answered col 5",
-      "move_id": "col5",
       "player_move": "Answered col 5",
+      "turn": 2,
+      "side": "YELLOW",
+      "summary": "Answered col 5",
+      "col": 5,
+      "move_id": "col5",
       "bot_reply": ""
     }
   ],
-  "last_move_timestamp": 1794851589.8350031,
-  "winner": null,
-  "yellow_contributors": {},
-  "finisher_handle": null,
-  "round_id": 3,
-  "bitboard_p1": 805306368,
-  "moves_this_round": 4,
-  "game_key": "connect4",
-  "last_mover": "Siyuan-Zhu",
-  "bitboard_p2": 1073758208,
-  "last_bot_move": "col5",
   "past_rounds": [
     {
-      "round_id": 1,
-      "game_key": "connect4",
-      "mode": "VS_BOT",
       "winner": "bot",
-      "finisher_handle": "House-Bot",
-      "moves_count": 24,
       "board": [
         [
           0,
@@ -240,6 +169,252 @@
           2
         ]
       ],
+      "moves": [
+        {
+          "summary": "Dropped in col 4",
+          "side": "RED",
+          "turn": 1,
+          "move_id": "col4",
+          "bot_reply": "Answered col 3",
+          "player": "@Siyuan-Zhu",
+          "player_move": "Dropped in col 4",
+          "col": 4
+        },
+        {
+          "move_id": "col3",
+          "bot_reply": "",
+          "summary": "Answered col 3",
+          "player_move": "Answered col 3",
+          "player": "House-Bot",
+          "turn": 1,
+          "side": "YELLOW",
+          "col": 3
+        },
+        {
+          "col": 2,
+          "side": "RED",
+          "turn": 2,
+          "player": "@Siyuan-Zhu",
+          "bot_reply": "Answered col 2",
+          "move_id": "col2",
+          "summary": "Dropped in col 2",
+          "player_move": "Dropped in col 2"
+        },
+        {
+          "summary": "Answered col 2",
+          "player_move": "Answered col 2",
+          "move_id": "col2",
+          "player": "House-Bot",
+          "turn": 2,
+          "side": "YELLOW",
+          "bot_reply": "",
+          "col": 2
+        },
+        {
+          "player_move": "Dropped in col 3",
+          "turn": 3,
+          "side": "RED",
+          "bot_reply": "Answered col 2",
+          "player": "@Siyuan-Zhu",
+          "summary": "Dropped in col 3",
+          "move_id": "col3",
+          "col": 3
+        },
+        {
+          "bot_reply": "",
+          "player": "House-Bot",
+          "player_move": "Answered col 2",
+          "summary": "Answered col 2",
+          "turn": 3,
+          "side": "YELLOW",
+          "move_id": "col2",
+          "col": 2
+        },
+        {
+          "col": 3,
+          "player": "@Siyuan-Zhu",
+          "player_move": "Dropped in col 3",
+          "bot_reply": "Answered col 2",
+          "side": "RED",
+          "turn": 4,
+          "move_id": "col3",
+          "summary": "Dropped in col 3"
+        },
+        {
+          "bot_reply": "",
+          "player_move": "Answered col 2",
+          "side": "YELLOW",
+          "turn": 4,
+          "col": 2,
+          "player": "House-Bot",
+          "summary": "Answered col 2",
+          "move_id": "col2"
+        },
+        {
+          "bot_reply": "Answered col 3",
+          "player": "@Siyuan-Zhu",
+          "move_id": "col2",
+          "player_move": "Dropped in col 2",
+          "turn": 5,
+          "side": "RED",
+          "summary": "Dropped in col 2",
+          "col": 2
+        },
+        {
+          "col": 3,
+          "bot_reply": "",
+          "move_id": "col3",
+          "summary": "Answered col 3",
+          "player_move": "Answered col 3",
+          "side": "YELLOW",
+          "turn": 5,
+          "player": "House-Bot"
+        },
+        {
+          "turn": 6,
+          "side": "RED",
+          "summary": "Dropped in col 1",
+          "bot_reply": "Answered col 1",
+          "move_id": "col1",
+          "col": 1,
+          "player": "@Siyuan-Zhu",
+          "player_move": "Dropped in col 1"
+        },
+        {
+          "player": "House-Bot",
+          "player_move": "Answered col 1",
+          "bot_reply": "",
+          "move_id": "col1",
+          "col": 1,
+          "summary": "Answered col 1",
+          "turn": 6,
+          "side": "YELLOW"
+        },
+        {
+          "col": 3,
+          "summary": "Dropped in col 3",
+          "player_move": "Dropped in col 3",
+          "move_id": "col3",
+          "player": "@Siyuan-Zhu",
+          "side": "RED",
+          "turn": 7,
+          "bot_reply": "Answered col 7"
+        },
+        {
+          "col": 7,
+          "move_id": "col7",
+          "summary": "Answered col 7",
+          "turn": 7,
+          "bot_reply": "",
+          "player_move": "Answered col 7",
+          "side": "YELLOW",
+          "player": "House-Bot"
+        },
+        {
+          "player_move": "Dropped in col 5",
+          "move_id": "col5",
+          "summary": "Dropped in col 5",
+          "player": "@Siyuan-Zhu",
+          "col": 5,
+          "bot_reply": "Answered col 5",
+          "turn": 8,
+          "side": "RED"
+        },
+        {
+          "summary": "Answered col 5",
+          "move_id": "col5",
+          "col": 5,
+          "side": "YELLOW",
+          "turn": 8,
+          "player": "House-Bot",
+          "bot_reply": "",
+          "player_move": "Answered col 5"
+        },
+        {
+          "summary": "Dropped in col 5",
+          "move_id": "col5",
+          "player": "@Siyuan-Zhu",
+          "col": 5,
+          "player_move": "Dropped in col 5",
+          "side": "RED",
+          "turn": 9,
+          "bot_reply": "Answered col 5"
+        },
+        {
+          "bot_reply": "",
+          "summary": "Answered col 5",
+          "turn": 9,
+          "side": "YELLOW",
+          "move_id": "col5",
+          "player": "House-Bot",
+          "player_move": "Answered col 5",
+          "col": 5
+        },
+        {
+          "player": "@Siyuan-Zhu",
+          "col": 7,
+          "side": "RED",
+          "turn": 10,
+          "summary": "Dropped in col 7",
+          "bot_reply": "Answered col 4",
+          "move_id": "col7",
+          "player_move": "Dropped in col 7"
+        },
+        {
+          "summary": "Answered col 4",
+          "move_id": "col4",
+          "player": "House-Bot",
+          "bot_reply": "",
+          "side": "YELLOW",
+          "turn": 10,
+          "col": 4,
+          "player_move": "Answered col 4"
+        },
+        {
+          "move_id": "col6",
+          "summary": "Dropped in col 6",
+          "bot_reply": "Answered col 4",
+          "col": 6,
+          "player": "@Siyuan-Zhu",
+          "turn": 11,
+          "player_move": "Dropped in col 6",
+          "side": "RED"
+        },
+        {
+          "player_move": "Answered col 4",
+          "move_id": "col4",
+          "turn": 11,
+          "side": "YELLOW",
+          "summary": "Answered col 4",
+          "col": 4,
+          "bot_reply": "",
+          "player": "House-Bot"
+        },
+        {
+          "summary": "Dropped in col 4",
+          "move_id": "col4",
+          "player_move": "Dropped in col 4",
+          "bot_reply": "Answered col 4",
+          "player": "@Siyuan-Zhu",
+          "col": 4,
+          "side": "RED",
+          "turn": 12
+        },
+        {
+          "col": 4,
+          "player": "House-Bot",
+          "player_move": "Answered col 4",
+          "move_id": "col4",
+          "summary": "Answered col 4",
+          "side": "YELLOW",
+          "turn": 12,
+          "bot_reply": ""
+        }
+      ],
+      "moves_count": 24,
+      "game_key": "connect4",
+      "round_id": 1,
+      "ended_at_epoch": 1793944238.96076,
       "winning_cells": [
         [
           4,
@@ -258,257 +433,15 @@
           3
         ]
       ],
-      "ended_at_epoch": 1793944238.96076,
-      "moves": [
-        {
-          "turn": 1,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 4,
-          "summary": "Dropped in col 4",
-          "move_id": "col4",
-          "player_move": "Dropped in col 4",
-          "bot_reply": "Answered col 3"
-        },
-        {
-          "turn": 1,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 3,
-          "summary": "Answered col 3",
-          "move_id": "col3",
-          "player_move": "Answered col 3",
-          "bot_reply": ""
-        },
-        {
-          "turn": 2,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 2,
-          "summary": "Dropped in col 2",
-          "move_id": "col2",
-          "player_move": "Dropped in col 2",
-          "bot_reply": "Answered col 2"
-        },
-        {
-          "turn": 2,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 2,
-          "summary": "Answered col 2",
-          "move_id": "col2",
-          "player_move": "Answered col 2",
-          "bot_reply": ""
-        },
-        {
-          "turn": 3,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 3,
-          "summary": "Dropped in col 3",
-          "move_id": "col3",
-          "player_move": "Dropped in col 3",
-          "bot_reply": "Answered col 2"
-        },
-        {
-          "turn": 3,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 2,
-          "summary": "Answered col 2",
-          "move_id": "col2",
-          "player_move": "Answered col 2",
-          "bot_reply": ""
-        },
-        {
-          "turn": 4,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 3,
-          "summary": "Dropped in col 3",
-          "move_id": "col3",
-          "player_move": "Dropped in col 3",
-          "bot_reply": "Answered col 2"
-        },
-        {
-          "turn": 4,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 2,
-          "summary": "Answered col 2",
-          "move_id": "col2",
-          "player_move": "Answered col 2",
-          "bot_reply": ""
-        },
-        {
-          "turn": 5,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 2,
-          "summary": "Dropped in col 2",
-          "move_id": "col2",
-          "player_move": "Dropped in col 2",
-          "bot_reply": "Answered col 3"
-        },
-        {
-          "turn": 5,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 3,
-          "summary": "Answered col 3",
-          "move_id": "col3",
-          "player_move": "Answered col 3",
-          "bot_reply": ""
-        },
-        {
-          "turn": 6,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 1,
-          "summary": "Dropped in col 1",
-          "move_id": "col1",
-          "player_move": "Dropped in col 1",
-          "bot_reply": "Answered col 1"
-        },
-        {
-          "turn": 6,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 1,
-          "summary": "Answered col 1",
-          "move_id": "col1",
-          "player_move": "Answered col 1",
-          "bot_reply": ""
-        },
-        {
-          "turn": 7,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 3,
-          "summary": "Dropped in col 3",
-          "move_id": "col3",
-          "player_move": "Dropped in col 3",
-          "bot_reply": "Answered col 7"
-        },
-        {
-          "turn": 7,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 7,
-          "summary": "Answered col 7",
-          "move_id": "col7",
-          "player_move": "Answered col 7",
-          "bot_reply": ""
-        },
-        {
-          "turn": 8,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 5,
-          "summary": "Dropped in col 5",
-          "move_id": "col5",
-          "player_move": "Dropped in col 5",
-          "bot_reply": "Answered col 5"
-        },
-        {
-          "turn": 8,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 5,
-          "summary": "Answered col 5",
-          "move_id": "col5",
-          "player_move": "Answered col 5",
-          "bot_reply": ""
-        },
-        {
-          "turn": 9,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 5,
-          "summary": "Dropped in col 5",
-          "move_id": "col5",
-          "player_move": "Dropped in col 5",
-          "bot_reply": "Answered col 5"
-        },
-        {
-          "turn": 9,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 5,
-          "summary": "Answered col 5",
-          "move_id": "col5",
-          "player_move": "Answered col 5",
-          "bot_reply": ""
-        },
-        {
-          "turn": 10,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 7,
-          "summary": "Dropped in col 7",
-          "move_id": "col7",
-          "player_move": "Dropped in col 7",
-          "bot_reply": "Answered col 4"
-        },
-        {
-          "turn": 10,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 4,
-          "summary": "Answered col 4",
-          "move_id": "col4",
-          "player_move": "Answered col 4",
-          "bot_reply": ""
-        },
-        {
-          "turn": 11,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 6,
-          "summary": "Dropped in col 6",
-          "move_id": "col6",
-          "player_move": "Dropped in col 6",
-          "bot_reply": "Answered col 4"
-        },
-        {
-          "turn": 11,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 4,
-          "summary": "Answered col 4",
-          "move_id": "col4",
-          "player_move": "Answered col 4",
-          "bot_reply": ""
-        },
-        {
-          "turn": 12,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 4,
-          "summary": "Dropped in col 4",
-          "move_id": "col4",
-          "player_move": "Dropped in col 4",
-          "bot_reply": "Answered col 4"
-        },
-        {
-          "turn": 12,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 4,
-          "summary": "Answered col 4",
-          "move_id": "col4",
-          "player_move": "Answered col 4",
-          "bot_reply": ""
-        }
-      ]
+      "mode": "VS_BOT",
+      "finisher_handle": "House-Bot"
     },
     {
-      "round_id": 2,
-      "game_key": "connect4",
       "mode": "VS_BOT",
-      "winner": "bot",
-      "finisher_handle": "House-Bot",
+      "game_key": "connect4",
       "moves_count": 28,
+      "round_id": 2,
+      "ended_at_epoch": 1794851327.341921,
       "board": [
         [
           0,
@@ -564,6 +497,288 @@
           1,
           2
         ]
+      ],
+      "moves": [
+        {
+          "turn": 1,
+          "side": "RED",
+          "col": 4,
+          "player_move": "Dropped in col 4",
+          "bot_reply": "Answered col 3",
+          "move_id": "col4",
+          "player": "@Siyuan-Zhu",
+          "summary": "Dropped in col 4"
+        },
+        {
+          "summary": "Answered col 3",
+          "move_id": "col3",
+          "player": "House-Bot",
+          "player_move": "Answered col 3",
+          "turn": 1,
+          "side": "YELLOW",
+          "bot_reply": "",
+          "col": 3
+        },
+        {
+          "player": "@Siyuan-Zhu",
+          "summary": "Dropped in col 3",
+          "player_move": "Dropped in col 3",
+          "move_id": "col3",
+          "bot_reply": "Answered col 4",
+          "turn": 2,
+          "side": "RED",
+          "col": 3
+        },
+        {
+          "bot_reply": "",
+          "player_move": "Answered col 4",
+          "player": "House-Bot",
+          "col": 4,
+          "side": "YELLOW",
+          "turn": 2,
+          "summary": "Answered col 4",
+          "move_id": "col4"
+        },
+        {
+          "bot_reply": "Answered col 4",
+          "move_id": "col5",
+          "summary": "Dropped in col 5",
+          "turn": 3,
+          "side": "RED",
+          "col": 5,
+          "player": "@Siyuan-Zhu",
+          "player_move": "Dropped in col 5"
+        },
+        {
+          "player": "House-Bot",
+          "bot_reply": "",
+          "summary": "Answered col 4",
+          "move_id": "col4",
+          "player_move": "Answered col 4",
+          "col": 4,
+          "side": "YELLOW",
+          "turn": 3
+        },
+        {
+          "col": 6,
+          "move_id": "col6",
+          "summary": "Dropped in col 6",
+          "player_move": "Dropped in col 6",
+          "side": "RED",
+          "turn": 4,
+          "player": "@Siyuan-Zhu",
+          "bot_reply": "Answered col 7"
+        },
+        {
+          "turn": 4,
+          "side": "YELLOW",
+          "col": 7,
+          "player_move": "Answered col 7",
+          "bot_reply": "",
+          "player": "House-Bot",
+          "summary": "Answered col 7",
+          "move_id": "col7"
+        },
+        {
+          "player_move": "Dropped in col 2",
+          "summary": "Dropped in col 2",
+          "move_id": "col2",
+          "player": "@Siyuan-Zhu",
+          "col": 2,
+          "bot_reply": "Answered col 4",
+          "side": "RED",
+          "turn": 5
+        },
+        {
+          "summary": "Answered col 4",
+          "col": 4,
+          "player": "House-Bot",
+          "move_id": "col4",
+          "bot_reply": "",
+          "turn": 5,
+          "side": "YELLOW",
+          "player_move": "Answered col 4"
+        },
+        {
+          "side": "RED",
+          "turn": 6,
+          "bot_reply": "Answered col 3",
+          "col": 4,
+          "player_move": "Dropped in col 4",
+          "player": "@Siyuan-Zhu",
+          "summary": "Dropped in col 4",
+          "move_id": "col4"
+        },
+        {
+          "summary": "Answered col 3",
+          "bot_reply": "",
+          "move_id": "col3",
+          "player": "House-Bot",
+          "player_move": "Answered col 3",
+          "side": "YELLOW",
+          "turn": 6,
+          "col": 3
+        },
+        {
+          "player_move": "Dropped in col 3",
+          "col": 3,
+          "bot_reply": "Answered col 2",
+          "move_id": "col3",
+          "player": "@Siyuan-Zhu",
+          "turn": 7,
+          "side": "RED",
+          "summary": "Dropped in col 3"
+        },
+        {
+          "bot_reply": "",
+          "move_id": "col2",
+          "col": 2,
+          "summary": "Answered col 2",
+          "player": "House-Bot",
+          "player_move": "Answered col 2",
+          "side": "YELLOW",
+          "turn": 7
+        },
+        {
+          "player": "@Siyuan-Zhu",
+          "side": "RED",
+          "turn": 8,
+          "summary": "Dropped in col 1",
+          "col": 1,
+          "bot_reply": "Answered col 2",
+          "move_id": "col1",
+          "player_move": "Dropped in col 1"
+        },
+        {
+          "col": 2,
+          "player_move": "Answered col 2",
+          "player": "House-Bot",
+          "turn": 8,
+          "bot_reply": "",
+          "side": "YELLOW",
+          "summary": "Answered col 2",
+          "move_id": "col2"
+        },
+        {
+          "player_move": "Dropped in col 6",
+          "summary": "Dropped in col 6",
+          "bot_reply": "Answered col 6",
+          "move_id": "col6",
+          "side": "RED",
+          "turn": 9,
+          "col": 6,
+          "player": "@Siyuan-Zhu"
+        },
+        {
+          "player_move": "Answered col 6",
+          "bot_reply": "",
+          "player": "House-Bot",
+          "move_id": "col6",
+          "side": "YELLOW",
+          "turn": 9,
+          "summary": "Answered col 6",
+          "col": 6
+        },
+        {
+          "turn": 10,
+          "side": "RED",
+          "bot_reply": "Answered col 4",
+          "summary": "Dropped in col 2",
+          "move_id": "col2",
+          "player_move": "Dropped in col 2",
+          "col": 2,
+          "player": "@Siyuan-Zhu"
+        },
+        {
+          "side": "YELLOW",
+          "turn": 10,
+          "bot_reply": "",
+          "player_move": "Answered col 4",
+          "summary": "Answered col 4",
+          "player": "House-Bot",
+          "move_id": "col4",
+          "col": 4
+        },
+        {
+          "col": 2,
+          "turn": 11,
+          "side": "RED",
+          "player": "@Siyuan-Zhu",
+          "move_id": "col2",
+          "summary": "Dropped in col 2",
+          "player_move": "Dropped in col 2",
+          "bot_reply": "Answered col 3"
+        },
+        {
+          "bot_reply": "",
+          "summary": "Answered col 3",
+          "move_id": "col3",
+          "player_move": "Answered col 3",
+          "player": "House-Bot",
+          "col": 3,
+          "turn": 11,
+          "side": "YELLOW"
+        },
+        {
+          "col": 3,
+          "player": "@Siyuan-Zhu",
+          "turn": 12,
+          "side": "RED",
+          "summary": "Dropped in col 3",
+          "bot_reply": "Answered col 6",
+          "player_move": "Dropped in col 3",
+          "move_id": "col3"
+        },
+        {
+          "side": "YELLOW",
+          "turn": 12,
+          "summary": "Answered col 6",
+          "move_id": "col6",
+          "col": 6,
+          "bot_reply": "",
+          "player": "House-Bot",
+          "player_move": "Answered col 6"
+        },
+        {
+          "side": "RED",
+          "turn": 13,
+          "player": "@Siyuan-Zhu",
+          "bot_reply": "Answered col 5",
+          "col": 6,
+          "player_move": "Dropped in col 6",
+          "summary": "Dropped in col 6",
+          "move_id": "col6"
+        },
+        {
+          "player": "House-Bot",
+          "bot_reply": "",
+          "side": "YELLOW",
+          "turn": 13,
+          "summary": "Answered col 5",
+          "player_move": "Answered col 5",
+          "move_id": "col5",
+          "col": 5
+        },
+        {
+          "side": "RED",
+          "turn": 14,
+          "col": 6,
+          "summary": "Dropped in col 6",
+          "move_id": "col6",
+          "player_move": "Dropped in col 6",
+          "player": "@Siyuan-Zhu",
+          "bot_reply": "Answered col 5"
+        },
+        {
+          "col": 5,
+          "turn": 14,
+          "side": "YELLOW",
+          "move_id": "col5",
+          "summary": "Answered col 5",
+          "player_move": "Answered col 5",
+          "bot_reply": "",
+          "player": "House-Bot"
+        }
       ],
       "winning_cells": [
         [
@@ -583,360 +798,79 @@
           4
         ]
       ],
-      "ended_at_epoch": 1794851327.341921,
-      "moves": [
-        {
-          "turn": 1,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 4,
-          "summary": "Dropped in col 4",
-          "move_id": "col4",
-          "player_move": "Dropped in col 4",
-          "bot_reply": "Answered col 3"
-        },
-        {
-          "turn": 1,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 3,
-          "summary": "Answered col 3",
-          "move_id": "col3",
-          "player_move": "Answered col 3",
-          "bot_reply": ""
-        },
-        {
-          "turn": 2,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 3,
-          "summary": "Dropped in col 3",
-          "move_id": "col3",
-          "player_move": "Dropped in col 3",
-          "bot_reply": "Answered col 4"
-        },
-        {
-          "turn": 2,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 4,
-          "summary": "Answered col 4",
-          "move_id": "col4",
-          "player_move": "Answered col 4",
-          "bot_reply": ""
-        },
-        {
-          "turn": 3,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 5,
-          "summary": "Dropped in col 5",
-          "move_id": "col5",
-          "player_move": "Dropped in col 5",
-          "bot_reply": "Answered col 4"
-        },
-        {
-          "turn": 3,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 4,
-          "summary": "Answered col 4",
-          "move_id": "col4",
-          "player_move": "Answered col 4",
-          "bot_reply": ""
-        },
-        {
-          "turn": 4,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 6,
-          "summary": "Dropped in col 6",
-          "move_id": "col6",
-          "player_move": "Dropped in col 6",
-          "bot_reply": "Answered col 7"
-        },
-        {
-          "turn": 4,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 7,
-          "summary": "Answered col 7",
-          "move_id": "col7",
-          "player_move": "Answered col 7",
-          "bot_reply": ""
-        },
-        {
-          "turn": 5,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 2,
-          "summary": "Dropped in col 2",
-          "move_id": "col2",
-          "player_move": "Dropped in col 2",
-          "bot_reply": "Answered col 4"
-        },
-        {
-          "turn": 5,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 4,
-          "summary": "Answered col 4",
-          "move_id": "col4",
-          "player_move": "Answered col 4",
-          "bot_reply": ""
-        },
-        {
-          "turn": 6,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 4,
-          "summary": "Dropped in col 4",
-          "move_id": "col4",
-          "player_move": "Dropped in col 4",
-          "bot_reply": "Answered col 3"
-        },
-        {
-          "turn": 6,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 3,
-          "summary": "Answered col 3",
-          "move_id": "col3",
-          "player_move": "Answered col 3",
-          "bot_reply": ""
-        },
-        {
-          "turn": 7,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 3,
-          "summary": "Dropped in col 3",
-          "move_id": "col3",
-          "player_move": "Dropped in col 3",
-          "bot_reply": "Answered col 2"
-        },
-        {
-          "turn": 7,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 2,
-          "summary": "Answered col 2",
-          "move_id": "col2",
-          "player_move": "Answered col 2",
-          "bot_reply": ""
-        },
-        {
-          "turn": 8,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 1,
-          "summary": "Dropped in col 1",
-          "move_id": "col1",
-          "player_move": "Dropped in col 1",
-          "bot_reply": "Answered col 2"
-        },
-        {
-          "turn": 8,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 2,
-          "summary": "Answered col 2",
-          "move_id": "col2",
-          "player_move": "Answered col 2",
-          "bot_reply": ""
-        },
-        {
-          "turn": 9,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 6,
-          "summary": "Dropped in col 6",
-          "move_id": "col6",
-          "player_move": "Dropped in col 6",
-          "bot_reply": "Answered col 6"
-        },
-        {
-          "turn": 9,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 6,
-          "summary": "Answered col 6",
-          "move_id": "col6",
-          "player_move": "Answered col 6",
-          "bot_reply": ""
-        },
-        {
-          "turn": 10,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 2,
-          "summary": "Dropped in col 2",
-          "move_id": "col2",
-          "player_move": "Dropped in col 2",
-          "bot_reply": "Answered col 4"
-        },
-        {
-          "turn": 10,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 4,
-          "summary": "Answered col 4",
-          "move_id": "col4",
-          "player_move": "Answered col 4",
-          "bot_reply": ""
-        },
-        {
-          "turn": 11,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 2,
-          "summary": "Dropped in col 2",
-          "move_id": "col2",
-          "player_move": "Dropped in col 2",
-          "bot_reply": "Answered col 3"
-        },
-        {
-          "turn": 11,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 3,
-          "summary": "Answered col 3",
-          "move_id": "col3",
-          "player_move": "Answered col 3",
-          "bot_reply": ""
-        },
-        {
-          "turn": 12,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 3,
-          "summary": "Dropped in col 3",
-          "move_id": "col3",
-          "player_move": "Dropped in col 3",
-          "bot_reply": "Answered col 6"
-        },
-        {
-          "turn": 12,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 6,
-          "summary": "Answered col 6",
-          "move_id": "col6",
-          "player_move": "Answered col 6",
-          "bot_reply": ""
-        },
-        {
-          "turn": 13,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 6,
-          "summary": "Dropped in col 6",
-          "move_id": "col6",
-          "player_move": "Dropped in col 6",
-          "bot_reply": "Answered col 5"
-        },
-        {
-          "turn": 13,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 5,
-          "summary": "Answered col 5",
-          "move_id": "col5",
-          "player_move": "Answered col 5",
-          "bot_reply": ""
-        },
-        {
-          "turn": 14,
-          "player": "@Siyuan-Zhu",
-          "side": "RED",
-          "col": 6,
-          "summary": "Dropped in col 6",
-          "move_id": "col6",
-          "player_move": "Dropped in col 6",
-          "bot_reply": "Answered col 5"
-        },
-        {
-          "turn": 14,
-          "player": "House-Bot",
-          "side": "YELLOW",
-          "col": 5,
-          "summary": "Answered col 5",
-          "move_id": "col5",
-          "player_move": "Answered col 5",
-          "bot_reply": ""
-        }
-      ]
+      "finisher_handle": "House-Bot",
+      "winner": "bot"
     }
   ],
-  "updated_at": "2026-11-06T03:23:55Z",
-  "board_state": {
-    "red_contributors": {
-      "Siyuan-Zhu": 2
+  "turn": 3,
+  "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
+  "move_history": [
+    {
+      "summary": "Dropped in col 5",
+      "move_id": "col5",
+      "player_move": "Dropped in col 5",
+      "turn": 1,
+      "side": "RED",
+      "col": 5,
+      "bot_reply": "Answered col 3",
+      "player": "@Siyuan-Zhu"
     },
-    "current_turn_color": "RED",
-    "active_game": "connect4",
-    "rate_limits": {},
-    "last_elo_delta": 0,
-    "last_move_epoch": 1794851589.8350031,
-    "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
-    "round_over": false,
-    "schema_version": "2.0",
-    "winning_cells": [],
-    "episode_trace": [
-      "00000000040000000000000000",
-      "00000000040000000010000000",
-      "000000000c0000000010000000",
-      "000000000c0000000010010000"
-    ],
-    "last_challenger_move": "col5",
-    "mode": "VS_BOT",
-    "last_move": {
+    {
+      "col": 3,
+      "turn": 1,
+      "side": "YELLOW",
+      "player": "House-Bot",
+      "bot_reply": "",
+      "player_move": "Answered col 3",
+      "summary": "Answered col 3",
       "move_id": "col3"
     },
-    "status": "ACTIVE",
-    "turn": 3,
-    "move_history": [
-      {
-        "turn": 1,
-        "player": "@Siyuan-Zhu",
-        "side": "RED",
-        "col": 5,
-        "summary": "Dropped in col 5",
-        "move_id": "col5",
-        "player_move": "Dropped in col 5",
-        "bot_reply": "Answered col 3"
-      },
-      {
-        "turn": 1,
-        "player": "House-Bot",
-        "side": "YELLOW",
-        "col": 3,
-        "summary": "Answered col 3",
-        "move_id": "col3",
-        "player_move": "Answered col 3",
-        "bot_reply": ""
-      },
-      {
-        "turn": 2,
-        "player": "@Siyuan-Zhu",
-        "side": "RED",
-        "col": 5,
-        "summary": "Dropped in col 5",
-        "move_id": "col5",
-        "player_move": "Dropped in col 5",
-        "bot_reply": "Answered col 5"
-      },
-      {
-        "turn": 2,
-        "player": "House-Bot",
-        "side": "YELLOW",
-        "col": 5,
-        "summary": "Answered col 5",
-        "move_id": "col5",
-        "player_move": "Answered col 5",
-        "bot_reply": ""
-      }
-    ],
+    {
+      "bot_reply": "Answered col 5",
+      "summary": "Dropped in col 5",
+      "move_id": "col5",
+      "col": 5,
+      "turn": 2,
+      "side": "RED",
+      "player": "@Siyuan-Zhu",
+      "player_move": "Dropped in col 5"
+    },
+    {
+      "move_id": "col5",
+      "summary": "Answered col 5",
+      "player": "House-Bot",
+      "bot_reply": "",
+      "col": 5,
+      "turn": 2,
+      "side": "YELLOW",
+      "player_move": "Answered col 5"
+    }
+  ],
+  "rate_limits": {},
+  "state_version": 28,
+  "moves_this_round": 4,
+  "last_move_epoch": 1794851589.8350031,
+  "game_key": "connect4",
+  "current_turn_color": "RED",
+  "last_elo_delta": 0,
+  "last_bot_move": "col5",
+  "episode_trace": [
+    "00000000040000000000000000",
+    "00000000040000000010000000",
+    "000000000c0000000010000000",
+    "000000000c0000000010010000"
+  ],
+  "finisher_handle": null,
+  "status": "ACTIVE",
+  "winner": null,
+  "last_challenger_move": "col5",
+  "winning_cells": [],
+  "yellow_contributors": {},
+  "schema_version": "2.0",
+  "bitboard_p1": 805306368,
+  "round_over": false,
+  "board_state": {
+    "last_mover": "Siyuan-Zhu",
     "board": [
       [
         0,
@@ -993,68 +927,63 @@
         0
       ]
     ],
-    "state_version": 28,
+    "bitboard_p2": 1073758208,
+    "round_id": 3,
+    "last_move_timestamp": 1794851589.8350031,
+    "last_move": {
+      "move_id": "col3"
+    },
+    "active_game": "connect4",
+    "updated_at": "2026-11-06T03:23:55Z",
+    "red_contributors": {
+      "Siyuan-Zhu": 2
+    },
+    "mode": "VS_BOT",
     "move_log": [
       {
-        "turn": 1,
         "player": "@Siyuan-Zhu",
-        "side": "RED",
-        "col": 5,
+        "bot_reply": "Answered col 3",
         "summary": "Dropped in col 5",
+        "col": 5,
         "move_id": "col5",
         "player_move": "Dropped in col 5",
-        "bot_reply": "Answered col 3"
+        "side": "RED",
+        "turn": 1
       },
       {
-        "turn": 1,
-        "player": "House-Bot",
-        "side": "YELLOW",
-        "col": 3,
         "summary": "Answered col 3",
+        "player": "House-Bot",
+        "col": 3,
         "move_id": "col3",
         "player_move": "Answered col 3",
+        "side": "YELLOW",
+        "turn": 1,
         "bot_reply": ""
       },
       {
-        "turn": 2,
-        "player": "@Siyuan-Zhu",
-        "side": "RED",
-        "col": 5,
-        "summary": "Dropped in col 5",
-        "move_id": "col5",
         "player_move": "Dropped in col 5",
-        "bot_reply": "Answered col 5"
+        "turn": 2,
+        "side": "RED",
+        "summary": "Dropped in col 5",
+        "bot_reply": "Answered col 5",
+        "move_id": "col5",
+        "player": "@Siyuan-Zhu",
+        "col": 5
       },
       {
-        "turn": 2,
         "player": "House-Bot",
-        "side": "YELLOW",
-        "col": 5,
-        "summary": "Answered col 5",
-        "move_id": "col5",
         "player_move": "Answered col 5",
+        "turn": 2,
+        "side": "YELLOW",
+        "summary": "Answered col 5",
+        "col": 5,
+        "move_id": "col5",
         "bot_reply": ""
       }
     ],
-    "last_move_timestamp": 1794851589.8350031,
-    "winner": null,
-    "yellow_contributors": {},
-    "finisher_handle": null,
-    "round_id": 3,
-    "bitboard_p1": 805306368,
-    "moves_this_round": 4,
-    "game_key": "connect4",
-    "last_mover": "Siyuan-Zhu",
-    "bitboard_p2": 1073758208,
-    "last_bot_move": "col5",
     "past_rounds": [
       {
-        "round_id": 1,
-        "game_key": "connect4",
-        "mode": "VS_BOT",
         "winner": "bot",
-        "finisher_handle": "House-Bot",
-        "moves_count": 24,
         "board": [
           [
             0,
@@ -1111,6 +1040,252 @@
             2
           ]
         ],
+        "moves": [
+          {
+            "summary": "Dropped in col 4",
+            "side": "RED",
+            "turn": 1,
+            "move_id": "col4",
+            "bot_reply": "Answered col 3",
+            "player": "@Siyuan-Zhu",
+            "player_move": "Dropped in col 4",
+            "col": 4
+          },
+          {
+            "move_id": "col3",
+            "bot_reply": "",
+            "summary": "Answered col 3",
+            "player_move": "Answered col 3",
+            "player": "House-Bot",
+            "turn": 1,
+            "side": "YELLOW",
+            "col": 3
+          },
+          {
+            "col": 2,
+            "side": "RED",
+            "turn": 2,
+            "player": "@Siyuan-Zhu",
+            "bot_reply": "Answered col 2",
+            "move_id": "col2",
+            "summary": "Dropped in col 2",
+            "player_move": "Dropped in col 2"
+          },
+          {
+            "summary": "Answered col 2",
+            "player_move": "Answered col 2",
+            "move_id": "col2",
+            "player": "House-Bot",
+            "turn": 2,
+            "side": "YELLOW",
+            "bot_reply": "",
+            "col": 2
+          },
+          {
+            "player_move": "Dropped in col 3",
+            "turn": 3,
+            "side": "RED",
+            "bot_reply": "Answered col 2",
+            "player": "@Siyuan-Zhu",
+            "summary": "Dropped in col 3",
+            "move_id": "col3",
+            "col": 3
+          },
+          {
+            "bot_reply": "",
+            "player": "House-Bot",
+            "player_move": "Answered col 2",
+            "summary": "Answered col 2",
+            "turn": 3,
+            "side": "YELLOW",
+            "move_id": "col2",
+            "col": 2
+          },
+          {
+            "col": 3,
+            "player": "@Siyuan-Zhu",
+            "player_move": "Dropped in col 3",
+            "bot_reply": "Answered col 2",
+            "side": "RED",
+            "turn": 4,
+            "move_id": "col3",
+            "summary": "Dropped in col 3"
+          },
+          {
+            "bot_reply": "",
+            "player_move": "Answered col 2",
+            "side": "YELLOW",
+            "turn": 4,
+            "col": 2,
+            "player": "House-Bot",
+            "summary": "Answered col 2",
+            "move_id": "col2"
+          },
+          {
+            "bot_reply": "Answered col 3",
+            "player": "@Siyuan-Zhu",
+            "move_id": "col2",
+            "player_move": "Dropped in col 2",
+            "turn": 5,
+            "side": "RED",
+            "summary": "Dropped in col 2",
+            "col": 2
+          },
+          {
+            "col": 3,
+            "bot_reply": "",
+            "move_id": "col3",
+            "summary": "Answered col 3",
+            "player_move": "Answered col 3",
+            "side": "YELLOW",
+            "turn": 5,
+            "player": "House-Bot"
+          },
+          {
+            "turn": 6,
+            "side": "RED",
+            "summary": "Dropped in col 1",
+            "bot_reply": "Answered col 1",
+            "move_id": "col1",
+            "col": 1,
+            "player": "@Siyuan-Zhu",
+            "player_move": "Dropped in col 1"
+          },
+          {
+            "player": "House-Bot",
+            "player_move": "Answered col 1",
+            "bot_reply": "",
+            "move_id": "col1",
+            "col": 1,
+            "summary": "Answered col 1",
+            "turn": 6,
+            "side": "YELLOW"
+          },
+          {
+            "col": 3,
+            "summary": "Dropped in col 3",
+            "player_move": "Dropped in col 3",
+            "move_id": "col3",
+            "player": "@Siyuan-Zhu",
+            "side": "RED",
+            "turn": 7,
+            "bot_reply": "Answered col 7"
+          },
+          {
+            "col": 7,
+            "move_id": "col7",
+            "summary": "Answered col 7",
+            "turn": 7,
+            "bot_reply": "",
+            "player_move": "Answered col 7",
+            "side": "YELLOW",
+            "player": "House-Bot"
+          },
+          {
+            "player_move": "Dropped in col 5",
+            "move_id": "col5",
+            "summary": "Dropped in col 5",
+            "player": "@Siyuan-Zhu",
+            "col": 5,
+            "bot_reply": "Answered col 5",
+            "turn": 8,
+            "side": "RED"
+          },
+          {
+            "summary": "Answered col 5",
+            "move_id": "col5",
+            "col": 5,
+            "side": "YELLOW",
+            "turn": 8,
+            "player": "House-Bot",
+            "bot_reply": "",
+            "player_move": "Answered col 5"
+          },
+          {
+            "summary": "Dropped in col 5",
+            "move_id": "col5",
+            "player": "@Siyuan-Zhu",
+            "col": 5,
+            "player_move": "Dropped in col 5",
+            "side": "RED",
+            "turn": 9,
+            "bot_reply": "Answered col 5"
+          },
+          {
+            "bot_reply": "",
+            "summary": "Answered col 5",
+            "turn": 9,
+            "side": "YELLOW",
+            "move_id": "col5",
+            "player": "House-Bot",
+            "player_move": "Answered col 5",
+            "col": 5
+          },
+          {
+            "player": "@Siyuan-Zhu",
+            "col": 7,
+            "side": "RED",
+            "turn": 10,
+            "summary": "Dropped in col 7",
+            "bot_reply": "Answered col 4",
+            "move_id": "col7",
+            "player_move": "Dropped in col 7"
+          },
+          {
+            "summary": "Answered col 4",
+            "move_id": "col4",
+            "player": "House-Bot",
+            "bot_reply": "",
+            "side": "YELLOW",
+            "turn": 10,
+            "col": 4,
+            "player_move": "Answered col 4"
+          },
+          {
+            "move_id": "col6",
+            "summary": "Dropped in col 6",
+            "bot_reply": "Answered col 4",
+            "col": 6,
+            "player": "@Siyuan-Zhu",
+            "turn": 11,
+            "player_move": "Dropped in col 6",
+            "side": "RED"
+          },
+          {
+            "player_move": "Answered col 4",
+            "move_id": "col4",
+            "turn": 11,
+            "side": "YELLOW",
+            "summary": "Answered col 4",
+            "col": 4,
+            "bot_reply": "",
+            "player": "House-Bot"
+          },
+          {
+            "summary": "Dropped in col 4",
+            "move_id": "col4",
+            "player_move": "Dropped in col 4",
+            "bot_reply": "Answered col 4",
+            "player": "@Siyuan-Zhu",
+            "col": 4,
+            "side": "RED",
+            "turn": 12
+          },
+          {
+            "col": 4,
+            "player": "House-Bot",
+            "player_move": "Answered col 4",
+            "move_id": "col4",
+            "summary": "Answered col 4",
+            "side": "YELLOW",
+            "turn": 12,
+            "bot_reply": ""
+          }
+        ],
+        "moves_count": 24,
+        "game_key": "connect4",
+        "round_id": 1,
+        "ended_at_epoch": 1793944238.96076,
         "winning_cells": [
           [
             4,
@@ -1129,257 +1304,15 @@
             3
           ]
         ],
-        "ended_at_epoch": 1793944238.96076,
-        "moves": [
-          {
-            "turn": 1,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 4,
-            "summary": "Dropped in col 4",
-            "move_id": "col4",
-            "player_move": "Dropped in col 4",
-            "bot_reply": "Answered col 3"
-          },
-          {
-            "turn": 1,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 3,
-            "summary": "Answered col 3",
-            "move_id": "col3",
-            "player_move": "Answered col 3",
-            "bot_reply": ""
-          },
-          {
-            "turn": 2,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 2,
-            "summary": "Dropped in col 2",
-            "move_id": "col2",
-            "player_move": "Dropped in col 2",
-            "bot_reply": "Answered col 2"
-          },
-          {
-            "turn": 2,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 2,
-            "summary": "Answered col 2",
-            "move_id": "col2",
-            "player_move": "Answered col 2",
-            "bot_reply": ""
-          },
-          {
-            "turn": 3,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 3,
-            "summary": "Dropped in col 3",
-            "move_id": "col3",
-            "player_move": "Dropped in col 3",
-            "bot_reply": "Answered col 2"
-          },
-          {
-            "turn": 3,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 2,
-            "summary": "Answered col 2",
-            "move_id": "col2",
-            "player_move": "Answered col 2",
-            "bot_reply": ""
-          },
-          {
-            "turn": 4,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 3,
-            "summary": "Dropped in col 3",
-            "move_id": "col3",
-            "player_move": "Dropped in col 3",
-            "bot_reply": "Answered col 2"
-          },
-          {
-            "turn": 4,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 2,
-            "summary": "Answered col 2",
-            "move_id": "col2",
-            "player_move": "Answered col 2",
-            "bot_reply": ""
-          },
-          {
-            "turn": 5,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 2,
-            "summary": "Dropped in col 2",
-            "move_id": "col2",
-            "player_move": "Dropped in col 2",
-            "bot_reply": "Answered col 3"
-          },
-          {
-            "turn": 5,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 3,
-            "summary": "Answered col 3",
-            "move_id": "col3",
-            "player_move": "Answered col 3",
-            "bot_reply": ""
-          },
-          {
-            "turn": 6,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 1,
-            "summary": "Dropped in col 1",
-            "move_id": "col1",
-            "player_move": "Dropped in col 1",
-            "bot_reply": "Answered col 1"
-          },
-          {
-            "turn": 6,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 1,
-            "summary": "Answered col 1",
-            "move_id": "col1",
-            "player_move": "Answered col 1",
-            "bot_reply": ""
-          },
-          {
-            "turn": 7,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 3,
-            "summary": "Dropped in col 3",
-            "move_id": "col3",
-            "player_move": "Dropped in col 3",
-            "bot_reply": "Answered col 7"
-          },
-          {
-            "turn": 7,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 7,
-            "summary": "Answered col 7",
-            "move_id": "col7",
-            "player_move": "Answered col 7",
-            "bot_reply": ""
-          },
-          {
-            "turn": 8,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 5,
-            "summary": "Dropped in col 5",
-            "move_id": "col5",
-            "player_move": "Dropped in col 5",
-            "bot_reply": "Answered col 5"
-          },
-          {
-            "turn": 8,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 5,
-            "summary": "Answered col 5",
-            "move_id": "col5",
-            "player_move": "Answered col 5",
-            "bot_reply": ""
-          },
-          {
-            "turn": 9,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 5,
-            "summary": "Dropped in col 5",
-            "move_id": "col5",
-            "player_move": "Dropped in col 5",
-            "bot_reply": "Answered col 5"
-          },
-          {
-            "turn": 9,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 5,
-            "summary": "Answered col 5",
-            "move_id": "col5",
-            "player_move": "Answered col 5",
-            "bot_reply": ""
-          },
-          {
-            "turn": 10,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 7,
-            "summary": "Dropped in col 7",
-            "move_id": "col7",
-            "player_move": "Dropped in col 7",
-            "bot_reply": "Answered col 4"
-          },
-          {
-            "turn": 10,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 4,
-            "summary": "Answered col 4",
-            "move_id": "col4",
-            "player_move": "Answered col 4",
-            "bot_reply": ""
-          },
-          {
-            "turn": 11,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 6,
-            "summary": "Dropped in col 6",
-            "move_id": "col6",
-            "player_move": "Dropped in col 6",
-            "bot_reply": "Answered col 4"
-          },
-          {
-            "turn": 11,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 4,
-            "summary": "Answered col 4",
-            "move_id": "col4",
-            "player_move": "Answered col 4",
-            "bot_reply": ""
-          },
-          {
-            "turn": 12,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 4,
-            "summary": "Dropped in col 4",
-            "move_id": "col4",
-            "player_move": "Dropped in col 4",
-            "bot_reply": "Answered col 4"
-          },
-          {
-            "turn": 12,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 4,
-            "summary": "Answered col 4",
-            "move_id": "col4",
-            "player_move": "Answered col 4",
-            "bot_reply": ""
-          }
-        ]
+        "mode": "VS_BOT",
+        "finisher_handle": "House-Bot"
       },
       {
-        "round_id": 2,
-        "game_key": "connect4",
         "mode": "VS_BOT",
-        "winner": "bot",
-        "finisher_handle": "House-Bot",
+        "game_key": "connect4",
         "moves_count": 28,
+        "round_id": 2,
+        "ended_at_epoch": 1794851327.341921,
         "board": [
           [
             0,
@@ -1435,6 +1368,288 @@
             1,
             2
           ]
+        ],
+        "moves": [
+          {
+            "turn": 1,
+            "side": "RED",
+            "col": 4,
+            "player_move": "Dropped in col 4",
+            "bot_reply": "Answered col 3",
+            "move_id": "col4",
+            "player": "@Siyuan-Zhu",
+            "summary": "Dropped in col 4"
+          },
+          {
+            "summary": "Answered col 3",
+            "move_id": "col3",
+            "player": "House-Bot",
+            "player_move": "Answered col 3",
+            "turn": 1,
+            "side": "YELLOW",
+            "bot_reply": "",
+            "col": 3
+          },
+          {
+            "player": "@Siyuan-Zhu",
+            "summary": "Dropped in col 3",
+            "player_move": "Dropped in col 3",
+            "move_id": "col3",
+            "bot_reply": "Answered col 4",
+            "turn": 2,
+            "side": "RED",
+            "col": 3
+          },
+          {
+            "bot_reply": "",
+            "player_move": "Answered col 4",
+            "player": "House-Bot",
+            "col": 4,
+            "side": "YELLOW",
+            "turn": 2,
+            "summary": "Answered col 4",
+            "move_id": "col4"
+          },
+          {
+            "bot_reply": "Answered col 4",
+            "move_id": "col5",
+            "summary": "Dropped in col 5",
+            "turn": 3,
+            "side": "RED",
+            "col": 5,
+            "player": "@Siyuan-Zhu",
+            "player_move": "Dropped in col 5"
+          },
+          {
+            "player": "House-Bot",
+            "bot_reply": "",
+            "summary": "Answered col 4",
+            "move_id": "col4",
+            "player_move": "Answered col 4",
+            "col": 4,
+            "side": "YELLOW",
+            "turn": 3
+          },
+          {
+            "col": 6,
+            "move_id": "col6",
+            "summary": "Dropped in col 6",
+            "player_move": "Dropped in col 6",
+            "side": "RED",
+            "turn": 4,
+            "player": "@Siyuan-Zhu",
+            "bot_reply": "Answered col 7"
+          },
+          {
+            "turn": 4,
+            "side": "YELLOW",
+            "col": 7,
+            "player_move": "Answered col 7",
+            "bot_reply": "",
+            "player": "House-Bot",
+            "summary": "Answered col 7",
+            "move_id": "col7"
+          },
+          {
+            "player_move": "Dropped in col 2",
+            "summary": "Dropped in col 2",
+            "move_id": "col2",
+            "player": "@Siyuan-Zhu",
+            "col": 2,
+            "bot_reply": "Answered col 4",
+            "side": "RED",
+            "turn": 5
+          },
+          {
+            "summary": "Answered col 4",
+            "col": 4,
+            "player": "House-Bot",
+            "move_id": "col4",
+            "bot_reply": "",
+            "turn": 5,
+            "side": "YELLOW",
+            "player_move": "Answered col 4"
+          },
+          {
+            "side": "RED",
+            "turn": 6,
+            "bot_reply": "Answered col 3",
+            "col": 4,
+            "player_move": "Dropped in col 4",
+            "player": "@Siyuan-Zhu",
+            "summary": "Dropped in col 4",
+            "move_id": "col4"
+          },
+          {
+            "summary": "Answered col 3",
+            "bot_reply": "",
+            "move_id": "col3",
+            "player": "House-Bot",
+            "player_move": "Answered col 3",
+            "side": "YELLOW",
+            "turn": 6,
+            "col": 3
+          },
+          {
+            "player_move": "Dropped in col 3",
+            "col": 3,
+            "bot_reply": "Answered col 2",
+            "move_id": "col3",
+            "player": "@Siyuan-Zhu",
+            "turn": 7,
+            "side": "RED",
+            "summary": "Dropped in col 3"
+          },
+          {
+            "bot_reply": "",
+            "move_id": "col2",
+            "col": 2,
+            "summary": "Answered col 2",
+            "player": "House-Bot",
+            "player_move": "Answered col 2",
+            "side": "YELLOW",
+            "turn": 7
+          },
+          {
+            "player": "@Siyuan-Zhu",
+            "side": "RED",
+            "turn": 8,
+            "summary": "Dropped in col 1",
+            "col": 1,
+            "bot_reply": "Answered col 2",
+            "move_id": "col1",
+            "player_move": "Dropped in col 1"
+          },
+          {
+            "col": 2,
+            "player_move": "Answered col 2",
+            "player": "House-Bot",
+            "turn": 8,
+            "bot_reply": "",
+            "side": "YELLOW",
+            "summary": "Answered col 2",
+            "move_id": "col2"
+          },
+          {
+            "player_move": "Dropped in col 6",
+            "summary": "Dropped in col 6",
+            "bot_reply": "Answered col 6",
+            "move_id": "col6",
+            "side": "RED",
+            "turn": 9,
+            "col": 6,
+            "player": "@Siyuan-Zhu"
+          },
+          {
+            "player_move": "Answered col 6",
+            "bot_reply": "",
+            "player": "House-Bot",
+            "move_id": "col6",
+            "side": "YELLOW",
+            "turn": 9,
+            "summary": "Answered col 6",
+            "col": 6
+          },
+          {
+            "turn": 10,
+            "side": "RED",
+            "bot_reply": "Answered col 4",
+            "summary": "Dropped in col 2",
+            "move_id": "col2",
+            "player_move": "Dropped in col 2",
+            "col": 2,
+            "player": "@Siyuan-Zhu"
+          },
+          {
+            "side": "YELLOW",
+            "turn": 10,
+            "bot_reply": "",
+            "player_move": "Answered col 4",
+            "summary": "Answered col 4",
+            "player": "House-Bot",
+            "move_id": "col4",
+            "col": 4
+          },
+          {
+            "col": 2,
+            "turn": 11,
+            "side": "RED",
+            "player": "@Siyuan-Zhu",
+            "move_id": "col2",
+            "summary": "Dropped in col 2",
+            "player_move": "Dropped in col 2",
+            "bot_reply": "Answered col 3"
+          },
+          {
+            "bot_reply": "",
+            "summary": "Answered col 3",
+            "move_id": "col3",
+            "player_move": "Answered col 3",
+            "player": "House-Bot",
+            "col": 3,
+            "turn": 11,
+            "side": "YELLOW"
+          },
+          {
+            "col": 3,
+            "player": "@Siyuan-Zhu",
+            "turn": 12,
+            "side": "RED",
+            "summary": "Dropped in col 3",
+            "bot_reply": "Answered col 6",
+            "player_move": "Dropped in col 3",
+            "move_id": "col3"
+          },
+          {
+            "side": "YELLOW",
+            "turn": 12,
+            "summary": "Answered col 6",
+            "move_id": "col6",
+            "col": 6,
+            "bot_reply": "",
+            "player": "House-Bot",
+            "player_move": "Answered col 6"
+          },
+          {
+            "side": "RED",
+            "turn": 13,
+            "player": "@Siyuan-Zhu",
+            "bot_reply": "Answered col 5",
+            "col": 6,
+            "player_move": "Dropped in col 6",
+            "summary": "Dropped in col 6",
+            "move_id": "col6"
+          },
+          {
+            "player": "House-Bot",
+            "bot_reply": "",
+            "side": "YELLOW",
+            "turn": 13,
+            "summary": "Answered col 5",
+            "player_move": "Answered col 5",
+            "move_id": "col5",
+            "col": 5
+          },
+          {
+            "side": "RED",
+            "turn": 14,
+            "col": 6,
+            "summary": "Dropped in col 6",
+            "move_id": "col6",
+            "player_move": "Dropped in col 6",
+            "player": "@Siyuan-Zhu",
+            "bot_reply": "Answered col 5"
+          },
+          {
+            "col": 5,
+            "turn": 14,
+            "side": "YELLOW",
+            "move_id": "col5",
+            "summary": "Answered col 5",
+            "player_move": "Answered col 5",
+            "bot_reply": "",
+            "player": "House-Bot"
+          }
         ],
         "winning_cells": [
           [
@@ -1454,291 +1669,76 @@
             4
           ]
         ],
-        "ended_at_epoch": 1794851327.341921,
-        "moves": [
-          {
-            "turn": 1,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 4,
-            "summary": "Dropped in col 4",
-            "move_id": "col4",
-            "player_move": "Dropped in col 4",
-            "bot_reply": "Answered col 3"
-          },
-          {
-            "turn": 1,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 3,
-            "summary": "Answered col 3",
-            "move_id": "col3",
-            "player_move": "Answered col 3",
-            "bot_reply": ""
-          },
-          {
-            "turn": 2,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 3,
-            "summary": "Dropped in col 3",
-            "move_id": "col3",
-            "player_move": "Dropped in col 3",
-            "bot_reply": "Answered col 4"
-          },
-          {
-            "turn": 2,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 4,
-            "summary": "Answered col 4",
-            "move_id": "col4",
-            "player_move": "Answered col 4",
-            "bot_reply": ""
-          },
-          {
-            "turn": 3,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 5,
-            "summary": "Dropped in col 5",
-            "move_id": "col5",
-            "player_move": "Dropped in col 5",
-            "bot_reply": "Answered col 4"
-          },
-          {
-            "turn": 3,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 4,
-            "summary": "Answered col 4",
-            "move_id": "col4",
-            "player_move": "Answered col 4",
-            "bot_reply": ""
-          },
-          {
-            "turn": 4,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 6,
-            "summary": "Dropped in col 6",
-            "move_id": "col6",
-            "player_move": "Dropped in col 6",
-            "bot_reply": "Answered col 7"
-          },
-          {
-            "turn": 4,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 7,
-            "summary": "Answered col 7",
-            "move_id": "col7",
-            "player_move": "Answered col 7",
-            "bot_reply": ""
-          },
-          {
-            "turn": 5,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 2,
-            "summary": "Dropped in col 2",
-            "move_id": "col2",
-            "player_move": "Dropped in col 2",
-            "bot_reply": "Answered col 4"
-          },
-          {
-            "turn": 5,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 4,
-            "summary": "Answered col 4",
-            "move_id": "col4",
-            "player_move": "Answered col 4",
-            "bot_reply": ""
-          },
-          {
-            "turn": 6,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 4,
-            "summary": "Dropped in col 4",
-            "move_id": "col4",
-            "player_move": "Dropped in col 4",
-            "bot_reply": "Answered col 3"
-          },
-          {
-            "turn": 6,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 3,
-            "summary": "Answered col 3",
-            "move_id": "col3",
-            "player_move": "Answered col 3",
-            "bot_reply": ""
-          },
-          {
-            "turn": 7,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 3,
-            "summary": "Dropped in col 3",
-            "move_id": "col3",
-            "player_move": "Dropped in col 3",
-            "bot_reply": "Answered col 2"
-          },
-          {
-            "turn": 7,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 2,
-            "summary": "Answered col 2",
-            "move_id": "col2",
-            "player_move": "Answered col 2",
-            "bot_reply": ""
-          },
-          {
-            "turn": 8,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 1,
-            "summary": "Dropped in col 1",
-            "move_id": "col1",
-            "player_move": "Dropped in col 1",
-            "bot_reply": "Answered col 2"
-          },
-          {
-            "turn": 8,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 2,
-            "summary": "Answered col 2",
-            "move_id": "col2",
-            "player_move": "Answered col 2",
-            "bot_reply": ""
-          },
-          {
-            "turn": 9,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 6,
-            "summary": "Dropped in col 6",
-            "move_id": "col6",
-            "player_move": "Dropped in col 6",
-            "bot_reply": "Answered col 6"
-          },
-          {
-            "turn": 9,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 6,
-            "summary": "Answered col 6",
-            "move_id": "col6",
-            "player_move": "Answered col 6",
-            "bot_reply": ""
-          },
-          {
-            "turn": 10,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 2,
-            "summary": "Dropped in col 2",
-            "move_id": "col2",
-            "player_move": "Dropped in col 2",
-            "bot_reply": "Answered col 4"
-          },
-          {
-            "turn": 10,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 4,
-            "summary": "Answered col 4",
-            "move_id": "col4",
-            "player_move": "Answered col 4",
-            "bot_reply": ""
-          },
-          {
-            "turn": 11,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 2,
-            "summary": "Dropped in col 2",
-            "move_id": "col2",
-            "player_move": "Dropped in col 2",
-            "bot_reply": "Answered col 3"
-          },
-          {
-            "turn": 11,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 3,
-            "summary": "Answered col 3",
-            "move_id": "col3",
-            "player_move": "Answered col 3",
-            "bot_reply": ""
-          },
-          {
-            "turn": 12,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 3,
-            "summary": "Dropped in col 3",
-            "move_id": "col3",
-            "player_move": "Dropped in col 3",
-            "bot_reply": "Answered col 6"
-          },
-          {
-            "turn": 12,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 6,
-            "summary": "Answered col 6",
-            "move_id": "col6",
-            "player_move": "Answered col 6",
-            "bot_reply": ""
-          },
-          {
-            "turn": 13,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 6,
-            "summary": "Dropped in col 6",
-            "move_id": "col6",
-            "player_move": "Dropped in col 6",
-            "bot_reply": "Answered col 5"
-          },
-          {
-            "turn": 13,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 5,
-            "summary": "Answered col 5",
-            "move_id": "col5",
-            "player_move": "Answered col 5",
-            "bot_reply": ""
-          },
-          {
-            "turn": 14,
-            "player": "@Siyuan-Zhu",
-            "side": "RED",
-            "col": 6,
-            "summary": "Dropped in col 6",
-            "move_id": "col6",
-            "player_move": "Dropped in col 6",
-            "bot_reply": "Answered col 5"
-          },
-          {
-            "turn": 14,
-            "player": "House-Bot",
-            "side": "YELLOW",
-            "col": 5,
-            "summary": "Answered col 5",
-            "move_id": "col5",
-            "player_move": "Answered col 5",
-            "bot_reply": ""
-          }
-        ]
+        "finisher_handle": "House-Bot",
+        "winner": "bot"
       }
     ],
-    "updated_at": "2026-11-06T03:23:55Z"
+    "turn": 3,
+    "last_move_summary": "@Siyuan-Zhu dropped in col 5 (answered col 5) \u00b7 turn 3",
+    "move_history": [
+      {
+        "summary": "Dropped in col 5",
+        "move_id": "col5",
+        "player_move": "Dropped in col 5",
+        "turn": 1,
+        "side": "RED",
+        "col": 5,
+        "bot_reply": "Answered col 3",
+        "player": "@Siyuan-Zhu"
+      },
+      {
+        "col": 3,
+        "turn": 1,
+        "side": "YELLOW",
+        "player": "House-Bot",
+        "bot_reply": "",
+        "player_move": "Answered col 3",
+        "summary": "Answered col 3",
+        "move_id": "col3"
+      },
+      {
+        "bot_reply": "Answered col 5",
+        "summary": "Dropped in col 5",
+        "move_id": "col5",
+        "col": 5,
+        "turn": 2,
+        "side": "RED",
+        "player": "@Siyuan-Zhu",
+        "player_move": "Dropped in col 5"
+      },
+      {
+        "move_id": "col5",
+        "summary": "Answered col 5",
+        "player": "House-Bot",
+        "bot_reply": "",
+        "col": 5,
+        "turn": 2,
+        "side": "YELLOW",
+        "player_move": "Answered col 5"
+      }
+    ],
+    "rate_limits": {},
+    "state_version": 28,
+    "moves_this_round": 4,
+    "last_move_epoch": 1794851589.8350031,
+    "game_key": "connect4",
+    "current_turn_color": "RED",
+    "last_elo_delta": 0,
+    "last_bot_move": "col5",
+    "episode_trace": [
+      "00000000040000000000000000",
+      "00000000040000000010000000",
+      "000000000c0000000010000000",
+      "000000000c0000000010010000"
+    ],
+    "finisher_handle": null,
+    "status": "ACTIVE",
+    "winner": null,
+    "last_challenger_move": "col5",
+    "winning_cells": [],
+    "yellow_contributors": {},
+    "schema_version": "2.0",
+    "bitboard_p1": 805306368,
+    "round_over": false
   }
 }
