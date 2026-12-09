@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-08",
-  "word": "Tacet",
-  "gloss": "Marked silence that refuses to dictate feeling.",
-  "archetype": "S1_PLATE",
+  "date": "2026-12-09",
+  "word": "Entrepot",
+  "gloss": "A shadowed waystation for rerouted power.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "177079339464b04433e0e6c5dab2d821c623f405d7459e0de7d30c3c26f9623c",
-    "assets/daily_pulse_dark.webp": "b6ede0ee7af08b6fe3d98fcf74e45a97bc27d3a4b048ec819b7ecdff084c8d9f",
-    "assets/daily_pulse.svg": "9983b604d4e8b2411e26fe995763d8027c442a48dc997b2962c4d7b8a904b4b3",
-    "assets/pulse/2026-12-08.webp": "cb4d461ee48e75bff5b5884a01858db1f1da3ceb135ffe5b2ec80f02d1d3f2c1"
+    "assets/daily_pulse_light.webp": "8b15e8a6d57635e2a852e4d7f6dce2dbf1a3b5645eb0cd9a72ace21be59aad07",
+    "assets/daily_pulse_dark.webp": "2926bce0edf68c513f0798e0c2e2b71c2c935685deac1230e06acd263565c8b5",
+    "assets/daily_pulse.svg": "b0d831e864898f1ce7508e6ba319a8bd0c3fb1d9d81f55ce9e131a6c8ccd4316",
+    "assets/pulse/2026-12-09.webp": "2988552e2f72850bb7dceada7fc404e977bb23a70e35c5552c22a0dbf2e44549"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "TFRezw7pQwI",
-    "source_url": "https://unsplash.com/photos/TFRezw7pQwI",
-    "camera_make": "SONY",
-    "camera_model": "ILCE-7M3",
+    "asset_id": "BD-sOzGXx38",
+    "source_url": "https://unsplash.com/photos/BD-sOzGXx38",
+    "camera_make": "Canon",
+    "camera_model": "EOS 200D",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "bf641282c677a767d593"
+  "publication_id": "aa3dd858b6b1ee4bd4ea"
 }
