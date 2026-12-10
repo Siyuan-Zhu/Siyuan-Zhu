@@ -129,7 +129,7 @@ def main(argv=None):
     parser.add_argument('--expected-plan-sha')
     args = parser.parse_args(argv)
     try:
-        # As for the earlier rollbacks: the workflow pins move back first, so the run names the base policy.
+        # As for the earlier rollbacks, the workflow pins move back first, so the run names the base policy.
         if os.environ.get('SPEND_POLICY_SHA256') != BASE_POLICY_SHA256:
             raise RuntimeError('SPEND_POLICY_SHA256 is not the reviewed installed policy')
         if args.apply and args.expected_plan_sha is None:

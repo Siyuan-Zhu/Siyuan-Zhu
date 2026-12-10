@@ -878,7 +878,7 @@ def owner_spend_notices(ledger):
     pointer = providers.get('apify', {}).get('last_good_build')
     history = providers.get('apify', {}).get('last_good_build_history')
     if isinstance(pointer, dict) and isinstance(history, list) and history and history[-1] == pointer:
-        # Watch level: the scraper moved to a new build after a good run. One notice per move, stable id.
+        # Watch level. The scraper moved to a new build after a good run. One notice per move, stable id.
         notices.append({'kind': 'apify_last_good_build', 'level': 'watch', 'notice_id': digest({
             'kind': 'apify_last_good_build', 'evidence_sha256': pointer.get('evidence_sha256')}),
             'provider': 'apify', **{key: copy.deepcopy(pointer.get(key)) for key in (
@@ -1142,7 +1142,7 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
             build, build_id, reason = resolve_apify_build(fresh, pinned, account)
             account.update(resolved_build=build, resolved_build_id=build_id, resolved_reason=reason,
                            resolved_observation_sha256=account['automatic_observation_sha256'])
-            # The only build a refused start may retry on: an anchor this refresh verified itself.
+            # A refused start may retry only on an anchor this refresh verified itself.
             anchor = apify_anchor(pinned, account)
             if apify_anchor_verified(fresh, pinned, account):
                 account.update(fallback_build=anchor[0], fallback_build_id=anchor[1],

@@ -309,7 +309,7 @@ def test_a_deleted_fallback_build_tells_the_owner_once_and_needs_no_re_pin():
     code = maintenance.APIFY_BUILD_ALERT_CODES['apify_pinned_build_missing']
     _, entry = owner_reasons.resolve(stage='spend_maintenance', code=code)
     assert code in owner_reasons.SPEND_CODES
-    assert entry.cls == 'watch-on-it' and 'last good' in entry.headline.lower()
+    assert entry.cls == 'watch-on-it' and 'fallback' in entry.headline.lower()
     assert 're-pin' not in entry.fix.lower()
     assert entry != reason('provider_unreachable')
 

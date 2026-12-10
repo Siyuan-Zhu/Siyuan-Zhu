@@ -400,7 +400,7 @@ def effective_until(policy: dict) -> dict:
             for name, item in sorted(policy["providers"].items())}
 
 
-# The December successor installed on 28 Nov: the base the last-good successor changes.
+# The December successor installed on 28 Nov, which is the base the last-good successor changes.
 LAST_GOOD_BASE_POLICY_SHA256 = "58673dd8c4b92120ed4db8b192fef3bc534dd6dc02678606c52f01ae20c33197"
 LAST_GOOD_REMOVED_KEYS = ("actor_build", "actor_build_id")
 _BUILD_NUMBER = re.compile(r"\d+\.\d+\.\d+")

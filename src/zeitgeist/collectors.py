@@ -1459,7 +1459,7 @@ def fetch_instagram_batch(
                 response_status = 200
                 break
             except ApifyBuildRefused as refused:
-                # Apify refused the build itself and issued no run: release this hold at zero first, then try the
+                # Apify refused the build itself and issued no run. Release this hold at zero first, then try the
                 # last good build once. Any other failure falls through below and is never replayed.
                 response_status = refused.evidence["http_status"]
                 lifecycle.refused_before_start(refused.evidence)
@@ -1648,8 +1648,11 @@ def fetch_instagram_batch(
     record = getattr(guard, "record_apify_last_good_build", None)
     if lifecycle is not None and callable(record) and result:
         try:
-            record(lifecycle.reservation_id, build, {"dataset_record_count": len(dataset),
-                                                     "normalized_post_count": len(result)})
+            moved = record(lifecycle.reservation_id, build, {"dataset_record_count": len(dataset),
+                                                             "normalized_post_count": len(result)})
+            if moved:
+                logger.info("Apify last good build moved to %s (previous %s), evidence %s",
+                            moved["number"], moved["previous_number"], moved["evidence_sha256"])
         except Exception as exc:  # the accepted batch stands; the pointer simply stays where it was
             logger.warning("Apify last good build not recorded: %s", type(exc).__name__)
     return result

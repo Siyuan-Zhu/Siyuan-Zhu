@@ -473,6 +473,22 @@ def test_a_good_run_on_the_latest_build_moves_the_pointer(monkeypatch):
     assert len(account['last_good_build_history']) == 1
 
 
+def test_a_pointer_move_from_a_collection_is_logged_with_its_evidence(monkeypatch, caplog):
+    caplog.set_level('INFO', logger=collectors.logger.name)
+    posted, holds, account, error = run(monkeypatch, started)
+    pointer = account['last_good_build']
+    (line,) = [r.getMessage() for r in caplog.records if 'last good build moved' in r.getMessage()]
+    assert error is None and pointer['number'] == '0.0.700'
+    assert '0.0.700' in line and GOOD in line and pointer['evidence_sha256'] in line
+
+
+def test_a_run_on_the_current_pointer_logs_no_move(monkeypatch, caplog):
+    caplog.set_level('INFO', logger=collectors.logger.name)
+    posted, _, account, error = run(monkeypatch, lambda b: build_refused() if b == '0.0.700' else started(b))
+    assert error is None and posted == ['0.0.700', GOOD] and account['last_good_build'] == seed()
+    assert not [r for r in caplog.records if 'last good build moved' in r.getMessage()]
+
+
 def test_a_run_that_fails_mid_way_never_moves_the_pointer_or_replays(monkeypatch):
     posted, holds, account, error = run(monkeypatch, started, run_status='FAILED')
     assert error is not None and posted == ['0.0.700'] and len(holds) == 1

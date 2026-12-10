@@ -62,7 +62,7 @@ class ProviderRequest:
         self.guard.ledger.mutate(update)
 
     def refused_before_start(self, evidence):
-        """Release an Apify hold at zero after Apify definitively refused the start request: no run, no charge.
+        """Release an Apify hold at zero after Apify definitively refused the start request. No run, no charge.
 
         Only a hold that never got a provider run id, submission, receipt or amount may be released.
         """
@@ -208,14 +208,19 @@ class AutomaticBudgetGuard(BudgetGuard):
         return self.ledger.mutate(rates)
 
     def record_apify_last_good_build(self, reservation_id, build, evidence):
-        """After a completed collection whose dataset was accepted: move the ledger's last good build (CAS)."""
+        """Move the ledger's last good build (CAS) after a completed collection whose dataset was accepted.
+
+        Returns a copy of the new pointer on a move, else False.
+        """
         def update(document):
             if (document.get('closed_for_rollover') or document.get('schema_version') != 3
                     or document.get('automatic_policy_sha256') != self.expected_policy_sha):
                 return False  # only the active ledger of this policy takes a move
-            return accounting.advance_last_good_build(document, self.automatic_policy, build=build,
+            if not accounting.advance_last_good_build(document, self.automatic_policy, build=build,
                                                       reservation_id=reservation_id, evidence=evidence,
-                                                      now=self.now())
+                                                      now=self.now()):
+                return False
+            return copy.deepcopy(document['providers']['apify']['last_good_build'])
         return self.ledger.mutate(update)
 
     def begin_provider_request(self, provider, operation, maximum, request_sha256, *, context=None):

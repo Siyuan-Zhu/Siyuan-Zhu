@@ -344,7 +344,10 @@ def _answered(contract):
 
 
 def _newest_apify_build(get, client, headers, actor, pinned_build, pinned_contract):
-    """Apify's newest build of the pinned actor, with the same contract checks as the pin; never raises.
+    """Apify's newest build of the pinned actor, with the same contract checks as the pin.
+
+    Raises MetadataUnavailable on a transport error or a status in TRANSIENT_STATUSES, so an outage stays
+    retryable. Any other failed lookup is reported as unavailable instead of raising.
 
     The newest build is only reported here. Spend maintenance decides whether a run may use it.
     """
@@ -365,7 +368,7 @@ def _newest_apify_build(get, client, headers, actor, pinned_build, pinned_contra
             contract_ok, validation_ok, validation, schema_sha, _ = _answered(_build_contract(client, headers, build))
     except MetadataUnavailable as exc:
         if exc.transport or exc.status in TRANSIENT_STATUSES:
-            raise  # an outage is not a missing or changed build: the night retries instead of guessing
+            raise  # an outage is not a missing or changed build, so the night retries instead of guessing
         return {"unavailable": True}
     except Exception:
         return {"unavailable": True}
