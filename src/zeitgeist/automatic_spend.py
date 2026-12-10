@@ -504,12 +504,15 @@ def apify_run_limit(posts, charged, floor):
     return limit.quantize(Decimal('0.000001'), rounding=ROUND_UP)
 
 
-def apify_price_review(terms, fresh):
-    """Apify's in-band review of the actor's current price terms against the policy-approved terms (SIY-291).
+def apify_price_review(terms, fresh, active_tier='FREE'):
+    """Apify's in-band review of the actor's current price terms against the policy-approved terms.
 
-    None blocks: a changed pricing model, an added or removed event or tier, a malformed price, or any price or
-    the minimum run charge above approved * 1.30. Otherwise the audit entries, one per price above its approved
-    value, sorted; [] when nothing rose (a price entry re-issued at the same prices only changes started_at).
+    None blocks: a changed pricing model, an added or removed event, the account's own tier missing from an event,
+    any malformed price, or any price or the minimum run charge above approved * 1.30. Otherwise the audit
+    entries, one per price above its approved value, sorted; [] when nothing rose (a price entry re-issued at the
+    same prices only changes started_at). Apify may list or stop listing tiers the account does not use: those
+    carry no approved price to compare, so they must only hold a valid price, while every tier present in both
+    the approved and the observed terms stays inside the band.
     """
     try:
         if not isinstance(terms, dict) or not isinstance(fresh, dict) or fresh.get('model') != terms['model']:
@@ -519,16 +522,21 @@ def apify_price_review(terms, fresh):
             return None
         entries = []
         for event in sorted(approved_events):
-            tiers = observed_events[event]
-            if not isinstance(tiers, dict) or set(tiers) != set(approved_events[event]):
+            tiers, approved_tiers = observed_events[event], approved_events[event]
+            if not isinstance(tiers, dict) or active_tier not in tiers or active_tier not in approved_tiers:
                 return None
             for tier in sorted(tiers):
-                approved, observed = Decimal(str(approved_events[event][tier])), Decimal(str(tiers[tier]))
+                observed = Decimal(str(tiers[tier]))
+                if not observed.is_finite() or observed < 0:
+                    return None
+                if tier not in approved_tiers:
+                    continue
+                approved = Decimal(str(approved_tiers[tier]))
                 if not within_price_band('apify', observed, approved):
                     return None
                 if observed > approved:
                     entries.append({'operation': APIFY_OPERATION, 'rate': f'event_price_usd:{event}:{tier}',
-                                    'approved': str(approved_events[event][tier]), 'observed': str(tiers[tier])})
+                                    'approved': str(approved_tiers[tier]), 'observed': str(tiers[tier])})
         approved_minimum = Decimal(str(terms['minimum_run_charge_cap_usd']))
         observed_minimum = Decimal(str(fresh.get('minimum_run_charge_cap_usd')))
         if not within_price_band('apify', observed_minimum, approved_minimum):
@@ -1091,7 +1099,7 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
             if digest(fresh.get('pricing')) == pinned['actor_pricing_sha256']:
                 review = []
             else:
-                review = apify_price_review(terms, fresh.get('pricing')) if terms is not None else None
+                review = apify_price_review(terms, fresh.get('pricing'), plan.get('id')) if terms is not None else None
             if review is None:
                 raise SpendBlocked('Apify account, free grant, usage cycle, build or pricing changed')
             if terms is not None:

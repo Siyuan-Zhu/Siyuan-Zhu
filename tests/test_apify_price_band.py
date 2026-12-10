@@ -421,7 +421,7 @@ def test_a_remaining_unused_tier_inside_the_band_is_audited():
         {'operation': OP, 'rate': 'event_price_usd:post:GOLD', 'approved': '0.001', 'observed': '0.0012'}]
 
 
-@pytest.mark.parametrize('bad', ['abc', '-0.001', 'NaN', 'Infinity', None, ''])
+@pytest.mark.parametrize('bad', ['abc', '-0.001', 'NaN', 'Infinity', [], ''])
 def test_a_malformed_price_on_a_remaining_tier_blocks(bad):
     assert auto.apify_price_review(TERMS, priced({'post:GOLD': bad}, base=LIVE)) is None
 
