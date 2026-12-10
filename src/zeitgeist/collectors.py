@@ -1324,6 +1324,25 @@ def _apify_resolution(guard):
     return account if isinstance(account, dict) else None
 
 
+def _apify_fallback_build(guard):
+    """The build a refused start may retry on, or None.
+
+    Only the anchor (last good build, else the policy pin) that this month's current refresh verified itself, as
+    recorded on the ledger. A failed ledger read, or a refresh that did not verify the anchor, offers nothing.
+    """
+    if not getattr(guard, "automatic_policy", None):
+        return None
+    account = _apify_resolution(guard)
+    if not isinstance(account, dict):
+        return None
+    observed = account.get("automatic_observation_sha256")
+    build = account.get("fallback_build")
+    if (not observed or account.get("fallback_observation_sha256") != observed
+            or not isinstance(build, str) or not re.fullmatch(r"\d+\.\d+\.\d+", build)):
+        return None
+    return build
+
+
 def fetch_instagram_batch(
     handles: list[str],
     apify_token: str | None,
@@ -1379,6 +1398,7 @@ def fetch_instagram_batch(
     posts = len(cleaned_handles) * per_handle_cap
     maximum_charge = max(0.005, posts * 0.002)
     hold_context = None
+    lifecycle = None
     from .spend_guard import get_spend_guard
     now_utc = datetime.now(timezone.utc)
     fetched_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1422,18 +1442,32 @@ def fetch_instagram_batch(
                 response_status = response.status_code
                 response.raise_for_status()
                 return response.json()
-        from .provider_lifecycle import begin_lifecycle, fetch_apify_lifecycle, request_digest
-        digest = request_digest({"provider": "apify", "actor": "apify~instagram-post-scraper",
-            "build": build, "maxTotalChargeUsd": maximum_charge, "timeout": 300, "input": payload})
-        lifecycle = begin_lifecycle(guard, "apify", "instagram-post-scraper", maximum_charge, digest,
-                                    context=hold_context)
-        if lifecycle is None:
-            dataset = guard.call("apify", "instagram-post-scraper", maximum_charge, request)
-        else:
-            with httpx.Client(timeout=request_timeout, follow_redirects=False) as client:
-                dataset = fetch_apify_lifecycle(client, token, payload, build, maximum_charge,
-                                               timeout_s, lifecycle, digest)
-            response_status = 200
+        from .provider_lifecycle import ApifyBuildRefused, begin_lifecycle, fetch_apify_lifecycle, request_digest
+        attempted = [build]
+        while True:
+            digest = request_digest({"provider": "apify", "actor": "apify~instagram-post-scraper",
+                "build": build, "maxTotalChargeUsd": maximum_charge, "timeout": 300, "input": payload})
+            lifecycle = begin_lifecycle(guard, "apify", "instagram-post-scraper", maximum_charge, digest,
+                                        context=hold_context)
+            if lifecycle is None:
+                dataset = guard.call("apify", "instagram-post-scraper", maximum_charge, request)
+                break
+            try:
+                with httpx.Client(timeout=request_timeout, follow_redirects=False) as client:
+                    dataset = fetch_apify_lifecycle(client, token, payload, build, maximum_charge,
+                                                   timeout_s, lifecycle, digest)
+                response_status = 200
+                break
+            except ApifyBuildRefused as refused:
+                # Apify refused the build itself and issued no run. Release this hold at zero first, then try the
+                # last good build once. Any other failure falls through below and is never replayed.
+                response_status = refused.evidence["http_status"]
+                lifecycle.refused_before_start(refused.evidence)
+                fallback = _apify_fallback_build(guard)
+                if fallback is None or fallback in attempted:
+                    raise
+                build = fallback
+                attempted.append(build)
     except SpendBlocked:
         raise
     except Exception as exc:
@@ -1611,6 +1645,17 @@ def fetch_instagram_batch(
     # URL hashes deduplicate a post exposed through several requested profiles.
     result = _enforce_daily_source_cap(collected, max_per_day=MAX_ITEMS_PER_SOURCE_PER_DAY)
     batch_health["instagram_normalized_post_count"] = len(result)
+    record = getattr(guard, "record_apify_last_good_build", None)
+    if lifecycle is not None and callable(record) and result:
+        try:
+            moved = record(lifecycle.reservation_id, build, {"dataset_record_count": len(dataset),
+                                                             "normalized_post_count": len(result)})
+            if moved:
+                previous = moved["previous_number"]
+                logger.warning("Apify last good build moved to %s%s, evidence %s", moved["number"],
+                               f" (previous {previous})" if previous else "", moved["evidence_sha256"])
+        except Exception as exc:  # the accepted batch stands; the pointer simply stays where it was
+            logger.warning("Apify last good build not recorded: %s", type(exc).__name__)
     return result
 
 

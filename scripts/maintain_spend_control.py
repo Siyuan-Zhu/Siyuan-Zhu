@@ -35,7 +35,7 @@ PROVIDER_KEYS = frozenset({'status','http_status','transport_error','credential_
     'auto_topup_status','credit_expiry_status','tariff_status','generation_performed','request_made',
     'observed_default_build','configured_build','build_pin_verified','build_id','image_digest',
     'required_input_fields','username_contract_verified','input_validation','pricing','actor_started',
-    'input_schema_sha256','pinned_build_missing','newest_build'})
+    'input_schema_sha256','pinned_build_missing','newest_build','build_contract_ok'})
 OMIT_KEYS = frozenset({'error','errors','message','detail','body','body_utf8','raw','raw_body',
     'headers','request','response','authorization','cookie','prompt','contents','policy','env'})
 

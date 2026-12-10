@@ -1,7 +1,8 @@
 """Pure builders for the successor spend policy and its ledger projection.
 
 No I/O and no printing: callers install, print and roll back. Nothing here deletes a
-field, because the Firestore commit only writes the keys of the document it is given.
+top-level field, because the Firestore commit only writes the top-level keys of the document it
+is given; a nested key is removed by rewriting its whole top-level field.
 """
 import copy
 import json
@@ -397,3 +398,122 @@ def effective_until(policy: dict) -> dict:
     """When each provider's admission ends: the earlier of its price validity and the policy's."""
     return {name: min(item["price_valid_until"], policy["valid_until"], key=_time)
             for name, item in sorted(policy["providers"].items())}
+
+
+# The December successor installed on 28 Nov, which is the base the last-good successor changes.
+LAST_GOOD_BASE_POLICY_SHA256 = "58673dd8c4b92120ed4db8b192fef3bc534dd6dc02678606c52f01ae20c33197"
+LAST_GOOD_REMOVED_KEYS = ("actor_build", "actor_build_id")
+_BUILD_NUMBER = re.compile(r"\d+\.\d+\.\d+")
+_BUILD_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def build_last_good_successor(installed: dict) -> dict:
+    """The installed policy without the Apify build pin (actor_build, actor_build_id); nothing else.
+
+    The build a run uses then comes from the ledger's providers.apify.last_good_build. The actor ID, schema,
+    pricing pin and terms, account fingerprint, image digest, caps, ceilings, Gemini and BFL stay byte-identical.
+    """
+    apify = installed.get("providers", {}).get("apify")
+    if not isinstance(apify, dict):
+        raise RuntimeError("Installed policy has no Apify provider")
+    if apify.get("actor_build_mode") != "newest_safe":
+        raise RuntimeError("Installed policy does not follow the newest safe Apify build")
+    if any(key not in apify for key in LAST_GOOD_REMOVED_KEYS):
+        raise RuntimeError("Installed policy has no Apify build pin to remove")
+    successor = copy.deepcopy(installed)
+    for key in LAST_GOOD_REMOVED_KEYS:
+        del successor["providers"]["apify"][key]
+    return successor
+
+
+def _proves_build(key: str, record: dict, build: str) -> bool:
+    """A settled, unfrozen Apify reservation that started this build and carries its provider-settled receipt.
+
+    The ledger keeps only the digest of the run evidence (buildNumber, status, ...), so the started build is read
+    from submission_metadata.build; every poll of that run checked its buildNumber against it. A receipt that does
+    carry its evidence must name the build and SUCCEEDED.
+    """
+    receipt = record.get("usage_receipt")
+    if (record.get("status") != "settled" or record.get("provider") != "apify" or not isinstance(receipt, dict)
+            or record.get("reconciliation_required") or record.get("usage_receipt_conflict")
+            or not record.get("billing_reference") or "actual_gross_usd" not in record):
+        return False
+    if (receipt.get("provider") != "apify" or receipt.get("reservation_id") != key
+            or receipt.get("accounting_basis") != "provider_settled_cost" or not receipt.get("observed_at")
+            or not record.get("provider_request_id")
+            or receipt.get("provider_request_id") != record.get("provider_request_id")
+            or not re.fullmatch(r"[a-f0-9]{64}", str(receipt.get("evidence_sha256", "")))):
+        return False
+    evidence = receipt.get("evidence")
+    if evidence is not None and (not isinstance(evidence, dict) or evidence.get("buildNumber") != build
+                                 or evidence.get("status") != "SUCCEEDED"):
+        return False
+    return (record.get("submission_metadata") or {}).get("build") == build
+
+
+def last_good_seed_choice(ledger: dict, *, moved_at: str) -> tuple:
+    """(seed, source, proof_observed_at) for providers.apify.last_good_build.
+
+    A valid pointer that a completed, accepted collection already moved is kept as it is ("ledger_pointer").
+    Otherwise the seed is the resolved build, proven by a settled, billed run of it ("settled_run"). The ledger does
+    not record whether that run's dataset was accepted, so the plan reports the source for the owner to confirm.
+    """
+    from .automatic_spend import last_good_build
+    apify = (ledger.get("providers") or {}).get("apify")
+    if isinstance(apify, dict) and "last_good_build" in apify:
+        if last_good_build(apify) is None:
+            raise RuntimeError("Ledger has a malformed last good Apify build")
+        return copy.deepcopy(apify["last_good_build"]), "ledger_pointer", None
+    seed, observed = _settled_run_seed(ledger, moved_at=moved_at)
+    return seed, "settled_run", observed
+
+
+def last_good_seed(ledger: dict, *, moved_at: str) -> dict:
+    """The first providers.apify.last_good_build: the resolved build, proven by a settled run of it."""
+    apify = (ledger.get("providers") or {}).get("apify")
+    if isinstance(apify, dict) and "last_good_build" in apify:
+        raise RuntimeError("Ledger already has a last good Apify build")
+    return _settled_run_seed(ledger, moved_at=moved_at)[0]
+
+
+def _settled_run_seed(ledger: dict, *, moved_at: str) -> tuple:
+    """The resolved build, proven by the latest settled run of it (by receipt time, then reservation ID)."""
+    from .automatic_spend import digest
+    _time(moved_at)
+    apify = (ledger.get("providers") or {}).get("apify")
+    if not isinstance(apify, dict):
+        raise RuntimeError("Ledger has no Apify account")
+    number, build_id = apify.get("resolved_build"), apify.get("resolved_build_id")
+    if not isinstance(number, str) or not _BUILD_NUMBER.fullmatch(number):
+        raise RuntimeError("Ledger has no resolved Apify build number")
+    if not isinstance(build_id, str) or not _BUILD_ID.fullmatch(build_id):
+        raise RuntimeError("Ledger has no resolved Apify build ID")
+    proofs = [(_time(record["usage_receipt"]["observed_at"]), key, record)
+              for key, record in sorted((ledger.get("reservations") or {}).items())
+              if isinstance(record, dict) and _proves_build(key, record, number)]
+    if not proofs:
+        raise RuntimeError("No settled Apify run proves the resolved build")
+    _, _, record = max(proofs, key=lambda item: (item[0], item[1]))
+    return ({"number": number, "id": build_id, "moved_at": moved_at, "previous_number": None,
+             "previous_id": None, "evidence_sha256": digest(record["usage_receipt"])},
+            record["usage_receipt"]["observed_at"])
+
+
+def last_good_ledger(ledger: dict, policy_sha: str, seed: dict) -> dict:
+    """The ledger with its policy pointer moved and the seed at providers.apify.last_good_build; nothing else."""
+    result = pointer_ledger(ledger, policy_sha)
+    result["providers"]["apify"]["last_good_build"] = copy.deepcopy(seed)
+    return result
+
+
+def last_good_rollback_ledger(ledger: dict, old_sha: str, *, keep_pointer: bool = False) -> dict:
+    """The ledger back on the replaced policy.
+
+    A seed the install wrote is removed with any history added since. A pointer that already existed before the
+    install (keep_pointer) stays: the replaced policy runs with it too.
+    """
+    result = pointer_ledger(ledger, old_sha)
+    if not keep_pointer:
+        for key in ("last_good_build", "last_good_build_history"):
+            result["providers"]["apify"].pop(key, None)
+    return result
