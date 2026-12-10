@@ -26,6 +26,89 @@ from src.zeitgeist.automatic_spend_runtime import (
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle
 
 
+PROVIDER_HOSTS = {
+    'api.apify.com': 'apify',
+    'generativelanguage.googleapis.com': 'gemini',
+    'api.bfl.ai': 'bfl',
+    'api.unsplash.com': 'unsplash',
+}
+PROVIDERS = tuple(PROVIDER_HOSTS.values())
+_BaseClient = httpx.Client
+
+
+class ProviderReadLog:
+    """Allowlisted record of each provider metadata request: name, status, outcome.
+
+    Records are built only from fixed vocabularies and an integer status, never from
+    URLs, headers, bodies or exception text, so they are safe to print on a public runner.
+    """
+
+    def __init__(self):
+        self.records = []
+
+    def note(self, request, response=None, error=None):
+        provider = PROVIDER_HOSTS.get(request.url.host)
+        if provider is None:
+            return
+        validate = request.method == 'POST' and request.url.path.endswith('/validate-input')
+        status = response.status_code if response is not None else None
+        if response is None:
+            outcome = ('timeout' if isinstance(error, httpx.TimeoutException)
+                       else 'transport_error' if isinstance(
+                           error, (httpx.NetworkError, httpx.RemoteProtocolError))
+                       else 'request_error')
+        elif 200 <= status < 300:
+            outcome = 'ok' if self._well_formed(provider, response) else 'invalid_response'
+        elif validate and status == 400:
+            outcome = 'expected_rejection'  # Apify rejecting the legacy field is the contract
+        else:
+            outcome = 'http_error'
+        self.records.append(dict(
+            event='provider_metadata_read', provider=provider,
+            read='validate_input' if validate else 'metadata',
+            http_status=status if isinstance(status, int) and 100 <= status <= 599 else None,
+            outcome=outcome))
+
+    @staticmethod
+    def _well_formed(provider, response):
+        try:
+            body = json.loads(response.text)
+        except Exception:
+            return False
+        return isinstance(body, list) if provider == 'unsplash' else True
+
+    def lines(self):
+        """One JSON line per request, grouped by provider; unreached providers listed once."""
+        out = []
+        for provider in PROVIDERS:
+            mine = [r for r in self.records if r['provider'] == provider] or [dict(
+                event='provider_metadata_read', provider=provider, read='metadata',
+                http_status=None, outcome='not_reached')]
+            out.extend(json.dumps(r, sort_keys=True) for r in mine)
+        return out
+
+
+def recording_client_class(log):
+    """An httpx.Client that records every provider request without altering its result."""
+    class RecordingClient(_BaseClient):
+        def send(self, request, **kwargs):
+            try:
+                response = super().send(request, **kwargs)
+            except BaseException as exc:
+                _safely(log.note, request, error=exc)
+                raise
+            _safely(log.note, request, response=response)
+            return response
+    return RecordingClient
+
+
+def _safely(function, *args, **kwargs):
+    try:
+        function(*args, **kwargs)
+    except Exception:
+        pass  # logging must never change the probe result
+
+
 class ReadOnlySpendStore:
     """Expose only reads, even if a future controller accidentally tries to write."""
     def __init__(self, store):
@@ -92,17 +175,24 @@ def probe(env, *, root=ROOT, now=None):
 
 def main():
     status = 'blocked'
+    log = ProviderReadLog()
     previous_logging = logging.root.manager.disable
+    original_client = httpx.Client
     try:
         logging.disable(logging.CRITICAL)
         # Neither dependency prints nor raw exceptions may reach a public runner.
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            httpx.Client = recording_client_class(log)
             probe(os.environ)
         status = 'ready'
     except BaseException:
         pass
     finally:
+        httpx.Client = original_client
         logging.disable(previous_logging)
+    # Printed outside the suppression above; only allowlisted records, then the summary.
+    for line in log.lines():
+        print(line)
     print(json.dumps({'status': status, 'mode': 'read_only',
                       'paid_calls': 0, 'ledger_writes': 0}, sort_keys=True))
     return 0 if status == 'ready' else 2
