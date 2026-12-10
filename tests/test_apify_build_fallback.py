@@ -305,11 +305,12 @@ def test_apify_build_missing_has_its_own_owner_alert_line():
     assert 'apify_build_missing' in owner_alert.SUB_CAUSES
 
 
-def test_a_deleted_pin_on_the_fallback_tells_the_owner_once_to_re_pin():
+def test_a_deleted_fallback_build_tells_the_owner_once_and_needs_no_re_pin():
     code = maintenance.APIFY_BUILD_ALERT_CODES['apify_pinned_build_missing']
     _, entry = owner_reasons.resolve(stage='spend_maintenance', code=code)
     assert code in owner_reasons.SPEND_CODES
-    assert entry.cls == 'watch-on-it' and 'pinned' in entry.headline.lower()
+    assert entry.cls == 'watch-on-it' and 'last good' in entry.headline.lower()
+    assert 're-pin' not in entry.fix.lower()
     assert entry != reason('provider_unreachable')
 
 
