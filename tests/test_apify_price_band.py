@@ -77,7 +77,6 @@ def _removed_event():
     {**TERMS, 'model': 'PAY_PER_RESULT'},
     _added_event(),
     _removed_event(),
-    priced({'post:GOLD': None}),
     priced({'post:FREE': 'abc'}),
     priced({'post:FREE': '-0.001'}),
     priced({'post:FREE': None}) | {},
@@ -347,3 +346,100 @@ def test_after_a_rollback_a_hold_with_rates_still_counts_without_the_terms(monke
     ledger = store.mutate(lambda d: copy.deepcopy(d))
     ledger['providers']['apify'].pop('approved_pricing_terms')
     assert auto.month_spend_increase_usd(ledger) == Decimal('0.018')
+
+
+# ---- tiers other than the account's own tier ---------------------------------------------------------------------
+
+def without(tiers, base=TERMS):
+    """TERMS with the given tiers removed from every event."""
+    terms = copy.deepcopy(base)
+    for prices in terms['event_prices_usd'].values():
+        for tier in tiers:
+            prices.pop(tier)
+    return terms
+
+
+def with_tier(tier, price, base=TERMS):
+    terms = copy.deepcopy(base)
+    for prices in terms['event_prices_usd'].values():
+        prices[tier] = price
+    return terms
+
+
+# The live shape: Apify stopped listing PLATINUM and DIAMOND on every event and left the rest at the same prices.
+LIVE = without(['PLATINUM', 'DIAMOND'])
+
+
+def test_unused_tiers_that_apify_stops_listing_are_no_rise():
+    assert auto.apify_price_review(TERMS, LIVE) == []
+
+
+def test_a_single_unused_tier_that_apify_stops_listing_is_no_rise():
+    assert auto.apify_price_review(TERMS, priced({'post:GOLD': None})) == []
+
+
+def test_an_unused_tier_that_apify_starts_listing_is_no_rise():
+    assert auto.apify_price_review(TERMS, with_tier('TITANIUM', '0.0001')) == []
+
+
+def test_refresh_passes_when_unused_tiers_are_dropped_and_records_no_audit():
+    ledger, policy, observation = setup(LIVE)
+    account = refresh(ledger, policy, observation)['providers']['apify']
+    assert 'price_band_audit' not in account
+    assert account['approved_pricing_terms'] == TERMS
+    assert auto.charged_rate(account, 'apify', OP, auto.APIFY_POST_RATE) == Decimal('0.0017')
+
+
+@pytest.mark.parametrize('event', sorted(TERMS['event_prices_usd']))
+def test_the_accounts_own_tier_must_stay_listed_on_every_event(event):
+    assert auto.apify_price_review(TERMS, priced({event + ':FREE': None})) is None
+    assert auto.apify_price_review(TERMS, priced({event + ':FREE': None}, base=LIVE)) is None
+
+
+def test_refresh_blocks_when_the_accounts_own_tier_disappears():
+    with pytest.raises(SpendBlocked, match=CHANGED):
+        refresh(*setup(priced({'post:FREE': None}, base=LIVE)))
+
+
+def test_the_accounts_own_tier_above_the_band_still_blocks_beside_dropped_tiers():
+    assert auto.apify_price_review(TERMS, priced({'post:FREE': '0.0022101'}, base=LIVE)) is None
+    with pytest.raises(SpendBlocked, match=CHANGED):
+        refresh(*setup(priced({'post:FREE': '0.0023'}, base=LIVE)))
+
+
+def test_the_accounts_own_tier_at_the_band_edge_is_audited_beside_dropped_tiers():
+    assert auto.apify_price_review(TERMS, priced({'post:FREE': '0.00221'}, base=LIVE)) == [
+        {'operation': OP, 'rate': 'event_price_usd:post:FREE', 'approved': '0.0017', 'observed': '0.00221'}]
+
+
+def test_a_remaining_unused_tier_above_the_band_still_blocks():
+    assert auto.apify_price_review(TERMS, priced({'post:GOLD': '0.0014'}, base=LIVE)) is None
+
+
+def test_a_remaining_unused_tier_inside_the_band_is_audited():
+    assert auto.apify_price_review(TERMS, priced({'post:GOLD': '0.0012'}, base=LIVE)) == [
+        {'operation': OP, 'rate': 'event_price_usd:post:GOLD', 'approved': '0.001', 'observed': '0.0012'}]
+
+
+@pytest.mark.parametrize('bad', ['abc', '-0.001', 'NaN', 'Infinity', None, ''])
+def test_a_malformed_price_on_a_remaining_tier_blocks(bad):
+    assert auto.apify_price_review(TERMS, priced({'post:GOLD': bad}, base=LIVE)) is None
+
+
+@pytest.mark.parametrize('bad', ['abc', '-0.001', 'NaN', 'Infinity', None, ''])
+def test_a_malformed_price_on_a_tier_apify_added_blocks(bad):
+    assert auto.apify_price_review(TERMS, with_tier('TITANIUM', bad)) is None
+
+
+def test_a_changed_event_set_still_blocks_beside_dropped_tiers():
+    added = copy.deepcopy(LIVE)
+    added['event_prices_usd']['actor-start'] = {'FREE': '0.001'}
+    removed = copy.deepcopy(LIVE)
+    removed['event_prices_usd'].pop('music-data')
+    assert auto.apify_price_review(TERMS, added) is None
+    assert auto.apify_price_review(TERMS, removed) is None
+
+
+def test_a_changed_model_or_minimum_still_blocks_beside_dropped_tiers():
+    assert auto.apify_price_review(TERMS, {**LIVE, 'model': 'PAY_PER_RESULT'}) is None
+    assert auto.apify_price_review(TERMS, {**LIVE, 'minimum_run_charge_cap_usd': '0.0066'}) is None
