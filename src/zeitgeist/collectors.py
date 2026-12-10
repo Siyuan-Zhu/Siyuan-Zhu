@@ -1325,13 +1325,22 @@ def _apify_resolution(guard):
 
 
 def _apify_fallback_build(guard):
-    """The build a refused start may fall back to: the ledger's last good build, else the policy pin, else None."""
-    policy = getattr(guard, "automatic_policy", None)
-    if not policy:
+    """The build a refused start may retry on, or None.
+
+    Only the anchor (last good build, else the policy pin) that this month's current refresh verified itself, as
+    recorded on the ledger. A failed ledger read, or a refresh that did not verify the anchor, offers nothing.
+    """
+    if not getattr(guard, "automatic_policy", None):
         return None
-    from .automatic_spend import apify_anchor
-    anchor = apify_anchor(policy["providers"]["apify"], _apify_resolution(guard))
-    return anchor[0] if anchor else None
+    account = _apify_resolution(guard)
+    if not isinstance(account, dict):
+        return None
+    observed = account.get("automatic_observation_sha256")
+    build = account.get("fallback_build")
+    if (not observed or account.get("fallback_observation_sha256") != observed
+            or not isinstance(build, str) or not re.fullmatch(r"\d+\.\d+\.\d+", build)):
+        return None
+    return build
 
 
 def fetch_instagram_batch(
@@ -1637,7 +1646,7 @@ def fetch_instagram_batch(
     result = _enforce_daily_source_cap(collected, max_per_day=MAX_ITEMS_PER_SOURCE_PER_DAY)
     batch_health["instagram_normalized_post_count"] = len(result)
     record = getattr(guard, "record_apify_last_good_build", None)
-    if lifecycle is not None and callable(record):
+    if lifecycle is not None and callable(record) and result:
         try:
             record(lifecycle.reservation_id, build, {"dataset_record_count": len(dataset),
                                                      "normalized_post_count": len(result)})

@@ -401,7 +401,7 @@ def test_build_contract_ok_is_kept_in_the_private_report():
 
 # ---- collection: the real collector through the real guard --------------------------------------------------
 
-def collection_guard(*, last_good=True):
+def collection_guard(*, last_good=True, anchor_ok=True):
     ledger, policy, observation = priced_setup()
     apify = policy['providers']['apify']
     successor(policy)
@@ -410,7 +410,8 @@ def collection_guard(*, last_good=True):
     if last_good:
         ledger['providers']['apify']['last_good_build'] = seed()
     observation['apify'].update(configured_build=GOOD if last_good else None, build_id=GOOD_ID if last_good else None,
-                                build_contract_ok=last_good, newest_build=dict(NEWER), image_digest=None)
+                                build_contract_ok=last_good and anchor_ok, newest_build=dict(NEWER),
+                                image_digest=None)
     refreshed = auto.prepare_refresh(ledger, policy, observation, expected_policy_sha=auto.digest(policy),
                                      now=NOW)['after']
     for item in refreshed['providers'].values():
@@ -423,9 +424,13 @@ def collection_guard(*, last_good=True):
     return guard, store
 
 
-def run(monkeypatch, start, *, run_status='SUCCEEDED', last_good=True):
+POST = {'ownerUsername': 'handle01', 'shortCode': 'abc123', 'url': 'https://www.instagram.com/p/abc123/',
+        'caption': 'A post', 'timestamp': '2026-10-31T10:00:00Z'}
+
+
+def run(monkeypatch, start, *, run_status='SUCCEEDED', last_good=True, anchor_ok=True, dataset=(POST,)):
     """start(build) -> httpx.Response | Exception for each start POST; runs report the build they were started on."""
-    guard, store = collection_guard(last_good=last_good)
+    guard, store = collection_guard(last_good=last_good, anchor_ok=anchor_ok)
     posted = []
 
     def handle(request):
@@ -437,7 +442,7 @@ def run(monkeypatch, start, *, run_status='SUCCEEDED', last_good=True):
                 raise answer
             return answer
         if request.url.path.endswith('/dataset/items'):
-            return httpx.Response(200, json=[])
+            return httpx.Response(200, json=list(dataset))
         return httpx.Response(200, json={'data': lifecycle_tests.run_body(run_status, buildNumber=posted[-1])})
 
     lifecycle_tests.wire(monkeypatch, handle)
@@ -571,3 +576,48 @@ def test_maintenance_hands_the_observer_the_last_good_build(monkeypatch):
                                    observer=lambda view, now: seen.append(view) or observation)
     (view,) = seen
     assert (view['providers']['apify']['actor_build'], view['providers']['apify']['actor_build_id']) == (GOOD, GOOD_ID)
+
+
+# ---- review fixes ----------------------------------------------------------------------------------------------
+
+def test_a_refresh_records_a_fallback_only_for_an_anchor_it_verified():
+    account = refresh(*nightly())['providers']['apify']
+    assert (account['fallback_build'], account['fallback_build_id']) == (GOOD, GOOD_ID)
+    assert account['fallback_observation_sha256'] == account['automatic_observation_sha256']
+    unverified = refresh(*nightly(anchor_ok=False))['providers']['apify']
+    assert not any(key.startswith('fallback_') for key in unverified)
+
+
+def test_a_refused_start_does_not_retry_on_a_last_good_build_tonight_did_not_verify(monkeypatch):
+    posted, holds, account, error = run(monkeypatch, lambda b: build_refused() if b == '0.0.700' else started(b),
+                                        anchor_ok=False)
+    assert error is not None and posted == ['0.0.700'] and len(holds) == 1
+    assert holds[0]['actual_gross_usd'] == '0'
+
+
+def test_a_failed_ledger_read_never_offers_a_fallback_build():
+    class Broken:
+        def mutate(self, fn):
+            raise RuntimeError('ledger unreachable')
+    guard = type('Guard', (), {'ledger': Broken(), 'automatic_policy': nightly(shape='pinned')[1]})()
+    assert collectors._apify_fallback_build(guard) is None
+
+
+@pytest.mark.parametrize('dataset', [(), ({'error': 'not_found', 'url': 'https://www.instagram.com/handle01',
+                                           'username': 'handle01'},)])
+def test_an_accepted_batch_without_posts_does_not_move_the_pointer(monkeypatch, dataset):
+    posted, holds, account, error = run(monkeypatch, started, dataset=dataset)
+    assert error is None and account['last_good_build'] == seed()
+
+
+def test_a_frozen_or_foreign_ledger_never_takes_a_pointer_move():
+    guard, store = collection_guard()
+    for change in ({'closed_for_rollover': True}, {'automatic_policy_sha256': 'f' * 64}):
+        document = store.mutate(lambda d: copy.deepcopy(d))
+        document['reservations']['hold-1'] = {'provider': 'apify', 'provider_request_id': 'run1',
+                                              'submission_metadata': {'build': '0.0.700'}}
+        document.update(change)
+        frozen = MemoryLedger(document)
+        guard.ledger = frozen
+        assert guard.record_apify_last_good_build('hold-1', '0.0.700', {}) is False
+        assert frozen.document['providers']['apify']['last_good_build'] == seed()

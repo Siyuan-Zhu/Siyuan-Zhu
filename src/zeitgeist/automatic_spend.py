@@ -1142,6 +1142,14 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
             build, build_id, reason = resolve_apify_build(fresh, pinned, account)
             account.update(resolved_build=build, resolved_build_id=build_id, resolved_reason=reason,
                            resolved_observation_sha256=account['automatic_observation_sha256'])
+            # The only build a refused start may retry on: an anchor this refresh verified itself.
+            anchor = apify_anchor(pinned, account)
+            if apify_anchor_verified(fresh, pinned, account):
+                account.update(fallback_build=anchor[0], fallback_build_id=anchor[1],
+                               fallback_observation_sha256=account['automatic_observation_sha256'])
+            else:
+                for key in ('fallback_build', 'fallback_build_id', 'fallback_observation_sha256'):
+                    account.pop(key, None)
         # Preserve real manual observation timestamps and references exactly.
     assert_credit_only_funding(candidate, now=now)
     if cash_exposure(candidate) > money(policy['cash_ceiling_usd']):

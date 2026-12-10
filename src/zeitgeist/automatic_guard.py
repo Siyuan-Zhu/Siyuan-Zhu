@@ -210,6 +210,9 @@ class AutomaticBudgetGuard(BudgetGuard):
     def record_apify_last_good_build(self, reservation_id, build, evidence):
         """After a completed collection whose dataset was accepted: move the ledger's last good build (CAS)."""
         def update(document):
+            if (document.get('closed_for_rollover') or document.get('schema_version') != 3
+                    or document.get('automatic_policy_sha256') != self.expected_policy_sha):
+                return False  # only the active ledger of this policy takes a move
             return accounting.advance_last_good_build(document, self.automatic_policy, build=build,
                                                       reservation_id=reservation_id, evidence=evidence,
                                                       now=self.now())

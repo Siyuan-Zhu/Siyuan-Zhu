@@ -451,19 +451,38 @@ def _proves_build(key: str, record: dict, build: str) -> bool:
     return (record.get("submission_metadata") or {}).get("build") == build
 
 
-def last_good_seed(ledger: dict, *, moved_at: str) -> dict:
-    """The first providers.apify.last_good_build: the resolved build, proven by a settled run of it.
+def last_good_seed_choice(ledger: dict, *, moved_at: str) -> tuple:
+    """(seed, source, proof_observed_at) for providers.apify.last_good_build.
 
-    The proof is the latest proving reservation (by receipt observation time, then reservation ID); the seed
-    records the digest of its usage receipt.
+    A valid pointer that a completed, accepted collection already moved is kept as it is ("ledger_pointer").
+    Otherwise the seed is the resolved build, proven by a settled, billed run of it ("settled_run"). The ledger does
+    not record whether that run's dataset was accepted, so the plan reports the source for the owner to confirm.
     """
+    from .automatic_spend import last_good_build
+    apify = (ledger.get("providers") or {}).get("apify")
+    if isinstance(apify, dict) and "last_good_build" in apify:
+        if last_good_build(apify) is None:
+            raise RuntimeError("Ledger has a malformed last good Apify build")
+        return copy.deepcopy(apify["last_good_build"]), "ledger_pointer", None
+    seed, observed = _settled_run_seed(ledger, moved_at=moved_at)
+    return seed, "settled_run", observed
+
+
+def last_good_seed(ledger: dict, *, moved_at: str) -> dict:
+    """The first providers.apify.last_good_build: the resolved build, proven by a settled run of it."""
+    apify = (ledger.get("providers") or {}).get("apify")
+    if isinstance(apify, dict) and "last_good_build" in apify:
+        raise RuntimeError("Ledger already has a last good Apify build")
+    return _settled_run_seed(ledger, moved_at=moved_at)[0]
+
+
+def _settled_run_seed(ledger: dict, *, moved_at: str) -> tuple:
+    """The resolved build, proven by the latest settled run of it (by receipt time, then reservation ID)."""
     from .automatic_spend import digest
     _time(moved_at)
     apify = (ledger.get("providers") or {}).get("apify")
     if not isinstance(apify, dict):
         raise RuntimeError("Ledger has no Apify account")
-    if "last_good_build" in apify:
-        raise RuntimeError("Ledger already has a last good Apify build")
     number, build_id = apify.get("resolved_build"), apify.get("resolved_build_id")
     if not isinstance(number, str) or not _BUILD_NUMBER.fullmatch(number):
         raise RuntimeError("Ledger has no resolved Apify build number")
@@ -475,8 +494,9 @@ def last_good_seed(ledger: dict, *, moved_at: str) -> dict:
     if not proofs:
         raise RuntimeError("No settled Apify run proves the resolved build")
     _, _, record = max(proofs, key=lambda item: (item[0], item[1]))
-    return {"number": number, "id": build_id, "moved_at": moved_at, "previous_number": None,
-            "previous_id": None, "evidence_sha256": digest(record["usage_receipt"])}
+    return ({"number": number, "id": build_id, "moved_at": moved_at, "previous_number": None,
+             "previous_id": None, "evidence_sha256": digest(record["usage_receipt"])},
+            record["usage_receipt"]["observed_at"])
 
 
 def last_good_ledger(ledger: dict, policy_sha: str, seed: dict) -> dict:
@@ -486,9 +506,14 @@ def last_good_ledger(ledger: dict, policy_sha: str, seed: dict) -> dict:
     return result
 
 
-def last_good_rollback_ledger(ledger: dict, old_sha: str) -> dict:
-    """The ledger back on the replaced policy, without the last-good build or its history."""
+def last_good_rollback_ledger(ledger: dict, old_sha: str, *, keep_pointer: bool = False) -> dict:
+    """The ledger back on the replaced policy.
+
+    A seed the install wrote is removed with any history added since. A pointer that already existed before the
+    install (keep_pointer) stays: the replaced policy runs with it too.
+    """
     result = pointer_ledger(ledger, old_sha)
-    for key in ("last_good_build", "last_good_build_history"):
-        result["providers"]["apify"].pop(key, None)
+    if not keep_pointer:
+        for key in ("last_good_build", "last_good_build_history"):
+            result["providers"]["apify"].pop(key, None)
     return result

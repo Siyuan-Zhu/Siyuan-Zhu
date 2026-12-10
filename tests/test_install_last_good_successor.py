@@ -454,3 +454,54 @@ def test_the_store_reads_the_new_receipt_ids(document_id):
 def test_the_store_still_refuses_an_unknown_receipt_id():
     with pytest.raises(SpendBlocked, match='Unapproved private spend document'):
         runtime.PrivateFirestoreStore(Client()).read('spend_successor_20261299')
+
+
+# ---- a pointer that a nightly run already moved -----------------------------------------------------------------
+
+MOVED = {'number': '0.0.701', 'id': 'moved-build-id', 'moved_at': '2026-10-31T07:00:00+00:00',
+         'previous_number': None, 'previous_id': None, 'evidence_sha256': 'e' * 64}
+
+
+def moved_setup(monkeypatch):
+    wire, old_sha, ledger, policy = setup(monkeypatch)
+    apify = wire.docs[ledger['month']]['providers']['apify']
+    apify['last_good_build'] = dict(MOVED)
+    apify['last_good_build_history'] = [dict(MOVED)]
+    return wire, old_sha, copy.deepcopy(wire.docs[ledger['month']]), policy
+
+
+def test_a_last_good_build_set_by_a_completed_collection_is_kept_as_the_seed(monkeypatch):
+    wire, old_sha, ledger, policy = moved_setup(monkeypatch)
+    report = plan(wire, old_sha)
+    assert report['seed_build'] == {'number': '0.0.701', 'id': 'moved-build-id'}
+    assert report['seed_source'] == 'ledger_pointer'
+    assert [line.split(' ')[1].rstrip(':') for line in report['ledger_diff']] == ['automatic_policy_sha256']
+    done = plan(wire, old_sha, apply=True, expected_new_sha=report['new_policy_sha256'], expected_seed_build='0.0.701')
+    assert done['mode'] == 'applied'
+    apify = wire.docs[ledger['month']]['providers']['apify']
+    assert apify['last_good_build'] == MOVED and apify['last_good_build_history'] == [MOVED]
+
+
+def test_a_seed_from_a_settled_run_says_so_in_the_plan(monkeypatch):
+    wire, old_sha, ledger, policy = setup(monkeypatch)
+    report = plan(wire, old_sha)
+    assert report['seed_source'] == 'settled_run'
+    assert report['seed_proof_observed_at'] == (NOW - timedelta(hours=2)).isoformat()
+
+
+def test_rollback_keeps_a_pointer_the_install_kept(monkeypatch):
+    wire, old_sha, ledger, policy = moved_setup(monkeypatch)
+    first = plan(wire, old_sha)
+    plan(wire, old_sha, apply=True, expected_new_sha=first['new_policy_sha256'], expected_seed_build='0.0.701')
+    planned = rollback_module.rollback(wire.store, required_old_sha=old_sha, now=NOW)
+    assert [line.split(' ')[1].rstrip(':') for line in planned['ledger_diff']] == ['automatic_policy_sha256']
+    rollback_module.rollback(wire.store, required_old_sha=old_sha, now=NOW, apply=True,
+                             expected_plan_sha=planned['plan_sha256'])
+    assert wire.docs[ledger['month']] == ledger
+
+
+def test_rollback_refuses_a_missing_ledger_with_a_clear_error(monkeypatch):
+    wire, old_sha, new_sha, ledger, report = applied(monkeypatch)
+    del wire.docs[ledger['month']]
+    with pytest.raises(RuntimeError):
+        rollback_module.rollback(wire.store, required_old_sha=old_sha, now=NOW)

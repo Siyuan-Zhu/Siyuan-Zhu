@@ -2,8 +2,8 @@
 """Roll the last-good Apify build successor back to the December successor (plan by default, --apply to write).
 
 In the install month only: moves the month ledger's policy pointer back to the exact policy named by the install
-receipt, removes providers.apify.last_good_build and last_good_build_history (nightly runs may have added the
-latter after the install), and records a durable rollback receipt, in ONE conditional commit. Policy documents
+receipt, removes the seeded providers.apify.last_good_build and any last_good_build_history added after the install
+(a pointer that already existed before the install stays), and records a durable rollback receipt, in ONE conditional commit. Policy documents
 and the install receipt are never touched and reservations are never rewritten. A repeated or uncertain dispatch
 reconciles by reading back, never by replaying.
 """
@@ -60,13 +60,13 @@ def _install_identity(store, month, required_old_sha):
         raise RuntimeError("Install receipt is not this month's successor install")
     if old_sha != required_old_sha:
         raise RuntimeError('Install receipt does not name the reviewed installed policy')
-    return old_sha, new_sha
+    return old_sha, new_sha, receipt.get('seed_source') == 'ledger_pointer'
 
 
 def rollback(store, *, required_old_sha, apply=False, expected_plan_sha=None, now=None):
     now = now or datetime.now(timezone.utc)
     month = now.strftime('%Y-%m')
-    old_sha, new_sha = _install_identity(store, month, required_old_sha)
+    old_sha, new_sha, keep_pointer = _install_identity(store, month, required_old_sha)
     receipt_snapshot = store.read(LAST_GOOD_ROLLBACK_RECEIPT_ID)
     if receipt_snapshot.exists:
         receipt = receipt_snapshot.to_dict()
@@ -82,6 +82,8 @@ def rollback(store, *, required_old_sha, apply=False, expected_plan_sha=None, no
                        _plan_sha(receipt.get('before_sha256'), receipt.get('after_sha256')),
                        [], current, digest(current) == receipt.get('after_sha256'))
     ledger_snapshot = store.read(month)
+    if not ledger_snapshot.exists:
+        raise RuntimeError('No ledger for the install month; nothing to roll back')
     ledger = ledger_snapshot.to_dict()
     if (ledger.get('automatic_policy_sha256') != new_sha or ledger.get('reconciliation_required')
             or ledger.get('closed_for_rollover') or ledger.get('month') != month):
@@ -97,7 +99,7 @@ def rollback(store, *, required_old_sha, apply=False, expected_plan_sha=None, no
     if (now + timedelta(seconds=window)).strftime('%Y-%m') != month:
         raise RuntimeError('Too close to the month boundary to roll back; this rollback works only in the install month')
     assert_no_hold_in_flight(ledger, now=now, duration_seconds=window)
-    after = last_good_rollback_ledger(ledger, old_sha)
+    after = last_good_rollback_ledger(ledger, old_sha, keep_pointer=keep_pointer)
     plan_sha = _plan_sha(digest(ledger), digest(after))
     unchanged = digest(after['reservations']) == digest(ledger['reservations'])
     ledger_diff = field_diff(ledger, after)

@@ -2,8 +2,9 @@
 """One-time install of the last-good Apify build successor spend policy (plan by default, --apply to write).
 
 Removes exactly providers.apify.actor_build and actor_build_id from the installed December successor
-(58673dd8), so the build a run uses comes from the month ledger's providers.apify.last_good_build. Seeds that
-field from the ledger's resolved build, proven by a settled Apify run of it, moves the ledger's policy pointer,
+(58673dd8), so the build a run uses comes from the month ledger's providers.apify.last_good_build. Keeps that
+field when a completed collection already set it; otherwise seeds it from the ledger's resolved build, proven by a
+settled Apify run of it (the plan prints seed_source for the owner to confirm). Moves the ledger's policy pointer,
 and records a durable receipt, in ONE conditional commit. Prices, limits, the cash ceiling and every reservation
 stay byte-identical. A repeated or uncertain dispatch reconciles by reading back, never by replaying.
 """
@@ -22,7 +23,7 @@ from src.zeitgeist.provider_lifecycle import APIFY_START_REQUEST_SECONDS
 from src.zeitgeist.spend_guard import SpendBlocked
 from src.zeitgeist.spend_successor import (
     LAST_GOOD_BASE_POLICY_SHA256, LAST_GOOD_REMOVED_KEYS, assert_no_hold_in_flight, build_last_good_successor,
-    field_diff, last_good_ledger, last_good_seed, pointer_ledger)
+    field_diff, last_good_ledger, last_good_seed_choice, pointer_ledger)
 
 BASE_POLICY_SHA256 = LAST_GOOD_BASE_POLICY_SHA256
 CHANGE = 'providers.apify: actor_build and actor_build_id removed; ledger seeded with last_good_build'
@@ -41,10 +42,12 @@ def _open_count(ledger):
                if record.get('status') != 'settled')
 
 
-def _report(mode, old_sha, new_sha, policy_diff, ledger_diff, seed, ledger, reservations_unchanged):
+def _report(mode, old_sha, new_sha, policy_diff, ledger_diff, seed, ledger, reservations_unchanged,
+            source=None, proof_observed_at=None):
     return {'mode': mode, 'old_policy_sha256': old_sha, 'new_policy_sha256': new_sha,
             'receipt_id': LAST_GOOD_SUCCESSOR_RECEIPT_ID, 'policy_diff': policy_diff, 'ledger_diff': ledger_diff,
             'seed_build': {'number': seed['number'], 'id': seed['id']},
+            'seed_source': source, 'seed_proof_observed_at': proof_observed_at,
             'open_reservation_count': _open_count(ledger), 'reservations_unchanged': reservations_unchanged}
 
 
@@ -87,17 +90,18 @@ def install(store, *, old_sha, apply=False, expected_new_sha=None, expected_seed
     if (now + timedelta(seconds=window)).strftime('%Y-%m') != month:
         raise RuntimeError('Too close to the month boundary to install; retry in the new month')
     assert_no_hold_in_flight(ledger, now=now, duration_seconds=window)
-    seed = last_good_seed(ledger, moved_at=now.isoformat())
+    seed, source, proof_observed_at = last_good_seed_choice(ledger, moved_at=now.isoformat())
     if store.read('policy_' + new_sha).exists:
         raise RuntimeError('Unexpected successor policy without an install receipt')
     after = last_good_ledger(ledger, new_sha, seed)
     unchanged = digest(after['reservations']) == digest(ledger['reservations'])
     receipt = {'schema_version': 1, 'old_policy_sha256': old_sha, 'new_policy_sha256': new_sha,
-               'month': month, 'observed_at': now.isoformat(), 'seed': seed,
+               'month': month, 'observed_at': now.isoformat(), 'seed': seed, 'seed_source': source,
                'before_sha256': digest(ledger), 'after_sha256': digest(after), 'change': CHANGE}
     ledger_diff = field_diff(ledger, after)
     if not apply:
-        return _report('plan', old_sha, new_sha, policy_diff, ledger_diff, seed, ledger, unchanged)
+        return _report('plan', old_sha, new_sha, policy_diff, ledger_diff, seed, ledger, unchanged,
+                       source, proof_observed_at)
     if expected_new_sha != new_sha:
         raise RuntimeError('Apply requires the planned new policy digest')
     if expected_seed_build != seed['number']:
@@ -115,7 +119,7 @@ def install(store, *, old_sha, apply=False, expected_new_sha=None, expected_seed
             or store.read('policy_' + new_sha).to_dict() != new):
         raise RuntimeError('Install outcome unresolved; read before any further action')
     return _report('applied', old_sha, new_sha, policy_diff, ledger_diff, seed, final,
-                   digest(final['reservations']) == digest(ledger['reservations']))
+                   digest(final['reservations']) == digest(ledger['reservations']), source, proof_observed_at)
 
 
 def readback(store, *, now=None):
