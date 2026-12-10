@@ -61,6 +61,29 @@ class ProviderRequest:
                           submission_metadata=metadata)
         self.guard.ledger.mutate(update)
 
+    def refused_before_start(self, evidence):
+        """Release an Apify hold at zero after Apify definitively refused the start request: no run, no charge.
+
+        Only a hold that never got a provider run id, submission, receipt or amount may be released.
+        """
+        status, kind = (evidence or {}).get('http_status'), (evidence or {}).get('error_type')
+        if (self.provider != 'apify' or status not in (400, 404) or not isinstance(kind, str)
+                or not re.fullmatch(r'[a-z-]{1,64}', kind)):
+            raise SpendBlocked('Only a definitive Apify start refusal releases a hold')
+        def update(document):
+            record = self.guard._validate_completion(document, self.provider, self.reservation_id)
+            if (record.get('operation') != self.operation or record.get('request_sha256') != self.request_sha256
+                    or record.get('credential_fingerprint') != self.credential_fingerprint):
+                raise SpendBlocked('Provider handle no longer matches its reservation')
+            if record.get('status') != 'reserved' or any(key in record for key in (
+                    'provider_request_id', 'submitted_at', 'usage_receipt', 'actual_gross_usd', 'billing_reference')):
+                raise SpendBlocked('Only an unsubmitted hold can be released')
+            record.update(status='settled', actual_gross_usd='0',
+                          billing_reference='apify_start_refused:' + self.request_sha256,
+                          start_refusal={'http_status': status, 'error_type': kind,
+                                         'observed_at': self.guard.now().isoformat()})
+        self.guard.ledger.mutate(update)
+
     def receipt(self, receipt):
         expected = {'reservation_id': self.reservation_id, 'provider': self.provider,
                     'operation': self.operation, 'request_sha256': self.request_sha256,
@@ -183,6 +206,14 @@ class AutomaticBudgetGuard(BudgetGuard):
                 return None
             return charged, approved, minimum * (1 + accounting.PRICE_TOLERANCE['apify'])
         return self.ledger.mutate(rates)
+
+    def record_apify_last_good_build(self, reservation_id, build, evidence):
+        """After a completed collection whose dataset was accepted: move the ledger's last good build (CAS)."""
+        def update(document):
+            return accounting.advance_last_good_build(document, self.automatic_policy, build=build,
+                                                      reservation_id=reservation_id, evidence=evidence,
+                                                      now=self.now())
+        return self.ledger.mutate(update)
 
     def begin_provider_request(self, provider, operation, maximum, request_sha256, *, context=None):
         if context is not None:

@@ -325,6 +325,24 @@ def _build_contract(client, headers, build):
     return contract_ok, validation_ok, validation, schema_sha, required
 
 
+TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+def _answered(contract):
+    """Raise MetadataUnavailable unless Apify itself answered both validate-input checks (200 or 400).
+
+    No answer, or a 429/5xx/401/403, is not Apify judging the build's input.
+    """
+    validation = contract[2]
+    legacy, correct = validation.get("legacy_plural_status"), validation.get("correct_singular_status")
+    if legacy is None or correct is None:
+        raise MetadataUnavailable(transport=True)
+    for status in (legacy, correct):
+        if status not in (200, 400):
+            raise MetadataUnavailable(status)
+    return contract
+
+
 def _newest_apify_build(get, client, headers, actor, pinned_build, pinned_contract):
     """Apify's newest build of the pinned actor, with the same contract checks as the pin; never raises.
 
@@ -344,9 +362,11 @@ def _newest_apify_build(get, client, headers, actor, pinned_build, pinned_contra
             if (build.get("id") != build_id or build.get("actId") not in {APIFY_ACTOR_ID, APIFY_ACTOR}
                     or not isinstance(number, str) or not re.fullmatch(r"\d+\.\d+\.\d+", number)):
                 return {"unavailable": True}
-            contract_ok, validation_ok, validation, schema_sha, _ = _build_contract(client, headers, build)
-        if validation.get("legacy_plural_status") is None or validation.get("correct_singular_status") is None:
-            return {"unavailable": True}      # a transport error is not evidence that the input changed
+            contract_ok, validation_ok, validation, schema_sha, _ = _answered(_build_contract(client, headers, build))
+    except MetadataUnavailable as exc:
+        if exc.transport or exc.status in TRANSIENT_STATUSES:
+            raise  # an outage is not a missing or changed build: the night retries instead of guessing
+        return {"unavailable": True}
     except Exception:
         return {"unavailable": True}
     return {
@@ -387,23 +407,23 @@ def _fallback_apify_build(get, client, headers, actor, pinned_number, pinned_id)
     image = build.get("imageDigest")
     if image is not None and (not isinstance(image, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", image)):
         raise ApifyBuildMissing()
-    contract = _build_contract(client, headers, build)
-    contract_ok, validation_ok, validation, _, _ = contract
-    legacy, correct = validation.get("legacy_plural_status"), validation.get("correct_singular_status")
-    if legacy is None or correct is None:
-        raise MetadataUnavailable(transport=True)  # no answer from validate-input is not evidence of a bad build
-    for status in (legacy, correct):
-        if status not in (200, 400):
-            raise MetadataUnavailable(status)  # 429/5xx/401/403/...: not Apify judging the build
+    contract = _answered(_build_contract(client, headers, build))
+    contract_ok, validation_ok, _, _, _ = contract
     if not contract_ok or not validation_ok:
         raise ApifyBuildMissing()
     return build, contract
 
 
 def inspect_apify(client, token, configured_build, now, *, configured_build_id=None):
-    if not isinstance(configured_build, str) or not re.fullmatch(
+    """Read-only Apify metadata: the anchor build (the last good build, or a policy pin) and the tagged latest build.
+
+    Without an anchor only the latest build is inspected. A night may run when either the anchor or the latest
+    build passes the input contract; when neither does the build is missing. An outage at either is unavailable.
+    """
+    anchored = configured_build not in (None, "")
+    if anchored and (not isinstance(configured_build, str) or not re.fullmatch(
         r"\d+\.\d+\.\d+", configured_build
-    ):
+    )):
         raise MetadataUnavailable()
     headers = {"Authorization": "Bearer " + token}
 
@@ -422,10 +442,16 @@ def inspect_apify(client, token, configured_build, now, *, configured_build_id=N
     actor = get("/actors/" + APIFY_ACTOR)
     pin_gone = False
     try:
-        build, observed_default = _exact_apify_build(
-            get, actor, configured_build, configured_build_id
-        )
-        pinned_contract = _build_contract(client, headers, build)
+        if not anchored:
+            if actor.get("id") != APIFY_ACTOR_ID:
+                raise MetadataUnavailable()
+            build, pinned_contract = _fallback_apify_build(get, client, headers, actor, None, None)
+            observed_default = None
+        else:
+            build, observed_default = _exact_apify_build(
+                get, actor, configured_build, configured_build_id
+            )
+            pinned_contract = _answered(_build_contract(client, headers, build))
     except PinnedBuildGone as gone:
         # Apify deleted the pinned build. The actor's latest build may stand in for it, but only after passing the
         # checks the pin passes; spend maintenance decides whether the policy allows using it.
@@ -459,14 +485,16 @@ def inspect_apify(client, token, configured_build, now, *, configured_build_id=N
         if isinstance(detail, dict)
     }
     billing = inspect_apify_billing(user, usage, limits, now)
-    pin_ok = configured_build == observed and build.get("status") == "SUCCEEDED"
-    ready = bool(
-        (pin_ok or pin_gone)
-        and contract_ok
-        and validation_ok
-        and billing["status"] != "unknown"
-        and event_prices
+    pin_ok = anchored and configured_build == observed and build.get("status") == "SUCCEEDED"
+    anchor_contract_ok = bool(pin_ok and contract_ok and validation_ok)
+    newest_ok = bool(
+        isinstance(newest_build, dict) and not newest_build.get("unavailable")
+        and newest_build.get("status") == "SUCCEEDED"
+        and newest_build.get("contract_ok") and newest_build.get("validation_ok")
     )
+    if not (anchor_contract_ok or ((pin_gone or not anchored) and contract_ok and validation_ok) or newest_ok):
+        raise ApifyBuildMissing()  # neither the anchor nor the latest build can run tonight
+    ready = bool(billing["status"] != "unknown" and event_prices)
     account_id = str(user.get("id") or "")
     return {
         "status": "metadata_verified" if ready else "incomplete",
@@ -476,10 +504,11 @@ def inspect_apify(client, token, configured_build, now, *, configured_build_id=N
         ),
         "billing": billing,
         "observed_default_build": observed_default,
-        "configured_build": configured_build,
+        "configured_build": configured_build if anchored else None,
         "actor_id": APIFY_ACTOR_ID,
         "input_schema_sha256": schema_sha,
-        "build_pin_verified": pin_ok,
+        "build_pin_verified": bool(pin_ok),
+        "build_contract_ok": anchor_contract_ok,
         **({"pinned_build_missing": True} if pin_gone else {}),
         "build_id": build.get("id"),
         "image_digest": build.get("imageDigest"),

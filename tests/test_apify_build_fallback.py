@@ -230,11 +230,20 @@ def test_a_deleted_pin_does_not_change_the_pinned_policy_facts():
     pytest.param({'pinned_build_missing': False}, id='flag-false'),
     pytest.param({'pinned_build_missing': 'yes'}, id='flag-not-a-bool'),
     pytest.param({'configured_build': '0.0.650'}, id='configured-build-is-not-the-pin'),
+    pytest.param({'newest_build': dict(FALLBACK, id='another-build-id')}, id='fallback-is-not-the-reported-build'),
+])
+def test_a_fully_validated_latest_build_runs_whatever_the_report_says_about_the_pin(change):
+    # The latest build carries its own contract and validation proof, so the night follows it.
+    ledger, policy, observation = deleted_pin_observation(**change)
+    newest = observation['apify']['newest_build']
+    assert resolved(refresh(ledger, policy, observation)) == (newest['number'], newest['id'], 'newest')
+
+
+@pytest.mark.parametrize('change', [
     pytest.param({'newest_build': dict(FALLBACK, contract_ok=False)}, id='fallback-fails-contract'),
     pytest.param({'newest_build': dict(FALLBACK, validation_ok=False)}, id='fallback-fails-validation'),
     pytest.param({'newest_build': dict(FALLBACK, status='FAILED')}, id='fallback-not-succeeded'),
     pytest.param({'newest_build': {'unavailable': True}}, id='fallback-unavailable'),
-    pytest.param({'newest_build': dict(FALLBACK, id='another-build-id')}, id='fallback-is-not-the-reported-build'),
     pytest.param({'newest_build': dict(FALLBACK, number='latest')}, id='fallback-number-malformed'),
     pytest.param({'account_fingerprint': 'someone-else'}, id='account-changed'),
 ])

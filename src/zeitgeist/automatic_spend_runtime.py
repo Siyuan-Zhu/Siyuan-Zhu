@@ -85,7 +85,7 @@ class PrivateFirestoreStore:
         )
 
     def read(self, document_id):
-        if not re.fullmatch(r"(?:\d{4}-\d{2}|policy_[a-f0-9]{64}|handoff_\d{4}-\d{2}|price_repair_20261103|apify_build_repair_20261106|price_repair_20261113|spend_successor_20261122|spend_rollback_20261122|spend_successor_20261125|spend_rollback_20261125|spend_successor_20261128|spend_rollback_20261128|spend_successor_20261128_cushion|spend_rollback_20261128_cushion|spend_successor_december_2026|spend_rollback_december_2026)", document_id):
+        if not re.fullmatch(r"(?:\d{4}-\d{2}|policy_[a-f0-9]{64}|handoff_\d{4}-\d{2}|price_repair_20261103|apify_build_repair_20261106|price_repair_20261113|spend_successor_20261122|spend_rollback_20261122|spend_successor_20261125|spend_rollback_20261125|spend_successor_20261128|spend_rollback_20261128|spend_successor_20261128_cushion|spend_rollback_20261128_cushion|spend_successor_december_2026|spend_rollback_december_2026|spend_successor_20261210|spend_rollback_20261210)", document_id):
             raise SpendBlocked("Unapproved private spend document")
         return self.client.collection("spend_control").document(document_id).get()
 
@@ -109,10 +109,16 @@ def observe_provider_metadata(policy, env: Mapping[str, str], now):
     private_env = {name: env[name] for name in (
         "GEMINI_API_KEY", "BFL_API_KEY", "APIFY_TOKEN", "APIFY_API_TOKEN", "APIFY_INSTAGRAM_BUILD"
     ) if name in env}
-    # The build and its immutable ID come from the reviewed policy, never an ambient override.
-    from .automatic_spend import approved_apify_build
-    private_env['APIFY_INSTAGRAM_BUILD'] = approved_apify_build(policy, env.get('APIFY_INSTAGRAM_BUILD', ''))
-    private_env['APIFY_INSTAGRAM_BUILD_ID'] = policy['providers']['apify']['actor_build_id']
+    # The anchor build (the ledger's last good build, else the reviewed pin; maintain_spend_control passes its
+    # inspection_policy) and its immutable ID, never an ambient override. Without one only the latest build is read.
+    from .automatic_spend import apify_pin
+    anchor = apify_pin(policy['providers']['apify'])
+    private_env.pop('APIFY_INSTAGRAM_BUILD', None)
+    if anchor is not None:
+        configured = str(env.get('APIFY_INSTAGRAM_BUILD', '') or '').strip()
+        if configured and configured != anchor[0]:
+            raise SpendBlocked('APIFY_INSTAGRAM_BUILD differs from the approved policy pin')
+        private_env['APIFY_INSTAGRAM_BUILD'], private_env['APIFY_INSTAGRAM_BUILD_ID'] = anchor
     with httpx.Client(timeout=20, follow_redirects=False) as client:
         report = run_preflight(client, private_env, now=now, required_models=models)
     # A known authentication/configuration failure must not be hidden by a later
@@ -234,12 +240,15 @@ APIFY_CUSHION_RECEIPT_ID = "spend_successor_20261128_cushion"
 APIFY_CUSHION_ROLLBACK_RECEIPT_ID = "spend_rollback_20261128_cushion"
 DECEMBER_SUCCESSOR_RECEIPT_ID = "spend_successor_december_2026"
 DECEMBER_ROLLBACK_RECEIPT_ID = "spend_rollback_december_2026"
+LAST_GOOD_SUCCESSOR_RECEIPT_ID = "spend_successor_20261210"
+LAST_GOOD_ROLLBACK_RECEIPT_ID = "spend_rollback_20261210"
 POLICY_REPAIR_RECEIPTS = ("price_repair_20261103", "apify_build_repair_20261106", "price_repair_20261113",
                           SUCCESSOR_RECEIPT_ID, ROLLBACK_RECEIPT_ID,
                           NEON_SUCCESSOR_RECEIPT_ID, NEON_ROLLBACK_RECEIPT_ID,
                           APIFY_SUCCESSOR_RECEIPT_ID, APIFY_ROLLBACK_RECEIPT_ID,
                           APIFY_CUSHION_RECEIPT_ID, APIFY_CUSHION_ROLLBACK_RECEIPT_ID,
-                          DECEMBER_SUCCESSOR_RECEIPT_ID, DECEMBER_ROLLBACK_RECEIPT_ID)
+                          DECEMBER_SUCCESSOR_RECEIPT_ID, DECEMBER_ROLLBACK_RECEIPT_ID,
+                          LAST_GOOD_SUCCESSOR_RECEIPT_ID, LAST_GOOD_ROLLBACK_RECEIPT_ID)
 
 
 def _successor_policy(store, policy_sha, month):
@@ -304,7 +313,7 @@ def maintain_spend_control(store, *, expected_policy_sha, observer: Callable,
         if ledger.get("month") != month:
             raise SpendBlocked("Current ledger month mismatch")
         _require_active_approval(ledger, expected_policy_sha)
-        observation = observer(copy.deepcopy(policy), now)
+        observation = observer(accounting.inspection_policy(policy, ledger), now)
         plan = accounting.prepare_refresh(ledger, policy, observation,
                 expected_policy_sha=expected_policy_sha, now=now)
         if plan["before_sha256"] != accounting.digest(ledger):
@@ -323,7 +332,7 @@ def maintain_spend_control(store, *, expected_policy_sha, observer: Callable,
         raise SpendBlocked("Exact source revision required")
     identity = dict(accounting.TARGET, document_id=previous,
                     update_time=revision.isoformat() if hasattr(revision, "isoformat") else str(revision))
-    observation = observer(copy.deepcopy(policy), now)
+    observation = observer(accounting.inspection_policy(policy, source), now)
     plan = accounting.prepare_month_handoff(source, policy, observation,
             expected_policy_sha=expected_policy_sha, source_identity=identity, now=now)
     if not apply:

@@ -276,26 +276,65 @@ def _stable_apify_cost(first, second):
     return cost
 
 
+# Apify error types that, on a 400/404 start answer whose message names the build, mean the start request was
+# refused for the build itself and no run exists.
+APIFY_BUILD_REFUSAL_TYPES = frozenset({"record-not-found", "build-not-found", "invalid-build"})
+
+
+class ApifyBuildRefused(RuntimeError):
+    """Apify definitively refused to start a run on this build; no run id was issued, so nothing can be charged."""
+
+    def __init__(self, http_status, error_type):
+        super().__init__("Apify refused the requested build")
+        self.evidence = {"http_status": http_status, "error_type": error_type}
+
+
+def apify_build_refusal(response):
+    """(status, error type) when a start answer is a definitive refusal of the build, else None.
+
+    Only a 400 or 404 whose JSON error has a build-refusal type and a message naming the build, and no run in the
+    body, counts. Anything else (5xx, 429, 401/403, a lost answer, a body with a run) stays ambiguous.
+    """
+    if response.status_code not in (400, 404):
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict) or "data" in body:
+        return None
+    kind, message = error.get("type"), error.get("message")
+    if kind not in APIFY_BUILD_REFUSAL_TYPES or not isinstance(message, str) or "build" not in message.lower():
+        return None
+    return response.status_code, kind
+
+
 def fetch_apify_lifecycle(
     client, token, payload, build, maximum, timeout_s, handle, digest
 ):
-    """Exactly one start POST, then ID-pinned reads. Never query the latest run."""
+    """Exactly one start POST, then ID-pinned reads. Never query the latest run.
+
+    A definitive refusal of the build itself raises ApifyBuildRefused before any run exists.
+    """
     headers = {"Authorization": "Bearer " + token}
     deadline = time.monotonic() + float(timeout_s)
-    started = _run_body(
-        client.post(
-            APIFY_START_URL,
-            headers=headers,
-            params={
-                "build": build,
-                "maxTotalChargeUsd": maximum,
-                "restartOnError": "false",
-                "timeout": 300,
-            },
-            json=payload,
-            timeout=min(float(timeout_s), APIFY_START_REQUEST_SECONDS),
-        )
+    answer = client.post(
+        APIFY_START_URL,
+        headers=headers,
+        params={
+            "build": build,
+            "maxTotalChargeUsd": maximum,
+            "restartOnError": "false",
+            "timeout": 300,
+        },
+        json=payload,
+        timeout=min(float(timeout_s), APIFY_START_REQUEST_SECONDS),
     )
+    refusal = apify_build_refusal(answer)
+    if refusal is not None:
+        raise ApifyBuildRefused(*refusal)
+    started = _run_body(answer)
     run_id = started.get("id")
     if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9]{1,128}", run_id):
         raise ValueError("Missing Apify submission identity")

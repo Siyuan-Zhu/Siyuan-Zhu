@@ -48,7 +48,7 @@ def fixtures(now=NOW):
             'source_url':policy['providers'][name]['price_source_url'],'observed_at':now.isoformat()}
     observation['gemini']['available_required_models']={'gemini-2.5-flash':['generateContent']}
     observation['bfl']['balance_credits']='925'
-    observation['apify'].update(account_fingerprint='account-fingerprint',configured_build='0.0.648',build_pin_verified=True,
+    observation['apify'].update(account_fingerprint='account-fingerprint',configured_build='0.0.648',build_pin_verified=True,build_contract_ok=True,
         build_id='immutable-test-build',image_digest='sha256:'+'d'*64,input_schema_sha256='e'*64,
         pricing={'post':'.0017'},billing={'status':'verified_included_credit_snapshot',
             'plan':{'id':'FREE','isEnabled':True,'monthlyBasePriceUsd':'0','monthlyUsageCreditsUsd':'5'},

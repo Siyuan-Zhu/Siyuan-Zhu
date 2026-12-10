@@ -178,6 +178,8 @@ class SpendBlocked(RuntimeError):
         "Verified request duration must be between 1 and 3600 seconds": "verified-request-duration-must-be-between-1-and-3600-seconds",
         "Verified single-image generation pricing required": "verified-single-image-generation-pricing-required",
         "Zero-cost request requires verified free tier and remaining quota": "zero-cost-request-requires-verified-free-tier-and-remaining-quota",
+        "Only a definitive Apify start refusal releases a hold": "only-a-definitive-apify-start-refusal-releases-a-hold",
+        "Only an unsubmitted hold can be released": "only-an-unsubmitted-hold-can-be-released",
         "gemini-embedding-001 allows at most 2040 counted tokens per text; no paid call made": "embedding-text-token-bound",
         "gemini-embedding-2 allows at most 2040 counted tokens per text; no paid call made": "embedding-text-token-bound",
         "A positive balance requires an explicit verified credit kind": "a-positive-balance-requires-an-explicit-verified-credit-kind",

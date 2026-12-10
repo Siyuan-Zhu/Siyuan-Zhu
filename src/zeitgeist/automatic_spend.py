@@ -38,45 +38,121 @@ PRICE_HOSTS = {'gemini': {'ai.google.dev'}, 'bfl': {'bfl.ai', 'docs.bfl.ai', 'he
 
 APIFY_BUILD_MODES = ('pinned', 'newest_safe')
 APIFY_FALLBACK_REASONS = ('apify_newer_build_input_changed', 'apify_newer_build_unavailable', 'apify_pinned_build_missing')
+# A policy may pin a build (both keys) or, in newest_safe mode only, leave the build to the ledger (neither key).
+APIFY_PIN_KEYS = ('actor_build', 'actor_build_id')
+# Receipts of last_good_build moves kept on the ledger; older ones drop off so the document stays small.
+LAST_GOOD_HISTORY_LIMIT = 30
+_BUILD_NUMBER = re.compile(r'\d+\.\d+\.\d+')
+_BUILD_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
 
 
-def apify_pinned_build_gone(fresh, pinned):
-    """True when Apify deleted the pinned build and this refresh validated the actor's latest build in its place.
+def _build_pair(number, build_id):
+    if isinstance(number, str) and isinstance(build_id, str) and _BUILD_NUMBER.fullmatch(number) \
+            and _BUILD_ID.fullmatch(build_id):
+        return number, build_id
+    return None
+
+
+def apify_pin(pinned):
+    """The policy's pinned (number, id), or None for a policy that leaves the build to the ledger."""
+    if not all(key in pinned for key in APIFY_PIN_KEYS):
+        return None
+    return pinned['actor_build'], pinned['actor_build_id']
+
+
+def last_good_build(account):
+    """The ledger's last good (number, id), or None when unset or malformed."""
+    pointer = account.get('last_good_build') if isinstance(account, dict) else None
+    if not isinstance(pointer, dict):
+        return None
+    return _build_pair(pointer.get('number'), pointer.get('id'))
+
+
+def apify_anchor(pinned, account):
+    """The build a night falls back to: the ledger's last good build, else the policy pin, else None.
+
+    Pinned mode always runs its pin and never reads the ledger pointer.
+    """
+    if pinned.get('actor_build_mode', 'pinned') != 'newest_safe':
+        return apify_pin(pinned)
+    return last_good_build(account) or apify_pin(pinned)
+
+
+def inspection_policy(policy, ledger):
+    """A copy of the policy whose Apify pin keys name the anchor build the observer must inspect (or are absent)."""
+    view = copy.deepcopy(policy)
+    apify = view['providers']['apify']
+    anchor = apify_anchor(apify, (ledger.get('providers') or {}).get('apify'))
+    for key in APIFY_PIN_KEYS:
+        apify.pop(key, None)
+    if anchor is not None:
+        apify['actor_build'], apify['actor_build_id'] = anchor
+    return view
+
+
+def _newest_ok(newest):
+    return (isinstance(newest, dict) and not newest.get('unavailable') and newest.get('status') == 'SUCCEEDED'
+            and _build_pair(newest.get('number'), newest.get('id')) is not None
+            and newest.get('contract_ok') is True and newest.get('validation_ok') is True)
+
+
+def apify_pinned_build_gone(fresh, pinned, account=None):
+    """True when Apify deleted the anchor build and this refresh validated the actor's latest build in its place.
 
     Only under newest_safe, which runs the build this refresh resolves. The replacement must be a SUCCEEDED build whose
     input contract and validation both held, and it must be the very build the report verified.
     """
+    anchor = apify_anchor(pinned, account)
     newest = fresh.get('newest_build')
     return bool(
         fresh.get('pinned_build_missing') is True
         and pinned.get('actor_build_mode', 'pinned') == 'newest_safe'
-        and fresh.get('configured_build') == pinned['actor_build']
-        and isinstance(newest, dict) and not newest.get('unavailable') and newest.get('status') == 'SUCCEEDED'
-        and re.fullmatch(r'\d+\.\d+\.\d+', str(newest.get('number', '')))
-        and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(newest.get('id', '')))
-        and newest.get('contract_ok') is True and newest.get('validation_ok') is True
-        and newest['id'] == fresh.get('build_id'))
+        and anchor is not None and fresh.get('configured_build') == anchor[0]
+        and _newest_ok(newest) and newest['id'] == fresh.get('build_id'))
 
 
-def resolve_apify_build(fresh, pinned):
-    """The night's Apify build under newest_safe: Apify's newest build when its input contract holds, else the pin.
+def apify_anchor_verified(fresh, pinned, account=None):
+    """This refresh verified the anchor build itself: same number and id, SUCCEEDED, input contract held.
 
-    The pin itself has already passed every check of this refresh. Apify prices the actor, not a build, so the
-    refresh has already judged the price for every build: exact, in band (SIY-291), or blocked.
+    The policy pin must also keep its approved image and schema digests; a last good build proved its contract on
+    a completed run instead, so its schema may differ from the one the policy was approved with.
     """
-    pin = (pinned['actor_build'], pinned['actor_build_id'])
+    anchor = apify_anchor(pinned, account)
+    if anchor is None or fresh.get('pinned_build_missing') is True:
+        return False
+    if (fresh.get('configured_build') != anchor[0] or fresh.get('build_pin_verified') is not True
+            or fresh.get('build_id') != anchor[1] or fresh.get('build_contract_ok') is not True):
+        return False
+    if last_good_build(account) is not None and pinned.get('actor_build_mode', 'pinned') == 'newest_safe':
+        return True
+    return (not (fresh.get('image_digest') is not None and pinned.get('actor_image_digest') is not None
+                 and fresh.get('image_digest') != pinned['actor_image_digest'])
+            and fresh.get('input_schema_sha256') == pinned['actor_schema_sha256'])
+
+
+def resolve_apify_build(fresh, pinned, account=None):
+    """The night's Apify build under newest_safe: Apify's newest build when its input contract holds, else the anchor.
+
+    The anchor is the ledger's last good build, else the policy pin. Apify prices the actor, not a build, so the
+    refresh has already judged the price for every build: exact, in band, or blocked.
+    """
+    anchor = apify_anchor(pinned, account)
     newest = fresh.get('newest_build')
-    if apify_pinned_build_gone(fresh, pinned):
+    if apify_pinned_build_gone(fresh, pinned, account):
         return newest['number'], newest['id'], 'apify_pinned_build_missing'
+    verified = apify_anchor_verified(fresh, pinned, account)
+    if _newest_ok(newest):
+        if anchor is not None and (newest['number'], newest['id']) == anchor:
+            return (*anchor, 'pinned_no_newer')
+        return newest['number'], newest['id'], 'newest'
+    if not verified:
+        raise SpendBlocked('Apify account, free grant, usage cycle, build or pricing changed')
     if (not isinstance(newest, dict) or newest.get('unavailable') or newest.get('status') != 'SUCCEEDED'
-            or not re.fullmatch(r'\d+\.\d+\.\d+', str(newest.get('number', '')))
-            or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(newest.get('id', '')))):
-        return (*pin, 'apify_newer_build_unavailable')
-    if (newest['number'], newest['id']) == pin:
-        return (*pin, 'pinned_no_newer')
-    if newest.get('contract_ok') is not True or newest.get('validation_ok') is not True:
-        return (*pin, 'apify_newer_build_input_changed')
-    return newest['number'], newest['id'], 'newest'
+            or _build_pair(newest.get('number'), newest.get('id')) is None):
+        return (*anchor, 'apify_newer_build_unavailable')
+    if (newest['number'], newest['id']) == anchor:
+        return (*anchor, 'pinned_no_newer')
+    return (*anchor, 'apify_newer_build_input_changed')
 
 
 def approved_apify_build(policy, configured='', *, resolution=None):
@@ -84,28 +160,70 @@ def approved_apify_build(policy, configured='', *, resolution=None):
 
     Under a policy in pinned mode, the pin. In newest_safe mode, the build that this
     refresh resolved (resolution: the ledger's Apify account); a missing resolution, or
-    one an earlier refresh wrote, falls back to the pin, which every refresh verifies.
-    A configured build (environment or argument) is only an optional assertion: it must
-    equal the chosen build or the run stops. Without a policy, the legacy verified
-    numeric build is still required.
+    one an earlier refresh wrote, falls back to the anchor: the ledger's last good build,
+    else the pin. With neither, the run stops. A configured build (environment or
+    argument) is only an optional assertion: it must equal the chosen build or the run
+    stops. Without a policy, the legacy verified numeric build is still required.
     """
     configured = str(configured or '').strip()
     if policy:
         apify = policy['providers']['apify']
-        chosen = apify['actor_build']
+        anchor = apify_anchor(apify, resolution)
+        chosen = anchor[0] if anchor else None
         if apify.get('actor_build_mode', 'pinned') == 'newest_safe' and isinstance(resolution, dict):
             fresh = resolution.get('automatic_observation_sha256')
             resolved = resolution.get('resolved_build')
             if (fresh and resolution.get('resolved_observation_sha256') == fresh
-                    and isinstance(resolved, str) and re.fullmatch(r'\d+\.\d+\.\d+', resolved)):
+                    and isinstance(resolved, str) and _BUILD_NUMBER.fullmatch(resolved)):
                 chosen = resolved
+        if chosen is None:
+            raise SpendBlocked('Apify account, free grant, usage cycle, build or pricing changed')
         if configured and configured != chosen:
             raise SpendBlocked('APIFY_INSTAGRAM_BUILD differs from the approved policy pin')
         return chosen
-    if not re.fullmatch(r'\d+\.\d+\.\d+', configured):
+    if not _BUILD_NUMBER.fullmatch(configured):
         from .collectors import IngestionUnavailable
         raise IngestionUnavailable('Verified, pinned APIFY_INSTAGRAM_BUILD required')
     return configured
+
+
+def advance_last_good_build(ledger, policy, *, build, reservation_id, evidence, now):
+    """Move providers.apify.last_good_build to the build a completed, accepted collection just ran on.
+
+    Mutates ledger in place and returns True only on a move. Every condition must hold, else nothing changes:
+    newest_safe mode; this month's refresh resolved exactly this build (so its input contract and the price checks
+    passed) and is still the current observation; the run's own reservation was submitted to Apify with this
+    build and has a provider run id; the build is not already the pointer. A move appends one receipt to a
+    bounded history.
+    """
+    apify_policy = policy['providers']['apify']
+    account = (ledger.get('providers') or {}).get('apify')
+    if apify_policy.get('actor_build_mode', 'pinned') != 'newest_safe' or not isinstance(account, dict):
+        return False
+    observed = account.get('automatic_observation_sha256')
+    pair = _build_pair(account.get('resolved_build'), account.get('resolved_build_id'))
+    if not observed or account.get('resolved_observation_sha256') != observed or pair is None or pair[0] != build:
+        return False
+    record = (ledger.get('reservations') or {}).get(reservation_id)
+    if (not isinstance(record, dict) or record.get('provider') != 'apify'
+            or not isinstance(record.get('provider_request_id'), str) or not record['provider_request_id']
+            or (record.get('submission_metadata') or {}).get('build') != build):
+        return False
+    previous = last_good_build(account)
+    if previous == pair:
+        return False
+    evidence_sha = digest({'build': pair[0], 'build_id': pair[1], 'observation_sha256': observed,
+                           'reservation_id': reservation_id, 'provider_request_id': record['provider_request_id'],
+                           'request_sha256': record.get('request_sha256'), 'evidence': copy.deepcopy(evidence)})
+    pointer = {'number': pair[0], 'id': pair[1], 'moved_at': now.isoformat(),
+               'previous_number': previous[0] if previous else None,
+               'previous_id': previous[1] if previous else None, 'evidence_sha256': evidence_sha}
+    history = account.get('last_good_build_history')
+    history = list(history) if isinstance(history, list) else []
+    history.append(dict(pointer))
+    account['last_good_build'] = pointer
+    account['last_good_build_history'] = history[-LAST_GOOD_HISTORY_LIMIT:]
+    return True
 
 
 def digest(value):
@@ -661,7 +779,11 @@ def validate_policy(policy, expected_policy_sha, now):
             raise SpendBlocked('Reviewed BFL prepaid conversion required')
         if provider == 'apify' and (account['credit_kind'] != 'free' or account['plan_id'] != 'FREE' or money(item.get('credit_limit_usd')) != money('5')):
             raise SpendBlocked('Only the verified FREE five-dollar recurring grant is supported')
-        if provider == 'apify' and (not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(item.get('actor_build_id','')))
+        if provider == 'apify' and (
+            sum(key in item for key in APIFY_PIN_KEYS) == 1
+            or (apify_pin(item) is None and item.get('actor_build_mode') != 'newest_safe')
+            or (apify_pin(item) is not None
+                and not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(item.get('actor_build_id',''))))
             or (item.get('actor_image_digest') is not None  # Apify stopped reporting image digests on 2026-11-27
                 and not re.fullmatch(r'(?:sha256:)?[a-f0-9]{64}',str(item.get('actor_image_digest'))))
             or not re.fullmatch(r'[a-f0-9]{64}',str(item.get('actor_schema_sha256','')))):
@@ -753,6 +875,14 @@ def owner_spend_notices(ledger):
             notices.append({'kind': 'price_band', 'notice_id': digest({
                 'kind': 'price_band', 'provider': provider, 'observed_sha256': audit.get('observed_sha256'),
                 'above_approval': audit.get('above_approval')}), 'provider': provider, **audit})
+    pointer = providers.get('apify', {}).get('last_good_build')
+    history = providers.get('apify', {}).get('last_good_build_history')
+    if isinstance(pointer, dict) and isinstance(history, list) and history and history[-1] == pointer:
+        # Watch level: the scraper moved to a new build after a good run. One notice per move, stable id.
+        notices.append({'kind': 'apify_last_good_build', 'level': 'watch', 'notice_id': digest({
+            'kind': 'apify_last_good_build', 'evidence_sha256': pointer.get('evidence_sha256')}),
+            'provider': 'apify', **{key: copy.deepcopy(pointer.get(key)) for key in (
+                'number', 'id', 'previous_number', 'previous_id', 'moved_at', 'evidence_sha256')}})
     reservations = ledger.get('reservations', {})
     for ident in sorted(reservations):
         record = reservations[ident]
@@ -951,12 +1081,10 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
                 plan.get('isEnabled') is not True or money(plan.get('monthlyBasePriceUsd')) != 0 or
                 money(plan.get('monthlyUsageCreditsUsd')) != 5 or billing.get('active_actor_job_count') != 0 or
                 billing.get('cycle_matches_limits') is not True or billing.get('usage_matches_limits') is not True or
-                not (apify_pinned_build_gone(fresh, pinned) or (
-                    fresh.get('configured_build') == pinned['actor_build'] and fresh.get('build_pin_verified') is True and
-                    fresh.get('build_id') == pinned['actor_build_id'] and
-                    not (fresh.get('image_digest') is not None and pinned.get('actor_image_digest') is not None
-                         and fresh.get('image_digest') != pinned['actor_image_digest']) and
-                    fresh.get('input_schema_sha256') == pinned['actor_schema_sha256']))):
+                not (apify_pinned_build_gone(fresh, pinned, account)
+                     or apify_anchor_verified(fresh, pinned, account)
+                     or (pinned.get('actor_build_mode', 'pinned') == 'newest_safe'
+                         and _newest_ok(fresh.get('newest_build'))))):
                 raise SpendBlocked('Apify account, free grant, usage cycle, build or pricing changed')
             # The price: the pinned terms exactly, or (under a policy that records them) within the band of them.
             terms = pinned.get('actor_pricing_terms')
@@ -1011,7 +1139,7 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
         account['automatic_observed_at'] = observation['observed_at']
         account['automatic_observation_sha256'] = digest(observation)
         if provider == 'apify' and pinned.get('actor_build_mode', 'pinned') == 'newest_safe':
-            build, build_id, reason = resolve_apify_build(fresh, pinned)
+            build, build_id, reason = resolve_apify_build(fresh, pinned, account)
             account.update(resolved_build=build, resolved_build_id=build_id, resolved_reason=reason,
                            resolved_observation_sha256=account['automatic_observation_sha256'])
         # Preserve real manual observation timestamps and references exactly.

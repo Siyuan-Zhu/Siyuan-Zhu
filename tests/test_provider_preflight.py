@@ -447,7 +447,9 @@ def test_selected_build_schema_is_bound_not_the_new_default_schema():
     assert report["apify"]["image_digest"] == "d" * 64
 
 
-@pytest.mark.parametrize("pin", [None, "latest", "0.0.648/path", ""])
+# An absent build (None or "") is not a pin: without one only the tagged latest build is inspected
+# (tests/test_apify_last_good_build.py).
+@pytest.mark.parametrize("pin", ["latest", "0.0.648/path", " 0.0.648", "0.0.648 "])
 def test_non_numeric_pin_cannot_trigger_metadata_or_validation_requests(pin):
     client, requests = provider_client()
     report = run_preflight(
@@ -581,8 +583,8 @@ def test_malformed_newest_build_data_never_blocks_the_pinned_build(kw):
     assert report["newest_build"].get("unavailable") is True or report["newest_build"]["contract_ok"] is False
 
 
-def test_a_transport_error_while_validating_the_newest_build_reads_as_unavailable():
+def test_a_transport_error_while_validating_the_newest_build_is_an_outage():
+    # No answer is not evidence about the latest build: the night retries rather than guess (exit 75).
     client, _ = _with_newest(validate_error=True)
     report = _apify(client)
-    assert report["status"] == "metadata_verified"
-    assert report["newest_build"] == {"unavailable": True}
+    assert report["status"] == "unavailable" and report["transport_error"] is True
