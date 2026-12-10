@@ -183,8 +183,12 @@ def test_public_output_is_fixed_even_when_dependency_prints_private_data(monkeyp
     assert probe.main()==(2 if failure else 0)
     out=capsys.readouterr()
     assert out.err=='' and 'synthetic' not in out.out
-    assert json.loads(out.out)==dict(status='blocked' if failure else 'ready',
+    *records,summary=[json.loads(line) for line in out.out.splitlines()]
+    assert summary==dict(status='blocked' if failure else 'ready',
         mode='read_only',paid_calls=0,ledger_writes=0)
+    # Only allowlisted provider records may precede the summary; none was reached here.
+    assert [(r['provider'],r['outcome']) for r in records]==[
+        (name,'not_reached') for name in ('apify','gemini','bfl','unsplash')]
 
 
 @pytest.mark.parametrize('event,preflight,writer,schedule,actor,repo,expected',[
