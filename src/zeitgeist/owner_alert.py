@@ -19,9 +19,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from src.zeitgeist.owner_reasons import Reason, resolve
+from src.zeitgeist.public_tariff_http import TRANSIENT_STATUSES
 
 MARKER = '.daily-outcomes/owner_alerted'
-SUB_CAUSES = frozenset({'credential_rejected', 'provider_unreachable', 'metadata_incomplete',
+SUB_CAUSES = frozenset({'credential_rejected', 'provider_unreachable', 'provider_refused', 'metadata_incomplete',
                         'credential_missing', 'credential_not_approved', 'apify_build_missing'})
 CLASSES = frozenset({'owner-act', 'owner-approve', 'watch-on-it', 'self-heal',
                      'repair-plan', 'repair-result', 'recovered', 'heartbeat'})
@@ -190,9 +191,15 @@ REBINDABLE = frozenset({'apify'})
 
 
 def sub_cause_from_observation(observation: Mapping | None, policy: Mapping | None) -> tuple[str | None, dict]:
+    """The first provider that refused the check, else the first that could not be reached.
+
+    Maintenance retries on its own only when no provider refused (automatic_spend_runtime._unreachable), so
+    an outage is named only when it is the whole story.
+    """
     providers = policy.get('providers') if isinstance(policy, Mapping) else None
     if not isinstance(providers, Mapping) or not isinstance(observation, Mapping):
         return None, {}
+    outage: tuple[str | None, dict] = (None, {})
     for name in providers:
         seen = observation.get(name)
         if name == 'unsplash' or name not in PROVIDERS or not isinstance(seen, Mapping):
@@ -205,16 +212,26 @@ def sub_cause_from_observation(observation: Mapping | None, policy: Mapping | No
             return 'credential_rejected', details
         if status == 'apify_build_missing':
             return 'apify_build_missing', details
+        account = providers[name].get('account') if isinstance(providers[name], Mapping) else None
+        approved = account.get('credential_fingerprint') if isinstance(account, Mapping) else None
         if status == 'unavailable':
-            return 'provider_unreachable', details
+            if seen.get('transport_error') is True or http in TRANSIENT_STATUSES:
+                runner = seen.get('credential_fingerprint')
+                if name not in REBINDABLE and runner is not None and runner != approved:
+                    # Maintenance does not retry an outage on a key other than the approved one.
+                    fps = {'runner_fp6': _fp6(runner), 'ledger_fp6': _fp6(approved)}
+                    return 'credential_not_approved', {'provider': name, **{k: v for k, v in fps.items() if v}}
+                if outage[0] is None:
+                    outage = ('provider_unreachable', details)
+                continue
+            return 'provider_refused', details
         if status == 'incomplete':
             return 'metadata_incomplete', details
         if status == 'missing_credentials':
             return 'credential_missing', details
         if status in ('metadata_verified', 'verified'):
-            account = providers[name].get('account') if isinstance(providers[name], Mapping) else None
-            ledger = _fp6(account.get('credential_fingerprint')) if isinstance(account, Mapping) else None
+            ledger = _fp6(approved)
             runner = _fp6(seen.get('credential_fingerprint'))
             if name not in REBINDABLE and ledger and runner and runner != ledger:
                 return 'credential_not_approved', {'provider': name, 'runner_fp6': runner, 'ledger_fp6': ledger}
-    return None, {}
+    return outage

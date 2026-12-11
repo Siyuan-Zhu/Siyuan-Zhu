@@ -44,7 +44,7 @@ def test_spend_code_bug_is_owner_approve_never_watch():
 
 def test_spend_network_and_family_classes():
     for err in ('URLError', 'ReadTimeout', 'ConnectError', 'TimeoutError'):
-        assert R.resolve(stage='spend_maintenance', code='maintenance-unavailable', error_type=err)[1].cls == 'self-heal'
+        assert R.resolve(stage='spend_maintenance', code='maintenance-unavailable', error_type=err)[1].cls == 'owner-act'
     assert R.resolve(stage='spend_maintenance', code='transient-anonymous-price-read')[1].cls == 'self-heal'
     assert R.resolve(stage='spend_maintenance', code='monthly-cash-bound')[1].cls == 'owner-act'
     assert R.resolve(stage='spend_maintenance',
@@ -57,16 +57,25 @@ def test_spend_network_and_family_classes():
                      code='automatic-handoff-state-requires-reconciliation')[1].cls == 'owner-approve'
 
 
+def test_a_network_error_in_maintenance_does_not_promise_a_retry():
+    # A raw network error leaves maintenance with exit 2, which blocks the claim for this commit.
+    for err in ('URLError', 'ReadTimeout', 'ConnectError', 'TimeoutError', 'ConnectTimeout', 'ConnectionError'):
+        reason = R.resolve(stage='spend_maintenance', code='maintenance-unavailable', error_type=err)[1]
+        assert 'retries on its own' not in reason.tonight and reason.cls == 'owner-act'
+
+
 def test_b1_sub_causes():
     expect = {'credential_rejected': 'owner-act', 'provider_unreachable': 'self-heal',
-              'metadata_incomplete': 'owner-act', 'credential_missing': 'owner-act',
-              'credential_not_approved': 'owner-act'}
+              'provider_refused': 'owner-act', 'metadata_incomplete': 'owner-act',
+              'credential_missing': 'owner-act', 'credential_not_approved': 'owner-act',
+              'apify_build_missing': 'owner-act'}
     heads = set()
     for sub, cls in expect.items():
         code, reason = R.resolve(stage='spend_maintenance', code=B1, sub_cause=sub)
         assert code == B1 and reason.cls == cls
+        assert ('retries on its own' in reason.tonight) == (cls == 'self-heal')
         heads.add(reason.headline)
-    assert len(heads) == 5
+    assert len(heads) == len(expect) == len(R._B1_KEY)
     assert R.resolve(stage='spend_maintenance', code=B1)[1].cls == 'owner-act'
 
 
@@ -202,7 +211,7 @@ def test_unclassified_only_owner_act():
     for err in ('TypeError', 'URLError', 'ConnectTimeout', 'ConnectionError'):
         code, reason = R.resolve(stage='spend_maintenance', error_type=err)
         assert code == 'maintenance-unavailable'
-        assert reason.cls == ('owner-approve' if err == 'TypeError' else 'self-heal')
+        assert reason.cls == ('owner-approve' if err == 'TypeError' else 'owner-act')
     code, reason = R.resolve(stage='spend_maintenance', code='bogus', error_type='ValueError')
     assert (code, reason.cls) == ('maintenance-unavailable', 'owner-approve')
 
