@@ -21,7 +21,7 @@ def test_receipt_ids_and_order():
         'spend_successor_20261128', 'spend_rollback_20261128',
         'spend_successor_20261128_cushion', 'spend_rollback_20261128_cushion',
         'spend_successor_december_2026', 'spend_rollback_december_2026',
-        'spend_successor_20261210', 'spend_rollback_20261210')
+        'spend_successor_20261210', 'spend_rollback_20261210', 'spend_successor_2027', 'spend_rollback_2027')
 
 
 def test_successor_receipt_extends_the_chain(monkeypatch):

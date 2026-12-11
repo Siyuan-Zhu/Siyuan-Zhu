@@ -41,7 +41,9 @@ def test_a_policy_already_in_newest_safe_mode_is_refused():
 def test_the_receipts_extend_the_policy_chain():
     assert runtime.APIFY_SUCCESSOR_RECEIPT_ID == 'spend_successor_20261128'
     assert runtime.APIFY_ROLLBACK_RECEIPT_ID == 'spend_rollback_20261128'
-    assert runtime.POLICY_REPAIR_RECEIPTS[-8:-6] == ('spend_successor_20261128', 'spend_rollback_20261128')
+    receipts = runtime.POLICY_REPAIR_RECEIPTS
+    at = receipts.index('spend_successor_20261128')
+    assert receipts[at:at + 2] == ('spend_successor_20261128', 'spend_rollback_20261128')
 
 
 def test_plan_writes_nothing_and_names_the_new_policy(monkeypatch):
