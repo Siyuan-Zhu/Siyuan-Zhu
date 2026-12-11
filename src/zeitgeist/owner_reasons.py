@@ -57,9 +57,10 @@ REASONS = {
     'spend_transient': _r('self-heal', 'A public price page was briefly unreachable',
         'No edition work started. The next catch-up run retries on its own.',
         'Nothing to do unless three catch-up runs in a row fail the same way.'),
-    'spend_network': _r('self-heal', 'The spending check could not reach a provider',
-        'No edition work started and nothing was spent. The next catch-up run retries on its own.',
-        'Nothing to do yet. If it keeps failing, check the provider status page.'),
+    # A raw network error is not the zero-write outage maintenance retries (exit 75); it blocks this commit.
+    'spend_network': _r('owner-act', 'The spending check could not reach a provider',
+        'No edition work started and nothing was spent. Later runs on this commit stop the same way.',
+        'Check the provider status page. Once the provider answers again, approve a retry or push a new commit.'),
     'spend_code_bug': _r('owner-approve', 'The spending check hit a bug in our own code',
         'No edition work started. The watch does not edit spending code, so this needs your review.',
         'Open the run log, read the error, and approve a reviewed fix before any retry.'),
@@ -79,6 +80,9 @@ REASONS = {
     'b1_provider_unreachable': _r('self-heal', 'A provider could not be reached to check our key',
         'No edition work started and nothing was spent. The next catch-up run retries on its own.',
         'Nothing to do yet. If it keeps failing, check the provider status page.'),
+    'b1_provider_refused': _r('owner-act', 'A provider turned down our request to check the key',
+        'No edition work started and nothing was spent. Later runs on this commit stop the same way until the key or request is fixed.',
+        'Check the key saved in GitHub secrets and Secret Manager for a stray space or an old value. Fix it in both places, then run the credential check.'),
     'b1_metadata_incomplete': _r('owner-act', 'A provider answered with incomplete account details',
         'No edition work started and nothing was spent. The run stays blocked until the details are complete.',
         'Check the provider account for a missing billing or build detail, then run the credential check again.'),
@@ -223,6 +227,7 @@ SPEND_ERROR_TYPES = frozenset({'PublicationConflict', 'PublicationOutcomeUnknown
     'OSError', 'PermissionError', 'FileExistsError', 'FileNotFoundError', 'UnexpectedError'})
 _B1_CODE = 'automatic-provider-metadata-or-credential-binding-failed'
 _B1_KEY = {'credential_rejected': 'b1_credential_rejected', 'provider_unreachable': 'b1_provider_unreachable',
+           'provider_refused': 'b1_provider_refused',
            'metadata_incomplete': 'b1_metadata_incomplete', 'credential_missing': 'b1_credential_missing',
            'credential_not_approved': 'b1_credential_not_approved', 'apify_build_missing': 'b1_apify_build_missing'}
 _NETWORK_ERRORS = frozenset({'URLError', 'ReadTimeout', 'ConnectError', 'TimeoutError',

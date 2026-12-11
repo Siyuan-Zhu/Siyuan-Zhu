@@ -250,7 +250,9 @@ def policy(**fps):
     ({'status': 'unavailable', 'http_status': 401}, ('credential_rejected', {'provider': 'apify', 'http_status': 401})),
     ({'status': 'unavailable', 'http_status': 403}, ('credential_rejected', {'provider': 'apify', 'http_status': 403})),
     ({'status': 'unavailable', 'http_status': 500}, ('provider_unreachable', {'provider': 'apify', 'http_status': 500})),
-    ({'status': 'unavailable', 'http_status': None}, ('provider_unreachable', {'provider': 'apify'})),
+    ({'status': 'unavailable', 'http_status': None, 'transport_error': True}, ('provider_unreachable', {'provider': 'apify'})),
+    ({'status': 'unavailable', 'http_status': None}, ('provider_refused', {'provider': 'apify'})),
+    ({'status': 'unavailable', 'http_status': 400}, ('provider_refused', {'provider': 'apify', 'http_status': 400})),
     ({'status': 'incomplete'}, ('metadata_incomplete', {'provider': 'apify'})),
     ({'status': 'missing_credentials'}, ('credential_missing', {'provider': 'apify'})),
     ({'status': 'metadata_verified', 'credential_fingerprint': 'aaaaaa9999999999'}, (None, {})),
@@ -258,6 +260,84 @@ def policy(**fps):
 ])
 def test_sub_cause_mapping(obs, expected):
     assert owner_alert.sub_cause_from_observation({'apify': obs}, policy(apify='aaaaaa1111111111')) == expected
+
+
+# ---- what the owner reads when a provider check stops spend maintenance ----------------------------------------
+
+B1 = 'automatic-provider-metadata-or-credential-binding-failed'
+RETRY_WORDS = ('retries on its own', 'status page')
+
+
+def b1_alert(observation, providers=('apify',)):
+    """The reason maintenance would send for a B1 stop on this preflight report."""
+    sub_cause, details = owner_alert.sub_cause_from_observation(
+        observation, {'providers': {name: {'account': {}} for name in providers}})
+    return sub_cause, details, owner_alert.resolve(stage='spend_maintenance', code=B1, sub_cause=sub_cause)[1]
+
+
+def says_it_retries(reason):
+    text = ' '.join((reason.headline, reason.tonight, reason.fix))
+    return any(words in text for words in RETRY_WORDS)
+
+
+@pytest.mark.parametrize('report', [
+    {'status': 'unavailable', 'http_status': 400},
+    {'status': 'unavailable', 'http_status': None},
+    {'status': 'unavailable', 'http_status': 200},   # the provider answered, but the reply could not be read
+    {'status': 'unavailable', 'http_status': 404},
+    {'status': 'unavailable', 'http_status': 402},
+])
+def test_a_refused_check_tells_the_owner_to_fix_the_key_or_request(report):
+    sub_cause, details, reason = b1_alert({'apify': report})
+    assert sub_cause == 'provider_refused' and details['provider'] == 'apify'
+    assert reason.cls == 'owner-act' and not says_it_retries(reason)
+
+
+@pytest.mark.parametrize('report', [
+    {'status': 'unavailable', 'http_status': None, 'transport_error': True},
+    *({'status': 'unavailable', 'http_status': status} for status in (429, 500, 502, 503, 504)),
+])
+def test_an_outage_still_says_the_next_run_retries(report):
+    sub_cause, _, reason = b1_alert({'apify': report})
+    assert sub_cause == 'provider_unreachable'
+    assert reason.cls == 'self-heal' and 'retries on its own' in reason.tonight
+
+
+def test_the_retryable_outage_code_says_the_next_run_retries():
+    reason = owner_alert.resolve(stage='spend_maintenance', code='transient-provider-unreachable')[1]
+    assert reason.cls == 'self-heal' and 'retries on its own' in reason.tonight
+
+
+@pytest.mark.parametrize('order', [('gemini', 'apify'), ('apify', 'gemini')])
+def test_a_refusal_wins_over_an_outage_in_either_policy_order(order):
+    observation = {'gemini': {'status': 'unavailable', 'http_status': 503},
+                   'apify': {'status': 'unavailable', 'http_status': 400}}
+    sub_cause, details, reason = b1_alert(observation, order)
+    assert (sub_cause, details) == ('provider_refused', {'provider': 'apify', 'http_status': 400})
+    assert reason.cls == 'owner-act' and not says_it_retries(reason)
+
+
+@pytest.mark.parametrize('order', [('gemini', 'apify'), ('apify', 'gemini')])
+def test_any_other_refusal_also_wins_over_an_outage(order):
+    observation = {'gemini': {'status': 'unavailable', 'transport_error': True},
+                   'apify': {'status': 'incomplete'}}
+    assert b1_alert(observation, order)[:2] == ('metadata_incomplete', {'provider': 'apify'})
+
+
+@pytest.mark.parametrize('report,expected', [
+    ({'status': 'unavailable', 'http_status': 401}, 'credential_rejected'),
+    ({'status': 'unavailable', 'http_status': 403}, 'credential_rejected'),
+    ({'status': 'apify_build_missing', 'http_status': 404}, 'apify_build_missing'),
+    ({'status': 'incomplete'}, 'metadata_incomplete'),
+    ({'status': 'missing_credentials'}, 'credential_missing'),
+])
+def test_the_other_provider_causes_keep_their_words(report, expected):
+    sub_cause, _, reason = b1_alert({'apify': report})
+    assert sub_cause == expected and reason.cls == 'owner-act' and not says_it_retries(reason)
+
+
+def test_the_refusal_sub_cause_is_kept_in_the_alert_details():
+    assert 'provider_refused' in owner_alert.SUB_CAUSES
 
 
 @pytest.mark.parametrize('name', ['gemini', 'bfl'])
