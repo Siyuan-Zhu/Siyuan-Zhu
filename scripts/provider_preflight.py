@@ -312,12 +312,20 @@ def _build_contract(client, headers, build):
                 params={"build": observed},
                 json=dict(common, **{field: ["natgeo"]}),
             )
-            validation[label] = response.status_code
-            if field == "username" and response.status_code == 200:
-                body = json.loads(response.text)
-                validation["correct_input_valid"] = body.get("valid") is True
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+            # The same line request_json() draws: no answer is an outage, anything else is not.
+            validation[label] = NO_ANSWER
+            continue
         except Exception:
             validation[label] = None
+            continue
+        validation[label] = response.status_code
+        if field == "username" and response.status_code == 200:
+            try:
+                valid = json.loads(response.text).get("valid") is True
+            except Exception:
+                valid = False  # Apify answered, so an unreadable body is a failed validation, not an outage
+            validation["correct_input_valid"] = valid
     validation_ok = (
         validation["legacy_plural_status"] == 400
         and validation.get("correct_input_valid") is True
@@ -326,6 +334,7 @@ def _build_contract(client, headers, build):
 
 
 TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+NO_ANSWER = "no answer"  # recorded for a validate-input call that got no HTTP answer at all
 
 
 def _answered(contract):
@@ -334,10 +343,11 @@ def _answered(contract):
     No answer, or a 429/5xx/401/403, is not Apify judging the build's input.
     """
     validation = contract[2]
-    legacy, correct = validation.get("legacy_plural_status"), validation.get("correct_singular_status")
-    if legacy is None or correct is None:
-        raise MetadataUnavailable(transport=True)
-    for status in (legacy, correct):
+    for status in (validation.get("legacy_plural_status"), validation.get("correct_singular_status")):
+        if status == NO_ANSWER:
+            raise MetadataUnavailable(transport=True)
+        if status is None:
+            raise MetadataUnavailable()  # the call failed for a reason other than a lost answer
         if status not in (200, 400):
             raise MetadataUnavailable(status)
     return contract
