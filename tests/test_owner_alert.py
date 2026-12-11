@@ -336,6 +336,52 @@ def test_the_other_provider_causes_keep_their_words(report, expected):
     assert sub_cause == expected and reason.cls == 'owner-act' and not says_it_retries(reason)
 
 
+# Maintenance retries an outage only when the provider's key is the approved one (automatic_spend_runtime).
+APPROVED, OTHER = 'aaaaaa1111111111', 'bbbbbb0000000000'
+OUTAGES = [{'status': 'unavailable', 'http_status': None, 'transport_error': True},
+           {'status': 'unavailable', 'http_status': 503}]
+
+
+@pytest.mark.parametrize('name', ['gemini', 'bfl'])
+@pytest.mark.parametrize('outage', OUTAGES)
+def test_an_outage_with_an_unapproved_key_is_not_a_retry(name, outage):
+    observation = {name: {**outage, 'credential_fingerprint': OTHER}}
+    sub_cause, details = owner_alert.sub_cause_from_observation(observation, policy(**{name: APPROVED}))
+    assert (sub_cause, details) == ('credential_not_approved',
+                                    {'provider': name, 'runner_fp6': 'bbbbbb', 'ledger_fp6': 'aaaaaa'})
+    reason = owner_alert.resolve(stage='spend_maintenance', code=B1, sub_cause=sub_cause)[1]
+    assert reason.cls == 'owner-act' and not says_it_retries(reason)
+
+
+@pytest.mark.parametrize('name', ['gemini', 'bfl'])
+@pytest.mark.parametrize('fingerprint', [APPROVED, None])
+def test_an_outage_with_the_approved_key_or_none_is_still_a_retry(name, fingerprint):
+    report = {**OUTAGES[0], **({'credential_fingerprint': fingerprint} if fingerprint else {})}
+    sub_cause = owner_alert.sub_cause_from_observation({name: report}, policy(**{name: APPROVED}))[0]
+    assert sub_cause == 'provider_unreachable'
+
+
+def test_a_rotated_apify_key_during_an_outage_is_still_a_retry():
+    observation = {'apify': {**OUTAGES[0], 'credential_fingerprint': OTHER}}
+    assert owner_alert.sub_cause_from_observation(observation, policy(apify=APPROVED))[0] == 'provider_unreachable'
+
+
+@pytest.mark.parametrize('order', [('gemini', 'bfl'), ('bfl', 'gemini')])
+def test_an_unapproved_key_during_an_outage_wins_over_a_plain_outage(order):
+    observation = {'gemini': {**OUTAGES[1], 'credential_fingerprint': APPROVED},
+                   'bfl': {**OUTAGES[0], 'credential_fingerprint': OTHER}}
+    fps = {'gemini': APPROVED, 'bfl': APPROVED}
+    assert owner_alert.sub_cause_from_observation(observation, policy(**{n: fps[n] for n in order})) == (
+        'credential_not_approved', {'provider': 'bfl', 'runner_fp6': 'bbbbbb', 'ledger_fp6': 'aaaaaa'})
+
+
+def test_the_refusal_fix_names_the_key_the_account_and_the_request():
+    reason = owner_alert.resolve(stage='spend_maintenance', code=B1, sub_cause='provider_refused')[1]
+    fix = reason.fix.lower()
+    assert 'key' in fix and 'credit' in fix and 'billing' in fix and 'request' in fix
+    assert not says_it_retries(reason)
+
+
 def test_the_refusal_sub_cause_is_kept_in_the_alert_details():
     assert 'provider_refused' in owner_alert.SUB_CAUSES
 
