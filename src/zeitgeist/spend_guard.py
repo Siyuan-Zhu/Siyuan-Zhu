@@ -93,9 +93,28 @@ CACHE_CONTROL_KEYS = frozenset({"cached_content", "cachedContent", "cache_contro
 CACHE_CONTROL_REASON = "Explicit Gemini cache controls are not permitted"
 
 
+def canonical_model_name(model) -> str:
+    """The short lower-case model name a request addresses, so spelling cannot choose the rules it is checked under.
+
+    Whitespace and case are dropped, and the Gemini API's own models/ and publishers/google/models/ prefixes are
+    removed. A tuned model keeps its tunedModels/ prefix, so it never takes the name of the model it was tuned from.
+    """
+    name = str(model).strip().lower()
+    for prefix in ("publishers/google/models/", "models/"):
+        if name.startswith(prefix):
+            return name[len(prefix):]
+    return name
+
+
+def is_unreviewed_gemini_3(name: str) -> bool:
+    """True for any Gemini 3 model, tuned or not, that is not on the reviewed list. Pass a canonical name."""
+    return "gemini-3" in name and name not in GEMINI_3_THINKING_LEVELS
+
+
 def sampling_controls_supported(model: str) -> bool:
-    """The reviewed Gemini 3 models and Gemini 4 (Hydrogen, Neon) reject temperature and candidate_count."""
-    return not (model in GEMINI_3_THINKING_LEVELS or model in GEMINI_4)
+    """Every Gemini 3 model and Gemini 4 (Hydrogen, Neon) reject temperature and candidate_count."""
+    name = canonical_model_name(model)
+    return not ("gemini-3" in name or name in GEMINI_4)
 
 
 class SpendBlocked(RuntimeError):
@@ -926,6 +945,9 @@ class BudgetGuard:
         max_request_seconds may narrow, never widen, the verified request duration for one client's calls.
         """
         method, model = operation.split(":", 1)
+        model = canonical_model_name(model)
+        if is_unreviewed_gemini_3(model):
+            raise SpendBlocked("Unverified Gemini 3 model policy")  # every method, text or image, any spelling
         if CACHE_CONTROL_KEYS & set(kwargs):
             raise SpendBlocked(CACHE_CONTROL_REASON)
         if set(kwargs) - {"model", "contents", "prompt", "config"}:
@@ -1049,8 +1071,6 @@ class BudgetGuard:
                     # Older SDKs can use the documented default (also 1120/image).
                     if "media_resolution" in types.GenerateContentConfig.model_fields:
                         config["media_resolution"] = "MEDIA_RESOLUTION_HIGH"
-            elif model.startswith("gemini-3"):
-                raise SpendBlocked("Unverified Gemini 3 model policy")
         elif method == "generate_images":
             count = int(limits.get("max_images", 0))
             requested = int(config.get("number_of_images", 1))
