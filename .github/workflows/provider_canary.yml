@@ -31,7 +31,7 @@ jobs:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
           APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
-          SPEND_POLICY_SHA256: "2027123123595900000000000000000000000000000000000000000000000000"  # PLACEHOLDER, not a real digest: replace with the 2027 policy sha256 from the live apply
+          SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
           ZEITGEIST_LIVE_LLM: "1"
           ZEITGEIST_LIVE_COLLECT: "1"
           ZEITGEIST_LIVE_UNSPLASH: "1"

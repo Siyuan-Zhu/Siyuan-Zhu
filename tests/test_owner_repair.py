@@ -30,7 +30,7 @@ D = chr(36)
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)  # 07:00 ET
 EDITION = '2026-11-16'
 CROCKFORD = set('0123456789ABCDEFGHJKMNPQRSTVWXYZ')
-POLICY_SHA = '2027123123595900000000000000000000000000000000000000000000000000'  # PLACEHOLDER, not a real digest: replace with the 2027 policy sha256 from the live apply
+POLICY_SHA = '81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622'
 GOOD_ENV = {
     'GITHUB_EVENT_NAME': 'workflow_dispatch',
     'GITHUB_ACTOR': 'Siyuan-Zhu',
