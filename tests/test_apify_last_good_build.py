@@ -7,6 +7,7 @@ Under a policy that still pins a build, the pin is the fallback of last resort w
 import copy
 import json
 import logging
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -651,3 +652,35 @@ def test_a_frozen_or_foreign_ledger_never_takes_a_pointer_move():
         guard.ledger = frozen
         assert guard.record_apify_last_good_build('hold-1', '0.0.700', {}) is False
         assert frozen.document['providers']['apify']['last_good_build'] == seed()
+
+
+# ---- the month rollover --------------------------------------------------------------------------------------
+
+HANDOFF_AT = datetime(2026, 11, 1, 0, 1, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize('shape', ['successor', 'pinned'])
+def test_the_month_handoff_carries_the_pointer_and_its_history_into_the_new_month(shape):
+    ledger, policy, observation = nightly(shape=shape)
+    account = ledger['providers']['apify']
+    older = seed('0.0.630', 'older-build-id')
+    account['last_good_build'] = seed()
+    account['last_good_build_history'] = [older, seed()]
+    observation['observed_at'] = HANDOFF_AT.isoformat()
+    for snapshot in observation['price_snapshots'].values():
+        snapshot['observed_at'] = HANDOFF_AT.isoformat()
+    source_before = copy.deepcopy(ledger)
+
+    plan = auto.prepare_month_handoff(
+        ledger, policy, observation, expected_policy_sha=auto.digest(policy),
+        source_identity=dict(auto.TARGET, document_id='2026-10', update_time=HANDOFF_AT.isoformat()), now=HANDOFF_AT)
+
+    carried = plan['destination_after']
+    assert carried['month'] == '2026-11'
+    destination = carried['providers']['apify']
+    assert json.dumps(destination['last_good_build'], sort_keys=True) == json.dumps(
+        source_before['providers']['apify']['last_good_build'], sort_keys=True)
+    assert json.dumps(destination['last_good_build_history'], sort_keys=True) == json.dumps(
+        source_before['providers']['apify']['last_good_build_history'], sort_keys=True)
+    assert destination['last_good_build_history'][-1] == destination['last_good_build']
+    assert ledger == source_before
