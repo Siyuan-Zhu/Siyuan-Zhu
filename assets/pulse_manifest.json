@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-10",
-  "word": "Amende Honorable",
-  "gloss": "Symbolic penance offered to sovereign scrutiny.",
-  "archetype": "S1_FRAME",
+  "date": "2026-12-11",
+  "word": "Sotto Voce",
+  "gloss": "Hushed restraint that invites, never instructs.",
+  "archetype": "S1_SUBTITLE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "1ce5cdcbc6d50893915f3f4041a0193beabc7d9098f5dc78574bcb1a10d66edd",
-    "assets/daily_pulse_dark.webp": "1ce5cdcbc6d50893915f3f4041a0193beabc7d9098f5dc78574bcb1a10d66edd",
-    "assets/daily_pulse.svg": "e0329343fa479e4ffb1c7d28b8f18d63af5967ace3bf355177ab7a8d4fcafe93",
-    "assets/pulse/2026-12-10.webp": "9a01a3ce1ef1825e858e745bb328770383fcbb43b45595af9ee613888df62705"
+    "assets/daily_pulse_light.webp": "f0954649ac042d84eaef2c3ef4fed888829b7866dae5cdc61a8f0068f180711d",
+    "assets/daily_pulse_dark.webp": "f0954649ac042d84eaef2c3ef4fed888829b7866dae5cdc61a8f0068f180711d",
+    "assets/daily_pulse.svg": "df8e250edfc3388fb8a8bd607643c24af4a55f049127fa32ed3e01aad0d3b511",
+    "assets/pulse/2026-12-11.webp": "03934a4ecc638efc51b042c3a8296b8a906ea4b3eca0b0b1ad4cfccef3875a5f"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "tAbF4ZXijx8",
-    "source_url": "https://unsplash.com/photos/tAbF4ZXijx8",
-    "camera_make": "Panasonic",
-    "camera_model": "DC-GH5",
+    "asset_id": "GUICZru3TrQ",
+    "source_url": "https://unsplash.com/photos/GUICZru3TrQ",
+    "camera_make": "SONY",
+    "camera_model": "ILCE-6700",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "fcb36260c881f35c5cce"
+  "publication_id": "3577acc2721b87751265"
 }
