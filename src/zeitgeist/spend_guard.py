@@ -27,7 +27,7 @@ HYDROGEN_MODEL = "gemini-4-hydrogen"
 HYDROGEN_OPERATION = "generate_content:" + HYDROGEN_MODEL
 HYDROGEN_OUTPUT_TOKENS = (4000, 6000, 8000, 10000, 15000)
 HYDROGEN_THINKING_LEVELS = ("low", "medium", "high", "xhigh")
-HYDROGEN_PRICING_ANNOUNCED_UNTIL = "2026-12-31T23:59:59Z"
+HYDROGEN_PRICING_ANNOUNCED_UNTIL = "2027-12-31T23:59:59Z"
 # 3.8 Flash's approved Standard tariffs, (input, output) USD per 1M tokens, each with the latest
 # pricing_valid_until a policy may give it: the 2026 rate to Google's published end date, and the
 # rate Google publishes from 2027-01-01, approved through 2027 (David, 2026-11-28, SIY-198).
@@ -43,7 +43,7 @@ NEON_OPERATION = "generate_content:" + NEON_MODEL
 NEON_OUTPUT_TOKENS = HYDROGEN_OUTPUT_TOKENS
 NEON_THINKING_LEVELS = ("low", "medium", "high", "xhigh")
 MIN_REQUEST_SECONDS = 10  # Gemini refuses a shorter request deadline with a 400 (live probe, 2026-11-27)
-NEON_PRICING_ANNOUNCED_UNTIL = "2026-12-31T23:59:59Z"
+NEON_PRICING_ANNOUNCED_UNTIL = "2027-12-31T23:59:59Z"
 # Measured 2026-11-25 (Neon probe): the same 67 prompt tokens above countTokens as Hydrogen.
 NEON_PROMPT_ALLOWANCE_TOKENS = 256
 EMBEDDING_2_MODEL = "gemini-embedding-2"
@@ -82,11 +82,20 @@ GEMINI_4 = {
                              NEON_PRICING_ANNOUNCED_UNTIL, NEON_PROMPT_ALLOWANCE_TOKENS),
 }
 GEMINI_4_OPERATIONS = {"generate_content:" + model: model for model in GEMINI_4}
+# The Gemini 3 models whose thinking rules were reviewed, each with the levels it accepts. A gemini-3 name that is
+# not listed here is refused, so a new model never inherits the rules of one that was reviewed.
+GEMINI_3_THINKING_LEVELS = {
+    "gemini-3.8-flash": ("low", "medium", "high"),
+    "gemini-3-flash-preview": ("minimal", "low", "medium", "high"),
+}
+# Gemini bills cache writes on top of the tokens a call is capped on, so a request may not name a cache at all.
+CACHE_CONTROL_KEYS = frozenset({"cached_content", "cachedContent", "cache_control", "cacheControl"})
+CACHE_CONTROL_REASON = "Explicit Gemini cache controls are not permitted"
 
 
 def sampling_controls_supported(model: str) -> bool:
-    """Gemini 3 and Gemini 4 (Hydrogen, Neon) reject temperature and candidate_count."""
-    return not (model.startswith("gemini-3") or model in GEMINI_4)
+    """The reviewed Gemini 3 models and Gemini 4 (Hydrogen, Neon) reject temperature and candidate_count."""
+    return not (model in GEMINI_3_THINKING_LEVELS or model in GEMINI_4)
 
 
 class SpendBlocked(RuntimeError):
@@ -117,6 +126,8 @@ class SpendBlocked(RuntimeError):
         "Unverified Gemini 3.8 pricing or model policy": "unverified-gemini38-policy",
         "Gemini 3.8 pricing expires before bounded request completion": "pricing-validity-bound",
         "Gemini 3 sampling controls are not supported": "unsupported-sampling-controls",
+        "Unverified Gemini 3 model policy": "unverified-gemini3-policy",
+        CACHE_CONTROL_REASON: "unpriced-cache-control",
         "Unverified Gemini 4 Hydrogen pricing or model policy": "unverified-hydrogen-policy",
         "Gemini 4 Hydrogen pricing expires before bounded request completion": "pricing-validity-bound",
         "Gemini 4 Hydrogen sampling controls are not supported": "unsupported-sampling-controls",
@@ -915,6 +926,8 @@ class BudgetGuard:
         max_request_seconds may narrow, never widen, the verified request duration for one client's calls.
         """
         method, model = operation.split(":", 1)
+        if CACHE_CONTROL_KEYS & set(kwargs):
+            raise SpendBlocked(CACHE_CONTROL_REASON)
         if set(kwargs) - {"model", "contents", "prompt", "config"}:
             raise SpendBlocked("Unpriced SDK request option")
         def read(doc):
@@ -942,6 +955,8 @@ class BudgetGuard:
         if not isinstance(config, dict):
             raise SpendBlocked("Unbounded model generation configuration")
         config = dict(config)
+        if CACHE_CONTROL_KEYS & set(config):
+            raise SpendBlocked(CACHE_CONTROL_REASON)
         allowed = {
             "generate_content": {"temperature", "response_mime_type", "max_output_tokens", "response_modalities", "candidate_count"},
             "generate_images": {"number_of_images", "aspect_ratio"},
@@ -969,6 +984,8 @@ class BudgetGuard:
         serialized = json.dumps(kwargs.get("contents", kwargs.get("prompt", "")), default=encode).encode()
         def reject_unbounded_parts(value):
             if isinstance(value, dict):
+                if CACHE_CONTROL_KEYS & set(value):
+                    raise SpendBlocked(CACHE_CONTROL_REASON)
                 if set(value) & {"file_data", "file_uri", "function_call", "function_response", "executable_code", "code_execution_result"}:
                     raise SpendBlocked("Remote file or executable SDK parts require separate verified bounds")
                 for child in value.values():
@@ -1022,11 +1039,9 @@ class BudgetGuard:
                 config["thinking_config"] = {"thinking_level": level}
                 if "media_resolution" in types.GenerateContentConfig.model_fields:
                     config["media_resolution"] = "MEDIA_RESOLUTION_HIGH"
-            elif model.startswith("gemini-3"):
+            elif model in GEMINI_3_THINKING_LEVELS:
                 level = limits.get("thinking_level")
-                allowed_levels = (["low", "medium", "high"] if model == "gemini-3.8-flash" else
-                    ["low", "high"] if "pro" in model else ["minimal", "low", "medium", "high"])
-                if level not in allowed_levels:
+                if level not in GEMINI_3_THINKING_LEVELS[model]:
                     raise SpendBlocked("Verified model-specific thinking level required")
                 config["thinking_config"] = {"thinking_level": level}
                 if model == "gemini-3.8-flash":
@@ -1034,6 +1049,8 @@ class BudgetGuard:
                     # Older SDKs can use the documented default (also 1120/image).
                     if "media_resolution" in types.GenerateContentConfig.model_fields:
                         config["media_resolution"] = "MEDIA_RESOLUTION_HIGH"
+            elif model.startswith("gemini-3"):
+                raise SpendBlocked("Unverified Gemini 3 model policy")
         elif method == "generate_images":
             count = int(limits.get("max_images", 0))
             requested = int(config.get("number_of_images", 1))
