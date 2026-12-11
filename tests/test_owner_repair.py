@@ -30,7 +30,7 @@ D = chr(36)
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)  # 07:00 ET
 EDITION = '2026-11-16'
 CROCKFORD = set('0123456789ABCDEFGHJKMNPQRSTVWXYZ')
-POLICY_SHA = '58673dd8c4b92120ed4db8b192fef3bc534dd6dc02678606c52f01ae20c33197'
+POLICY_SHA = '0aaa97f56949a8e5ce5908e4a8cee7e4884cea7ff02486c20c7f9bda3eafcb9a'
 GOOD_ENV = {
     'GITHUB_EVENT_NAME': 'workflow_dispatch',
     'GITHUB_ACTOR': 'Siyuan-Zhu',

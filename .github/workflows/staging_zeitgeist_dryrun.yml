@@ -74,8 +74,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
-          APIFY_INSTAGRAM_BUILD: "0.0.659"
-          APIFY_INSTAGRAM_BUILD_ID: "Ih1cRmBcVyKVYQlOj"
+          APIFY_INSTAGRAM_BUILD: ${{ vars.SPEND_POLICY_SHA256 == '' && '0.0.659' || '' }}
+          APIFY_INSTAGRAM_BUILD_ID: ${{ vars.SPEND_POLICY_SHA256 == '' && 'Ih1cRmBcVyKVYQlOj' || '' }}
         run: >-
           python3 scripts/provider_preflight.py
           --required-model gemini-3.8-flash
@@ -94,7 +94,7 @@ jobs:
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
-          APIFY_INSTAGRAM_BUILD: "0.0.659"
+          APIFY_INSTAGRAM_BUILD: ${{ vars.SPEND_POLICY_SHA256 == '' && '0.0.659' || '' }}
           GCP_PROJECT_ID: git-readme-features
           FIRESTORE_DATABASE_ID: "(default)"
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
@@ -163,7 +163,7 @@ jobs:
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
-          APIFY_INSTAGRAM_BUILD: "0.0.659"
+          APIFY_INSTAGRAM_BUILD: ${{ vars.SPEND_POLICY_SHA256 == '' && '0.0.659' || '' }}
           GCP_PROJECT_ID: git-readme-features
           FIRESTORE_DATABASE_ID: "(default)"
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
