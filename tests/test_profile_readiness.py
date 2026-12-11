@@ -145,7 +145,7 @@ def test_canary_workflow_mirrors_preflight_job_without_writes():
     assert 'cron: "0 20 * * *"' in text and 'timezone: "America/New_York"' in text
     assert 'workflow_dispatch:' in text and 'group: provider-canary' in text
     assert 'contents: read' in text and 'id-token: write' in text
-    assert '0aaa97f56949a8e5ce5908e4a8cee7e4884cea7ff02486c20c7f9bda3eafcb9a' in text
+    assert '2027123123595900000000000000000000000000000000000000000000000000' in text  # PLACEHOLDER, not a real digest: replace with the 2027 policy sha256 from the live apply
     for forbidden in ('inputs.','upload-artifact','--apply','run_zeitgeist.py','build_readme.py','contents: write'):
         assert forbidden not in text
 
