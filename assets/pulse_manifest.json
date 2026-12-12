@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-11",
-  "word": "Sotto Voce",
-  "gloss": "Hushed restraint that invites, never instructs.",
-  "archetype": "S1_SUBTITLE",
+  "date": "2026-12-12",
+  "word": "Largesse",
+  "gloss": "A lavish gift of cheaper, sensory intelligence.",
+  "archetype": "S1_FRAME",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "f0954649ac042d84eaef2c3ef4fed888829b7866dae5cdc61a8f0068f180711d",
-    "assets/daily_pulse_dark.webp": "f0954649ac042d84eaef2c3ef4fed888829b7866dae5cdc61a8f0068f180711d",
-    "assets/daily_pulse.svg": "df8e250edfc3388fb8a8bd607643c24af4a55f049127fa32ed3e01aad0d3b511",
-    "assets/pulse/2026-12-11.webp": "03934a4ecc638efc51b042c3a8296b8a906ea4b3eca0b0b1ad4cfccef3875a5f"
+    "assets/daily_pulse_light.webp": "1179a57103b29d374dce9fe93678d41f2c74fb1b9c43f1bc5e52173eeb2334dd",
+    "assets/daily_pulse_dark.webp": "1179a57103b29d374dce9fe93678d41f2c74fb1b9c43f1bc5e52173eeb2334dd",
+    "assets/daily_pulse.svg": "9413f2cfb3ef181dd9d47ef43e1b502af1685741c9da9491f0f0de57afd3253b",
+    "assets/pulse/2026-12-12.webp": "fcdcad2a3ad776a7c935484dccb5a29959abd56bd757550fae19ae4e360c8083"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "GUICZru3TrQ",
-    "source_url": "https://unsplash.com/photos/GUICZru3TrQ",
-    "camera_make": "SONY",
-    "camera_model": "ILCE-6700",
+    "asset_id": "vRN5NYETd50",
+    "source_url": "https://unsplash.com/photos/vRN5NYETd50",
+    "camera_make": "Panasonic",
+    "camera_model": "DMC-G7",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "3577acc2721b87751265"
+  "publication_id": "0517eed5c68f90392999"
 }
