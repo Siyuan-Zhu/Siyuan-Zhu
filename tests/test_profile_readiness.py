@@ -145,7 +145,7 @@ def test_canary_workflow_mirrors_preflight_job_without_writes():
     assert 'cron: "0 20 * * *"' in text and 'timezone: "America/New_York"' in text
     assert 'workflow_dispatch:' in text and 'group: provider-canary' in text
     assert 'contents: read' in text and 'id-token: write' in text
-    assert '0aaa97f56949a8e5ce5908e4a8cee7e4884cea7ff02486c20c7f9bda3eafcb9a' in text
+    assert '81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622' in text
     for forbidden in ('inputs.','upload-artifact','--apply','run_zeitgeist.py','build_readme.py','contents: write'):
         assert forbidden not in text
 
