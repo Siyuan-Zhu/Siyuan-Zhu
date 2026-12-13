@@ -289,7 +289,7 @@ for _c in (_P + 'authenticated-gemini-usage-exceeds-the-admitted-request-policy'
            _P + 'incomplete-pinned-provider-policy', 'bounded-gemini-request-policy-required',
            'declared-operation-cap-does-not-cover-full-token-policy',
            'inline-image-count-exceeds-verified-policy', 'output-policy-changed',
-           'unverified-gemini38-policy', 'unverified-model-policy',
+           'unverified-gemini38-policy', 'unverified-gemini3-policy', 'unverified-model-policy',
            _P + 'provider-request-would-cross-the-accounting-month-boundary',
            'unsupported-source-accounting-epoch',
            # keyword audit: required-field and request-shape checks are code side

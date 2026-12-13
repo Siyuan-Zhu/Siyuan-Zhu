@@ -155,7 +155,7 @@ def _delete_versions(policy):
     lambda p: p.update(image_tokens_per_image=0),
     lambda p: p.update(image_tokens_per_image=4097),
     lambda p: p.update(image_tokens_per_image='1091'),
-    lambda p: p.update(pricing_valid_until='2027-01-01T00:00:00Z'),
+    lambda p: p.update(pricing_valid_until='2028-01-01T00:00:00Z'),
     lambda p: p.update(allowed_response_model_versions=[]),
     _delete_versions,
     lambda p: p.update(media_resolution='MEDIA_RESOLUTION_LOW'),
