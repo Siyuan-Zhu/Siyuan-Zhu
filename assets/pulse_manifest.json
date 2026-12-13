@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-12",
-  "word": "Largesse",
-  "gloss": "A lavish gift of cheaper, sensory intelligence.",
-  "archetype": "S1_FRAME",
+  "date": "2026-12-13",
+  "word": "Hospitium",
+  "gloss": "Open-door welcome before the morning assembly",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "1179a57103b29d374dce9fe93678d41f2c74fb1b9c43f1bc5e52173eeb2334dd",
-    "assets/daily_pulse_dark.webp": "1179a57103b29d374dce9fe93678d41f2c74fb1b9c43f1bc5e52173eeb2334dd",
-    "assets/daily_pulse.svg": "9413f2cfb3ef181dd9d47ef43e1b502af1685741c9da9491f0f0de57afd3253b",
-    "assets/pulse/2026-12-12.webp": "fcdcad2a3ad776a7c935484dccb5a29959abd56bd757550fae19ae4e360c8083"
+    "assets/daily_pulse_light.webp": "b092723479467079e1769cd540ab06c5a0a62cbd455b7851a0ae63f7ccd5579b",
+    "assets/daily_pulse_dark.webp": "d3d7f842bfe2ad55300796ca942ec25cee67d824568881aec9327ac3f04c6cf2",
+    "assets/daily_pulse.svg": "b5da1e392dffee5c059712e11a6b8db8e2b0119c9a211b450afb442534655a6c",
+    "assets/pulse/2026-12-13.webp": "6c90ae232e563e5b6a4c67ec7f7f93966b49b23fef019f22f9aeb86bf4578879"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "vRN5NYETd50",
-    "source_url": "https://unsplash.com/photos/vRN5NYETd50",
-    "camera_make": "Panasonic",
-    "camera_model": "DMC-G7",
+    "asset_id": "NqD-Jz6PUHg",
+    "source_url": "https://unsplash.com/photos/NqD-Jz6PUHg",
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON Z 6_2",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "0517eed5c68f90392999"
+  "publication_id": "86ef73b87f42200332e1"
 }
