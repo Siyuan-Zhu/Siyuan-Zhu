@@ -51,6 +51,10 @@ def _labels_as_captions(section):
     return section.replace('text-only use cases.\n', 'text-only use cases.\n\nPricing\n', 1)
 
 
+def _labels_as_captions_after_a_label(section):
+    return _labels_as_captions(section).replace('\nPricing\n', '\nContributor\n', 1)
+
+
 def test_other_tier_prices_stay_out_of_the_standard_rates():
     # Batch and Flex publish half the Standard rate on this page; none of it may leak in.
     rows = normalize_gemini_tariff(PAGE)['standard_conditions']['gemini-3.8-flash']['standard_rows']
@@ -80,6 +84,7 @@ def test_a_changed_rate_is_read_as_the_new_rate_never_the_old_one():
     _flash(lambda t: t.replace('\nStandard\n', '\nStandard\n\n> Rates below apply only to prompts up to 200k tokens.\n', 1)),
     _flash(lambda t: t.replace('\nBatch\n', '\nStandard\n', 1)),
     lambda p: _in_section(p, '## Gemini Embedding {#gemini-embedding}', _labels_as_captions),
+    lambda p: _in_section(p, '## Gemini Embedding {#gemini-embedding}', _labels_as_captions_after_a_label),
     lambda p: _in_section(p, '## Gemini Embedding {#gemini-embedding}', lambda t: t.replace('\u00240.15', 'Free', 1)),
     lambda p: p.replace('`gemini-embedding-001`', '`wrong-model`'),
     lambda p: p.replace('`gemini-3.8-flash`', '`gemini-3.8-flash` `gemini-3.8-flash-preview`', 1),

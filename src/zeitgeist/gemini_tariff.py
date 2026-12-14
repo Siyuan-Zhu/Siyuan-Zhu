@@ -397,6 +397,9 @@ def _html_table_section(identity, heading, content):
                 raise ValueError('Pricing table without one reviewed tier label')
             seen.add(tier)
             text = '\n'.join(lines[:at] + lines[at+1:])
+        # A label anywhere but directly above a table means the tiers have moved.
+        if any(line.strip() in _TIER_LABELS for line in text.split('\n')):
+            raise ValueError('Tier label away from its table')
         if index == 0 and re.findall(r'`([^`]+)`', text) != [MODELS[identity]]:
             raise ValueError('Exact model identity required')
         output.append(_prose(text))
