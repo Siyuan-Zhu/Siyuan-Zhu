@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-13",
-  "word": "Hospitium",
-  "gloss": "Open-door welcome before the morning assembly",
-  "archetype": "S1_PLATE",
+  "date": "2026-12-14",
+  "word": "Convocation",
+  "gloss": "An eager calling together into shared warmth.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "b092723479467079e1769cd540ab06c5a0a62cbd455b7851a0ae63f7ccd5579b",
-    "assets/daily_pulse_dark.webp": "d3d7f842bfe2ad55300796ca942ec25cee67d824568881aec9327ac3f04c6cf2",
-    "assets/daily_pulse.svg": "b5da1e392dffee5c059712e11a6b8db8e2b0119c9a211b450afb442534655a6c",
-    "assets/pulse/2026-12-13.webp": "6c90ae232e563e5b6a4c67ec7f7f93966b49b23fef019f22f9aeb86bf4578879"
+    "assets/daily_pulse_light.webp": "99348d1e2f7d1d8c98be3cd0dc5d0d0bb43306e2cb4167cd65854e13ba80759f",
+    "assets/daily_pulse_dark.webp": "1f674b6d2b97d0fede0d679a620abdb30cc1c8d465413a28e0f042acc36750ab",
+    "assets/daily_pulse.svg": "6cae0d051117f2887470553db31e94cb670f3ecb33e57ff6de040a205c461e9e",
+    "assets/pulse/2026-12-14.webp": "2aa7a42736dec803065f0bf9f0b7ea791f7077a8edf704c6ce57f3f2a1bf5156"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "NqD-Jz6PUHg",
-    "source_url": "https://unsplash.com/photos/NqD-Jz6PUHg",
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON Z 6_2",
+    "asset_id": "8eo2wcA0ddM",
+    "source_url": "https://unsplash.com/photos/8eo2wcA0ddM",
+    "camera_make": "Canon",
+    "camera_model": "Canon PowerShot G1 X Mark III",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "86ef73b87f42200332e1"
+  "publication_id": "427783a45838f6fb7deb"
 }
