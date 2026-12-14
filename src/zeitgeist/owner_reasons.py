@@ -218,7 +218,9 @@ _EXTRA_SPEND_CODES = frozenset({'budget-admission-rejected', 'maintenance-unavai
                                 'private-report-unavailable',
                                 'apify-newer-build-input-changed', 'apify-newer-build-unavailable',
                                 'apify-pinned-build-missing', 'apify-price-in-band'})
-_SPEND_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | _EXTRA_SPEND_CODES
+# The fixed codes SpendBlocked can carry; public_spend_code prints nothing outside them.
+_BLOCK_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | {'budget-admission-rejected'}
+_SPEND_CODES = _BLOCK_CODES | _EXTRA_SPEND_CODES
 # The public vocabulary of the spend CLI's summary line, shared with the daily receipt.
 SPEND_CODES = _SPEND_CODES
 SPEND_ERROR_TYPES = frozenset({'PublicationConflict', 'PublicationOutcomeUnknown', 'HTTPError',
@@ -343,6 +345,19 @@ def _spend_key(code, error_type, sub_cause):
         if words & family:
             return key
     return 'spend_other'
+
+
+def public_spend_code(error):
+    """A SpendBlocked's fixed public code, or the generic budget code. Never its message."""
+    raw = getattr(error, 'public_diagnostics', None)
+    code = raw.get('code') if isinstance(raw, dict) else None
+    return code if isinstance(code, str) and code in _BLOCK_CODES else 'budget-admission-rejected'
+
+
+def public_error_type(error):
+    """The exception's class name if it is on the fixed list, else UnexpectedError."""
+    name = type(error).__name__
+    return name if name in SPEND_ERROR_TYPES else 'UnexpectedError'
 
 
 def all_reasons():

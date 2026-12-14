@@ -174,7 +174,7 @@ def test_read_only_store_refuses_commit_even_if_future_controller_attempts_it():
 
 @pytest.mark.parametrize('failure',[False,True])
 def test_public_output_is_fixed_even_when_dependency_prints_private_data(monkeypatch,capsys,failure):
-    def run(env):
+    def run(env,stage):
         print('synthetic-private-account 999 secret balance')
         import sys
         print('synthetic-private-stderr',file=sys.stderr)
@@ -184,8 +184,9 @@ def test_public_output_is_fixed_even_when_dependency_prints_private_data(monkeyp
     out=capsys.readouterr()
     assert out.err=='' and 'synthetic' not in out.out
     *records,summary=[json.loads(line) for line in out.out.splitlines()]
-    assert summary==dict(status='blocked' if failure else 'ready',
-        mode='read_only',paid_calls=0,ledger_writes=0)
+    ready=dict(status='ready',mode='read_only',paid_calls=0,ledger_writes=0)
+    assert summary==(dict(ready,status='blocked',stage='owner_guard',error_type='RuntimeError')
+        if failure else ready)
     # Only allowlisted provider records may precede the summary; none was reached here.
     assert [(r['provider'],r['outcome']) for r in records]==[
         (name,'not_reached') for name in ('apify','gemini','bfl','unsplash')]
@@ -221,3 +222,55 @@ def test_workflow_job_truth_table(event,preflight,writer,schedule,actor,repo,exp
     assert 'run_zeitgeist.py' not in preflight_job and 'build_readme.py' not in preflight_job
     assert 'cron: "0 2 * * *"' in text and 'timezone: "America/New_York"' in text
     assert 'default: false' in text
+
+
+def stages_of(env, **kwargs):
+    seen = []
+    try:
+        probe.probe(env, stage=seen.append, **kwargs)
+    except Exception as error:
+        return seen, error
+    return seen, None
+
+
+def test_a_ready_probe_reports_every_stage_in_order(tmp_path, monkeypatch):
+    *_, env = fixture(tmp_path, monkeypatch)
+    seen, error = stages_of(env, root=tmp_path, now=NOW)
+    assert error is None
+    assert seen == ['owner_guard', 'configuration', 'policy_pin', 'credentials', 'state_store',
+                    'publication', 'spend_plan',
+                    'provider_metadata', 'unsplash_metadata', 'provider_status', 'spend_plan']
+    assert set(seen) == set(probe.STAGES)
+
+
+@pytest.mark.parametrize('field,value,stopped_at', [
+    ('GITHUB_ACTOR', 'someone-else', 'owner_guard'),
+    ('SPEND_POLICY_SHA256', 'not-a-digest', 'policy_pin'),
+    ('PULSE_VOTE_SALT', '', 'configuration'),
+    ('BFL_API_KEY', '', 'credentials'),
+])
+def test_configuration_failures_stop_at_their_stage(field, value, stopped_at, monkeypatch):
+    env = environment(); env[field] = value
+    monkeypatch.setattr(probe, 'get_state_store', lambda **kw: pytest.fail('read before configuration check'))
+    seen, error = stages_of(env)
+    assert seen[-1] == stopped_at and isinstance(error, RuntimeError)
+
+
+def test_a_changed_pricing_page_prints_where_and_why_it_stopped(tmp_path, monkeypatch, capsys):
+    """The 14 Dec 2026 incident: Google changed the Gemini pricing page and the run said only 'blocked'."""
+    import functools
+    from src.zeitgeist.spend_guard import SpendBlocked
+    *_, env = fixture(tmp_path, monkeypatch)
+    def changed_page(policy, env, now):
+        print('synthetic-private-page-text')
+        raise SpendBlocked('Public Gemini tariff is unavailable, ambiguous or changed')
+    monkeypatch.setattr(probe, 'observe_provider_metadata', changed_page)
+    monkeypatch.setattr(probe, 'probe', functools.partial(probe.probe, root=tmp_path, now=NOW))
+    monkeypatch.setattr(probe.os, 'environ', env)
+    assert probe.main() == 2
+    out = capsys.readouterr()
+    assert out.err == '' and 'synthetic' not in out.out
+    assert out.out.splitlines()[-1] == (
+        '{"code": "automatic-public-gemini-tariff-is-unavailable-ambiguous-or-changed", '
+        '"ledger_writes": 0, "mode": "read_only", "paid_calls": 0, '
+        '"stage": "provider_metadata", "status": "blocked"}')
