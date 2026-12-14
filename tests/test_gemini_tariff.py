@@ -219,7 +219,7 @@ def test_only_exact_official_permanent_redirect_is_allowed(kind):
     result=observe_gemini_tariff(client,now=NOW)
     assert result['resolved_source_url']==new
     assert result['source_url']=='https://ai.google.dev/gemini-api/docs/pricing'
-    assert result['parser_version']=='gemini-tariff-v4'
+    assert result['parser_version']=='gemini-tariff-v5'
     for location in ('https://evil.invalid/pricing',new+'?x=1'):
         client=Client('');client.response.status_code=301;client.response.headers['location']=location
         with pytest.raises(SpendBlocked):observe_gemini_tariff(client,now=NOW)

@@ -236,7 +236,7 @@ def _flash_operation(paid):
 
 def _markdoc_section(identity, heading, content):
     output = []
-    output.append('<h2 id="'+identity+'">'+escape(heading.split('{%')[0].strip())+'</h2>')
+    output.append('<h2 id="'+identity+'">'+escape(_heading_title(heading))+'</h2>')
     # The model link is required exactly once before the first tab.
     intro = content.split('{% tabs %}', 1)[0]
     codes = re.findall(r'`([^`]+)`', intro)
@@ -266,8 +266,7 @@ def _markdoc_section(identity, heading, content):
             continue
         if in_table and tier != 'Standard':
             continue
-        # Resolve Markdown links to visible text without discarding words.
-        text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', token)
+        text = _unlink(token)
         if in_table:
             rows = re.split(r'(?m)^\s*---\s*(?=\n|\Z)', text)
             output.append('<table class="pricing-table">')
@@ -280,36 +279,164 @@ def _markdoc_section(identity, heading, content):
                 output.append('<tr>'+''.join('<td>'+escape(v)+'</td>' for v in values)+'</tr>')
             output.append('</table>')
         else:
-            # Preserve prose, converting inline code so model validation works.
-            text = escape(text)
-            text = re.sub(r'`([^`]+)`', r'<code>\1</code>', text)
-            text = re.sub(r'(?m)^\s*\*(<code>.*?</code>)\*', r'\1', text)
-            output.append(text)
+            output.append(_prose(text))
     if in_table: raise ValueError('Unclosed table')
     return output
 
 
-def _markdoc_html(body):
-    """Parse only the two reviewed model sections; never execute Markdoc.
+# A model section's anchor, in each syntax Google has published: Markdoc
+# {% id="x" %} and Markdown attribute lists {#x} (spacing tolerated).
+_ANCHOR = re.compile(r'\{%\s*id="([^"]+)"\s*%\}|\{\s*#([A-Za-z0-9._-]+)\s*\}')
+# The tier labels Google publishes. Anything else above a table (a caption, a
+# heading, a sentence) is refused, so a moved or new label cannot pass another
+# tier's rate off as Standard.
+_TIER_LABELS = frozenset({'Standard', 'Batch', 'Flex', 'Priority', 'Contributor'})
+_LINK = re.compile(r'\[([^\]]+)\]\([^)]*\)')
 
-    Convert semantic tables to the existing strict validator. Retain all scoped
-    prose (including other-tier caveats) in the contract fingerprint.
+
+def _unlink(text):
+    """Resolve Markdown links to their visible text without discarding words."""
+    return _LINK.sub(r'\1', text)
+
+
+def _section_id(heading):
+    match = _ANCHOR.search(heading)
+    return match and (match[1] or match[2])
+
+
+def _heading_title(heading):
+    return _ANCHOR.sub('', heading).strip()
+
+
+def _prose(text):
+    """Escape scoped prose; keep inline code so model validation works."""
+    text = escape(_unlink(text))
+    text = re.sub(r'`([^`]+)`', r'<code>\1</code>', text)
+    text = re.sub(r'(?m)^\s*\*(<code>.*?</code>)\*', r'\1', text)
+    return text
+
+
+def _canonical_table(rows):
+    """The one table shape _PricingTables reads, whatever form the page used."""
+    out = ['<table class="pricing-table">']
+    for cells in rows:
+        values = [_text(_unlink(c)) for c in cells]
+        if values and values[0] == 'Feature': values[0] = ''
+        out.append('<tr>'+''.join('<td>'+escape(v)+'</td>' for v in values)+'</tr>')
+    out.append('</table>')
+    return out
+
+
+class _TableCells(HTMLParser):
+    """Rows of cell text from one HTML table; nested tables or stray cells raise."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.rows, self.row, self.cell, self.depth, self.marked = [], None, None, 0, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'table':
+            self.depth += 1
+            if self.depth > 1: raise ValueError('Nested pricing table')
+        elif tag == 'tr':
+            if self.row is not None: raise ValueError('Nested pricing row')
+            self.row = []
+        elif tag in ('th', 'td'):
+            if self.row is None or self.cell is not None: raise ValueError('Stray pricing cell')
+            self.cell = []
+        elif tag == 'br' and self.cell is not None:
+            self.cell.append(' ')
+        elif tag == 'sup' and self.cell is not None:
+            self.marked = True
+
+    def handle_data(self, data):
+        if self.cell is not None:
+            self.cell.append(data)
+        elif data.strip() and self.depth:
+            raise ValueError('Text outside a pricing cell')
+
+    def handle_endtag(self, tag):
+        if tag in ('th', 'td') and self.cell is not None:
+            text = ''.join(self.cell)
+            # Only the reviewed grounding label carries a footnote marker; a marker
+            # anywhere else is an unreviewed condition.
+            if self.marked and _label(text) != 'grounding with google search*':
+                raise ValueError('Unreviewed footnote marker in a pricing cell')
+            self.row.append(text); self.cell = None; self.marked = False
+        elif tag == 'tr' and self.row is not None:
+            self.rows.append(self.row); self.row = None
+        elif tag == 'table':
+            self.depth -= 1
+
+    def close(self):
+        super().close()
+        if self.depth or self.row is not None or self.cell is not None:
+            raise ValueError('Unclosed pricing table')
+
+
+def _html_table_section(identity, heading, content):
+    """A Markdown section whose tiers are plain label lines over HTML tables."""
+    output = ['<h2 id="'+identity+'">'+escape(_heading_title(heading))+'</h2>']
+    parts = re.split(r'(<table\b.*?</table>)', content, flags=re.S | re.I)
+    if re.search(r'</?table\b', ''.join(parts[0::2]), re.I):
+        raise ValueError('Unbalanced pricing table')
+    seen = set()
+    for index in range(0, len(parts), 2):
+        text, table = parts[index], parts[index+1] if index+1 < len(parts) else None
+        tier = None
+        if table is not None:
+            # The label is the last line above the table. Another tier may put a
+            # quoted note between them; a note above Standard is an unreviewed condition.
+            lines = text.split('\n')
+            at = len(lines) - 1
+            quoted = False
+            while at >= 0 and (not lines[at].strip() or lines[at].lstrip().startswith('>')):
+                quoted = quoted or bool(lines[at].strip())
+                at -= 1
+            tier = lines[at].strip() if at >= 0 else ''
+            if tier not in _TIER_LABELS or tier in seen or (quoted and tier == 'Standard'):
+                raise ValueError('Pricing table without one reviewed tier label')
+            seen.add(tier)
+            text = '\n'.join(lines[:at] + lines[at+1:])
+        if index == 0 and re.findall(r'`([^`]+)`', text) != [MODELS[identity]]:
+            raise ValueError('Exact model identity required')
+        output.append(_prose(text))
+        if table is None:
+            continue
+        output.append('<h3>'+escape(tier)+'</h3>')
+        if tier == 'Standard':
+            cells = _TableCells(); cells.feed(table); cells.close()
+            output.extend(_canonical_table(cells.rows))
+    return output
+
+
+def _markdown_html(body):
+    """Parse only the reviewed model sections of a Markdown page; never execute markup.
+
+    Each section is read in whichever table form it uses (Markdoc tags or HTML
+    tables) and converted to the semantic HTML the strict validator reads.
+    Retain all scoped prose (including other-tier caveats) in the contract fingerprint.
     """
     sections = re.split(r'(?m)^## ', body)
     output = []
     for section in sections[1:]:
         heading, _, content = section.partition('\n')
-        match = re.search(r'{% id="([^"]+)" %}', heading)
-        if not match or match[1] not in MODELS:
+        identity = _section_id(heading)
+        if identity not in MODELS:
             continue
-        identity = match[1]
+        reader = _markdoc_section if '{% table %}' in content else _html_table_section
         try:
-            output.extend(_markdoc_section(identity, heading, content))
+            output.extend(reader(identity, heading, content))
         except Exception:
             # A new model's unreadable section is left out whole; an old model's raises.
             if identity not in OPTIONAL_SECTIONS:
                 raise
     return ''.join(output)
+
+
+def _is_markdown(body):
+    start = body.lstrip()
+    return (start.startswith('> ## AI Agent Context') or start.startswith('# Gemini Developer API pricing')
+            or any(_section_id(line) for line in re.findall(r'(?m)^## ([^\n]*)', body)))
 
 
 def _current_only_operation(model):
@@ -332,8 +459,8 @@ def normalize_gemini_tariff(html):
     try:
         if not isinstance(html,str) or len(html.encode('utf-8')) > MAX_HTML_BYTES:
             raise ValueError('Invalid public pricing body')
-        if html.lstrip().startswith('> ## AI Agent Context') or html.lstrip().startswith('# Gemini Developer API pricing'):
-            html = _markdoc_html(html)
+        if _is_markdown(html):
+            html = _markdown_html(html)
         parser = _PricingTables(); parser.feed(html); parser.close()
         generation, generation_conditions = _rows(parser, 'gemini-3.8-flash', (
             'input price','output price (including thinking tokens)','context caching price',
@@ -393,7 +520,7 @@ def observe_gemini_tariff(client, *, now):
         contract=normalize_gemini_tariff(raw.decode('utf-8'))
         return {'source_url':SOURCE_URL,'observed_at':now.isoformat(),'sha256':digest(contract),
             'contract':contract,'source_body_sha256':hashlib.sha256(raw).hexdigest(),
-            'resolved_source_url':resolved_url, 'parser_version':'gemini-tariff-v4'}
+            'resolved_source_url':resolved_url, 'parser_version':'gemini-tariff-v5'}
     except SpendBlocked:
         raise
     except Exception:
