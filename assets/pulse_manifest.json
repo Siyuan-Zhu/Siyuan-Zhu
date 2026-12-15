@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-14",
-  "word": "Convocation",
-  "gloss": "An eager calling together into shared warmth.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-15",
+  "word": "Vespers",
+  "gloss": "Dusk's open doors, where neighbors gather.",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "99348d1e2f7d1d8c98be3cd0dc5d0d0bb43306e2cb4167cd65854e13ba80759f",
-    "assets/daily_pulse_dark.webp": "1f674b6d2b97d0fede0d679a620abdb30cc1c8d465413a28e0f042acc36750ab",
-    "assets/daily_pulse.svg": "6cae0d051117f2887470553db31e94cb670f3ecb33e57ff6de040a205c461e9e",
-    "assets/pulse/2026-12-14.webp": "2aa7a42736dec803065f0bf9f0b7ea791f7077a8edf704c6ce57f3f2a1bf5156"
+    "assets/daily_pulse_light.webp": "0c32631cbc04f76ea69fca59ca7f9299854ca49ecc53651d2de8e25788aee033",
+    "assets/daily_pulse_dark.webp": "12921b60b410b1868b412d0cdd12f4dac306ab076a8599e484c7be86cf556e9a",
+    "assets/daily_pulse.svg": "21bf4e431b4b210e5bde278fd8ba005c7797cfcffdb3f720a790c93ddcf75bcc",
+    "assets/pulse/2026-12-15.webp": "da5f801a802785fd5e46e48caa52646be0c66334d6c63239c9fad587536619af"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "8eo2wcA0ddM",
-    "source_url": "https://unsplash.com/photos/8eo2wcA0ddM",
-    "camera_make": "Canon",
-    "camera_model": "Canon PowerShot G1 X Mark III",
+    "asset_id": "mM62QHucU7s",
+    "source_url": "https://unsplash.com/photos/mM62QHucU7s",
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON Z 6",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "427783a45838f6fb7deb"
+  "publication_id": "e24021cf52c36b97638e"
 }
