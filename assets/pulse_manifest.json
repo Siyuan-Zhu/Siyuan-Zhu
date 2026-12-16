@@ -1,23 +1,23 @@
 {
   "version": 1,
-  "date": "2026-12-15",
-  "word": "Vespers",
-  "gloss": "Dusk's open doors, where neighbors gather.",
-  "archetype": "S1_PLATE",
+  "date": "2026-12-16",
+  "word": "Gaudete",
+  "gloss": "A rose-lit pause of enduring joy in midwinter.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "0c32631cbc04f76ea69fca59ca7f9299854ca49ecc53651d2de8e25788aee033",
-    "assets/daily_pulse_dark.webp": "12921b60b410b1868b412d0cdd12f4dac306ab076a8599e484c7be86cf556e9a",
-    "assets/daily_pulse.svg": "21bf4e431b4b210e5bde278fd8ba005c7797cfcffdb3f720a790c93ddcf75bcc",
-    "assets/pulse/2026-12-15.webp": "da5f801a802785fd5e46e48caa52646be0c66334d6c63239c9fad587536619af"
+    "assets/daily_pulse_light.webp": "64653d4e16a179c5ce801dbee420cb6571d71b5cf8a47928ffc54c4cd53f60ef",
+    "assets/daily_pulse_dark.webp": "82ce1dca56386b5437efdeab3d5ab49e27e0d13bb424ce95ee7f4b4fba31612e",
+    "assets/daily_pulse.svg": "75eb554e1773ef2baf9c85053009dbdc223f6b0a75f11c9595b1e5c3b85bef0c",
+    "assets/pulse/2026-12-16.webp": "5234c2c6770a4644d85faedc21bf2c102848f628c7281ab1981e41216293f955"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "mM62QHucU7s",
-    "source_url": "https://unsplash.com/photos/mM62QHucU7s",
+    "asset_id": "ljgXKpUugqw",
+    "source_url": "https://unsplash.com/photos/ljgXKpUugqw",
     "camera_make": "NIKON CORPORATION",
     "camera_model": "NIKON Z 6",
     "source_claim": {
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "e24021cf52c36b97638e"
+  "publication_id": "0bc67406347e739fa256"
 }
