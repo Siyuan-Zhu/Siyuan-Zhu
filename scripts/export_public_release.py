@@ -218,7 +218,7 @@ def public_orbit_roster(roster):
     public_roster["handles"] = {
         handle: _select(record, {"tier", "status", "weight", "first_seen", "last_seen", "empty_runs"})
         for handle, record in roster.get("handles", {}).items()
-    }
+    } if roster.get("names_private") is not True else {}
     return public_roster
 
 

@@ -597,7 +597,8 @@ def _increment_completed_game_count(
     return updated
 
 
-CALIBRATION_DOCUMENT_NAMES = frozenset({"embedding_calibration", "judge_calibration", "orbit_realms"})
+CALIBRATION_DOCUMENT_NAMES = frozenset({
+    "embedding_calibration", "judge_calibration", "orbit_realms", "orbit_accounts", "intake_log"})
 
 
 def _calibration_name(name: Any) -> str:
