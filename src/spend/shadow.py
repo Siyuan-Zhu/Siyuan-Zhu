@@ -97,8 +97,9 @@ def ended_at(record):
     return max(_moment(found), started_at(record))
 
 
-def receipt_of(record) -> Receipt:
-    return Receipt(request_id=record.get("provider_request_id"), cost=Decimal(record["actual_gross_usd"]))
+def receipt_of(name, record) -> Receipt:
+    """What the old ledger booked. Without a request id the record's own name is used, so a repeat adds nothing."""
+    return Receipt(request_id=record.get("provider_request_id") or name, cost=Decimal(record["actual_gross_usd"]))
 
 
 def hold_name(name, created):
@@ -112,7 +113,7 @@ def replay(guard: Guard, clock: ReplayClock, records: Mapping, kind_of: Callable
     for name, record in records.items():
         try:
             start, end = started_at(record), ended_at(record)
-            call, receipt = call_of(record, kind_of(name, record)), receipt_of(record) if end else None
+            call, receipt = call_of(record, kind_of(name, record)), receipt_of(name, record) if end else None
         except UNREADABLE:
             outcomes[name] = Outcome(name, None)
             continue

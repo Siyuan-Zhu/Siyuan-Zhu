@@ -104,6 +104,12 @@ def test_a_replay_made_twice_books_once():
     assert holds_of(store) == before and len(before) == 2
 
 
+def test_a_settlement_without_a_request_id_is_not_added_again_by_a_second_replay():
+    store, _ = replay({"a": old(provider_request_id=None)})
+    _, [again] = replay({"a": old(provider_request_id=None)}, store=store)
+    assert again.settlement.cost == D("0.02")
+
+
 def test_a_replay_cut_short_is_finished_by_the_next_without_booking_twice():
     first = {"a": old()}
     both = {**first, "b": old(created="2026-12-17T08:51:00+00:00", ended="2026-12-17T08:51:05+00:00")}
