@@ -8,10 +8,9 @@ from types import SimpleNamespace
 from urllib.error import HTTPError
 import pytest
 from scripts import probe_director_admission as probe
-from scripts.prepare_spend_ledger import prepare_candidate
 from src.zeitgeist.spend_guard import BudgetGuard, FirestoreLedger
 from src.state_store import _py_to_firestore_value
-from tests.test_spend_provisioning import gemini_metadata, NOW
+from tests.test_spend_provisioning import gemini_metadata, ledger_from_metadata, NOW
 
 KEY = 'synthetic-director-key'
 SECRET = 'synthetic-private-value-must-not-be-serialized'
@@ -24,7 +23,7 @@ def document():
     acct['operation_caps_usd'][second] = '.027288'
     acct['price_evidence'][second] = dict(acct['price_evidence'][first], maximum_gross_usd='.027288')
     acct['request_limits'][second] = dict(acct['request_limits'][first], input_token_usd_per_million='.50', output_token_usd_per_million='3.00', thinking_level='minimal')
-    return prepare_candidate(metadata, now=NOW)
+    return ledger_from_metadata(metadata, now=NOW)
 
 
 class Models:

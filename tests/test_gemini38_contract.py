@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 from google.genai import types
 from src.zeitgeist.spend_guard import BudgetGuard, MemoryLedger, SpendBlocked
-from tests.test_spend_provisioning import gemini_metadata, NOW
+from tests.test_spend_provisioning import gemini_metadata, ledger_from_metadata, NOW
 
 MODEL = 'gemini-3.8-flash'
 OP = 'generate_content:' + MODEL
@@ -26,9 +26,8 @@ def limits():
 
 
 def guard(now=NOW):
-    from scripts.prepare_spend_ledger import prepare_candidate
     metadata=gemini_metadata()
-    document=prepare_candidate(metadata,now=NOW)
+    document=ledger_from_metadata(metadata,now=NOW)
     account=document['providers']['gemini']; account['verified_at']=now.isoformat()
     document['month']=now.strftime('%Y-%m'); document['budget_window_start']=now.replace(day=1,hour=0,minute=0,second=0).isoformat()
     account['request_limits'][OP]=limits(); account['operation_caps_usd'][OP]='0.054777'
@@ -179,18 +178,6 @@ def test_proposed_text_and_nine_image_probe_preserve_all_active_ledger_state(mon
     assert all(result['active_policy_present'] is False and result['active_ledger_changed'] is False for result in proposed)
     assert report['inference_eligibility_verified'] is False and report['reservation_created'] is False
     assert active==original and OP not in active['providers']['gemini']['request_limits']
-
-
-def test_initial_candidate_can_preserve_explicit_38_policy_for_monthly_handoff():
-    from scripts.prepare_spend_ledger import prepare_candidate
-    metadata=gemini_metadata();account=metadata['providers']['gemini']
-    account['operation_caps_usd'][OP]='0.054777'
-    account['request_limits'][OP]=limits()
-    account['price_evidence'][OP]={'source_url':'https://ai.google.dev/gemini-api/docs/pricing',
-        'verified_at':NOW.isoformat(),'reference':'verified-38-policy','maximum_gross_usd':'0.054777'}
-    candidate=prepare_candidate(metadata,now=NOW)
-    assert candidate['providers']['gemini']['request_limits'][OP]['pricing_valid_until']=='2026-12-31T23:59:59Z'
-    assert candidate['providers']['gemini']['credit_baseline_usd']=='0'
 
 
 def test_guard_requires_exact_approved_gemini38_rates_not_the_band():

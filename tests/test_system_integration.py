@@ -14,12 +14,6 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from deploy.cloud_run_service import (
-    CloudRunHandler,
-    dispatch_request,
-    parse_json_body,
-)
-from scripts.build_interactive_prototype import build_prototype_html
 from scripts.build_readme import (
     FLAGSHIP_PROJECTS,
     VARIANT_FILES,
@@ -695,111 +689,6 @@ class TestSubsystem4MobileControlPlaneCloudRunAndAssembler(unittest.TestCase):
         )
         self.assertNotIn("studio_curation_test", roster_after_rem["handles"])
 
-    def test_cloud_run_service_dispatch_request(self) -> None:
-        from unittest.mock import patch
-        tmp, isolated_root = _clone_repo_to_tempdir()
-        self.addCleanup(tmp.cleanup)
-        self.enterContext(patch("deploy.cloud_run_service.REPO_ROOT", isolated_root))
-        self.enterContext(patch("scripts.orbit.REPO_ROOT", isolated_root))
-
-        # 1. /healthz
-        code_h, body_h = dispatch_request("/healthz", {}, "", "")
-        self.assertEqual(code_h, 200)
-        self.assertEqual(body_h["status"], "ok")
-
-        # 2a. Fail-closed when ORBIT_WEBHOOK_TOKEN / expected_token is unset -> 401/503
-        for protected_path in ("/interject", "/daily-cron", "/daily-pulse"):
-            code_unset, body_unset = dispatch_request(
-                protected_path,
-                {"word": "FOCUS"},
-                "",
-                "",
-            )
-            self.assertIn(code_unset, (401, 503))
-            self.assertEqual(body_unset["status"], "error")
-            self.assertEqual(
-                body_unset.get("error"),
-                "unauthorized_or_unconfigured_webhook_token",
-            )
-
-        # 2b. Unauthorized /interject (wrong Bearer token) -> 401
-        code_unauth, body_unauth = dispatch_request(
-            "/interject",
-            {"word": "FOCUS"},
-            "Bearer wrong-token",
-            "secret-orbit-token",
-        )
-        self.assertEqual(code_unauth, 401)
-        self.assertEqual(body_unauth["status"], "error")
-        self.assertEqual(
-            body_unauth.get("error"),
-            "unauthorized_or_unconfigured_webhook_token",
-        )
-
-        # 2c. Payload size cap (> 65536 bytes -> 413) and malformed JSON (-> 400)
-        code_large, body_large = parse_json_body(b"x" * 65537, content_length=65537)
-        self.assertEqual(code_large, 413)
-        self.assertEqual(body_large["status"], "error")
-        self.assertEqual(body_large["error"], "payload_too_large")
-
-        code_bad_json, body_bad_json = parse_json_body(b"{malformed json", content_length=15)
-        self.assertEqual(code_bad_json, 400)
-        self.assertEqual(body_bad_json["status"], "error")
-        self.assertEqual(body_bad_json["error"], "invalid_json")
-
-        # Verify CloudRunHandler.do_POST directly for 413 and 400 without crashing
-        import io
-        from unittest.mock import MagicMock
-
-        def _invoke_do_post(raw_body: bytes, content_length: int) -> tuple[int, dict]:
-            handler = CloudRunHandler.__new__(CloudRunHandler)
-            handler.path = "/interject"
-            handler.headers = {
-                "Content-Length": str(content_length),
-                "Authorization": "Bearer secret-orbit-token",
-            }
-            handler.rfile = io.BytesIO(raw_body)
-            handler.wfile = io.BytesIO()
-            sent_codes: list[int] = []
-            handler.send_response = lambda code, *_a: sent_codes.append(code)  # type: ignore[assignment]
-            handler.send_header = MagicMock()  # type: ignore[assignment]
-            handler.end_headers = MagicMock()  # type: ignore[assignment]
-            handler.do_POST()
-            return sent_codes[0], json.loads(handler.wfile.getvalue().decode("utf-8"))
-
-        post_413_code, post_413_body = _invoke_do_post(b"{}", 65537)
-        self.assertEqual(post_413_code, 413)
-        self.assertEqual(post_413_body["error"], "payload_too_large")
-
-        post_400_code, post_400_body = _invoke_do_post(b"{not-valid-json", 15)
-        self.assertEqual(post_400_code, 400)
-        self.assertEqual(post_400_body["error"], "invalid_json")
-
-        # 3. Authorized /interject -> 200
-        code_int, body_int = dispatch_request(
-            "/interject",
-            {
-                "word": "CONVERGENCE",
-                "phrase": "Systems balance across four lenses.",
-                "mode": "blueprint",
-            },
-            "Bearer secret-orbit-token",
-            "secret-orbit-token",
-        )
-        self.assertEqual(code_int, 200)
-        self.assertEqual(body_int["word_of_the_day"], "CONVERGENCE")
-
-        # 4. Authorized /daily-pulse and /daily-cron -> 200
-        code_dp, body_dp = dispatch_request(
-            "/daily-pulse",
-            {},
-            "Bearer secret-orbit-token",
-            "secret-orbit-token",
-        )
-        self.assertEqual(code_dp, 200)
-        self.assertEqual(body_dp["status"], "ok")
-        self.assertFalse(body_dp["within_budget"])
-
     def test_build_readme_and_role_variants(self) -> None:
         tmp, tmp_root = _clone_repo_to_tempdir()
         self.addCleanup(tmp.cleanup)
@@ -858,20 +747,6 @@ class TestSubsystem4MobileControlPlaneCloudRunAndAssembler(unittest.TestCase):
         self.assertEqual(build_readme_main(["--check", "--repo-root", str(tmp_root)]), 0)
         (tmp_root / "variants" / "README-ai-engineering.md").write_text("stale", encoding="utf-8")
         self.assertEqual(build_readme_main(["--check", "--repo-root", str(tmp_root)]), 1)
-
-    def test_build_interactive_prototype_html(self) -> None:
-        tmp, tmp_root = _clone_repo_to_tempdir()
-        self.addCleanup(tmp.cleanup)
-
-        out_path = build_prototype_html(tmp_root)
-        self.assertTrue(out_path.exists())
-        html_text = out_path.read_text(encoding="utf-8")
-
-        self.assertIn("CONVERGENCE", html_text)
-        self.assertIn("README.md", html_text)
-        self.assertIn("PROJECTS.md", html_text)
-        self.assertIn("Connect 4", html_text)
-        self.assertIn("How it works", html_text)
 
 
 class TestConfidentialityAndZeroDollarCompliance(unittest.TestCase):
@@ -951,7 +826,6 @@ class TestConfidentialityAndZeroDollarCompliance(unittest.TestCase):
             "assets/*.svg",
             "src/**/*.py",
             "scripts/*.py",
-            "deploy/*",
             ".github/workflows/*.yml",
             "tests/*.py",
         ]
