@@ -194,7 +194,7 @@ def select_curatorial_archetype(
         target = ARCHETYPE_TARGETS[arch]
         actual_share = sum(1 for h in cleaned_history if h == arch) / float(n_hist) if cleaned_history else 0.0
         deficit = target - actual_share
-        # Give CONCRETE_POETRY a boost on genuine breakout surge days when its 30d count is 0
+        # Give CONCRETE_POETRY a boost on breakout surge days when its 30d count is 0
         if arch == "CONCRETE_POETRY" and breakout_surge and float(velocity) >= BREAKOUT_VELOCITY_THRESHOLD:
             if "CONCRETE_POETRY" not in cleaned_history:
                 deficit += 1.0
@@ -643,7 +643,7 @@ def _render_concrete_poetry_plate(
     draw.text((64, 66), f"BREAKOUT SURGE EDITION  //  {date_str}", font=mono_font, fill=accent)
     draw.text((PLATE_WIDTH - 290, 66), f"VELOCITY +{velocity_score:.2f} SD", font=mono_font, fill=ink_primary)
 
-    # Monumental word across center field, preserving full glyphs and the grid.
+    # Word large across the centre.
     title_runs, gy, title_size = layout_concrete_title(word)
     display_font = _load_font(_SERIF_FONT_CANDIDATES, title_size)
     for text, position in title_runs:

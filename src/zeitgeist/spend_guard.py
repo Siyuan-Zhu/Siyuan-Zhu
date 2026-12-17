@@ -30,7 +30,7 @@ HYDROGEN_THINKING_LEVELS = ("low", "medium", "high", "xhigh")
 HYDROGEN_PRICING_ANNOUNCED_UNTIL = "2027-12-31T23:59:59Z"
 # 3.8 Flash's approved Standard tariffs, (input, output) USD per 1M tokens, each with the latest
 # pricing_valid_until a policy may give it: the 2026 rate to Google's published end date, and the
-# rate Google publishes from 2027-01-01, approved through 2027 (David, 2026-11-28, SIY-198).
+# rate Google publishes from 2027-01-01, approved through 2027 (David, 2026-11-28).
 GEMINI_38_2026_TARIFF = (Decimal("0.75"), Decimal("3.75"))
 GEMINI_38_2027_TARIFF = (Decimal("1.50"), Decimal("7.50"))
 GEMINI_38_TARIFFS = {GEMINI_38_2026_TARIFF: "2026-12-31T23:59:59Z",

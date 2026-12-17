@@ -379,7 +379,7 @@ def settle_round(
     *,
     settled_at_utc: str | None = None,
 ) -> Any:
-    """Settle the active round across participants (supports both WS4 and legacy signatures)."""
+    """Settle the active round across participants (accepts both call signatures)."""
     if mode in ("VS_BOT", "PVP_DUEL") or red_contributors is not None:
         return _settle_round_ws4(
             ledger=ledger,
@@ -592,7 +592,7 @@ def save_ledger(ledger: Mapping[str, Any], path: str | pathlib.Path | None = Non
 
 
 def load_elo_ledger(path: pathlib.Path | None = None) -> dict[str, Any]:
-    """Load the WS4 ELO ledger from disk, initializing bot_elo and recent_rounds if needed."""
+    """Load the ELO ledger from disk, initializing bot_elo and recent_rounds if needed."""
     target = pathlib.Path(path) if path is not None else DEFAULT_LEDGER_PATH
     if target.exists():
         try:
@@ -607,7 +607,7 @@ def load_elo_ledger(path: pathlib.Path | None = None) -> dict[str, Any]:
 
 
 def save_elo_ledger(path: pathlib.Path, ledger: dict[str, Any]) -> None:
-    """Persist the WS4 ELO ledger to disk."""
+    """Write the ELO ledger to disk."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 

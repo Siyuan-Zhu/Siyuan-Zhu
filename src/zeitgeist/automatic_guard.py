@@ -192,7 +192,7 @@ class AutomaticBudgetGuard(BudgetGuard):
         return account
 
     def apify_post_rates(self):
-        """(charged, approved, run floor) for one Apify basic-data post, from the refreshed ledger (SIY-291).
+        """(charged, approved, run floor) for one Apify basic-data post, from the refreshed ledger.
 
         None under a policy that records no approved Apify price terms: the collector keeps its fixed limit.
         """

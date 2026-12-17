@@ -1,4 +1,4 @@
-"""The art director (SIY-244): chooses each night's template, lettering and in-template setting by
+"""The art director: chooses each night's template, lettering and in-template setting by
 judgement, within hard rules; any failure returns None so rotation (edition_look.plan_night) decides.
 
 The director never touches the photograph or the words. It reads them, shortlists treatments, compares
@@ -28,11 +28,12 @@ from . import model_choice
 
 logger = logging.getLogger(__name__)
 
-# ---- everything the model is told or may answer lives here (the art direction file's text) ------------
+# The art direction file's text: everything the model is told or may answer.
+
 # Measured on 26-27 Nov: Neon answers in 21-45 s (once 86 s, once never: a 504 at the 300 s deadline), and the
 # spend guard adds about 15 s per call. A call starts only with CALL_SECONDS left. Calls run on daemon threads,
 # so a call the director gives up on never holds the run open; the budget is the director's whole cost and fits
-# two slow answers among four (SIY-284).
+# two slow answers among four.
 BUDGET_SECONDS = 420.0
 CALL_SECONDS = 120.0
 REQUEST_SECONDS = 100  # Google is told to stop here too (X-Server-Timeout); the slowest real answer was 86 s
@@ -131,10 +132,10 @@ class Option:
     centred: bool
     placement: Optional[dict]
     soft: tuple = ()   # soft line-break flaws left after the best break, passed to the brief
-    lettering: str = ""  # the concrete lettering this option was measured and will be drawn in (SIY-279)
+    lettering: str = ""  # the concrete lettering this option was measured and will be drawn in
 
 
-# ---- line breaks, measured in code ------------------------------------------------------------------
+# Line breaks, measured in code
 
 def word_break_report(word_lines: Sequence[tuple], word: str) -> list:
     """The word must stand on one line, whole."""
@@ -247,7 +248,7 @@ def _template_options(template, photo, word, gloss, date_iso, credit, facts, col
     return options
 
 
-# ---- the director -----------------------------------------------------------------------------------
+# The director
 
 class _Stop(Exception):
     """The director ends with rotation; reason is a fixed enum word."""

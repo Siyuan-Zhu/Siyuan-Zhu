@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Roll the December successor (SIY-198) back to the policy it replaced (plan by default, --apply to write).
+"""Roll the December successor back to the policy it replaced (plan by default, --apply to write).
 
 Restores the month ledger's policy pointer, cash ceiling and Gemini limits to the policy named by
 the install receipt and records a durable rollback receipt, in ONE conditional commit. Policy
 documents and the install receipt are never touched and reservations are never rewritten.
 
 The replaced policy carries the 10 USD reload shape this release's validator refuses, so it is
-checked by digest only, and the runtime accepts it again only once the SIY-198 code and the
+checked by digest only, and the runtime accepts it again only once the December successor code and the
 workflow pins are reverted too. Run this, then revert both in the same sitting.
 """
 import argparse

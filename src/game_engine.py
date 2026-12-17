@@ -120,9 +120,7 @@ class _GameMechanics(Protocol):
         ...
 
 
-# ============================================================================
-# 1. Connect 4 Bitboard, 8-Ply Negamax, Tabular TD(lambda) & Dual-Mode Engine
-# ============================================================================
+# Connect 4 engine: bitboard, negamax search, tabular TD(lambda)
 
 _C4_ROWS = 6
 _C4_COLS = 7
@@ -519,7 +517,6 @@ def choose_bot_move(
                 if alpha >= beta:
                     return entry_val
 
-        # Collect playable columns
         playable: list[int] = []
         for c in _C4_COL_ORDER:
             if heights[c] < c * 7 + 6:
@@ -527,7 +524,6 @@ def choose_bot_move(
         if not playable:
             return 0.0
 
-        # Check immediate 1-ply win for active player
         for c in playable:
             if win_check(b_me | (1 << heights[c])):
                 return 100000.0 + rem_depth * 1000.0
@@ -805,7 +801,7 @@ class _Connect4Mechanics:
     def showcase_state(self, round_id: int = 1) -> dict[str, Any]:
         state = self.initial_state(round_id=round_id)
         board = _c4_empty_board()
-        # Match the exact mid-game showcase board locked in Ticket #14
+        # The showcase board; tests pin it.
         board[5][1] = "C"
         board[5][2] = "C"
         board[5][3] = "B"
@@ -1280,7 +1276,7 @@ def render_readme_game_section(
     elo_ledger: dict[str, Any] | None = None,
     enabled: bool = True,
 ) -> str:
-    """Render the minimalist Community Game README section with 1-click controls and collapsible move log."""
+    """Render the README game section: controls, board and collapsible move log."""
     normalized = normalize_game_state(state)
     active_key = normalized["active_game"]
     mechanics = _GAME_MECHANICS[active_key]
@@ -1373,10 +1369,10 @@ def process_move(
     request: MoveRequest,
     repo_slug: str = "Siyuan-Zhu/Siyuan-Zhu",
 ) -> MoveResult:
-    """Validate all 5 Anti-Abuse Guardrails, apply visitor move + bot reply, and render outputs."""
+    """Check the move request, apply the visitor move and the bot reply, and render the outputs."""
     working = normalize_game_state(state)
 
-    # Guardrail 1: Sanitized GitHub Login (`invalid_login`)
+    # `invalid_login`
     login = (request.player_login or "").strip()
     if not GITHUB_LOGIN_RE.fullmatch(login) or login.lower().endswith("-bot"):
         return _rejected_result(
@@ -1386,7 +1382,7 @@ def process_move(
             repo_slug=repo_slug,
         )
 
-    # Guardrail 2: Active Game Match (`wrong_game`)
+    # `wrong_game`
     active_game = working["active_game"]
     req_game = (request.game_key or "").strip().lower()
     if req_game not in _GAME_MECHANICS or req_game != active_game:
@@ -1397,7 +1393,7 @@ def process_move(
             repo_slug=repo_slug,
         )
 
-    # Guardrail 3: Stale-Turn Lock (`stale_turn`)
+    # `stale_turn`
     current_turn = int(working.get("turn", 1))
     if request.expected_turn is not None and int(request.expected_turn) != current_turn:
         return _rejected_result(
@@ -1410,7 +1406,7 @@ def process_move(
             repo_slug=repo_slug,
         )
 
-    # Guardrail 4: Same-Player Cooldown & Rolling Hourly Rate Limit (`cooldown_active` / `rate_limited`)
+    # `cooldown_active` and `rate_limited`
     now_ts = float(request.timestamp_epoch or 0.0)
     login_key = login.lower()
     rate_limits: dict[str, list[float]] = working.setdefault("rate_limits", {})
@@ -1447,7 +1443,7 @@ def process_move(
                 repo_slug=repo_slug,
             )
 
-    # Guardrail 5: Strict Move Whitelist & Game Mechanics (`invalid_move`)
+    # `invalid_move`
     mechanics = _GAME_MECHANICS[active_game]
     step = mechanics.apply_move(working, request.move_id, player_login=login)
     if not step.valid:

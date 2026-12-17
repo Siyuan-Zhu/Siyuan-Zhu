@@ -1430,7 +1430,7 @@ def fetch_instagram_batch(
         # only agree with it.
         build = approved_apify_build(getattr(guard, "automatic_policy", None), configured_build,
                                      resolution=_apify_resolution(guard))
-        # Under a policy with approved price terms (SIY-291) the limit follows the charged post rate, and the hold
+        # Under a policy with approved price terms the limit follows the charged post rate, and the hold
         # records the rates it was admitted at.
         read_rates = getattr(guard, "apify_post_rates", None)
         rates = read_rates() if callable(read_rates) else None

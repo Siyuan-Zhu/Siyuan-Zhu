@@ -266,7 +266,7 @@ def pointer_ledger(ledger: dict, policy_sha: str) -> dict:
     return result
 
 
-# The newest-safe-build successor installed on 27 Nov: the base the Apify price-cushion successor changes (SIY-291).
+# The newest-safe-build successor: the base the Apify price-cushion successor changes.
 APIFY_CUSHION_BASE_POLICY_SHA256 = "eeecd6d8b21b65c0ddcf4b0e66a6c8be2e1fd053f83f1fbbfb318875dfa9d483"
 # The Apify actor's price terms David approved, exactly as the provider check records them (read 27 Nov). Their
 # digest is the installed actor_pricing_sha256; the successor refuses any other.
@@ -321,7 +321,7 @@ def build_apify_price_cushion_successor(installed: dict, terms: dict = APIFY_APP
     return successor
 
 
-# The Apify price-cushion successor installed on 28 Nov: the base the December successor changes (SIY-198).
+# The Apify price-cushion successor: the base the December successor changes.
 DECEMBER_BASE_POLICY_SHA256 = "46c2c5c18e348aedb3c22800a0014f5b16c1e3a20af6a639ba3e0a861931b410"
 # The approval window of the 2027 Flash tariff, and so of the whole December successor.
 DECEMBER_VALID_UNTIL = GEMINI_38_TARIFFS[GEMINI_38_2027_TARIFF]

@@ -289,7 +289,7 @@ def ranking_stats(clusters: Sequence[Any]) -> Tuple[int, int]:
     return (0, 0)
 
 
-# ---- realms: the night's realm map ----
+# Realms: the night's realm map.
 
 CULTURE_AND_COMMUNITY = "culture_and_community"
 REALMS = (CULTURE_AND_COMMUNITY, "design", "tech", "markets", "civic", "science")
@@ -395,7 +395,7 @@ def realm_counts(items: Sequence[Any], realm_map: Mapping[str, str]) -> dict:
     return counts
 
 
-# ---- links: groups in different realms that sit unusually close on the night ----
+# Links: groups in different realms that sit unusually close on the night.
 
 MAX_LINKS = 2
 LINK_KEYWORDS = 8
