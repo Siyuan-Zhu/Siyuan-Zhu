@@ -5,8 +5,9 @@ import pytest
 from src.zeitgeist import automatic_spend as auto
 from src.zeitgeist.spend_guard import EMBEDDING_2_OPERATION, HYDROGEN_OPERATION
 from src.zeitgeist.spend_successor import (
-    EMBEDDING_001_OPERATION, FLASH_OPERATION, assert_no_hold_in_flight, build_successor,
-    embedding2_operation, field_diff, hydrogen_operation, rollback_ledger, successor_ledger)
+    APIFY_APPROVED_PRICING_TERMS, APIFY_CUSHION_BASE_POLICY_SHA256, EMBEDDING_001_OPERATION, FLASH_OPERATION,
+    assert_no_hold_in_flight, build_apify_newest_safe_successor, build_apify_price_cushion_successor,
+    build_successor, embedding2_operation, field_diff, hydrogen_operation, rollback_ledger, successor_ledger)
 from tests import test_gemini38_contract
 from tests.test_automatic_spend import NOW, fixtures, with_approved_reload
 
@@ -263,3 +264,73 @@ def test_rollback_ledger_restores_old_static_and_keeps_holds():
     assert gem['operation_caps_usd'] == p0['providers']['gemini']['account']['operation_caps_usd']
     assert gem['request_limits'] == p0['providers']['gemini']['account']['request_limits']
     assert back['reservations'] == ledger['reservations']
+
+
+def test_the_successor_changes_only_the_build_mode_and_the_digest_pin():
+    policy = fixtures()[1]
+    new = build_apify_newest_safe_successor(policy)
+    assert new['providers']['apify']['actor_build_mode'] == 'newest_safe'
+    assert new['providers']['apify']['actor_image_digest'] is None
+    rest = lambda p: {**p, 'providers': {**p['providers'], 'apify': {
+        k: v for k, v in p['providers']['apify'].items() if k not in ('actor_build_mode', 'actor_image_digest')}}}
+    assert rest(new) == rest(policy)
+    auto.validate_policy(new, auto.digest(new), NOW)
+
+
+def test_a_policy_already_in_newest_safe_mode_is_refused():
+    policy = build_apify_newest_safe_successor(fixtures()[1])
+    with pytest.raises(RuntimeError):
+        build_apify_newest_safe_successor(policy)
+
+
+def test_after_the_install_a_refresh_follows_the_newest_safe_build():
+    from tests.test_automatic_spend import NEWER, refresh
+
+    ledger, policy, observation = fixtures()
+    successor = build_apify_newest_safe_successor(policy)
+    ledger['automatic_policy_sha256'] = auto.digest(successor)
+    observation['apify']['newest_build'] = NEWER
+    account = refresh(ledger, successor, observation)['providers']['apify']
+    assert (account['resolved_build'], account['resolved_reason']) == ('0.0.700', 'newest')
+
+
+def base_policy():
+    policy = fixtures()[1]
+    policy['providers']['apify']['actor_pricing_sha256'] = auto.digest(APIFY_APPROVED_PRICING_TERMS)
+    return policy
+
+
+def test_the_approved_terms_are_the_live_pin():
+    assert auto.digest(APIFY_APPROVED_PRICING_TERMS) == '12cc41388ad55dda87685f711086d048eda188ea00ec6e9d699c55adc9e86d0d'
+    assert APIFY_CUSHION_BASE_POLICY_SHA256 == 'eeecd6d8b21b65c0ddcf4b0e66a6c8be2e1fd053f83f1fbbfb318875dfa9d483'
+
+
+def test_the_successor_adds_only_the_terms():
+    policy = base_policy()
+    new = build_apify_price_cushion_successor(policy)
+    assert field_diff(policy, new) == [
+        '+ providers.apify.actor_pricing_terms = ' + field_diff({}, {'x': APIFY_APPROVED_PRICING_TERMS})[0].split(' = ', 1)[1]]
+    assert new['providers']['apify']['actor_pricing_terms'] == APIFY_APPROVED_PRICING_TERMS
+    auto.validate_policy(new, auto.digest(new), NOW)
+
+
+def test_the_successor_refuses_terms_off_the_pin():
+    with pytest.raises(RuntimeError):
+        build_apify_price_cushion_successor(fixtures()[1])
+
+
+def test_the_successor_refuses_a_policy_with_terms():
+    with pytest.raises(RuntimeError):
+        build_apify_price_cushion_successor(build_apify_price_cushion_successor(base_policy()))
+
+
+def test_after_the_install_a_refresh_tolerates_an_in_band_rise():
+    ledger, policy, observation = fixtures()
+    successor = build_apify_price_cushion_successor(base_policy())
+    ledger['automatic_policy_sha256'] = auto.digest(successor)
+    observed = copy.deepcopy(APIFY_APPROVED_PRICING_TERMS)
+    observed['event_prices_usd']['post']['FREE'] = '0.002'
+    observation['apify']['pricing'] = observed
+    account = auto.prepare_refresh(ledger, successor, observation, expected_policy_sha=auto.digest(successor),
+                                   now=NOW)['after']['providers']['apify']
+    assert account['price_band_audit']['above_approval'][0]['observed'] == '0.002'
