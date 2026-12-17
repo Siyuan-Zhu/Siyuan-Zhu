@@ -203,7 +203,8 @@ def _hold_switch_over_rows(
     embedded = _embed_rows(stripped, {}, client, embedding_migration.EMBED_2)
     try:
         pending = {str(row.get("url_hash") or ""): row for row in embedded or () if isinstance(row, dict)}
-        items = [_row_to_cached_item(pending.get(key), idx, ref_dt_str) for idx, key in enumerate(retained)]
+        rows = intake.as_world([pending.get(key) for key in retained])
+        items = [_row_to_cached_item(row, idx, ref_dt_str) for idx, row in enumerate(rows)]
     except Exception:
         embedded = None
     if embedded is None:
@@ -347,7 +348,8 @@ def collect_96h_signals(
     health.update(mode="cache", instagram="not_requested", apify_batch_succeeded=False,
                   live_item_count=0, cache_item_count=len(existing_cache_map))
     def require_live_coverage(candidate_rows, *, final=False):
-        rows = [r for r in intake.as_world(candidate_rows) if r.get("origin") != "offline_demo"]
+        # The feeds are counted on their own labels, so a moved feed never stands in for a missing world source.
+        rows = [r for r in candidate_rows if r.get("origin") != "offline_demo"]
         orbit=[r for r in rows if str(r.get("bucket","")).upper()=="ORBIT" and fresh(r,336)]
         macro=[r for r in rows if str(r.get("bucket","")).upper()=="MACRO" and fresh(r,96)]
         instagram=[r for r in orbit if "_ig_" in str(r.get("source_id","")) and fresh(r,72,fetch=True)]
@@ -360,7 +362,10 @@ def collect_96h_signals(
                       orbit_source_count=len({str(r.get("source_id")) for r in orbit}),
                       macro_source_count=len({str(r.get("source_id")) for r in macro}),
                       instagram_fetched_successfully=health.get("instagram") in {"live","empty"})
+        feeds_moved = intake.switch_on(intake.FEEDS_AS_WORLD)
+        accounts = {str(r.get("source_id")) for r in orbit if "_ig_" in str(r.get("source_id", ""))}
         nonsocial_orbit = [r for r in orbit if "_ig_" not in str(r.get("source_id", ""))
+                           and (not feeds_moved or fresh(r, 96))
                            and str(r.get("tier") or r.get("source_tier")) in requirements["required_orbit_tiers"]]
         nonsocial_macro = [r for r in macro if str(r.get("tier") or r.get("source_tier")) in requirements["required_macro_tiers"]]
         orbit_sources = {str(r.get("source_id")) for r in nonsocial_orbit}
@@ -369,14 +374,9 @@ def collect_96h_signals(
         macro_tiers = {str(r.get("tier") or r.get("source_tier")) for r in nonsocial_macro}
         health.update(nonsocial_orbit_source_count=len(orbit_sources), nonsocial_macro_source_count=len(macro_sources),
                       required_coverage=requirements, reference_time=now_utc.isoformat())
-        min_macro_sources = requirements["min_macro_sources"]
-        if intake.switch_on(intake.FEEDS_AS_WORLD):
-            # The same two numbers: that many accounts make the orbit, and the feeds that moved add to the world's.
-            orbit_sources = {str(r.get("source_id")) for r in orbit}
-            orbit_tiers = set(requirements["required_orbit_tiers"])
-            min_macro_sources += requirements["min_orbit_sources"]
-        if (not instagram or len(orbit_sources) < requirements["min_orbit_sources"]
-                or len(macro_sources) < min_macro_sources
+        if (not instagram or (feeds_moved and len(accounts) < requirements["min_orbit_sources"])
+                or len(orbit_sources) < requirements["min_orbit_sources"]
+                or len(macro_sources) < requirements["min_macro_sources"]
                 or not set(requirements["required_orbit_tiers"]).issubset(orbit_tiers)
                 or not set(requirements["required_macro_tiers"]).issubset(macro_tiers)):
             health["publishable"]=False
