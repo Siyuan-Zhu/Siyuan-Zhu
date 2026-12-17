@@ -50,6 +50,7 @@ SWITCH_NAMES = (
     "ZEITGEIST_INTAKE_LOG",
     "ZEITGEIST_ONE_VOICE",
     "ZEITGEIST_FEEDS_AS_WORLD",
+    "ZEITGEIST_SECOND_PUBLISHER_TRIAL",
     "ZEITGEIST_NOTICE",
     "ZEITGEIST_NOTICE_PHOTOS",
     "ZEITGEIST_WHY",
@@ -184,6 +185,7 @@ def build_run_record(
     chosen_mapped: Optional[bool] = None,
     reflector_candidate: Optional[Mapping[str, Any]] = None,
     why: Optional[Mapping[str, Any]] = None,
+    second_publisher: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """The record as plain values.
 
@@ -191,8 +193,8 @@ def build_run_record(
     Director's main pass when photo recovery revised it; the prompt path and attempts come from it.
     `links` and `realm_counts` are null unless the links switch gave them. `chosen_mapped` is null unless the
     links or the repair switch checked the Director's choice. `reflector_candidate` is null unless the
-    reflector's candidate switch looked for a pointed group before the Director call. `why` is a key of the
-    record only when it is given.
+    reflector's candidate switch looked for a pointed group before the Director call. `why` and
+    `second_publisher` are keys of the record only when they are given.
     """
     main = commission if main_commission is None else main_commission
     groups = [_group(rank, cluster) for rank, cluster in enumerate(list(clusters or ())[:MAX_GROUPS], 1)]
@@ -241,6 +243,8 @@ def build_run_record(
     }
     if why is not None:
         record["why"] = dict(why)
+    if second_publisher is not None:
+        record["second_publisher"] = dict(second_publisher)
     return _plain(record)
 
 
