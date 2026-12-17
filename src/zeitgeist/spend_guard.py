@@ -8,12 +8,13 @@ Unknown call outcomes retain their full reservation until billing reconciliation
 from __future__ import annotations
 
 import copy
-from fractions import Fraction
 import hashlib
 import hmac
+import math
 import re
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 import os
 import threading
 import random
@@ -22,7 +23,6 @@ from typing import Any, Callable, NamedTuple
 import uuid
 
 import httpx
-import math
 
 EMBEDDING_001_MAX_COUNTED_TOKENS_PER_TEXT = 2040
 HYDROGEN_MODEL = "gemini-4-hydrogen"

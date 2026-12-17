@@ -204,12 +204,12 @@ def test_a_two_clip_call_with_40_second_clips_is_held_at_this_figure():
     budget = legacy.guard()
     request = legacy.request(['A synthetic day', base.thumbnail(), 'The first piece:', clip(frames_for(40)),
                               'The second piece:', clip(frames_for(40))],
-                             config={'response_mime_type': 'application/json', 'max_output_tokens': 3000})
+                             config={'response_mime_type': 'application/json', 'max_output_tokens': 6000})
     bounded = budget.bounded_genai_request(NEON_OPERATION, request)
     counted = budget.counted_genai_admission(NEON_OPERATION, bounded, legacy.counter(300, 300),
                                              max_input_audio_seconds=81)
     assert counted['admitted_input_tokens'] == 300 + 1091 + 2 * 41 * 32 + 256 == 4271
-    assert Decimal(counted['maximum']) == Decimal('0.057813')
+    assert Decimal(counted['maximum']) == Decimal('0.102813')
 
 
 def test_the_total_may_reach_the_allowance_and_not_pass_it():

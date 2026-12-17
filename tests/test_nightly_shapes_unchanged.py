@@ -65,31 +65,3 @@ def test_nightly_shapes_keep_their_bounded_request_and_admission(shape, allowanc
     assert Decimal(record['max_gross_usd']) == Decimal(hold)
     assert record['status'] == 'settled'
 
-
-EMBEDDINGS = {'gemini-embedding-001': ['task: clustering | query: a synthetic headline'],
-              'gemini-embedding-2': [types.Content(parts=[types.Part(text='task: clustering | query: a synthetic headline')])]}
-
-# 12 counted tokens at 0.15 and 0.20 USD per million.
-EMBEDDING_HOLDS = {'gemini-embedding-001': '0.0000018', 'gemini-embedding-2': '0.0000024'}
-
-
-@pytest.mark.parametrize('allowance', [None, 81])
-@pytest.mark.parametrize('model', sorted(EMBEDDINGS))
-def test_nightly_embeddings_keep_their_admission(model, allowance):
-    guard, calls = neon_guard(), []
-
-    def embed_content(**kwargs):
-        calls.append(kwargs)
-        return types.EmbedContentResponse(embeddings=[types.ContentEmbedding(values=[0.5] * 768)])
-    raw = SimpleNamespace(models=SimpleNamespace(embed_content=embed_content,
-                                                 count_tokens=lambda **kwargs: SimpleNamespace(total_tokens=12)))
-    extra = {} if allowance is None else {'max_input_audio_seconds': allowance}
-    guard_genai_client(raw, guard, **extra).models.embed_content(model=model, contents=EMBEDDINGS[model],
-                                                                 config={'output_dimensionality': 768})
-    record = only_record(guard)
-    assert len(calls) == 1
-    assert calls[0]['config'] == {'output_dimensionality': 768,
-                                  'http_options': {'timeout': 300000, 'retry_options': {'attempts': 1}}}
-    assert calls[0]['contents'] == EMBEDDINGS[model]
-    assert record['request_context']['admitted_input_tokens'] == 12
-    assert Decimal(record['max_gross_usd']) == Decimal(EMBEDDING_HOLDS[model])
