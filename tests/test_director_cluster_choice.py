@@ -84,16 +84,12 @@ def _switches_off_unless_set(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-# ---- the switch ----
-
 
 @pytest.mark.parametrize("value, expected", [("1", True), ("0", False), ("", False), ("true", False)])
 def test_the_switch_is_on_only_for_one(value, expected):
     assert repair_enabled({"ZEITGEIST_CHOSEN_GROUP_FIELDS": value}) is expected
     assert repair_enabled({}) is False
 
-
-# ---- the Director's choice is checked against what it was shown ----
 
 
 def test_an_unshown_id_is_accepted_at_once_and_mapped_to_the_top_group(repair_on):
@@ -128,7 +124,7 @@ def test_with_the_switch_off_an_unshown_id_is_accepted_as_today():
     assert not pipeline.chosen_id_mapped(commission)
 
 
-# ---- the published fields follow the chosen candidate ----
+# The published fields follow the chosen candidate
 
 
 def _staged(tmp_path, monkeypatch, *, choose, links_for=None):
@@ -240,7 +236,7 @@ def test_the_roster_bonus_still_goes_to_the_same_group(tmp_path, monkeypatch, un
     assert on["bonus"] and hashes(on) == hashes(off)
 
 
-# ---- photo recovery after a link choice ----
+# Photo recovery after a link choice
 
 
 def _photo_recovery_run(tmp_path, monkeypatch, *, revise_calls):
@@ -310,8 +306,6 @@ def test_photo_recovery_after_a_link_choice_uses_its_top_member_and_does_not_rai
     assert staged.last_commission.selected_cluster_id == "link_1"
 
 
-# ---- the workflows pass the switch, off by default ----
-
 from pathlib import Path  # noqa: E402
 
 from tests.test_run_record_wiring import _job_lines  # noqa: E402
@@ -342,8 +336,6 @@ def test_the_provider_canary_does_not_pass_the_repair_switch():
 
 
 
-# ---- a chosen link's published keywords pass the handle filter per member ----
-
 
 def test_a_chosen_links_published_keywords_drop_a_members_account_handle():
     first = _group("g_first", 3.0, ["Tide", "handle_one", "Kelp", "salt"])
@@ -363,7 +355,7 @@ def test_a_chosen_links_published_keywords_drop_a_members_account_handle():
 
 
 
-# ---- a reply whose id was not shown is accepted at once: never worse than switches off ----
+# A reply whose id was not shown is accepted at once: never worse than switches off
 
 import random  # noqa: E402
 
@@ -545,8 +537,6 @@ def test_random_reply_sequences_end_exactly_as_with_the_switches_off(monkeypatch
             assert on[:3] == off[:3], (script, config)
 
 
-# ---- no id check on a night with no groups ----
-
 
 @pytest.mark.parametrize("links", [None, []])
 def test_with_no_groups_any_id_is_accepted_as_today(repair_on, links):
@@ -557,7 +547,7 @@ def test_with_no_groups_any_id_is_accepted_as_today(repair_on, links):
 
 
 
-# ---- photo recovery's revision is not id-checked ----
+# Photo recovery's revision is not id-checked
 
 
 def _revision_run(tmp_path, monkeypatch):
@@ -631,8 +621,6 @@ def test_a_revision_about_another_group_behaves_as_with_both_switches_off(tmp_pa
 
 
 
-# ---- ids are stored stripped; links are listed only when shown ----
-
 
 def test_a_padded_group_or_link_id_is_stored_stripped(repair_on):
     groups = _groups()
@@ -664,7 +652,7 @@ def test_links_count_as_shown_only_when_a_packet_attempt_showed_them():
 
 
 
-# ---- the reflector's extra group: never worse than switches off ----
+# The reflector's extra group: never worse than switches off
 
 
 def test_a_reply_naming_the_extra_group_is_a_shown_id_and_kept(monkeypatch):

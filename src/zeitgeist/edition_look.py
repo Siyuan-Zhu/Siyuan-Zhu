@@ -1,4 +1,4 @@
-"""Edition look S1: the nightly plate drawn in the templates David chose (SIY-204).
+"""Edition look S1: the nightly plate drawn in one of the approved templates.
 
 Pure functions. plan_night decides the template, lettering, gloss face, colour and
 alignment for a night; render_edition_pair draws the light and dark plates.
@@ -66,7 +66,7 @@ SK = {"italic": 0.82, "wide": 1.0, "condensed": 0.9}
 EK = {"italic": 0.62, "wide": 0.95, "condensed": 0.74}
 COL_SPEC = ("darker", 500, 23, 0.13, 1.30)
 COL_ALPHA = 0.72
-# Lettering v2 (SIY-279): shaped text (kerning, ligatures, true small caps), a gloss readable on a
+# Lettering v2: shaped text (kerning, ligatures, true small caps), a gloss readable on a
 # phone, one Goudy family for word, gloss and the small line, and one quiet line (date and photographer)
 # placed by the composition. "v1" keeps the 24 Nov lettering exactly. assets/edition_look.json picks.
 # k: today's design, kerned; v2: k plus quiet, separated small lines; v2+<fonts>: v2 in a new type system
@@ -585,7 +585,7 @@ class NightPlan:
     centred: bool
     placement: Optional[dict] = field(default=None, compare=False)
     setting: str = "standard"  # "large" gives the photograph about one sixth more width (Plate, Sleeve, Entry, Wall)
-    lettering: str = "v1"  # "v2": SIY-279 lettering (shaped, readable gloss, one quiet line)
+    lettering: str = "v1"  # "v2": shaped text, readable gloss, one quiet line
 
 
 def edition_number(date_iso: str) -> int:

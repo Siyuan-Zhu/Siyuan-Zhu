@@ -32,8 +32,6 @@ def _ids(clusters):
     return [cluster.cluster_id for cluster in clusters]
 
 
-# ---- the switch ----
-
 
 @pytest.mark.parametrize("value, expected", [(None, False), ("0", False), ("true", False), ("1", True)])
 def test_the_switch_is_on_only_for_one(value, expected):
@@ -48,7 +46,7 @@ def test_the_switch_reads_the_process_environment(monkeypatch):
     assert reflector.reflector_enabled() is True
 
 
-# ---- the standing groups ----
+# The standing groups
 
 
 def test_a_group_on_five_distinct_days_stands_and_one_on_four_does_not():
@@ -97,8 +95,6 @@ def test_standing_groups_is_pure():
     assert reflector.standing_groups([]) == [] and reflector.standing_groups(None) == []
 
 
-# ---- the centre ----
-
 
 def test_the_centre_is_the_unit_mean_of_the_unit_vectors():
     cluster = SimpleNamespace(cluster_id="g", items=[_item("a", None, (2.0, 0.0, 0.0)), _item("b", None, (0.0, 5.0, 0.0))])
@@ -115,7 +111,7 @@ def test_items_without_a_vector_are_left_out_of_the_centre_and_none_gives_none()
     assert reflector.centre(SimpleNamespace(cluster_id="g", items=[])) is None
 
 
-# ---- what the reflector needs from a run ----
+# What the reflector needs from a run
 
 
 def _night():
@@ -173,7 +169,7 @@ def test_a_numeric_chosen_id_matches_its_string_form():
     assert inputs["chosen"]["cluster_id"] == "0" and inputs["standing"]["cluster_id"] == "1"
 
 
-# ---- stored on the record ----
+# Stored on the record
 
 
 def _written_record(store, run_id):
@@ -260,7 +256,7 @@ def test_clusters_that_cannot_be_read_store_nothing(tmp_path):
     assert store.load_run_record(RUN_ID) == before
 
 
-# ---- has it been named? the arithmetic answer ----
+# Has it been named? the arithmetic answer
 
 
 def test_the_any_day_glosses_are_three_fixed_strings():
@@ -303,7 +299,7 @@ def test_an_arithmetic_answer_needs_usable_vectors(args):
         reflector.named_by_arithmetic(*args)
 
 
-# ---- the pointing task ----
+# The pointing task
 
 
 def test_the_prompt_head_is_fixed():
@@ -367,7 +363,7 @@ def test_an_answer_maps_back_to_the_gloss_it_pointed_at():
     assert [reflector.answer_identity(answer, order) for answer in (1, 2, 3, "none", None)] == [2, 0, 1, "none", None]
 
 
-# ---- the verdict ----
+# The verdict
 
 
 def _verdict(control=(0, 0, 0), expected=(0, 0, 0), real=("none",) * 3, plants=(5, 6, 7)):
@@ -412,8 +408,6 @@ def test_missing_runs_give_void():
     assert reflector.verdict([], [], [], [])["status"] == "void"
 
 
-
-# ---- the reflector's extra group as the chosen group ----
 
 
 def test_the_inputs_take_the_extra_group_offered_to_the_director_as_the_chosen_one():

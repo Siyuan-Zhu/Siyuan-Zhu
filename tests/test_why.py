@@ -39,8 +39,6 @@ def _build(**over):
     return why.build_why(**args)
 
 
-# --- switch ---
-
 def test_switch_is_on_only_for_one():
     assert why.SWITCH_ENV == "ZEITGEIST_WHY"
     assert why.why_enabled({"ZEITGEIST_WHY": "1"}) is True
@@ -53,7 +51,7 @@ def test_switch_reads_process_environment_by_default(monkeypatch):
     assert why.why_enabled() is True
 
 
-# --- build_why ---
+# Build_why
 
 def test_word_block_from_notice():
     block = _build()
@@ -128,7 +126,7 @@ def test_bad_candidates_do_not_raise():
     assert block["photos"] == []
 
 
-# --- the command ---
+# The command
 
 EVIDENCE = (
     "- Cluster g1: commission_score=1.00, velocity=0.50, orbit_resonance=0.20, keywords=['tea'], "

@@ -449,9 +449,7 @@ def analyze_seven_bucket_orbit(
     )
 
 
-# ---------------------------------------------------------------------------
-# WS3 Seam 1: Stratified Asymmetric Window & Farthest-Point Diversity
-# ---------------------------------------------------------------------------
+# The day's window of posts, kept varied by farthest-point selection.
 
 import base64
 from dataclasses import field
@@ -536,7 +534,7 @@ def _get_item_field(item: Any, key: str, default: Any = None) -> Any:
     return getattr(item, key, default)
 
 
-# The interim grouping repair (SIY-221): captionless posts leave text grouping, and calibrated
+# The interim grouping repair: captionless posts leave text grouping, and calibrated
 # cutoffs run to their loosest tier. Off unless the variable is exactly "1".
 INTERIM_GROUPING_ENV = "ZEITGEIST_INTERIM_GROUPING"
 # The title a collected Instagram post gets when it has neither a title nor a caption.
@@ -712,7 +710,7 @@ def _extract_unit_embedding_f32(item: Any, default_dim: int = 768) -> np.ndarray
 
 NEAR_DUPLICATE_THRESHOLD: float = 0.85
 
-# SIY-222: one account's copies of the same text each count up to this many; the rest are spam.
+# One account's copies of the same text each count up to this many; the rest are spam.
 COPY_CAP_ENV = "ZEITGEIST_COPY_CAP"
 COPIES_PER_ACCOUNT_CAP: int = 15
 _COPY_URL_RE = re.compile(r"(?:https?://|www\.)\S+")
@@ -934,9 +932,7 @@ def load_asymmetric_window(
     return window_items
 
 
-# ---------------------------------------------------------------------------
-# WS3 Seam 2: Pure-numpy Average-Linkage Clustering & Disjoint Surge Math
-# ---------------------------------------------------------------------------
+# Average-linkage clustering, and the surge score over separate time windows.
 
 # Calibration Note (G-11 / G-13):
 # Unlike high-density enterprise corpora in design.md (which specify cosine distance

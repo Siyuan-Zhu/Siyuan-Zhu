@@ -217,7 +217,7 @@ def test_switch_over_spend_blocked_after_dispatch_propagates(live, monkeypatch):
 
 
 def test_unset_variable_after_migration_reembeds_embedding_2_cache_with_001(live):
-    """Review Focus 3: every cached row carries an embedding-2 vector; no run object."""
+    """Every cached row carries an embedding-2 vector; no run object."""
     e2 = packed(EMBED_2)
     tagged = {key: dict(row, embedding_f16=e2, embedding_source="gemini", embedding_model=EMBED_2)
         for key, row in live.store.load_ingestion_cache().items()}

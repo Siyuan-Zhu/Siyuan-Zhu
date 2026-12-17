@@ -172,7 +172,7 @@ def _no_paid_call(client):
     assert client.generates == [] and client.embeds == []
 
 
-# ---- statuses that end the run before any paid call ----
+# Statuses that end the run before any paid call
 
 
 def test_no_record_stores_nothing_and_calls_nothing(tmp_path):
@@ -285,7 +285,7 @@ def test_a_store_without_feed_history_stores_no_glosses(tmp_path):
     assert _stored(store, run_id)["status"] == "no_glosses"
 
 
-# ---- a full run ----
+# A full run
 
 
 def test_a_clean_pointer(tmp_path):
@@ -432,7 +432,7 @@ def test_a_record_without_one_embedding_model_has_no_arithmetic_answer_and_no_em
     assert stored["status"] == "disputed" and stored["pointer_item_hashes"] is None
 
 
-# ---- spend and failures ----
+# Spend and failures
 
 
 def _uncertain():
@@ -509,7 +509,7 @@ def test_never_more_than_six_question_calls(tmp_path, monkeypatch):
     assert len(client.generates) == 6 and len(client.embeds) == 1
 
 
-# ---- the command line ----
+# The command line
 
 
 def _main(monkeypatch, capsys, argv, store, client):
@@ -571,7 +571,7 @@ def test_main_exits_0_and_prints_only_numbers_whatever_fails(monkeypatch, capsys
     assert lines[0].startswith("[reflector] status=%d " % reflect.STATUS_NUMBERS[expected])
 
 
-# ---- a named model, and whether it is the Director's ----
+# A named model, and whether it is the Director's
 
 
 def test_the_stored_result_says_whether_the_reflector_answered_on_the_directors_model(tmp_path):
@@ -611,8 +611,6 @@ def test_main_still_refuses_a_model_outside_the_two(monkeypatch, capsys, tmp_pat
     assert client.generates == [] and _stored(store, run_id) is None
 
 
-# ---- a run whose Director fell back ----
-
 
 def _fell_back(**kwargs):
     record = _record(**kwargs)
@@ -646,7 +644,7 @@ def test_a_record_without_a_models_block_is_not_a_fallback(tmp_path):
     assert _reflect(store, client)["status"] == "pointer"
 
 
-# ---- a pointer needs the arithmetic to agree ----
+# A pointer needs the arithmetic to agree
 
 
 def test_a_clean_none_with_arithmetic_saying_not_named_is_a_pointer(tmp_path):
@@ -694,8 +692,6 @@ def test_main_prints_the_disputed_number(monkeypatch, capsys, tmp_path):
     assert code == 0 and lines == ["[reflector] status=10 plants_ok=1 agreement=1 arithmetic_named=0 calls=6"]
 
 
-# ---- a run whose Director gave no accepted reply ----
-
 
 @pytest.mark.parametrize("digest", [None, "", "  ", "missing"])
 def test_a_record_without_a_director_reply_is_skipped_without_a_paid_call(tmp_path, digest):
@@ -721,7 +717,7 @@ def test_a_reply_on_the_older_prompt_with_no_candidate_words_still_runs(tmp_path
     assert _stored(store, run_id)["status"] == "pointer"
 
 
-# ---- results by model, a default arm, and no second spend on one record ----
+# Results by model, a default arm, and no second spend on one record
 
 
 def _trial(store, run_id):

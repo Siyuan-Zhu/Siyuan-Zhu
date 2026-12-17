@@ -1,16 +1,4 @@
-"""Google ADK (Agent Development Kit) Multi-Agent Pipeline for Daily Sentiment Synthesis.
-
-Implements a 3-Agent Sequential Architecture designed for GCP Cloud Run + GitHub Actions:
-  1. HarvesterAgent: Samples public RSS/Atom feeds across the 4 weighted lenses
-     (40% Personal Orbit, 25% Global, 20% Markets, 15% AI/Systems) and computes
-     the deterministic VAD + sublinear TF-IDF baseline.
-  2. SemanticAnalystAgent: Synthesizes the single composite sentiment score,
-     One Word of the Day, One Short Explanation Phrase, and Concrete Visual Anchor
-     (supports live `google-genai` / `google-adk` structured output with deterministic
-     offline fallback so daily execution stays under 0.05 NIU/month).
-  3. VisualDirectorAgent: Routes between Curated Photography, Original Isobaric Blueprint SVG,
-     and Imagen 3 Fallback, enforcing the Multimodal Safety & Minimalist Fit Gate.
-"""
+"""The nightly run: collect posts, group and rank them, ask the Director for a word, choose a photo, record the night."""
 
 from __future__ import annotations
 
@@ -1363,7 +1351,7 @@ def run_daily_zeitgeist(
     now_epoch: float | None = None,
     offline_demo: bool | None = None,
 ) -> dict:
-    """Convenience entrypoint for CLI, GitHub Actions, and Cloud Run."""
+    """Run one edition from the command line or GitHub Actions and return its parts as a dict."""
     root = repo_root or Path(__file__).resolve().parents[2]
     orchestrator = ZeitgeistADKOrchestrator(root)
     analysis, decision, telemetry = orchestrator.run(
@@ -1385,9 +1373,7 @@ def run_daily_zeitgeist(
     return result
 
 
-# ---------------------------------------------------------------------------
-# WS3 Seam 3: Editorial Director Agent & Latin-Script / 30-Day Deduplication Gate
-# ---------------------------------------------------------------------------
+# The Director's word, with the Latin-script and 30-day repeat checks.
 
 from dataclasses import field
 import inspect

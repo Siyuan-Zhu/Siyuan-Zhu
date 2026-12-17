@@ -1,4 +1,4 @@
-"""Tests for the S1 edition look (SIY-204): planning, drawing and the router switch."""
+"""Tests for the S1 edition look: planning, drawing and the router switch."""
 
 from __future__ import annotations
 

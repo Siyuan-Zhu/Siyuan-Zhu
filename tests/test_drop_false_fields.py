@@ -43,8 +43,6 @@ def _fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
-# ---- the switch ----
-
 
 @pytest.mark.parametrize("value, expected", [("1", True), ("0", False), ("", False), ("true", False)])
 def test_the_switch_is_on_only_for_one(value, expected):
@@ -60,8 +58,6 @@ def test_the_switch_is_recorded_in_the_run_record_after_the_evidence_archive():
     names = run_record.SWITCH_NAMES
     assert names.index(SWITCH) == names.index("ZEITGEIST_EVIDENCE_ARCHIVE") + 1
 
-
-# ---- switch off: byte-for-byte what main produced ----
 
 
 def test_off_the_feed_entry_matches_the_main_fingerprint():
@@ -85,8 +81,6 @@ def _legacy_history_doc(tmp_path):
 def test_off_the_legacy_history_row_matches_the_main_fingerprint(tmp_path):
     assert _fingerprint(_legacy_history_doc(tmp_path)) == MAIN_HISTORY_DOC
 
-
-# ---- switch on: the six are gone, the rest stays ----
 
 
 def test_on_the_six_fields_are_absent_and_nothing_else_changes(monkeypatch):
@@ -123,8 +117,6 @@ def test_on_the_local_feed_entry_equals_the_generated_entry(monkeypatch, tmp_pat
     assert local == generated
 
 
-# ---- a same-date republication across the switch is accepted ----
-
 
 def test_a_same_date_republication_after_the_switch_flips_is_accepted(tmp_path, monkeypatch):
     from src.zeitgeist.publication_commit import publish_bundle
@@ -140,8 +132,6 @@ def test_a_same_date_republication_after_the_switch_flips_is_accepted(tmp_path, 
     assert fed["word"] == "AGAIN" and not set(SIX) & set(fed)
     validate_editorial_entry(fed)
 
-
-# ---- the breakout flag ----
 
 
 def _breakout_given_to_the_renderer(tmp_path, monkeypatch, surge):
@@ -163,8 +153,6 @@ def test_on_the_flag_is_true_only_for_a_real_surge(tmp_path, monkeypatch, surge,
 def test_off_the_flag_stays_always_true(tmp_path, monkeypatch, surge):
     assert _breakout_given_to_the_renderer(tmp_path, monkeypatch, surge) is True
 
-
-# ---- the workflows pass the switch, off by default ----
 
 ROOT = Path(__file__).resolve().parents[1]
 DOLLAR = chr(36)

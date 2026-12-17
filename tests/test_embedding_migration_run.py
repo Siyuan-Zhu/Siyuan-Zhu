@@ -328,7 +328,7 @@ def test_items_without_vectors_are_left_out_of_similarities():
     assert all(np.isfinite(c) for c in run.cutoffs)
 
 
-# ---- _run_staged wiring ----
+# _run_staged wiring
 
 def _rejected_document():
     return em.calibration_document(em.Calibration("rejected", "2026-11-20", 120, (0.9, 0.8, 0.7, 0.95), 1, 0.5, 1))
@@ -417,7 +417,7 @@ def test_staged_offline_path_never_plans_a_run(tmp_path, monkeypatch, capsys):
 
 
 
-# ---- Task T5: the switch-over survives any failure after the embedding-2 call ----
+# The switch-over survives any failure after the embedding-2 call
 
 import hashlib  # noqa: E402
 
@@ -632,7 +632,7 @@ def test_the_night_after_a_failed_switch_over_performs_a_normal_switch_over(tmp_
 
 
 
-# ---- a failure in the cutoff or gate maths falls back instead of stopping the run ----
+# A failure in the cutoff or gate maths falls back instead of stopping the run
 
 
 def _boom(*args, **kwargs):

@@ -1,4 +1,4 @@
-"""SIY-222: one account's copies of the same text count up to 15; from the 16th on they are dropped from the window."""
+"""One account's copies of the same text count up to 15; from the 16th on they are dropped from the window."""
 
 from __future__ import annotations
 
@@ -222,8 +222,6 @@ def test_the_public_line_carries_a_number_only(monkeypatch, capsys):
     load_asymmetric_window(_mixed_night(), now_utc=NOW)
     assert re.fullmatch(r"copy_cap_dropped=\d+\n", capsys.readouterr().out)
 
-
-# ---- the workflows pass the switch, off by default ----
 
 
 def _job_lines(text, job):

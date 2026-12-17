@@ -1,4 +1,4 @@
-"""SIY-624 part 2: a provider the spend check could not reach is retryable, not a same-commit lock.
+"""A provider the spend check could not reach is retryable, not a same-commit lock.
 
 On Dec 8 the spend check's provider metadata read failed with `provider_unreachable`. Every failure of that
 read raised the same SpendBlocked, so the CLI exited 2, the claim was recorded `blocked`, and every later run
@@ -132,7 +132,7 @@ def test_every_refusal_stays_exit_2_and_blocked(monkeypatch, capsys, change):
     assert wire.posts == []
 
 
-# The claim: deferred (retryable) versus blocked (locked to the commit) -------------------------------------
+# The claim: deferred (retryable) versus blocked (locked to the commit)
 
 RNOW = datetime(2026, 11, 5, 7, tzinfo=timezone.utc)
 
@@ -203,7 +203,7 @@ def test_a_blocked_spend_failure_still_locks_the_commit(bundle, monkeypatch, tmp
     assert commands == ['scripts/maintain_spend_control.py']
 
 
-# The public line and the retry gate -------------------------------------------------------------------------
+# The public line and the retry gate
 
 def test_the_public_spend_line_is_printed_for_an_unreachable_provider(bundle, tmp_path, capsys):
     root, pulse, store, published = bundle
@@ -253,7 +253,7 @@ def test_the_unreachable_code_is_a_known_self_heal_reason_for_the_owner():
     assert 'could not be reached' in reason.headline and 'retries on its own' in reason.tonight
 
 
-# The real preflight: what counts as "could not be reached" -------------------------------------------------------
+# The real preflight: what counts as "could not be reached"
 
 KEYS = {'GEMINI_API_KEY': 'g' * 24, 'BFL_API_KEY': 'b' * 24, 'APIFY_TOKEN': 'a' * 24}
 HOSTS = {'gemini': 'generativelanguage.googleapis.com', 'bfl': 'api.bfl.ai', 'apify': 'api.apify.com'}
@@ -421,7 +421,7 @@ def test_no_answer_from_every_provider_exits_75_through_the_real_preflight_and_c
     assert wire.posts == []
 
 
-# The Dec 8 shape: an outage across several catch-ups must not use up the edition ---------------------------------
+# The Dec 8 shape: an outage across several catch-ups must not use up the edition
 
 OLD, NEW, FIXED = 'a' * 40, 'b' * 40, 'c' * 40
 
@@ -497,13 +497,13 @@ def test_a_failure_that_may_have_reached_paid_work_still_stops_at_the_attempt_bo
 
 @pytest.mark.parametrize('error', NOT_NETWORK.values(), ids=NOT_NETWORK)
 def test_a_malformed_request_to_apify_exits_2_through_the_real_preflight_and_cli(monkeypatch, capsys, error):
-    """SIY-624 round 3: the Apify token is re-bindable, so no fingerprint catches a bad one; it must still refuse."""
+    """The Apify token is re-bindable, so no fingerprint catches a bad one; it must still refuse."""
     code, summary, wire = run_cli_with_real_preflight(monkeypatch, capsys, {'apify': error}, httpx.ConnectTimeout('PRIVATE'))
     assert code == 2 and summary['code'] == REFUSED and 'retryable' not in summary
     assert wire.posts == []
 
 
-# The real HTTP client, against a loopback server ------------------------------------------------------------------
+# The real HTTP client, against a loopback server
 
 @pytest.fixture
 def loopback():
@@ -551,8 +551,6 @@ def test_nothing_listening_is_still_an_outage_through_the_real_http_client():
         real_request(f'http://127.0.0.1:{port}', 'abc')
     assert failure.value.transport is True
 
-
-# The receipt must match the attempt limit as it now is --------------------------------------------------------
 
 def test_no_receipt_guidance_promises_the_three_claim_limit_any_more():
     """A retryable claim is exempt from the limit (e1d97a2), so a receipt must not say it is bounded by it."""

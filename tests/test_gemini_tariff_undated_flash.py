@@ -1,4 +1,4 @@
-"""3.8 Flash after Google drops the dated wording: one current rate per row (SIY-198).
+"""3.8 Flash after Google drops the dated wording: one current rate per row.
 
 Every page here is a recorded page. The undated page is the 2026-11-22 recording with only the
 3.8 Flash Standard rows rewritten to the single 2027 rate; no page is fetched.
@@ -33,7 +33,7 @@ def undated(page=None, input_row='* \u00241.50\n', output_row='* \u00247.50\n'):
     return in_flash_standard(page, DATED_OUTPUT, output_row)
 
 
-# The contract digests of the two recorded dated pages before SIY-198. The installed policy's tariff
+# The contract digests of the two recorded dated pages before the December policy. The installed policy's tariff
 # pin is such a digest, so reading the dated page must not change by a byte.
 @pytest.mark.parametrize('name,expected', [
     ('gemini-pricing-20261122.txt', '40b869e255e541afaae9918a3346e90d4071c3f7b64fd71c0cbec14d56c45583'),

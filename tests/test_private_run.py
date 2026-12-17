@@ -1,4 +1,4 @@
-"""Task C9: a production private run of the Director and the photo path. Synthetic data only; no network."""
+"""A production private run of the Director and the photo path. Synthetic data only; no network."""
 
 from __future__ import annotations
 
@@ -272,7 +272,7 @@ def test_a_director_fallback_to_flash_skips_the_photo_stage(monkeypatch):
     assert result.exit_code == 3
 
 
-# ---- the packet follows the edition's own switch ----
+# The packet follows the edition's own switch
 
 
 PACKET_MARKER = "The evidence lines are private working material."
@@ -373,8 +373,6 @@ def test_main_takes_no_embedding_option():
         private_run.main(["--measure-embedding-2"])
 
 
-# ---- the visual router hook that exposes the scored candidates ----
-
 
 def test_renderer_hands_its_scored_candidates_to_the_caller_even_when_none_passes(tmp_path, monkeypatch):
     monkeypatch.setenv("ZEITGEIST_LIVE_UNSPLASH", "0")
@@ -387,7 +385,7 @@ def test_renderer_hands_its_scored_candidates_to_the_caller_even_when_none_passe
     assert out[0]["composite_score"] == pytest.approx(0.65)
 
 
-# ---- the workflow ----
+# The workflow
 
 
 def _step_env(text, step_name):
@@ -433,7 +431,7 @@ def test_workflow_env_mirrors_the_daily_synthesis_step_and_its_pin():
     assert pin.findall(WORKFLOW.read_text()) == pin.findall(DAILY.read_text())[:1]
 
 
-# ---- an interrupt at any stage prints one numeric line and no traceback ----
+# An interrupt at any stage prints one numeric line and no traceback
 
 
 MARKER = "Zqsecret interrupt marker"
@@ -496,7 +494,7 @@ def test_other_base_exceptions_in_the_director_are_a_failed_stage(monkeypatch, c
     assert captured.err == "" and MARKER not in captured.out and code == 3
 
 
-# ---- the private run record, behind its own switch ----
+# The private run record, behind its own switch
 
 
 SLATE = [{"word": f"Zqsecret{i}", "fit": f"Zqsecret fit {i}"} for i in range(10)]
@@ -625,7 +623,7 @@ def test_main_with_the_switch_on_prints_the_same_public_lines(monkeypatch, capsy
     assert not any(text in everything for text in PRIVATE)
 
 
-# ---- stored vectors are grouped with the cutoffs of the model that made them ----
+# Stored vectors are grouped with the cutoffs of the model that made them
 
 
 from src.zeitgeist import embedding_migration as em  # noqa: E402
@@ -679,7 +677,7 @@ def test_embedding_001_rows_keep_the_legacy_cutoffs_and_read_no_calibration(monk
     assert [read[0] for read in store.reads] == ["load_ingestion_cache", "load_pulse_feed_history"]
 
 
-# ---- comparison arms on one frozen intake (SIY-208) ----
+# Comparison arms on one frozen intake
 
 
 ARM_FORMATS = [
@@ -982,7 +980,7 @@ def test_a_failed_intake_read_ends_the_dispatch_with_a_numeric_line(monkeypatch,
     assert client.calls == [] and store.records == [] and "Zqsecret" not in everything
 
 
-# ---- the record says which cutoffs and which embedding model grouped the night ----
+# The record says which cutoffs and which embedding model grouped the night
 
 
 @pytest.mark.parametrize("rows_model, calibration, source", [
@@ -1041,7 +1039,7 @@ def test_the_previous_arm_on_first_model_rows_makes_no_embedding_call(monkeypatc
     assert record["cutoffs_source"] == "legacy" and record["models"]["embedding"] == em.EMBED_001
 
 
-# ---- a comparison stops after 24 Director calls ----
+# A comparison stops after 24 Director calls
 
 
 ARM_FORMATS.append(re.compile(r"\[private_run\] arm=\d+ repeat=[1-3] skipped=1"))
@@ -1108,7 +1106,7 @@ def test_the_director_counter_refuses_the_twenty_fifth_call_before_dispatch():
     assert counter.calls == 24 and len(client.calls) == 24
 
 
-# ---- a spend guard that reports an uncertain call ends the comparison ----
+# A spend guard that reports an uncertain call ends the comparison
 
 
 class UncertainOnSecondCall(ArmClient):
@@ -1191,8 +1189,6 @@ def test_a_refusal_before_dispatch_in_the_re_embedding_fails_that_arm_only(monke
     assert [record["arm"] for _, record in store.records] == ["current"]
 
 
-# ---- the switch-on run says by number whether its record was written ----
-
 
 def test_a_director_fallback_with_the_switch_on_still_says_whether_the_record_was_written(monkeypatch):
     _photo_world(monkeypatch)
@@ -1214,7 +1210,7 @@ def test_switch_off_prints_no_record_line(monkeypatch, value):
     _assert_public(result.lines)
 
 
-# ---- the own-group check after the record (SIY-213) ----
+# The own-group check after the record
 
 
 from src.zeitgeist import own_group  # noqa: E402
@@ -1417,7 +1413,7 @@ def test_each_arm_and_repeat_is_checked_after_its_record(monkeypatch, capsys):
 
 
 
-# ---- the links arm (links plan, Task 3) ----
+# The links arm
 
 
 def test_the_links_and_reflector_arms_are_runnable():
@@ -1645,7 +1641,7 @@ def test_the_private_run_with_the_packet_path_off_records_no_links_as_offered(mo
     assert record["chosen_mapped"] is False
 
 
-# ---- the reflector's inputs after the record and the own-group check (SIY-210) ----
+# The reflector's inputs after the record and the own-group check
 
 
 from src.zeitgeist import reflector  # noqa: E402
@@ -1771,7 +1767,7 @@ def test_each_arm_and_repeat_stores_its_inputs_after_its_record(monkeypatch, cap
 
 
 
-# ---- the reflector's pointed group in the private run and the current_reflector arm (Part B) ----
+# The reflector's pointed group in the private run and the current_reflector arm
 
 
 @pytest.fixture(autouse=True)

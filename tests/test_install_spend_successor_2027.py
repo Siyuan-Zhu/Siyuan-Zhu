@@ -75,7 +75,7 @@ def rollback(wire, old_sha, **kw):
     return module.rollback(wire.store, required_old_sha=old_sha, now=NOW, **kw)
 
 
-# ---- plan --------------------------------------------------------------------------------------------------------
+# Plan
 
 def test_the_base_is_every_2026_validity_and_the_runtime_admits_it():
     _, policy = base()
@@ -162,7 +162,7 @@ def test_apply_refuses_while_the_guard_prices_gemini_4_only_through_2026(monkeyp
     assert wire.posts == [] and wire.docs[ledger['month']] == ledger
 
 
-# ---- apply -------------------------------------------------------------------------------------------------------
+# Apply
 
 @pytest.mark.parametrize('expected', [None, '0' * 64])
 def test_apply_requires_the_planned_digest(monkeypatch, expected):
@@ -226,7 +226,7 @@ def test_a_conflict_raises_without_retry(monkeypatch):
     assert len(wire.posts) == 1 and wire.docs[ledger['month']] == ledger
 
 
-# ---- readback ----------------------------------------------------------------------------------------------------
+# Readback
 
 def test_readback_shows_the_successor_active(monkeypatch):
     wire, old_sha, new_sha, ledger, report = applied(monkeypatch)
@@ -266,7 +266,7 @@ def test_readback_without_an_install_receipt_is_refused(monkeypatch):
         module.readback(wire.store, now=NOW)
 
 
-# ---- rollback ----------------------------------------------------------------------------------------------------
+# Rollback
 
 def test_rollback_restores_the_old_policy_and_ledger_exactly(monkeypatch):
     wire, old_sha, new_sha, ledger, report = applied(monkeypatch)
@@ -313,7 +313,7 @@ def test_rollback_outside_the_install_month_is_refused(monkeypatch):
     assert len(wire.posts) == 1
 
 
-# ---- the turn of the year, with the guard's own price dates ------------------------------------------------------
+# The turn of the year, with the guard's own price dates
 
 DECEMBER = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
 LAST_MINUTES = datetime(2026, 12, 31, 23, 56, tzinfo=timezone.utc)
@@ -383,7 +383,7 @@ def test_a_write_too_close_to_the_month_end_says_there_is_no_second_chance(monke
     assert wire.posts == []
 
 
-# ---- command line ------------------------------------------------------------------------------------------------
+# Command line
 
 def _main(monkeypatch, capsys, wire, old_sha, env, argv):
     monkeypatch.setattr(module, 'BASE_POLICY_SHA256', old_sha)
@@ -429,8 +429,6 @@ def test_main_refuses_a_policy_other_than_the_base(monkeypatch, capsys, argv):
     code, out = _main(monkeypatch, capsys, wire, old_sha, 'e' * 64, argv)
     assert code == 1 and 'reviewed installed policy' in out['error'] and wire.posts == []
 
-
-# ---- receipts ----------------------------------------------------------------------------------------------------
 
 def test_the_receipts_extend_the_policy_chain():
     assert runtime.SUCCESSOR_2027_RECEIPT_ID == 'spend_successor_2027'

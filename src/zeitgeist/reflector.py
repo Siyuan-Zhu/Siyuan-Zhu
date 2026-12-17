@@ -64,10 +64,10 @@ def _score(cluster: Any) -> float:
 
 
 def standing_groups(clusters: Sequence[Any], *, min_days: int = MIN_DAYS) -> list:
-    """Every cluster after the first whose items fall on at least `min_days` distinct UTC dates.
+    """Clusters after the first that fall on at least `min_days` distinct UTC dates, most days first.
 
-    Most distinct days first, then the higher `commission_score`, then the smaller `cluster_id`.
-    Items without a readable `published_at` are ignored. Pure.
+    Ties go to the higher `commission_score`, then the smaller `cluster_id`. Items without a readable
+    `published_at` are ignored.
     """
     counted = [(cluster, _distinct_days(cluster)) for cluster in list(clusters or ())[1:]]
     qualifying = [(cluster, days) for cluster, days in counted if days >= int(min_days)]
@@ -154,7 +154,7 @@ def store_reflector_inputs(
         return False
 
 
-# ---- has it been named? arithmetic, then the pointing task ----
+# Has it been named? Arithmetic, then the pointing task.
 
 ANY_DAY_GLOSSES = (
     "A quiet tension beneath ordinary days.",
@@ -268,7 +268,7 @@ def verdict(
     return {"plants_ok": plants_ok, "agreement": agreement, "status": status}
 
 
-# ---- the next night: the pointed group is offered to the Director ----
+# The next night: the pointed group is offered to the Director.
 
 CANDIDATE_ENV = "ZEITGEIST_REFLECTOR_CANDIDATE"
 # The edition's lookup runs before the Director call, so it is held to this budget.

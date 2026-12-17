@@ -238,7 +238,7 @@ GEMINI_CONTRACT_CONSTANTS = {'schema_version': 2, 'provider': 'gemini', 'api': '
                              'currency': 'USD', 'service_tier': 'paid_standard', 'unit': '1000000_tokens'}
 
 
-# Owner-approved price tolerance per provider (2a, P2 and 2d, 2026-11-13; Apify 2026-11-27, SIY-291): a
+# Owner-approved price tolerance per provider (2026-11-13; Apify 2026-11-27): a
 # current rate up to approved * (1 + band) passes. The base is always the policy-approved rate, never an
 # observation. Apify's band applies only under a policy that records its approved price terms.
 PRICE_TOLERANCE = {'gemini': Decimal('0.10'), 'bfl': Decimal('0.15'), 'apify': Decimal('0.30')}
@@ -251,7 +251,7 @@ APIFY_POST_RATE = 'event_price_usd:post:FREE'
 # while the month's spend increase (month_spend_increase_usd) stays at or below this many USD, and the
 # monthly cash ceiling and every credit bound still hold.
 TOLERATED_MONTHLY_INCREASE_USD = money('5')
-# David, 2026-11-22 and 2026-11-28 (SIY-198): the policy's cash ceiling, and with bounded reload on, exactly
+# David, 2026-11-22 and 2026-11-28: the policy's cash ceiling, and with bounded reload on, exactly
 # Google's monthly auto-charge limit for the Gemini prepay account. Reload amount and trigger stay 5 and 5.
 CASH_CEILING_USD = money('30')
 # What the increase counts: 'overruns_only' sums the tolerated overruns above holds; 'both_together'
@@ -574,13 +574,9 @@ def gemini_metadata_verified(fresh, operations):
 
 
 def gemini_rate_excess(account, pinned, price, now):
-    """In-band excess of Gemini's published current rates over the approved rates, or None to block.
+    """Rates above the approved rates but inside the band, or None when any rate is over the band or missing.
 
-    The hash of the whole pricing page changes with wording and announced future
-    rates; only the rates in effect matter. A rate above the band, a missing rate
-    or operation blocks (None). Otherwise the result lists every rate above its
-    approved rate (but within the band), sorted; it is empty when none is. Fields
-    prefixed future_ are read only when the approval outlasts the dated current rate.
+    Fields prefixed future_ are read only when the approval outlasts the dated current rate.
     """
     review = gemini_rate_review(account, pinned, price, now)
     if review is None or review[1]:
@@ -637,7 +633,7 @@ def _gemini_operation_excess(operation, observed, approved):
         if input_only and Decimal(str(approved.get('output_token_usd_per_million', '0'))) != 0:
             return None
         # An approval that outlasts a dated current rate also sees the rate published from the next day,
-        # which has no end date (SIY-198: Google's December page under a policy approved through 2027).
+        # which has no end date (Google's December page under a policy approved through 2027).
         outlasts = False
         if approved.get('pricing_valid_until') is not None and not (
                 observed.get('published_rate_schedule') == 'current_only'
@@ -1032,7 +1028,7 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
         if pinned['price_evidence_mode'] == 'dynamic_snapshot':
             price = observation.get('price_snapshots', {}).get(provider, {})
             if provider == 'apify' and _apify_snapshot_is_its_pricing(pinned, fresh, price, now):
-                pass  # The Apify branch below judges these prices against the approved terms (SIY-291).
+                pass  # The Apify branch below judges these prices against the approved terms.
             elif price.get('sha256') != pinned['price_snapshot_sha256'] or price.get('source_url') != pinned['price_source_url'] or not timedelta(0) <= now-_time(price.get('observed_at')) <= timedelta(hours=24):
                 # A provider edits its pricing page without changing rates: compare the rates in effect.
                 checker = {'gemini': gemini_rate_review, 'bfl': bfl_rate_excess}.get(provider)

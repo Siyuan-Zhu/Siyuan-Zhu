@@ -78,8 +78,6 @@ class Refusal(Exception):
         self.minutes = minutes
 
 
-# --- guard ----------------------------------------------------------------------------
-
 def owner_guard(env, action: str) -> None:
     """Refuse everything except the owner's own dispatch of this file on main."""
     ok = (action in ACTIONS
@@ -93,8 +91,6 @@ def owner_guard(env, action: str) -> None:
     if not ok:
         raise RuntimeError('Owner repair refused')
 
-
-# --- plan code ------------------------------------------------------------------------
 
 def canonical_json(plan) -> bytes:
     return json.dumps(plan, sort_keys=True, separators=(',', ':')).encode('utf-8')
@@ -119,7 +115,7 @@ def _record_id(code: str) -> str:
     return hashlib.sha256(code.encode('ascii')).hexdigest()
 
 
-# --- retry-today plan -----------------------------------------------------------------
+# Retry-today plan
 
 def _aware(raw):
     value = datetime.fromisoformat(raw)
@@ -216,7 +212,7 @@ def retry_today_plan(store, edition_date, env, now, *, runner=subprocess.run) ->
             'maintenance': 'planned'}
 
 
-# --- fixed-template words (R3) --------------------------------------------------------
+# Fixed-template words
 
 _AGAIN = 'Run the owner page again with plan:retry-today for a fresh plan code.'
 _NOTHING = 'Nothing was changed and nothing was spent.'
@@ -314,7 +310,7 @@ def _emit(reason: Reason, code: str, env, now, *, details=None, plan_code=None) 
         return False
 
 
-# --- actions --------------------------------------------------------------------------
+# Actions
 
 def _edition(now) -> str:
     return now.astimezone(_ET).strftime('%Y-%m-%d')

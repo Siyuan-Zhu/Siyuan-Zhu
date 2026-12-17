@@ -1,4 +1,4 @@
-"""Task C2: the Director runs on the chosen model with a run-wide Flash fallback. Synthetic data only."""
+"""The Director runs on the chosen model with a run-wide Flash fallback. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def _client(replies):
     return SimpleNamespace(models=FakeModels(replies))
 
 
-# ---- commission_daily_zeitgeist ----
+# Commission_daily_zeitgeist
 
 
 def test_hydrogen_director_sends_hydrogen_without_temperature():
@@ -96,7 +96,7 @@ def test_without_run_models_the_request_is_unchanged():
                                     "config": {"temperature": 0.3, "response_mime_type": "application/json"}}]
 
 
-# ---- pipeline wiring ----
+# Pipeline wiring
 
 
 class Stop(Exception):
@@ -239,7 +239,7 @@ def test_telemetry_model_id_is_director_in_force(tmp_path, monkeypatch, replies,
 
 
 
-# ---- Task C3: photo critic on the chosen model ----
+# Photo critic on the chosen model
 
 
 _SCORES = {"semantic_alignment": 0.9, "compositional_clarity": 0.9, "editorial_memorability": 0.9, "safety_pass": True}
@@ -360,7 +360,7 @@ def test_pipeline_renderer_judge_unset_is_flash_as_before(tmp_path, monkeypatch)
 
 
 
-# ---- Task C4: candidate-word slate on Hydrogen packet attempts ----
+# Candidate-word slate on Hydrogen packet attempts
 
 
 SLATE_LINE = (
@@ -370,7 +370,7 @@ SLATE_LINE = (
 )
 NOW = "2026-11-21T12:00:00Z"
 HISTORY = ["Entropy", "Tessellation"]
-# sha256 of the Stage 0 packet prompt for these synthetic clusters, taken before Task C4.
+# Recorded sha256 of the Stage 0 packet prompt for these synthetic clusters.
 STAGE0_PACKET_SHA256 = "b4989b0b8b7098a9989f2f80d3b8cdc8012f4cb0b40d30ab94fecf9e676ad2f4"
 
 
@@ -528,7 +528,7 @@ def test_pipeline_flash_packet_line_reports_zero(tmp_path, monkeypatch, capsys):
 
 
 
-# ---- a judge fallback during the render stage shows in a second model_choice line ----
+# A judge fallback during the render stage shows in a second model_choice line
 
 
 def _judge_call(model):

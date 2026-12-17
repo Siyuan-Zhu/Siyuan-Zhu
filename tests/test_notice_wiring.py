@@ -135,7 +135,7 @@ def test_an_id_the_director_was_not_shown_is_never_supported(switches):
     assert (kept["supported"], kept["support_reason"]) == (False, "chosen_id_not_shown")
 
 
-# ---- the why block ----
+# The why block
 
 
 class _Store:

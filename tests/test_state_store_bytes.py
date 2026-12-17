@@ -1,4 +1,4 @@
-"""TDD test suite for Workstream 1 (WS1): StateStore binary serialization, date-sharded cache, monotonic state_version, rate limits, and stdlib isolation."""
+"""Tests for StateStore: binary serialization, date-sharded cache, monotonic state_version, rate limits, and stdlib isolation."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ class _MockHttpResponse:
 
 
 class TestStateStoreSeam1BinaryBytesRoundTrip(unittest.TestCase):
-    """Seam 1: Binary bytesValue round-trip for 1,536-byte float16 embedding vectors."""
+    """Binary bytesValue round-trip for 1,536-byte float16 embedding vectors."""
 
     def test_py_to_firestore_value_and_back_preserves_1536_byte_float16_vector(self) -> None:
         rng = np.random.default_rng(42)
@@ -114,7 +114,7 @@ class TestStateStoreSeam1BinaryBytesRoundTrip(unittest.TestCase):
 
 
 class TestStateStoreSeam2AsymmetricCacheRetentionAndPruning(unittest.TestCase):
-    """Seam 2: Asymmetric 14d Personal Orbit vs 96h Macro Velocity retention, pruning, and paginated REST client."""
+    """Asymmetric 14d Personal Orbit vs 96h Macro Velocity retention, pruning, and paginated REST client."""
 
     def test_asymmetric_cache_retention_and_prune_expired_cache_items(self) -> None:
         now_utc = datetime(2026, 10, 26, 6, 0, 0, tzinfo=timezone.utc)
@@ -284,7 +284,7 @@ class _FakeClient:
 
 
 class TestStateStoreSeam3MonotonicVersionAndReconcile(unittest.TestCase):
-    """Seam 3: Monotonic state_version resolution, transient _needs_git_reconcile flag, and Git reconciliation."""
+    """Monotonic state_version resolution, transient _needs_git_reconcile flag, and Git reconciliation."""
 
     def test_state_version_resolution_and_git_reconcile_across_firestore_and_local_json(self) -> None:
         fake_client = _FakeClient()
@@ -359,7 +359,7 @@ class TestStateStoreSeam3MonotonicVersionAndReconcile(unittest.TestCase):
 
 
 class TestStateStoreSeam4GameRateLimitsAndCooldowns(unittest.TestCase):
-    """Seam 4: Game rate-limit & cooldown enforcement (15s solo VS_BOT, 45s shared/PVP_DUEL, 24/hr, 3 games/day)."""
+    """Game rate-limit & cooldown enforcement (15s solo VS_BOT, 45s shared/PVP_DUEL, 24/hr, 3 games/day)."""
 
     def test_game_rate_limits_solo_15s_shared_45s_24_per_hour_and_3_games_per_day(self) -> None:
         fake_client = _FakeClient()
@@ -446,7 +446,7 @@ class TestStateStoreSeam4GameRateLimitsAndCooldowns(unittest.TestCase):
 
 
 class TestStateStoreSeam5HelpersAndStdlibIsolation(unittest.TestCase):
-    """Seam 5: Orbit roster, 365-day pulse feed archive, bot memory, ELO ledger & stdlib import isolation."""
+    """Orbit roster, 365-day pulse feed archive, bot memory, ELO ledger & stdlib import isolation."""
 
     def test_orbit_roster_bot_memory_elo_ledger_and_365_day_pulse_feed(self) -> None:
         fake_client = _FakeClient()

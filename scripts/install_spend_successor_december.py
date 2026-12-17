@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-time install of the December successor spend policy, SIY-198 (plan by default, --apply to write).
+"""One-time install of the December successor spend policy (plan by default, --apply to write).
 
 Raises the cash ceiling to 30 USD with a fresh reload attestation of Google's 30 USD monthly
 auto-charge limit, and prices 3.8 Flash at its 2027 rate through 2027-12-31, on top of the

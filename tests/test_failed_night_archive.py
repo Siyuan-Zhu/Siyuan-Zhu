@@ -144,8 +144,6 @@ def _cell(cell, tmp_path, monkeypatch, capsys):
             **_night_print(store, capsys.readouterr())}
 
 
-# ---- switch off: what main produced ----
-
 
 @pytest.mark.parametrize("value", [None, "0", "true"])
 @pytest.mark.parametrize("cell", sorted(MAIN_FINGERPRINTS))
@@ -177,7 +175,7 @@ def test_a_published_night_is_byte_for_byte_the_same_with_the_switch_on_and_off(
     assert seen["0"] == seen["1"]
 
 
-# ---- the switch: on only with the evidence archive on too, recorded last, passed by the three workflows ----
+# The switch: on only with the evidence archive on too, recorded last, passed by the three workflows
 
 
 @pytest.mark.parametrize("old, new, on", [(None, None, False), ("1", None, False), ("1", "0", False), ("1", "true", False),
@@ -217,8 +215,6 @@ def test_no_other_workflow_passes_the_switch(name):
     assert SWITCH not in (ROOT / ".github/workflows" / name).read_text()
 
 
-# ---- the budget: 120 s, never past the job's own deadline ----
-
 
 NOW = datetime(2026, 11, 25, 8, 0, tzinfo=timezone.utc)
 DEADLINE = 12 * 60
@@ -239,7 +235,7 @@ def test_the_budget_is_capped_to_the_time_left_before_the_deadline(raw, budget):
     assert evidence_archive.failed_night_budget(environ, now=NOW) == pytest.approx(budget)
 
 
-# ---- a failed night: archived with what it reached, the same exception raised again ----
+# A failed night: archived with what it reached, the same exception raised again
 
 
 SENTINEL = "synthetic-private-message-7f3a"
@@ -674,7 +670,7 @@ def test_an_interrupt_while_the_archive_waits_leaves_the_failure_and_its_outcome
     assert "evidence_archive" not in run["out"].out
 
 
-# ---- a collection that fails inside the collector keeps the rows it held ----
+# A collection that fails inside the collector keeps the rows it held
 
 
 LIVE_ROW = {"url_hash": "live0", "source_id": "o1_synthetic_feed", "bucket": "ORBIT", "tier": "O1",

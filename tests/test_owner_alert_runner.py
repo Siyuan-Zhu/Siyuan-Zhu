@@ -165,7 +165,7 @@ def test_no_new_public_prints(bundle, entries, capsys, monkeypatch, path):
     assert capsys.readouterr().out == EXPECTED_STDOUT[path]
 
 
-# --- the workflow backstop script -------------------------------------------------
+# The workflow backstop script
 
 def _attempt(root, **fields):
     path = Path(root) / '.daily-outcomes/attempt.json'
@@ -293,7 +293,7 @@ def test_success_step_edition_date_ignores_system_date(tmp_path, entries, monkey
     assert [e['edition_date'] for e in entries] == ['2026-11-16']
 
 
-# --- workflow text ------------------------------------------------------------------
+# Workflow text
 
 def _job_steps():
     text = WORKFLOW.read_text()

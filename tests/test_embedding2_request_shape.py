@@ -53,8 +53,6 @@ def rows():
             for i, t in enumerate(TEXTS)]
 
 
-# ---- what the installed SDK puts on the wire ----
-
 def sdk_requests(monkeypatch, contents, model=E2):
     client = genai.Client(api_key="synthetic-not-a-key")
     sent = []
@@ -80,8 +78,6 @@ def test_sdk_folds_bare_strings_into_one_content_for_embedding_2(monkeypatch):
     assert len(body["requests"]) == 1
     assert len(body["requests"][0]["content"]["parts"]) == len(TEXTS)
 
-
-# ---- the embedder ----
 
 def test_request_contents_for_embedding_2_are_single_text_contents():
     assert collectors.embedding_request_contents(TEXTS, E2) == [one_text_content(PREFIX + t) for t in TEXTS]
@@ -117,7 +113,7 @@ def test_embedding_2_wrong_vector_count_is_a_failure(count):
     assert caught.value.public_diagnostics["code"] == "embedding-response-invalid"
 
 
-# ---- the spend guard ----
+# The spend guard
 
 def guard_with_001():
     budget_guard = guard()
@@ -182,8 +178,6 @@ def test_guard_refuses_contents_for_001_as_today():
     with pytest.raises(SpendBlocked, match="Only bounded text embedding batches are priced"):
         admit([one_text_content("synthetic text")], model=E1)
 
-
-# ---- settlement ----
 
 def test_embedding_2_hold_settles_from_a_reply_with_no_statistics():
     budget_guard = budget()

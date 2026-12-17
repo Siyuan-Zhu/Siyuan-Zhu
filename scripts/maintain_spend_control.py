@@ -224,7 +224,7 @@ def _tell_owner_about_the_apify_build(result):
 
 
 def _tell_owner_about_an_apify_price_rise(result):
-    """After a successful refresh that accepted an Apify price within the 30% band (SIY-291): one review alert.
+    """After a successful refresh that accepted an Apify price within the 30% band: one review alert.
 
     Never raises. Like the build alert it writes no marker, so it never silences a later failure alert.
     """

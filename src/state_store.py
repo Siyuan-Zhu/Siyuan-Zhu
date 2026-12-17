@@ -1,6 +1,5 @@
-"""Persistence Seam (`StateStore` Port & Adapters) for the Reactive Profile.
+"""Persistence for the profile: the `StateStore` protocol and its adapters.
 
-Implements the Ports & Adapters pattern (Category 2/3 in `DEEPENING.md`):
   - `StateStore`: Protocol (Port) defining the minimal persistence interface for
     Community Game state, Weighted Pulse state, 30-day rolling word history, and
     1-vote-per-day HMAC-deduplicated mood tallies.

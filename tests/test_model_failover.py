@@ -1,4 +1,4 @@
-"""Task T3: a failing or unusable non-default model hands the run to 3.8 Flash. Synthetic data only."""
+"""A failing or unusable non-default model hands the run to 3.8 Flash. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from tests.test_understanding_pipeline import _clusters, _reply
 
 NOW = "2026-11-21T12:00:00Z"
 HISTORY = ["Entropy", "Tessellation"]
-# sha256 of the calls and result of an all-malformed Flash run, taken before Task T3.
+# Recorded sha256 of the calls and result of an all-malformed Flash run.
 FLASH_LEGACY_SHA256 = "89cfbbffe7d8d3c6cd749a19ba8580ee3a52562f5405ce06463972ed06948160"
 FLASH_PACKET_SHA256 = "111b9d78b233708a694d7d1f64ef6785bd4ea92bc5a825e49bf5e5e8f6df7167"
 
@@ -35,7 +35,7 @@ def _hydrogen():
     return mc.resolve_run_models({}, {mc.DIRECTOR_ENV: mc.HYDROGEN, mc.JUDGE_ENV: mc.HYDROGEN})
 
 
-# ---- RunModels ----
+# RunModels
 
 
 def test_any_failure_on_a_non_default_model_moves_the_run_to_flash():
@@ -99,7 +99,7 @@ def test_give_up_on_flash_changes_nothing():
     assert not rm.fallback_fired and rm.current("director") == mc.FLASH
 
 
-# ---- Director ----
+# Director
 
 
 def test_hydrogen_director_transport_error_is_answered_by_one_flash_call():
@@ -183,7 +183,7 @@ def test_pipeline_line_shows_fallback_after_a_hydrogen_transport_error(tmp_path,
     assert "fallback=1" in lines[0]
 
 
-# ---- Judge ----
+# Judge
 
 
 _SCORES = {"semantic_alignment": 0.9, "compositional_clarity": 0.9, "editorial_memorability": 0.9, "safety_pass": True}
@@ -228,7 +228,7 @@ UNUSABLE = {
 }
 
 
-HANDED_OVER = {name: reply for name, reply in UNUSABLE.items() if name != "safety-block"}  # Task F2
+HANDED_OVER = {name: reply for name, reply in UNUSABLE.items() if name != "safety-block"}
 
 
 @pytest.mark.parametrize("reply", list(HANDED_OVER.values()), ids=list(HANDED_OVER))
@@ -314,7 +314,7 @@ def test_unmarked_spend_block_from_hydrogen_judge_propagates_without_flash_call(
     assert [c["model"] for c in calls] == [mc.HYDROGEN] and not rm.fallback_fired
 
 
-# ---- Photo stage: after a hand-over to Flash, Flash judges every batch (Task T6) ----
+# Photo stage: after a hand-over to Flash, Flash judges every batch
 
 
 _GREY_STEP = 9
@@ -527,7 +527,7 @@ def test_a_spend_block_after_the_call_on_batch_2_still_propagates(monkeypatch):
     assert calls == [(mc.HYDROGEN, BATCH_1), (mc.HYDROGEN, BATCH_2)] and not rm.fallback_fired
 
 
-# sha256 of the calls and rows of a two-batch Flash photo stage, taken before Task T6.
+# Recorded sha256 of the calls and rows of a two-batch Flash photo stage.
 FLASH_STAGE_SHA256 = "82918acc58bb5dc3e9e573f6b0475f094df89dbd940b710ab9fd35b74dc78d9f"
 
 

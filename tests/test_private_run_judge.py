@@ -1,4 +1,4 @@
-"""Task G2: the private run measures both judges and writes the matched pass marks. Synthetic data only."""
+"""The private run measures both judges and writes the matched pass marks. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -324,7 +324,7 @@ def test_no_marks_are_written_when_a_flash_batch_fails_closed(monkeypatch, per_q
 
 
 def test_no_calibration_is_written_when_the_judge_safety_blocked_a_batch(monkeypatch):
-    # Task F3: Hydrogen safety-blocks the first of two batches; Flash is not asked about any photo of the run.
+    # Hydrogen safety-blocks the first of two batches; Flash is not asked about any photo of the run.
     calls = _world(monkeypatch, per_query=6, flash=FLASH_ROWS * 2, hydrogen=HYDROGEN_ROWS * 2,
                    hydrogen_blocked_batches=(0,))
     store = Store()

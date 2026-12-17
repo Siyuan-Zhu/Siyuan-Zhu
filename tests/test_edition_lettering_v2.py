@@ -1,4 +1,4 @@
-"""Lettering v2 (SIY-279): shaped text, a phone-readable gloss, one quiet line, the switch and fallbacks."""
+"""Lettering v2: shaped text, a phone-readable gloss, one quiet line, the switch and fallbacks."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The December successor (SIY-198): a 30 USD ceiling, a fresh 30 USD reload attestation, Flash at its 2027 rate.
+"""The December successor: a 30 USD ceiling, a fresh 30 USD reload attestation, Flash at its 2027 rate.
 
 Every price comes from a recorded pricing page; the Firestore wire is the offline fake. Nothing is fetched.
 """

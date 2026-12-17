@@ -116,7 +116,7 @@ def test_later_smaller_conflicts_cannot_overwrite_highest_liability_or_first_evi
     assert record['reconciliation_reasons']==['usage_receipt_conflict','usage_receipt_overrun']
 
 
-# --- Small provider overruns settle while the month's spend increase stays at or below 5 USD (P5) ---
+# Small provider overruns settle while the month's spend increase stays at or below 5 USD
 from decimal import Decimal
 from src.zeitgeist.automatic_guard import AutomaticBudgetGuard, ProviderRequest
 from tests.test_automatic_spend import fixtures, with_approved_reload

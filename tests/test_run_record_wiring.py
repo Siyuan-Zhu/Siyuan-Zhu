@@ -1,4 +1,4 @@
-"""Task 3: the candidate words and evidence kept off the public commission, and the record written by the edition."""
+"""The candidate words and evidence kept off the public commission, and the record written by the edition."""
 
 from __future__ import annotations
 
@@ -162,7 +162,7 @@ def test_a_fallback_commission_has_no_evidence(record_on):
                                                 "prompt_sha256": None}
 
 
-# ---- the edition writes one record, only once it is published ----
+# The edition writes one record, only once it is published
 
 
 class _RecordingStore(JsonFileStateStore):
@@ -360,8 +360,6 @@ def test_a_photo_recovery_revision_is_recorded_with_its_main_pass(tmp_path, monk
     assert record["prompt_path"] == "packet" and record["attempts_used"] == 3
 
 
-# ---- the workflows pass the switch, off by default ----
-
 
 def _job_lines(text, job):
     """The stripped lines of one top-level job of a workflow."""
@@ -392,7 +390,7 @@ def test_the_private_run_workflow_passes_the_switch():
     assert lines[lines.index(UNDERSTANDING_LINE) + 1] == RECORD_LINE
 
 
-# ---- the own-group check runs after the record, only with its switch on ----
+# The own-group check runs after the record, only with its switch on
 
 import threading  # noqa: E402
 import time  # noqa: E402
@@ -551,7 +549,7 @@ def test_an_interrupt_while_the_edition_waits_is_not_a_failed_publication(tmp_pa
     assert _published_state(store, tmp_path) == ("Selvedge", False, False)
 
 
-# ---- what runs after publication has a hard time budget ----
+# What runs after publication has a hard time budget
 
 
 def _clean_edition(tmp_path, monkeypatch, capsys):
@@ -718,7 +716,7 @@ def test_the_provider_canary_does_not_pass_the_own_group_switch():
 
 
 
-# ---- links (links plan, Task 3): with no link the prompt is today's; the record carries the night's links ----
+# Links: with no link the prompt is today's; the record carries the night's links
 
 from src.zeitgeist.understanding import LinkCandidate  # noqa: E402
 
@@ -882,7 +880,7 @@ def test_a_chosen_link_is_measured_by_the_own_group_check_from_the_published_com
 
 
 
-# ---- the record says when the chosen candidate was mapped ----
+# The record says when the chosen candidate was mapped
 
 
 def _mapped_edition(tmp_path, monkeypatch, chosen):
@@ -922,8 +920,6 @@ def test_a_shown_choice_is_recorded_as_not_mapped(tmp_path, monkeypatch, links, 
 
 
 
-# ---- the record lists only links that were shown; ids are stored stripped ----
-
 
 def test_links_on_with_the_packet_path_off_records_no_links_as_offered(tmp_path, monkeypatch):
     _links_switch(monkeypatch, "1")
@@ -951,7 +947,7 @@ def test_a_padded_id_is_stored_stripped(tmp_path, monkeypatch):
     assert record["chosen_mapped"] is False and len(client.prompts) == 1
 
 
-# ---- the reflector's inputs are stored after the record and the own-group check (SIY-210) ----
+# The reflector's inputs are stored after the record and the own-group check
 
 from src.zeitgeist import reflector  # noqa: E402
 
@@ -1133,7 +1129,7 @@ def test_a_staged_run_keeps_the_reflector_inputs_only_with_the_switch_on(tmp_pat
     assert (staged._reflector_inputs is not None) is kept
 
 
-# ---- one post-publication budget covers the own-group check, then the reflector's inputs ----
+# One post-publication budget covers the own-group check, then the reflector's inputs
 
 
 def test_a_stalled_own_group_check_leaves_no_reflector_inputs_and_the_edition_clean(tmp_path, monkeypatch, capsys):
@@ -1271,8 +1267,6 @@ def test_the_inputs_name_the_published_commissions_candidate(tmp_path, monkeypat
     assert run_id == "daily_run:2026-11-21:local:1" and chosen == "cluster_1"
 
 
-# ---- the reflector's switch and model reach the edition, the private run and the comparison ----
-
 REFLECTOR_LINE = "ZEITGEIST_REFLECTOR: " + DOLLAR + "{{ vars.ZEITGEIST_REFLECTOR || '0' }}"
 # The reflector's two lines follow the links switches, which follow the own-group line.
 CHOSEN_FIELDS_LINE = "ZEITGEIST_CHOSEN_GROUP_FIELDS: " + DOLLAR + "{{ vars.ZEITGEIST_CHOSEN_GROUP_FIELDS || '0' }}"
@@ -1305,7 +1299,7 @@ def test_the_provider_canary_does_not_pass_the_reflector_switch_or_model():
     assert "ZEITGEIST_REFLECTOR" not in (ROOT / ".github/workflows/provider_canary.yml").read_text()
 
 
-# ---- the edition stores the reflector's inputs only when its record was written ----
+# The edition stores the reflector's inputs only when its record was written
 
 
 class _FailingSaveStore(_MemoryRecordStore):

@@ -140,7 +140,7 @@ def render_isobaric_blueprint_svg(
     analysis: WeightedOrbitAnalysis,
     output_path: Path,
 ) -> None:
-    """Render a pure Topographic Horizon SVG with zero baked-in text overlays (Ticket #14)."""
+    """Topographic horizon SVG with no text overlay."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     word = escape(analysis.word_of_the_day)
 
@@ -174,7 +174,7 @@ def render_curated_photo_frame_svg(
     candidate: VisualCandidate,
     output_path: Path,
 ) -> None:
-    """Render a pure image-only frame with zero baked-in text overlays (Ticket #14)."""
+    """Image-only frame with no text overlay."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     word = escape(analysis.word_of_the_day)
 
@@ -309,9 +309,7 @@ def route_and_render_visual(
     )
 
 
-# ---------------------------------------------------------------------------
-# WS3 Seam 4: Multimodal Visual Critic Funnel, Dual-Res WebP & SVG Vote-Bar
-# ---------------------------------------------------------------------------
+# Photo critic, WebP output and the vote bar.
 
 import base64
 from dataclasses import asdict, field, replace
@@ -337,7 +335,7 @@ EDITION_LOOK_SWITCH = Path("assets") / "edition_look.json"
 
 
 def edition_look_enabled(root: Path) -> bool:
-    """True when the committed switch file asks for the S1 edition look (SIY-204)."""
+    """True when the committed switch file asks for the S1 edition look."""
     try:
         data = json.loads((Path(root) / EDITION_LOOK_SWITCH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -346,7 +344,7 @@ def edition_look_enabled(root: Path) -> bool:
 
 
 def edition_look_director_enabled(root: Path) -> bool:
-    """True when the switch file asks for the art director and the run is live with a Gemini key (SIY-244)."""
+    """True when the switch file asks for the art director and the run is live with a Gemini key."""
     try:
         data = json.loads((Path(root) / EDITION_LOOK_SWITCH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -356,7 +354,7 @@ def edition_look_director_enabled(root: Path) -> bool:
 
 
 def edition_look_lettering(root: Path) -> str:
-    """The lettering the switch file asks for ("v2" for SIY-279); anything else or no file means "v1"."""
+    """The lettering the switch file asks for ("v2"); anything else or no file means "v1"."""
     try:
         data = json.loads((Path(root) / EDITION_LOOK_SWITCH).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -445,7 +443,7 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
     """Plan and draw the S1 plates; any failure returns None so the current look renders instead.
 
     With the director on, its plan is tried first; None or a failure to draw it means rotation decides.
-    With lettering "v2" (SIY-279), a v2 failure falls back to the v1 lettering by rotation before the
+    With lettering "v2", a v2 failure falls back to the v1 lettering by rotation before the
     current look is used, so a lettering fault never costs the S1 plate.
     """
     try:

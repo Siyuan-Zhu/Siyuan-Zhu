@@ -31,7 +31,7 @@ def _map(private=None, roster=None):
     return source_realm_map(FEEDS, private, roster)
 
 
-# ---- the realm map ----
+# The realm map
 
 
 def test_the_realms_are_the_six_named() -> None:
@@ -161,8 +161,6 @@ def test_the_map_does_not_show_its_entries_when_printed() -> None:
         assert "design" not in text
 
 
-# ---- realm counts ----
-
 
 def test_realm_counts_count_items_by_realm_with_none_for_the_rest() -> None:
     realms = _map({"alpha_account": "design"})
@@ -194,8 +192,6 @@ def test_neither_function_prints_or_logs(capsys, caplog) -> None:
     assert caplog.records == []
 
 
-# ---- the private map in the store ----
-
 
 def test_the_private_map_round_trips_on_the_json_backend(tmp_path) -> None:
     store = JsonFileStateStore(repo_root=tmp_path)
@@ -217,7 +213,7 @@ def test_git_ignores_the_json_private_map(tmp_path) -> None:
     assert result.returncode == 0
 
 
-# ---- Task 3: links offered to the Director ----
+# Links offered to the Director
 
 import hashlib  # noqa: E402
 import json  # noqa: E402
@@ -400,7 +396,7 @@ def test_an_extra_group_is_one_more_cluster_line_after_the_links() -> None:
     assert len(lines) == 8 and lines[7].startswith("- Cluster g_lone_3: ")
 
 
-# ---- the Director and the links ----
+# The Director and the links
 
 
 def _reply(**over):
@@ -553,7 +549,7 @@ def test_night_links_never_raises() -> None:
 
 
 
-# ---- the Director is told what a link line is, only when one is shown ----
+# The Director is told what a link line is, only when one is shown
 
 LINK_SENTENCE = ("A Link line is one more candidate: it joins groups from different realms whose items sit "
                  "unusually close tonight. To choose it, give its id as selected_cluster_id.")
@@ -594,7 +590,7 @@ def test_the_kept_candidate_block_is_the_candidate_lines_only() -> None:
 
 
 
-# ---- a link's published keywords: every member's handles, failing closed ----
+# A link's published keywords: every member's handles, failing closed
 
 from src.zeitgeist import understanding  # noqa: E402
 from src.zeitgeist.understanding import public_keywords  # noqa: E402

@@ -70,8 +70,6 @@ def test_every_workflow_policy_pin_is_identical():
     assert len(pins) <= 1, pins
 
 
-# ---- newest safe build (Task 3) ------------------------------------------------------------------------------
-
 SAFE = {'providers': {'apify': {'actor_build': '0.0.659', 'actor_build_id': 'Ih1cRmBcVyKVYQlOj',
                                 'actor_build_mode': 'newest_safe'}}}
 

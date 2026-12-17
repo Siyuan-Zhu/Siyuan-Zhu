@@ -458,7 +458,7 @@ def test_the_store_still_refuses_an_unknown_receipt_id():
         runtime.PrivateFirestoreStore(Client()).read('spend_successor_20261299')
 
 
-# ---- a pointer that a nightly run already moved -----------------------------------------------------------------
+# A pointer that a nightly run already moved
 
 MOVED = {'number': '0.0.701', 'id': 'moved-build-id', 'moved_at': '2026-10-31T07:00:00+00:00',
          'previous_number': None, 'previous_id': None, 'evidence_sha256': 'e' * 64}

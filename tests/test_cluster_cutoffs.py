@@ -1,4 +1,4 @@
-"""Task E4: clustering and near-copy cutoffs are parameters with today's defaults."""
+"""Clustering and near-copy cutoffs are parameters with today's defaults."""
 
 from __future__ import annotations
 

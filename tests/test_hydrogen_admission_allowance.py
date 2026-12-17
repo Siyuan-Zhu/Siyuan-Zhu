@@ -115,7 +115,7 @@ def test_director_admits_the_counted_figure_plus_the_allowance_and_settles_the_m
 
 def test_director_reply_above_the_admitted_figure_whose_cost_is_above_the_hold_is_refused_and_freezes():
     guard = successor_guard()
-    # Output at the cap puts the billed cost above the hold; a prompt overage inside the hold settles (C2).
+    # Output at the cap puts the billed cost above the hold; a prompt overage inside the hold settles.
     api, calls = client(guard, counter(DIRECTOR_COUNTED), prompt_tokens=1314, candidates=700, thoughts=OUTPUT_CAP - 700)
     assert (Decimal(1314) * INPUT_RATE + Decimal(OUTPUT_CAP) * OUTPUT_RATE) / 1000000 > hold(1313)
     with pytest.raises(SpendBlocked, match='Authenticated Gemini usage exceeds the admitted request policy') as caught:

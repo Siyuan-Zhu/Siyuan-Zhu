@@ -1,4 +1,4 @@
-"""Caesura, the eighth plate template (SIY-204): one upright subject breaks the line of type.
+"""Caesura, the eighth plate template: one upright subject breaks the line of type.
 
 The photograph is shown full bleed. The search finds one upright subject (a figure, a monolith,
 a shaft of light, or a calm upright form such as a beam, a doorway or an aisle) and lets it
@@ -38,7 +38,7 @@ W_HI = 1.05 / MIN_C - 0.05     # white ink: ground must stay below this luminanc
 K_LO = MIN_C * 0.056 - 0.05    # dark ink: ground must stay above this luminance
 
 
-# ---- lettering ---------------------------------------------------------------
+# Lettering
 
 def word_style(voice: str, word: str) -> L.Style:
     return _word_style(voice, word, L.lettering())
@@ -116,7 +116,7 @@ def best_break(text: str, st: L.Style, measure: float):
     return None
 
 
-# ---- the photograph ----------------------------------------------------------------
+# The photograph
 
 def _integral(a):
     return np.pad(a, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
@@ -169,7 +169,7 @@ def stands_on(gr: Ground, x0, x1, base) -> bool:
     return bool(prof) and max(prof) >= 0.08
 
 
-# ---- the subject ---------------------------------------------------------------
+# The subject
 
 def subject_runs(gr: Ground, ink: str, top, bot):
     """Stretches of the word's band where type would fail: candidate subjects (x0, x1)."""
@@ -211,7 +211,7 @@ def subject_ok(gr: Ground, sl: int, sr: int, base: int, cap: float):
     return (sl + int(seen[0]), sl + int(seen[-1]) + 1) if seen.size else None
 
 
-# ---- placement ------------------------------------------------------------------
+# Placement
 
 def place_caesura(photo: Image.Image, voice: str, face: str, word: str, gloss: str,
                   why: Optional[dict] = None) -> Optional[dict]:

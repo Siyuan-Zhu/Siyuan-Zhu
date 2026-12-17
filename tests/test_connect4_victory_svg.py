@@ -1,4 +1,4 @@
-"""Unit tests for Connect 4 Victory Celebration SVG renderer (WS4 Seam 3)."""
+"""Unit tests for Connect 4 Victory Celebration SVG renderer."""
 
 from __future__ import annotations
 

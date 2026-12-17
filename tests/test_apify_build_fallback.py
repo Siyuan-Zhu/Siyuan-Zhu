@@ -77,8 +77,6 @@ def apify(client, env=ENV):
     return run_preflight(client, dict(env), now=NOW)['apify']
 
 
-# ---- a) the pin is gone and the latest build is valid --------------------------------------------------------
-
 def test_a_deleted_pin_falls_back_to_the_valid_latest_build():
     client, requests = deleted_pin()
     report = apify(client)
@@ -111,7 +109,7 @@ def test_the_fallback_run_is_ready_to_resolve_for_spend_maintenance():
     assert report['pricing']['event_prices_usd'] and report['billing']['status'] != 'unknown'
 
 
-# ---- b) the pin is gone and there is no usable latest build -----------------------------------------------
+# The pin is gone and there is no usable latest build
 
 UNUSABLE = [
     pytest.param({'latest_http': 404}, id='latest-build-record-missing'),
@@ -152,8 +150,6 @@ def test_apify_build_missing_is_not_provider_unreachable():
     assert cause == 'apify_build_missing' and details == {'provider': 'apify', 'http_status': 404}
 
 
-# ---- c) the pin exists: nothing changes ---------------------------------------------------------------------
-
 def test_a_present_pin_is_used_and_no_fallback_is_reported():
     client, _ = provider_client()
     report = run_preflight(client, {'APIFY_TOKEN': 'DO_NOT_DISCLOSE', 'APIFY_INSTAGRAM_BUILD': PIN}, now=NOW)['apify']
@@ -161,8 +157,6 @@ def test_a_present_pin_is_used_and_no_fallback_is_reported():
     assert 'pinned_build_missing' not in report
     assert report['configured_build'] == PIN
 
-
-# ---- d) every other mismatch still fails exactly as before -----------------------------------------------
 
 @pytest.mark.parametrize('http', [400, 401, 403, 429, 500, 503])
 def test_only_a_404_on_the_pinned_build_triggers_the_fallback(http):
@@ -188,7 +182,7 @@ def test_a_pinned_id_that_answers_with_another_build_number_is_still_refused():
     assert report['status'] == 'unavailable' and 'pinned_build_missing' not in report
 
 
-# ---- spend maintenance: the pin check accepts the fallback only for a deleted pin ---------------------------
+# Spend maintenance: the pin check accepts the fallback only for a deleted pin
 
 FALLBACK = {'number': '0.0.711', 'id': 'fallback-build-id', 'status': 'SUCCEEDED', 'contract_ok': True,
             'validation_ok': True, 'input_schema_sha256': 'f' * 64}
@@ -290,7 +284,7 @@ def test_a_present_valid_pin_still_resolves_as_before():
     assert resolved(refresh(ledger, policy, observation)) == ('0.0.648', 'immutable-test-build', 'pinned_no_newer')
 
 
-# ---- e) the owner is told, in its own words ------------------------------------------------------------
+# The owner is told, in its own words
 
 def reason(sub_cause):
     return owner_reasons.resolve(stage='spend_maintenance', code=B1, sub_cause=sub_cause)[1]
@@ -364,7 +358,7 @@ def test_a_refresh_that_ran_on_the_fallback_build_alerts_the_owner_to_re_pin(mon
     assert sent == [{'stage': 'spend_maintenance', 'code': 'apify-pinned-build-missing'}]
 
 
-# ---- review fixes: an outage is not a missing build; a code bug is not a missing build ------------------------
+# An outage is not a missing build; a code bug is not a missing build
 
 OUTAGE_STATUSES = [429, 500, 502, 503]
 

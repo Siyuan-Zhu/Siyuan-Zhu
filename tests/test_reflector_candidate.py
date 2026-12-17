@@ -1,4 +1,4 @@
-"""Part B: the pointed group is found for tonight and offered to the Director. Synthetic data only."""
+"""The pointed group is found for tonight and offered to the Director. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -46,8 +46,6 @@ def _store(tmp_path, *records):
     return store
 
 
-# ---- the switch ----
-
 
 @pytest.mark.parametrize("candidate, repair, expected", [
     (None, None, False), ("1", None, False), (None, "1", False), ("1", "0", False), ("0", "1", False),
@@ -70,7 +68,7 @@ def test_the_candidate_switch_reads_the_process_environment(monkeypatch):
     assert reflector.candidate_enabled() is True
 
 
-# ---- which pointers count, through the production path ----
+# Which pointers count, through the production path
 
 
 def _pointer(store, night=None):
@@ -158,7 +156,7 @@ def test_newest_pointer_is_gone():
     assert not hasattr(reflector, "newest_pointer")
 
 
-# ---- which records can supply a pointer ----
+# Which records can supply a pointer
 
 
 def _supplier(store):
@@ -201,8 +199,6 @@ def test_an_excluded_newer_pointer_leaves_the_older_eligible_one(tmp_path):
     assert _supplier(store) == "daily_run:2026-11-21:local:0"
 
 
-# ---- matching tonight's groups ----
-
 
 def test_a_match_needs_at_least_half_of_the_pointers_items():
     pointer = {"run_id": "r", "item_hashes": HASHES}
@@ -231,7 +227,7 @@ def test_items_as_objects_are_read_too():
     assert reflector.match_pointer(pointer, [cluster]) == (cluster, 1.0)
 
 
-# ---- the candidate for the night ----
+# The candidate for the night
 
 CANDIDATE_KEYS = {"pointer_run_id", "matched_cluster_id", "overlap", "already_shown", "offered", "group", "lookup"}
 
@@ -304,7 +300,7 @@ def test_the_record_value_leaves_the_group_out_and_says_whether_it_was_shown(tmp
     assert reflector.candidate_record(None) is None
 
 
-# ---- the edition: the lookup runs before the Director call, inside a 20-second budget ----
+# The edition: the lookup runs before the Director call, inside a 20-second budget
 
 import threading  # noqa: E402
 import time  # noqa: E402
@@ -560,7 +556,7 @@ def test_the_own_group_check_and_the_reflector_inputs_take_a_chosen_extra_group(
     assert tests["reflector_inputs"]["chosen"]["cluster_id"] == str(extra.cluster_id)
 
 
-# ---- a chosen extra group through the staged run: published fields, roster bonus, photo recovery ----
+# A chosen extra group through the staged run: published fields, roster bonus, photo recovery
 
 from src.zeitgeist.adk_pipeline import DirectorCommission  # noqa: E402
 from tests import test_director_cluster_choice as choice  # noqa: E402
@@ -690,7 +686,7 @@ def test_with_the_packet_path_off_the_switch_reads_nothing(tmp_path, monkeypatch
 
 
 
-# ---- the record says whether the lookup finished; the lookup's thread carries its own name ----
+# The record says whether the lookup finished; the lookup's thread carries its own name
 
 
 def test_a_lookup_that_raises_in_its_thread_is_recorded_as_failed(tmp_path, monkeypatch):
@@ -731,8 +727,6 @@ def test_the_lookup_runs_on_a_thread_named_for_it(tmp_path, monkeypatch):
 
 
 
-# ---- shown: a packet attempt rendered the extra group ----
-
 from tests.test_director_cluster_choice import _commission, _groups  # noqa: E402
 from tests.test_director_cluster_choice import _reply as _choice_reply  # noqa: E402
 
@@ -767,8 +761,6 @@ def test_the_edition_records_shown_false_when_no_packet_attempt_rendered_the_gro
     assert older.record["reflector_candidate"]["offered"] is True
     assert older.record["reflector_candidate"]["shown"] is False
 
-
-# ---- the final echo diagnostic covers the extra group ----
 
 
 def test_the_final_echo_line_counts_an_echo_of_the_offered_group(capsys, monkeypatch):

@@ -1,4 +1,4 @@
-"""Unit tests for WS3 Seam 2: Pure-numpy Average-Linkage Clustering & Disjoint Surge Math."""
+"""Unit tests for the numpy average-linkage clustering and the disjoint surge math."""
 
 from __future__ import annotations
 

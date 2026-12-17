@@ -1,4 +1,4 @@
-"""A client may narrow the guard's request timeout for its own calls, never widen it (SIY-284)."""
+"""A client may narrow the guard's request timeout for its own calls, never widen it."""
 import pytest
 
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client
