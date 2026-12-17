@@ -30,6 +30,7 @@ from src.editorial_typography import ASSETS as TYPOGRAPHY_ASSETS
 from src.state_store import JsonFileStateStore
 from src.zeitgeist.publication import verify_publication_bundle
 from src.zeitgeist.public_schema import photo_policy_projection, public_republication as _public_republication
+from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, read_piece
 from src.zeitgeist.visual_router import update_svg_mood_vote_bar
 
 PUBLIC_SLUG = "Siyuan-Zhu/Siyuan-Zhu"
@@ -120,6 +121,7 @@ def selected_source(path):
     """The closed source selectors; generated data/artifacts have separate lists."""
     return (
         path in STATIC_FILES | WORKFLOWS
+        or path == SOUNDTRACK_PATH
         or path.endswith(".py")
         and (
             path.startswith("src/")
@@ -325,6 +327,9 @@ def export_release(
                 raise ValueError("Pinned source changed")
             path.write_bytes(raw)
             path.chmod(0o755 if record["mode"] == "100755" else 0o644)
+        if SOUNDTRACK_PATH in inventory:
+            # Optional file: absent is fine, but a present one must be valid.
+            read_piece(candidate / SOUNDTRACK_PATH)
         bundle_files = {"assets/pulse_manifest.json", *plan["assets"]}
         original_hashes = {}
         for relative in sorted(bundle_files):
@@ -373,7 +378,7 @@ def export_release(
         }
         if set(files) != set(inventory) | generated:
             raise ValueError("Unexpected export inventory")
-        for relative in generated | {"PROJECTS.md", "config/orbit_sources.json"}:
+        for relative in generated | {"PROJECTS.md", "config/orbit_sources.json"} | ({SOUNDTRACK_PATH} & set(inventory)):
             _audit_public_text(relative, (candidate / relative).read_bytes())
         promotion._bundle_bound(envelope, bundle_root)
         report = {
