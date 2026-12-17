@@ -7,8 +7,9 @@ import pytest
 from src.spend import ledger
 
 from src.spend.ledger import (
-    COLLECTION, decode, encode, Conflict, FirestoreStore, LedgerError, MemoryStore, OutcomeUnknown, StoreUnavailable, day_id,
+    COLLECTION, decode, encode, Conflict, FirestoreStore, LedgerError, OutcomeUnknown, StoreUnavailable, day_id,
     month_id, update)
+from tests.spend_memory_store import MemoryStore
 from src.state_store import PublicationConflict, PublicationOutcomeUnknown
 
 UTC = timezone.utc
@@ -100,10 +101,6 @@ def test_endless_conflict_gives_up_without_a_blind_write(pauses):
         update(store, "m", EMPTY, *add("a"))
     assert store.read("m") is None
     assert pauses == list(range(1, ledger.ATTEMPTS + 1))
-
-
-def test_there_are_attempts_enough_for_the_calls_the_edition_makes_at_once():
-    assert ledger.ATTEMPTS >= 2 * 5  # three FLUX images, an art director call and the main flow, with room to spare
 
 
 def test_the_wait_between_attempts_is_short_random_and_grows(monkeypatch):

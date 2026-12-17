@@ -50,12 +50,13 @@ def read_limits(raw):
     values = {}
     for key in KEYS:
         value = data[key]
-        if not isinstance(value, Decimal) or not value.is_finite() or value <= 0:
-            raise LimitsError(f"SPEND_LIMITS {key} must be a positive number")
+        if not isinstance(value, Decimal) or not value.is_finite() or value < 0 or (value == 0 and key != "tests_month"):
+            raise LimitsError(f"SPEND_LIMITS {key} must be a positive number" + (" or 0" if key == "tests_month" else ""))
         maximum = getattr(CODE_MAXIMUM, key)
         if value > maximum:
             alerts.append(f"SPEND_LIMITS {key} {value} is above the maximum, lowered to {maximum}")
         values[key] = min(value, maximum)
     if values["day"] > values["month"]:
-        raise LimitsError("SPEND_LIMITS day is above month")
+        alerts.append(f"SPEND_LIMITS day {values['day']} is above month, lowered to {values['month']}")
+        values["day"] = values["month"]
     return Limits(**values), tuple(alerts)

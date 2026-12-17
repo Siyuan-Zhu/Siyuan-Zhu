@@ -3,13 +3,11 @@ from decimal import Decimal
 
 import pytest
 
-from src.spend.limits import CODE_MAXIMUM, LimitsError, Limits, read_limits
+from src.spend.limits import LimitsError, Limits, read_limits
+
+CODE_MAXIMUM = Limits(month=Decimal(30), day=Decimal(5), tests_month=Decimal(10))  # the largest SPEND_LIMITS may say
 
 D = Decimal
-
-
-def test_the_code_maximum():
-    assert CODE_MAXIMUM == Limits(month=D(30), day=D(5), tests_month=D(10))
 
 
 def test_a_valid_value_is_read_exactly_and_raises_no_alert():
@@ -30,7 +28,7 @@ def test_decimals_never_pass_through_float():
     '{"month":NaN,"day":5,"tests_month":10}', '{"month":Infinity,"day":5,"tests_month":10}',
     '{"month":30,"day":0,"tests_month":10}',
     '{"month":30,"day":-1,"tests_month":10}', '{"month":0,"day":0,"tests_month":10}',
-    '{"month":30,"day":5,"tests_month":0}', '{"month":30,"day":5,"day":4,"tests_month":10}',
+    '{"month":30,"day":5,"tests_month":-1}', '{"month":30,"day":5,"day":4,"tests_month":10}',
 ])
 def test_a_missing_or_malformed_value_is_refused_with_a_reason(raw):
     with pytest.raises(LimitsError) as caught:
@@ -55,10 +53,17 @@ def test_an_unknown_key_is_ignored_with_an_alert():
     assert limits == CODE_MAXIMUM and len(alerts) == 1 and 'extra' in alerts[0]
 
 
-def test_day_may_equal_month_but_not_exceed_it():
-    assert read_limits('{"month":3,"day":3,"tests_month":1}')[0].day == D(3)
-    with pytest.raises(LimitsError, match='day'):
-        read_limits('{"month":3,"day":3.1,"tests_month":1}')
+def test_a_day_limit_above_the_month_limit_is_lowered_to_it_with_an_alert():
+    assert read_limits('{"month":3,"day":3,"tests_month":1}') == (Limits(D(3), D(3), D(1)), ())
+    limits, alerts = read_limits('{"month":3,"day":3.1,"tests_month":1}')
+    assert limits == Limits(D(3), D(3), D(1)) and len(alerts) == 1 and 'day' in alerts[0] and 'lowered' in alerts[0]
+
+
+def test_tests_month_may_be_zero_meaning_no_tests_but_the_other_limits_may_not():
+    assert read_limits('{"month":30,"day":5,"tests_month":0}') == (Limits(D(30), D(5), D(0)), ())
+    for raw in ('{"month":0,"day":5,"tests_month":0}', '{"month":30,"day":0,"tests_month":0}'):
+        with pytest.raises(LimitsError):
+            read_limits(raw)
 
 
 def test_non_text_input_is_refused():

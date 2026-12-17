@@ -39,7 +39,6 @@ class Receipt:
 @dataclass(frozen=True)
 class Settlement:
     cost: Decimal | None  # the cost now booked for the hold; None when the hold stays open at its maximum
-    settled: bool
     alerts: tuple = ()
 
 

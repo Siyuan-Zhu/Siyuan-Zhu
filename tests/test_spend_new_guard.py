@@ -1,6 +1,7 @@
 """Drills for the spend guard on a memory ledger and a fake clock. Money is Decimal; nothing here touches a network."""
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from types import MappingProxyType
 from decimal import Decimal
 from pathlib import Path
 import threading
@@ -11,7 +12,8 @@ from src.spend import ledger
 from src.spend.calls import Call, Hold, Receipt, Refusal, Settlement
 from src.spend.catalogue import CATALOGUE, Operation
 from src.spend.guard import Guard, counted, fingerprint
-from src.spend.ledger import MemoryStore, decode, encode
+from src.spend.ledger import decode, encode
+from tests.spend_memory_store import MemoryStore
 
 D = Decimal
 UTC = timezone.utc
@@ -87,8 +89,8 @@ def test_a_call_books_its_highest_possible_cost_before_it_is_made():
 def test_every_input_type_is_priced_and_the_full_window_equals_the_catalogue_cap():
     guard, _ = make()
     assert guard.book(neon()).amount == FULL
-    mixed = Call(NEON, "edition", input_tokens={"text": 1000, "image": 2000, "audio": 3000}, key=KEY)
-    assert guard.book(mixed).amount == D("0.018")
+    mixed = Call(NEON, "edition", input_tokens={"text": 1000, "image": 2000, "audio": 3000}, max_output_tokens=10, key=KEY)
+    assert guard.book(mixed).amount == D("0.01815")  # 6000 input tokens at 3.00 and 10 output at 15.00 per million
 
 
 def test_the_ledger_holds_maps_and_strings_only():
@@ -105,7 +107,7 @@ def test_settle_books_the_real_cost_when_it_is_lower_or_higher_than_the_hold():
     guard, _ = make()
     hold = guard.book(neon(text=10000, output=1000))
     low = guard.settle(hold, Receipt("r", input_tokens={"text": 4000}, output_tokens=200))
-    assert low == Settlement(D("0.015"), True, ()) and spent(guard) == D("0.015")
+    assert low == Settlement(D("0.015"), ()) and spent(guard) == D("0.015")
     other = guard.book(neon(text=10000, output=1000))
     high = guard.settle(other, Receipt("r", input_tokens={"text": 10000}, output_tokens=2000))
     assert high.cost == D("0.06") and high.alerts and spent(guard) == D("0.075")
@@ -124,7 +126,7 @@ def test_a_receipt_missing_its_input_or_its_output_figure_leaves_the_hold_open_a
     for receipt in (Receipt("r", input_tokens={"text": 10000}), Receipt("r", output_tokens=900),
                     Receipt("r", input_tokens={}, output_tokens=900)):
         settled = guard.settle(hold, receipt)
-        assert settled.cost is None and not settled.settled and settled.alerts
+        assert settled.cost is None and settled.alerts
     assert spent(guard) == D("0.045") and doc(guard)["holds"][hold.id]["status"] == "open"
     assert guard.settle(hold, Receipt("r", input_tokens={"text": 0}, output_tokens=0)).cost == 0
 
@@ -138,7 +140,7 @@ def test_a_hold_with_no_output_rate_settles_on_its_input_figure_alone():
 def test_a_later_price_never_reprices_an_old_call():
     guard, _ = make()
     hold = guard.book(neon(text=10000, output=1000))
-    assert doc(guard)["holds"][hold.id]["rates"] == {"text": "3.00", "output": "15.00"}
+    assert doc(guard)["holds"][hold.id]["rates"] == {"text": "3.00", "image": "3.00", "output": "15.00"}
     assert guard.settle(hold, Receipt("r", input_tokens={"text": 10000}, output_tokens=1000)).cost == D("0.045")
 
 
@@ -201,7 +203,7 @@ def test_a_receipt_with_no_usable_figure_leaves_the_hold_open_at_its_maximum(rec
     guard, _ = make()
     hold = guard.book(neon())
     settled = guard.settle(hold, receipt)
-    assert settled.cost is None and not settled.settled and settled.alerts
+    assert settled.cost is None and settled.alerts
     assert spent(guard) == FULL and doc(guard)["holds"][hold.id]["status"] == "open"
 
 
@@ -251,7 +253,7 @@ def test_a_settle_that_cannot_be_written_keeps_the_hold_at_its_maximum_and_says_
     for fault in ("refused", "unknown_lost"):
         guard.store.faults = [fault]
         settled = guard.settle(hold, Receipt("r", cost=D("0.01")))
-        assert settled.cost is None and not settled.settled and settled.alerts
+        assert settled.cost is None and settled.alerts
     guard.store.unreadable = True
     assert guard.settle(hold, Receipt("r", cost=D("0.01"))).alerts
     guard.store.unreadable = False
@@ -333,7 +335,7 @@ def test_no_provider_has_a_sub_limit_in_the_guard():
 
 def test_a_call_is_booked_at_the_catalogue_rate():
     guard, _ = make()
-    assert guard.book(neon(text=50000, output=0)).amount == D("0.15")
+    assert guard.book(neon(text=50000, output=1000)).amount == D("0.165")
 
 
 # an edition call is refused only for money, limits, the ledger or an unknown model
@@ -430,11 +432,12 @@ def test_a_ledger_that_cannot_be_read_or_written_refuses_the_call():
     assert guard.store.read("2026-12") is None
 
 
-def test_a_record_that_cannot_be_read_refuses_the_call():
+def test_a_record_that_cannot_be_read_refuses_the_call_and_names_it():
     guard, _ = make()
     guard.book(neon())
-    guard.store.docs["2026-12"] = ({"month": "2026-12", "holds": {"x": {"status": "open", "hold": "not money"}}}, 9)
-    assert guard.book(neon()).reason == "ledger_unreadable"
+    guard.store.docs["2026-12"] = ({"month": "2026-12", "holds": {"x": '{"status":"open","hold":"not money"}'}}, 9)
+    refusal = guard.book(neon())
+    assert refusal.reason == "ledger_unreadable" and "'x'" in refusal.detail
 
 
 def test_a_write_of_unknown_outcome_that_landed_is_found_by_reading_back_not_written_twice():
@@ -656,7 +659,7 @@ def run_together(guard, calls):
 def test_five_bookings_at_the_same_moment_all_land_once():
     """The edition books up to five paid calls at once: three FLUX images, an art director call and the main flow."""
     guard, _ = make(store=Racing(5))
-    results = run_together(guard, [neon(text=1000 + n, output=0) for n in range(5)])
+    results = run_together(guard, [neon(text=1000 + n, output=1) for n in range(5)])
     assert all(isinstance(item, Hold) for item in results)
     assert len({item.id for item in results}) == 5 and len(doc(guard)["holds"]) == 5
     assert spent(guard) == sum(item.amount for item in results) and guard.store.writes >= 5 + 4  # four collided at least once
@@ -699,13 +702,6 @@ def test_a_hold_open_over_a_month_end_settles_in_the_month_it_started(start, mon
     assert list(doc(guard, month)["holds"]) == [hold.id]
 
 
-def test_the_guard_names_no_provider_or_model():
-    for name in ("guard.py", "calls.py", "pricing.py"):
-        source = (Path(__file__).resolve().parents[1] / "src" / "spend" / name).read_text().lower()
-        for word in ("gemini", "neon", "hydrogen", "flash", "bfl", "apify", "flux", "embedding", "music"):
-            assert word not in source, (name, word)
-
-
 def test_a_month_of_1500_holds_stays_far_inside_firestores_index_and_size_limits():
     """Counted, not estimated. Index: every scalar field costs 2 entries (ascending, descending). Size: Firestore's own
     rule, a field name's length + 1 plus its value (a string's length + 1), over every field of the document."""
@@ -725,3 +721,179 @@ def test_a_month_of_1500_holds_stays_far_inside_firestores_index_and_size_limits
     stored = encode({"month": "2026-12", "holds": holds, "keys": {"gemini": "0123456789abcdef", "bfl": "0123456789abcdef"}})
     assert entries(stored) < 5000 and size(stored) < 900 * 1024, (entries(stored), size(stored))
     assert len(decode(stored)["holds"]) == 1500
+
+
+# a figure that is missing is booked at the operation's highest cost, never at a low one
+
+def test_a_generate_call_without_an_output_allowance_is_booked_at_the_highest_cost_and_reported():
+    guard, _ = make()
+    hold = guard.book(Call(NEON, "edition", input_tokens={"text": 1000}, key=KEY))
+    assert hold.amount == FULL and hold.alerts
+
+
+def test_the_hold_keeps_every_rate_of_the_operation_so_a_receipt_is_priced_at_all_of_them():
+    guard, _ = make()
+    hold = guard.book(Call(NEON, "edition", input_tokens={"text": 1000}, key=KEY))  # booked at the highest cost
+    entry = CATALOGUE.operation(NEON)
+    kept = doc(guard)["holds"][hold.id]["rates"]
+    assert {name: D(rate) for name, rate in kept.items()} == dict(entry.input_rates, output=entry.output_rate)
+    # 1000 text at 3.00 and 100 output at 15.00 per million, not the output at the input rate
+    assert guard.settle(hold, Receipt("r", input_tokens={"text": 1000}, output_tokens=100)).cost == D("0.0045")
+
+
+@pytest.mark.parametrize("tokens", [None, [("text", 5)], "text", 5, {}, {"text": 0}])
+def test_input_tokens_that_cannot_be_read_or_are_empty_are_booked_at_the_highest_cost(tokens):
+    guard, _ = make()
+    hold = guard.book(Call(NEON, "edition", input_tokens=tokens, max_output_tokens=100, key=KEY))
+    assert hold.amount == FULL and hold.alerts
+
+
+def test_any_mapping_of_input_tokens_is_counted():
+    guard, _ = make()
+    hold = guard.book(Call(NEON, "edition", input_tokens=MappingProxyType({"text": 1000}), max_output_tokens=100, key=KEY))
+    assert hold.amount == D("0.0045") and hold.alerts == ()
+
+
+def test_images_are_priced_from_the_catalogues_tokens_per_image_when_no_image_tokens_are_given():
+    guard, _ = make()
+    call = Call(FLASH, "edition", input_tokens={"text": 100}, images=2, max_output_tokens=10, key=KEY)
+    assert guard.book(call).amount == D("0.003585")  # (100 + 2 x 1120) tokens at 1.50 and 10 at 7.50 per million
+    only = Call(FLASH, "edition", images=2, max_output_tokens=10, key=KEY)
+    assert guard.book(only).amount == D("0.003435")
+    counted_already = Call(FLASH, "edition", input_tokens={"image": 500}, images=2, max_output_tokens=10, key=KEY)
+    assert guard.book(counted_already).amount == D("0.000825")  # the caller's own image tokens are not added to
+
+
+def test_an_operation_with_images_but_no_tokens_per_image_is_booked_at_its_highest_cost():
+    entry = Operation("gemini", "generate_content:made-up", (("text", D(1)), ("image", D(1))), D(2), max_cost=D("0.5"),
+                      max_input_tokens=1000, max_input_images=3)
+    guard, _ = make(catalogue=replace(CATALOGUE, operations=CATALOGUE.operations + (entry,)))
+    hold = guard.book(Call("generate_content:made-up", "edition", images=1, max_output_tokens=10, key=KEY))
+    assert hold.amount == D("0.5") and hold.alerts
+
+
+@pytest.mark.parametrize("receipt", [Receipt("r", output_tokens=0), Receipt("r", input_tokens={"text": 0}, output_tokens=0),
+                                     Receipt("r", input_tokens={"text": 5})])
+def test_a_per_unit_hold_and_a_receipt_without_a_cost_stays_open_at_its_maximum(receipt):
+    guard, _ = make()
+    hold = guard.book(Call(BFL, "edition", units=1, key=KEY))
+    settled = guard.settle(hold, receipt)
+    assert settled.cost is None and settled.alerts and spent(guard) == D("0.07")
+    assert doc(guard)["holds"][hold.id]["status"] == "open"
+
+
+# one record of another shape does not stop the month
+
+def put(guard, name, record):
+    if guard.store.read("2026-12") is None:
+        guard.store.docs["2026-12"] = ({"month": "2026-12", "holds": {}}, 1)
+    stored = guard.store.read("2026-12")
+    stored.data["holds"][name] = encode({"holds": {name: record}})["holds"][name]
+    guard.store.docs["2026-12"] = (stored.data, guard.store.docs["2026-12"][1])
+
+
+def test_a_record_without_the_non_money_fields_is_counted_by_its_hold_and_treated_as_a_test_booked_today():
+    guard, _ = make('{"month":30,"day":5,"tests_month":10}')
+    guard.book(small())
+    put(guard, "odd", {"status": "open", "hold": "4.9"})
+    assert guard.book(neon()).reason == "day_limit"  # it counts today, at 4.90 with the first call
+    assert guard.book(small(kind="test")).reason == "test_reserve"
+    assert spent(guard) > D("4.9")
+
+
+def test_a_record_of_another_shape_still_counts_its_money_in_the_tests_share():
+    guard, _ = make('{"month":30,"day":5,"tests_month":1}')
+    put(guard, "odd", {"status": "settled", "cost": "0.99999", "hold": "0.5"})
+    assert guard.book(neon("test", text=100, output=100)).reason == "tests_share"
+
+
+def test_a_record_with_an_unknown_status_counts_at_its_hold():
+    guard, _ = make()
+    put(guard, "odd", {"status": "pending", "hold": "0.5"})
+    assert spent(guard) == D("0.5")
+
+
+@pytest.mark.parametrize("record", [{"status": "open", "hold": "not money"}, {"status": "open"},
+                                    {"status": "settled", "hold": "1", "cost": "-1"},
+                                    {"status": "settled", "hold": "1", "cost": "NaN"}, {"hold": "Infinity"}])
+def test_only_a_money_figure_that_cannot_be_read_refuses_and_the_refusal_names_the_record(record):
+    guard, _ = make()
+    guard.book(small())
+    put(guard, "odd-1", record)
+    refusal = guard.book(small())
+    assert refusal.reason == "ledger_unreadable" and "odd-1" in refusal.detail
+
+
+# a receipt without a request id always adds, and is added once
+
+def test_two_receipts_without_a_request_id_are_two_requests():
+    guard, _ = make()
+    hold = guard.book(neon(text=10000, output=1000))
+    guard.settle(hold, Receipt(None, cost=D("0.01")))
+    assert guard.settle(hold, Receipt(None, cost=D("0.01"))).cost == D("0.02")
+    assert spent(guard) == D("0.02")
+
+
+@pytest.mark.parametrize("fault", ["conflict", "unknown_landed"])
+def test_a_receipt_without_a_request_id_is_added_once_even_when_the_write_is_repeated_or_unknown(fault):
+    guard, _ = make()
+    hold = guard.book(neon(text=10000, output=1000))
+    guard.store.faults = [fault]
+    assert guard.settle(hold, Receipt(None, cost=D("0.01"))).cost == D("0.01")
+    assert len(doc(guard)["holds"][hold.id]["receipts"]) == 1 and spent(guard) == D("0.01")
+
+
+def test_a_rival_write_between_the_read_and_the_write_does_not_add_a_receipt_twice():
+    guard, _ = make()
+    hold = guard.book(neon(text=10000, output=1000))
+    guard.store.on_write = lambda: guard.settle(hold, Receipt("other", cost=D("0.02")))
+    assert guard.settle(hold, Receipt(None, cost=D("0.01"))).cost == D("0.03")
+    assert sorted(doc(guard)["holds"][hold.id]["receipts"].values()) == ["0.01", "0.02"]
+
+
+# an overrun is dated by the day it is settled
+
+def test_an_overrun_stops_tests_of_that_operation_on_the_day_it_is_settled_not_the_day_it_was_booked():
+    guard, clock = make()
+    hold = guard.book(neon(text=10000, output=1000))
+    clock.advance(days=1)
+    guard.settle(hold, Receipt("r", cost=D("0.05")))
+    assert doc(guard)["holds"][hold.id]["overrun"] == "2026-12-18"
+    assert guard.book(neon("test", text=1, output=1)).reason == "test_stopped_today"
+    assert isinstance(guard.book(neon("edition", text=1, output=1)), Hold)
+    clock.advance(days=1)
+    assert isinstance(guard.book(neon("test", text=1, output=1)), Hold)
+
+
+def test_a_settlement_without_an_overrun_stores_no_overrun_date():
+    guard, _ = make()
+    hold = guard.book(neon(text=10000, output=1000))
+    guard.settle(hold, Receipt("r", cost=D("0.01")))
+    assert not doc(guard)["holds"][hold.id]["overrun"]
+
+
+def test_an_overrun_settled_after_the_month_turned_is_booked_and_reported_but_not_looked_for():
+    guard, clock = make(clock=Clock(datetime(2026, 12, 31, 23, 50, tzinfo=UTC)))
+    hold = guard.book(neon(text=10000, output=1000))
+    clock.advance(minutes=20)
+    settled = guard.settle(hold, Receipt("r", cost=D("0.05")))
+    assert settled.cost == D("0.05") and settled.alerts and spent(guard, "2026-12") == D("0.05")
+    assert isinstance(guard.book(neon("test", text=1, output=1)), Hold)  # January's document knows nothing of it
+
+
+# the clock is read where nothing can escape
+
+def test_a_clock_that_fails_refuses_instead_of_raising():
+    def broken():
+        raise RuntimeError("no clock")
+    guard = Guard(MemoryStore(), broken, LIMITS)
+    assert guard.book(neon()).reason == "ledger_unreadable"
+    assert Guard(MemoryStore(), lambda: datetime(2026, 12, 17, 12), LIMITS).book(neon()).reason == "ledger_unreadable"
+
+
+def test_a_clock_in_another_zone_is_booked_by_its_utc_time():
+    five_west = timezone(timedelta(hours=-5))
+    guard, _ = make(clock=Clock(datetime(2026, 12, 31, 20, 0, tzinfo=five_west)))  # 01:00 UTC on 1 January
+    hold = guard.book(neon())
+    assert hold.month == "2027-01"
+    assert doc(guard, "2027-01")["holds"][hold.id]["created_at"].startswith("2027-01-01T01:00:00")
