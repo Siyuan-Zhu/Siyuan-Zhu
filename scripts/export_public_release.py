@@ -30,7 +30,7 @@ from src.editorial_typography import ASSETS as TYPOGRAPHY_ASSETS
 from src.state_store import JsonFileStateStore
 from src.zeitgeist.publication import verify_publication_bundle
 from src.zeitgeist.public_schema import photo_policy_projection, public_republication as _public_republication
-from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, validate_piece
+from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, read_piece
 from src.zeitgeist.visual_router import update_svg_mood_vote_bar
 
 PUBLIC_SLUG = "Siyuan-Zhu/Siyuan-Zhu"
@@ -329,7 +329,7 @@ def export_release(
             path.chmod(0o755 if record["mode"] == "100755" else 0o644)
         if SOUNDTRACK_PATH in inventory:
             # Optional file: absent is fine, but a present one must be valid.
-            validate_piece(json.loads((candidate / SOUNDTRACK_PATH).read_text(encoding="utf-8")))
+            read_piece(candidate / SOUNDTRACK_PATH)
         bundle_files = {"assets/pulse_manifest.json", *plan["assets"]}
         original_hashes = {}
         for relative in sorted(bundle_files):

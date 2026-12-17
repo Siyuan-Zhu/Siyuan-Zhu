@@ -39,7 +39,7 @@ SOURCES = {
 }
 # Cc covers line breaks and tabs; Cs cannot be written as UTF-8.
 _REFUSED_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
-_DIRECTION_CODES = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
+_DIRECTION_CODES = {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -82,31 +82,29 @@ def validate_piece(payload: object) -> dict:
     return {"schema_version": version, **piece}
 
 
-def _read(path: Path) -> object:
+def read_piece(path: Path) -> dict:
     with path.open("rb") as handle:
         raw = handle.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError("soundtrack file is too large")
-    return json.loads(raw.decode("utf-8"))
+    return validate_piece(json.loads(raw.decode("utf-8")))
 
 
 def load_piece(root: Path | str, date: str, word: str) -> dict | None:
     """The piece for this edition, or None. Never raises.
 
-    A refusal prints one fixed line on stderr, since stdout carries JSON in some callers.
+    The file stays in place after its day, so a piece for another edition is normal and
+    silent. A damaged file prints one line on stderr, since some callers put JSON on stdout.
     """
-    path = Path(root) / SOUNDTRACK_PATH
     try:
-        piece = validate_piece(_read(path))
+        piece = read_piece(Path(root) / SOUNDTRACK_PATH)
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError):
         print("[soundtrack] ignored: invalid", file=sys.stderr)
         return None
-    if piece["date"] != date or piece["word"].casefold() != word.casefold():
-        print("[soundtrack] ignored: other edition", file=sys.stderr)
-        return None
-    return piece
+    matches = piece["date"] == date and piece["word"].casefold() == word.casefold()
+    return piece if matches else None
 
 
 def line_html(piece: dict) -> str:

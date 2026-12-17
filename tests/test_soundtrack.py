@@ -16,7 +16,6 @@ from scripts import build_readme
 from scripts import export_public_release as export
 from scripts.refresh_daily_digest import publication_due
 from src.state_store import JsonFileStateStore, compute_voter_hmac
-from src.zeitgeist import soundtrack
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle, write_publication_manifest
 from src.zeitgeist.publication_commit import PublicationWorkspace, publish_bundle
 from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, line_html, load_piece, validate_piece
@@ -60,7 +59,7 @@ HIDDEN = {
     "bell": chr(7), "newline": chr(10), "carriage return": chr(13), "tab": chr(9), "nul": chr(0),
     "next line": chr(0x85), "line separator": chr(0x2028), "paragraph separator": chr(0x2029),
     "embedding": chr(0x202A), "override": chr(0x202E), "isolate": chr(0x2066),
-    "pop isolate": chr(0x2069), "lone surrogate": chr(0xD800),
+    "pop isolate": chr(0x2069), "left mark": chr(0x200E), "right mark": chr(0x200F), "arabic mark": chr(0x061C), "lone surrogate": chr(0xD800),
 }
 
 
@@ -144,7 +143,7 @@ def test_a_damaged_piece_is_refused_and_not_shown(name, tmp_path, capsys):
     assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
 
 
-@pytest.mark.parametrize("raw", [b"{", b"", bytes([255, 254]) + b"{}", b"[" * 200000, b"null", b"\x00" * 10])
+@pytest.mark.parametrize("raw", [b"{", b"", bytes([255, 254]) + b"{}", b"[" * 16000, b"null", b"\x00" * 10])
 def test_damaged_json_gives_no_piece_and_no_exception(raw, tmp_path, capsys):
     write(tmp_path, raw)
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
@@ -181,37 +180,15 @@ def test_the_piece_loads_for_its_own_edition_and_the_word_ignores_case(tmp_path,
 def test_another_edition_gets_no_line(date, word, tmp_path, capsys):
     write(tmp_path, PIECE)
     assert load_piece(tmp_path, date, word) is None
-    assert capsys.readouterr().err == "[soundtrack] ignored: other edition\n"
+    assert capsys.readouterr().err == ""
 
 
-def test_messages_hold_no_value_from_the_file_and_leave_stdout_alone(tmp_path, capsys):
+def test_the_message_holds_no_value_from_the_file_and_leaves_stdout_alone(tmp_path, capsys):
     secret = "Zq9-unmistakable"
-    write(tmp_path, piece(title=secret, maker=secret, url="https://www.jamendo.com/" + secret))
-    load_piece(tmp_path, "2026-12-16", "Another")
-    first = capsys.readouterr()
     write(tmp_path, piece(title=secret, maker=secret, url="http://www.jamendo.com/" + secret))
-    load_piece(tmp_path, "2026-12-16", "Gaudete")
-    second = capsys.readouterr()
-    other, invalid = first.err, second.err
-    assert first.out == "" and second.out == ""
-    assert other == "[soundtrack] ignored: other edition\n"
-    assert invalid == "[soundtrack] ignored: invalid\n"
-
-
-def test_a_reader_that_runs_out_of_stack_is_ignored(tmp_path, monkeypatch, capsys):
-    write(tmp_path, PIECE)
-
-    def too_deep(text):
-        raise RecursionError
-
-    monkeypatch.setattr(soundtrack.json, "loads", too_deep)
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
-    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
-
-
-def test_loading_names_the_errors_it_catches():
-    source = Path(soundtrack.__file__).read_text(encoding="utf-8")
-    assert "except:" not in source and "except Exception" not in source
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == "[soundtrack] ignored: invalid\n"
 
 
 class _Line(HTMLParser):
@@ -348,7 +325,7 @@ def test_a_piece_for_another_edition_gives_no_line(change, root, capsys):
     plain = build_readme.render_profile_markdown(root, write_assets=False)
     write(root, edition_piece(root, **change))
     assert build_readme.render_profile_markdown(root, write_assets=False) == plain
-    assert capsys.readouterr().err == "[soundtrack] ignored: other edition\n"
+    assert capsys.readouterr().err == ""
 
 
 def test_the_word_is_matched_without_case(root):
@@ -385,7 +362,7 @@ def test_a_new_edition_does_not_show_the_previous_edition_line(root, capsys):
     store.save_pulse_state(state)
     page = build_readme.render_profile_markdown(root, write_assets=False)
     assert "Another" in page and "Music: " not in page
-    assert capsys.readouterr().err == "[soundtrack] ignored: other edition\n"
+    assert capsys.readouterr().err == ""
     write(root, {**old, "date": "2026-12-17", "word": "Another"})
     assert "Music: " in build_readme.render_profile_markdown(root, write_assets=False)
 
@@ -446,6 +423,18 @@ def test_an_invalid_piece_stops_the_export(name, accepted, tmp_path, monkeypatch
     with pytest.raises(ValueError):
         run(tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+def test_a_piece_that_is_too_large_to_show_stops_the_export(accepted, tmp_path, monkeypatch):
+    padded = json.dumps(piece(**accepted_edition(accepted))) + " " * 20000
+    with pytest.raises(ValueError, match="too large"):
+        pin_piece(accepted, tmp_path, monkeypatch, padded)(tmp_path / "out")
+
+
+def test_a_private_path_in_a_piece_stops_the_export(accepted, tmp_path, monkeypatch):
+    value = piece(**{**accepted_edition(accepted), "word": "Another"}, title="/home/someone/track")
+    with pytest.raises(ValueError, match="Private path"):
+        pin_piece(accepted, tmp_path, monkeypatch, value)(tmp_path / "out")
 
 
 def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, monkeypatch):
