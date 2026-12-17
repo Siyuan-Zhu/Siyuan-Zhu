@@ -79,6 +79,10 @@ def _claim_lines(word: Dict[str, Any]) -> List[str]:
     ]
 
 
+def _score(value: Any) -> str:
+    return f"{value:.2f}" if isinstance(value, float) else _say(value)
+
+
 def _photo_lines(record: Dict[str, Any]) -> List[str]:
     block = record.get("why")
     if not isinstance(block, dict) or "photos" not in block:
@@ -86,8 +90,8 @@ def _photo_lines(record: Dict[str, Any]) -> List[str]:
     lines = [
         "{mark}{id}  meaning {sem}  clarity {clar}  memorability {mem}  overall {total}  {link}".format(
             mark="* " if photo.get("published") else "  ", id=_say(photo.get("photo_id")),
-            sem=_say(photo.get("semantic_alignment")), clar=_say(photo.get("compositional_clarity")),
-            mem=_say(photo.get("editorial_memorability")), total=_say(photo.get("composite_score")),
+            sem=_score(photo.get("semantic_alignment")), clar=_score(photo.get("compositional_clarity")),
+            mem=_score(photo.get("editorial_memorability")), total=_score(photo.get("composite_score")),
             link=_say(photo.get("link")))
         for photo in block["photos"]
     ]
@@ -116,9 +120,12 @@ def render(record: Dict[str, Any]) -> str:
 
 
 def _store() -> Any:
+    """The live store unless the environment names another: a local copy holds no night's record."""
     from src.state_store import get_state_store
+    from src.zeitgeist.automatic_spend import TARGET
 
-    return get_state_store(repo_root=ROOT)
+    os.environ.setdefault("GCP_PROJECT_ID", TARGET["project_id"])
+    return get_state_store(repo_root=ROOT, backend=os.environ.get("STATE_STORE_BACKEND", "firestore"))
 
 
 def _newest(records: List[Dict[str, Any]], day: str) -> Optional[Dict[str, Any]]:
