@@ -539,6 +539,12 @@ def test_export_has_one_row_per_question_and_forget_keeps_the_answers(tmp_path, 
     assert nl.main(['export', str(out)]) == 2
     inside = nl.ROOT / 'neon-answers.json'
     assert nl.main(['export', str(inside)]) == 2 and not inside.exists()
+    other = {'run_id': 'other:x', 'kind': nl.INPUT_KIND, 'item': 'other', 'id': 'x'}   # never deleted: not an input's id
+    deleted = []
+    with monkeypatch.context() as patch:
+        patch.setattr(store, 'load_run_records', lambda **_: [other])
+        patch.setattr(store, 'delete_run_record', deleted.append)
+        assert nl.forget(store) == 0 and deleted == []
     assert nl.main(['forget']) == 0
     assert store.load_run_records(kind=nl.INPUT_KIND, limit=100) == []
     assert len(store.load_run_records(kind=nl.KIND, limit=100)) == 2

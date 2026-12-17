@@ -440,11 +440,12 @@ def _export_main(out_file: str) -> int:
 
 
 def forget(store: Any) -> int:
-    """Delete every stored input record, never an answer. The number deleted."""
-    records = store.load_run_records(kind=INPUT_KIND, limit=RECORD_LIMIT)
-    for record in records:
-        store.delete_run_record(record["run_id"])
-    return len(records)
+    """Delete every stored input record, never another kind. The number deleted."""
+    keys = [record["run_id"] for record in store.load_run_records(kind=INPUT_KIND, limit=RECORD_LIMIT)
+            if record["run_id"].startswith(INPUT_KIND + ":")]
+    for key in keys:
+        store.delete_run_record(key)
+    return len(keys)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
