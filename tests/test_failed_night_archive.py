@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from src.zeitgeist import adk_pipeline as pipeline
-from src.zeitgeist import evidence_archive, run_record
+from src.zeitgeist import evidence_archive, intake, run_record
 from src.zeitgeist.collectors import IngestionUnavailable
 from src.zeitgeist.spend_guard import SpendBlocked
 from tests.test_evidence_archive import META_ID, _ArchiveStore, _job_lines, _lines, _seed_cache, _untimed
@@ -33,7 +33,7 @@ LATER_SWITCHES = ("ZEITGEIST_NOTICE", "ZEITGEIST_NOTICE_PHOTOS", "ZEITGEIST_WHY"
 
 # Fingerprints taken from main (b07c994) before the change: the published night with the evidence archive on and
 # with it off, a failed publication and a failed Director call with the evidence archive on. The one key left out
-# is this switch's own entry in the archive meta's switch map, which every listed switch adds. The published
+# is the entry of this switch, and of later ones, in the archive meta's switch map, which every listed switch adds. The published
 # nights run on one-hot vectors (_seed_exact) and without GITHUB_SHA, and each publication id is reduced to its
 # shape (_platform_stable), so the digests hold on macOS and on Linux CI.
 MAIN_FINGERPRINTS = {
@@ -78,7 +78,8 @@ def _night_print(store, out):
     for published in night.get("published", []):
         published["entry"] = _untimed(published["entry"])
     meta = {key: value for key, value in store.archive[META_ID].items() if key != "written_at"}
-    meta["switches"] = {key: value for key, value in meta["switches"].items() if key not in (SWITCH, *LATER_SWITCHES)}
+    meta["switches"] = {key: value for key, value in meta["switches"].items() if key not in (
+        SWITCH, *intake.SWITCHES, *LATER_SWITCHES)}
     return {"night": night, "meta": meta,
             "out": [line for line in _lines(out.out) if not line.startswith("evidence_archive=ok")],
             "err": _lines(out.err),

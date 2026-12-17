@@ -80,7 +80,7 @@ from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
-from . import notice, own_group, run_record, why
+from . import intake, notice, own_group, run_record, why
 from . import reflector
 from .embedding_migration import EmbeddingRun
 from .model_choice import GEMINI_4, RunModels, activate, model_choice_line, resolve_run_models
@@ -419,7 +419,17 @@ def collect_96h_signals(
         ]
         blocklist_set = {str(h).lstrip("@").strip().lower()
                          for h in (sources_config.get("handle_blocklist") or []) if str(h).strip()}
-        combined_ig_handles = select_instagram_batch(orbit_roster, curated_ig_handles, blocklist=blocklist_set)
+        fetch_options, select_options = {}, {}
+        private_wanted = intake.switch_on(intake.PRIVATE_ORBIT)
+        private_list = intake.private_accounts(active_store) if private_wanted else None
+        if private_list is not None:
+            curated_ig_handles, blocklist_set = private_list
+            select_options = {"chosen_limit": intake.ACCOUNTS_A_NIGHT,
+                              "found_limit": max(0, intake.ACCOUNTS_A_NIGHT - len(curated_ig_handles))}
+            fetch_options = {"max_posts_per_handle": intake.POSTS_PER_ACCOUNT, "newer_than": intake.NEWER_THAN,
+                             "keep_tagged_names": False}
+        combined_ig_handles = select_instagram_batch(
+            orbit_roster, curated_ig_handles, blocklist=blocklist_set, **select_options)
         tier_map: Dict[str, str] = {h: "O3" for h in curated_ig_handles}
         for sh in combined_ig_handles:
             tier_map.setdefault(sh, "O4_SCOUT")
@@ -427,6 +437,12 @@ def collect_96h_signals(
         apify_token = (
             os.environ.get("APIFY_API_TOKEN") or os.environ.get("APIFY_TOKEN") or ""
         ).strip()
+        fall_back = intake.switch_on(intake.FALLBACK)
+        ig_items, ig_failed, ig_reason = [], set(), None
+        if fall_back:
+            fetch_options["skip_bad_records"] = True
+        if fall_back or intake.switch_on(intake.LOG):
+            fetch_options["failed_out"] = ig_failed
         try:
             if not apify_token or not combined_ig_handles:
                 raise IngestionUnavailable("Required Instagram credentials or source handles missing")
@@ -435,18 +451,25 @@ def collect_96h_signals(
                 apify_token=apify_token,
                 tier_map=tier_map,
                 health=health,
+                **fetch_options,
             )
             if not isinstance(ig_items, list):
                 raise IngestionUnavailable("Instagram did not return a confirmed batch result")
             health["apify_batch_succeeded"] = True
             health["instagram"] = "live" if ig_items else "empty"
-        except IngestionUnavailable as exc:
+        except (IngestionUnavailable, SpendBlocked) as exc:
+            if isinstance(exc, SpendBlocked) and not (fall_back and refused_before_dispatch(exc)):
+                raise
             health["instagram"] = "unavailable"
             health["instagram_error_type"] = type(exc).__name__
-            # Instagram is a required dependency, not an optional fail-open feed.
-            raise IngestionUnavailable("Required Instagram collection failed; retain last publication",
-                public_diagnostics=exc.public_diagnostics,
-                collection_health={**exc.public_collection_health, **health}) from None
+            if not fall_back:
+                # Instagram is a required dependency, not an optional fail-open feed.
+                raise IngestionUnavailable("Required Instagram collection failed; retain last publication",
+                    public_diagnostics=exc.public_diagnostics,
+                    collection_health={**exc.public_collection_health, **health}) from None
+            # The stored posts are in the pool already; the coverage check below decides if they are recent enough.
+            ig_items, ig_reason = [], f"{exc} {getattr(exc, 'public_diagnostics', None) or ''}".strip()
+            logger.warning("Instagram unavailable (%s); using stored posts", type(exc).__name__)
         macro_items = fetch_macro_scout_signals(apify_token=apify_token or None)
 
         # A live collector stamps fetched_at after this function's entry clock.
@@ -472,6 +495,9 @@ def collect_96h_signals(
         )
         updated_roster = advance_roster_after_batch(orbit_roster, mentions, now_utc=now_utc,
             apify_batch_succeeded=health["apify_batch_succeeded"], curated_handles=curated_ig_handles)
+        if private_wanted:
+            # Stays on the stored roster, so no later job or rollback publishes the found accounts' names.
+            updated_roster["names_private"] = True
         if hasattr(active_store, "save_orbit_roster"):
             active_store.save_orbit_roster(sanitize_orbit_roster_state(updated_roster))
 
@@ -510,6 +536,11 @@ def collect_96h_signals(
         hold({**existing_cache_map, **active_rows}.values())
         # Coverage depends on source metadata, not embeddings. Reject an
         # unusable corpus before model calls or cache writes; recheck afterward.
+        if ig_reason or intake.switch_on(intake.LOG):
+            intake.log_night(active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles,
+                             posts=ig_items, failed=ig_failed, rows=active_rows.values(), health=health,
+                             reason=ig_reason, source="private" if private_list is not None
+                             else "public-after-failure" if private_wanted else "public")
         require_live_coverage(active_rows.values())
         if embedding_run is not None:
             embedding_run.date_str = date_str

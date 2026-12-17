@@ -43,13 +43,15 @@ def _ranked_scouts(handles: dict, excluded=()) -> list[tuple[str, dict]]:
     )
 
 
-def select_instagram_batch(roster: dict, curated_handles: Sequence[str], *, blocklist=()) -> list[str]:
+def select_instagram_batch(
+    roster: dict, curated_handles: Sequence[str], *, blocklist=(), chosen_limit: int = 8, found_limit: int = 8,
+) -> list[str]:
     seeds = list(dict.fromkeys(str(h).lower().lstrip("@") for h in curated_handles))
     blocked = {str(h).lower().lstrip("@") for h in blocklist}
     cursor = _counter(roster.get("curated_o3_cursor"))
-    selected = [seeds[(cursor + i) % len(seeds)] for i in range(min(8, len(seeds)))] if seeds else []
+    selected = [seeds[(cursor + i) % len(seeds)] for i in range(min(chosen_limit, len(seeds)))] if seeds else []
     scouts = _ranked_scouts(roster.get("handles") or {}, set(seeds) | blocked)
-    selected.extend(handle for handle, _record in scouts[:8])
+    selected.extend(handle for handle, _record in scouts[:found_limit])
     return [h for h in selected if HANDLE.fullmatch(h) and h not in blocked]
 
 

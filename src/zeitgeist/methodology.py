@@ -17,6 +17,8 @@ from pathlib import Path
 import re
 from typing import Dict, List, Mapping, Optional, Tuple
 
+from . import intake
+
 
 @dataclass(frozen=True)
 class FeedDocument:
@@ -1407,6 +1409,8 @@ def cluster_and_score(
             c.cluster_id,
         )
     )
+    if intake.switch_on(intake.ANNOUNCEMENT_YIELDS):
+        return intake.yield_first_place(scored_clusters)
     return scored_clusters
 
 

@@ -945,6 +945,8 @@ def sanitize_orbit_roster_state(roster: dict[str, Any]) -> dict[str, Any]:
     }
     if isinstance(roster, dict) and "rss_o3_cursor" in roster:
         result["rss_o3_cursor"] = int(roster["rss_o3_cursor"] or 0) % len(O3_CATEGORIES)
+    if isinstance(roster, dict) and roster.get("names_private") is True:
+        result["names_private"] = True
     return result
 
 
@@ -1353,8 +1355,17 @@ def fetch_instagram_batch(
     spend_guard: Any = None,
     actor_build: str | None = None,
     health: dict[str, Any] | None = None,
+    newer_than: str = "14 days",
+    skip_bad_records: bool = False,
+    failed_out: set[str] | None = None,
+    keep_tagged_names: bool = True,
 ) -> list[dict[str, Any]]:
-    """Fetch public Instagram posts via Apify in a single batched call for up to 20 handles."""
+    """Fetch public Instagram posts via Apify in a single batched call for up to 20 handles.
+
+    With `skip_bad_records`, a record that cannot be verified is counted and skipped; a batch where most
+    records are bad still fails. `failed_out` collects the requested accounts that came back as errors.
+    Without `keep_tagged_names`, an @name is left out of the text, whose words can reach the public page.
+    """
     token = (apify_token or "").strip()
     if not token or not handles:
         return []
@@ -1385,7 +1396,7 @@ def fetch_instagram_batch(
         "username": cleaned_handles,
         "resultsLimit": per_handle_cap,
         "dataDetailLevel": "basicData",
-        "onlyPostsNewerThan": "14 days",
+        "onlyPostsNewerThan": newer_than,
     }
     configured_build = (actor_build or os.environ.get("APIFY_INSTAGRAM_BUILD", "")).strip()
     if configured_build and not re.fullmatch(r"\d+\.\d+\.\d+", configured_build):
@@ -1403,6 +1414,7 @@ def fetch_instagram_batch(
     now_utc = datetime.now(timezone.utc)
     fetched_at = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     response_status = None
+    sent = False
     request_timeout = httpx.Timeout(timeout_s, connect=min(float(timeout_s), 15.0))
     batch_health = health if isinstance(health, dict) else {}
     batch_health.update(instagram_requested_handle_count=len(cleaned_handles),
@@ -1429,7 +1441,8 @@ def fetch_instagram_batch(
             hold_context = {APIFY_POST_RATE: str(charged), "approved_" + APIFY_POST_RATE: str(approved),
                             "max_posts": posts}
         def request():
-            nonlocal response_status
+            nonlocal response_status, sent
+            sent = True
             with httpx.Client(timeout=request_timeout, follow_redirects=False) as client:
                 response = client.post(
                     APIFY_INSTAGRAM_ENDPOINT,
@@ -1453,6 +1466,7 @@ def fetch_instagram_batch(
                 dataset = guard.call("apify", "instagram-post-scraper", maximum_charge, request)
                 break
             try:
+                sent = True
                 with httpx.Client(timeout=request_timeout, follow_redirects=False) as client:
                     dataset = fetch_apify_lifecycle(client, token, payload, build, maximum_charge,
                                                    timeout_s, lifecycle, digest)
@@ -1463,15 +1477,22 @@ def fetch_instagram_batch(
                 # last good build once. Any other failure falls through below and is never replayed.
                 response_status = refused.evidence["http_status"]
                 lifecycle.refused_before_start(refused.evidence)
+                sent = False
                 fallback = _apify_fallback_build(guard)
                 if fallback is None or fallback in attempted:
                     raise
                 build = fallback
                 attempted.append(build)
-    except SpendBlocked:
+    except SpendBlocked as blocked:
+        if skip_bad_records and not sent:
+            blocked.refused_before_dispatch = True
         raise
     except Exception as exc:
         detail = _sanitized_provider_error(exc, token)
+        if detail.get("message"):
+            # The job log is public, and a provider's message can repeat a requested name.
+            names = "|".join(re.escape(h) for h in sorted(cleaned_handles, key=len, reverse=True))
+            detail["message"] = re.sub(names, "[account]", detail["message"], flags=re.I)
         logger.warning("Instagram collection unavailable: %s", json.dumps(detail, sort_keys=True))
         # Never blindly retry: even a lost response may have started a paid run.
         public = public_ingestion_diagnostics(dict(detail, build=build), token=token)
@@ -1486,6 +1507,18 @@ def fetch_instagram_batch(
         raise dataset_failure("Apify returned an invalid dataset envelope", "InvalidDatasetEnvelope", "invalid-dataset-envelope")
 
     batch_health["instagram_dataset_record_count"] = len(dataset)
+    bad_records = 0
+
+    def bad_record(message, error_type, code, handle=""):
+        """Refuse the whole batch, or count the record and let the caller skip it."""
+        nonlocal bad_records
+        if not skip_bad_records:
+            raise dataset_failure(message, error_type, code)
+        bad_records += 1
+        batch_health["instagram_skipped_record_count"] += 1
+        batch_health["instagram_degraded"] = True
+        if failed_out is not None and handle in seen_handles:
+            failed_out.add(handle)
 
     def username(value):
         return value.lstrip("@").strip().lower() if isinstance(value, str) else ""
@@ -1533,7 +1566,8 @@ def fetch_instagram_batch(
         if not owner and profile_handle in seen_handles:
             return profile_handle, {"owner_username": "", "requested_username": profile_handle,
                                     "association": "profile_result", "verified_by": "profile.username"}
-        raise dataset_failure("Apify dataset contains an unknown profile result", "UnknownProfileResult", "unrecognized-profile")
+        bad_record("Apify dataset contains an unknown profile result", "UnknownProfileResult", "unrecognized-profile")
+        return "", {}
 
     collected: list[dict[str, Any]] = []
     mark_text_missing = interim_grouping_enabled()
@@ -1542,6 +1576,8 @@ def fetch_instagram_batch(
         if missing:
             unavailable.add(missing)
             unavailable_reasons[missing] = record['error']
+            if failed_out is not None and record['error'] == "not_found":
+                failed_out.add(missing)
             batch_health.update(instagram_unavailable_handle_count=len(unavailable),
                 instagram_skipped_record_count=batch_health["instagram_skipped_record_count"] + 1,
                 instagram_degraded=True, instagram_unavailable_reasons={
@@ -1552,13 +1588,16 @@ def fetch_instagram_batch(
             code = record.get("error") if isinstance(record, dict) else None
             if isinstance(code, dict):
                 code = code.get("type") or code.get("code")
-            raise dataset_failure("Apify dataset contains a failed or invalid profile result", "ProfileResultError", code or "invalid-profile-record")
+            bad_record("Apify dataset contains a failed or invalid profile result", "ProfileResultError",
+                       code or "invalid-profile-record", username(record.get("username")) if isinstance(record, dict) else "")
+            continue
 
         latest_posts = record.get("latestPosts")
         if isinstance(latest_posts, list):
             profile_handle = username(record.get("username"))
             if profile_handle not in seen_handles:
-                raise dataset_failure("Apify dataset contains an unknown profile result", "UnknownProfileResult", "unrecognized-profile")
+                bad_record("Apify dataset contains an unknown profile result", "UnknownProfileResult", "unrecognized-profile")
+                continue
             post_records = latest_posts
         else:
             profile_handle = ""
@@ -1569,8 +1608,12 @@ def fetch_instagram_batch(
                 code = post.get("error") if isinstance(post, dict) else None
                 if isinstance(code, dict):
                     code = code.get("type") or code.get("code")
-                raise dataset_failure("Apify dataset contains a failed or invalid post result", "PostResultError", code or "invalid-post-record")
+                bad_record("Apify dataset contains a failed or invalid post result", "PostResultError",
+                           code or "invalid-post-record", profile_handle)
+                continue
             handle, provenance = requested_identity(post, profile_handle)
+            if not handle:
+                continue
             tier = normalized_tier_map.get(handle, "O3")
             source_tier = _resolve_source_tier(tier)
             bucket = "ORBIT" if tier.startswith("O") else "MACRO"
@@ -1597,10 +1640,11 @@ def fetch_instagram_batch(
                 for m in _MENTION_RE.findall(raw_caption)
                 if len(m.rstrip(".")) >= 2
             ]
-            sanitized_caption = re.sub(r"@([A-Za-z0-9._]+)", r"\1", raw_caption)
+            tagged = r"\1" if keep_tagged_names else ""
+            sanitized_caption = re.sub(r"@([A-Za-z0-9._]+)", tagged, raw_caption)
             summary = _clean_text(sanitized_caption, max_chars=600)
             raw_title = str(post.get("title") or "")
-            sanitized_title = re.sub(r"@([A-Za-z0-9._]+)", r"\1", raw_title)
+            sanitized_title = re.sub(r"@([A-Za-z0-9._]+)", tagged, raw_title)
             title = _clean_text(
                 sanitized_title or summary[:120] or CAPTIONLESS_STAND_IN,
                 max_chars=240,
@@ -1640,13 +1684,15 @@ def fetch_instagram_batch(
 
         collected.extend(handle_items)
 
+    if bad_records > len(collected) + len(unavailable):
+        raise dataset_failure("Most records in the Apify dataset are unusable", "ProfileResultError", "invalid-profile-record")
     order = {handle: index for index, handle in enumerate(cleaned_handles)}
     collected.sort(key=lambda item: order[item["instagram_provenance"]["requested_username"]])
     # URL hashes deduplicate a post exposed through several requested profiles.
     result = _enforce_daily_source_cap(collected, max_per_day=MAX_ITEMS_PER_SOURCE_PER_DAY)
     batch_health["instagram_normalized_post_count"] = len(result)
     record = getattr(guard, "record_apify_last_good_build", None)
-    if lifecycle is not None and callable(record) and result:
+    if lifecycle is not None and callable(record) and result and not bad_records:
         try:
             moved = record(lifecycle.reservation_id, build, {"dataset_record_count": len(dataset),
                                                              "normalized_post_count": len(result)})

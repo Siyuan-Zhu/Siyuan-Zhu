@@ -24,6 +24,8 @@ work/
 data/embedding_calibration.json
 data/judge_calibration.json
 data/orbit_realms.json
+data/orbit_accounts.json
+data/intake_log.json
 
 # Private run records (JSON backend), never published.
 data/run_records/
