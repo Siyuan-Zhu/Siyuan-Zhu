@@ -8,10 +8,9 @@ from src.zeitgeist.spend_guard import EMBEDDING_2_OPERATION, HYDROGEN_OPERATION,
 from src.zeitgeist.spend_successor import (
     FLASH_OPERATION, NEON_BASE_POLICY_SHA256, build_neon_successor, build_successor, field_diff, neon_cap_usd,
     neon_operation, successor_ledger)
-from tests.test_apify_build_repair import receipts
 from tests.test_automatic_spend import NOW
 from tests.test_spend_successor import KW as HYDROGEN_KW, hold, installed
-from tests.test_spend_successor_chain import Client, OLD, SUCCESSOR
+from tests.test_spend_successor_chain import Client, OLD, SUCCESSOR, receipts
 
 TARIFF = 'e' * 64
 NEON_KW = dict(neon_model_version='synthetic-neon-version', neon_tokens_per_image=1091, neon_max_output_tokens=6000,
