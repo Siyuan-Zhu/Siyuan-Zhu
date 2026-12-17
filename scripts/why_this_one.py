@@ -116,9 +116,12 @@ def render(record: Dict[str, Any]) -> str:
 
 
 def _store() -> Any:
+    """The live store unless the environment names another: a local copy holds no night's record."""
     from src.state_store import get_state_store
+    from src.zeitgeist.automatic_spend import TARGET
 
-    return get_state_store(repo_root=ROOT)
+    os.environ.setdefault("GCP_PROJECT_ID", TARGET["project_id"])
+    return get_state_store(repo_root=ROOT, backend=os.environ.get("STATE_STORE_BACKEND", "firestore"))
 
 
 def _newest(records: List[Dict[str, Any]], day: str) -> Optional[Dict[str, Any]]:

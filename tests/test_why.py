@@ -292,3 +292,21 @@ def test_numbers_are_taken_off_the_titles_when_the_reply_could_not_be_read():
     text = _load_script().render(record)
     assert "1. Lamp in the window" in text
     assert "only names the subject" not in text
+
+
+@pytest.mark.parametrize("named, used", [(None, "firestore"), ("json", "json")])
+def test_the_command_reads_the_live_store_unless_another_is_named(monkeypatch, named, used):
+    from src import state_store
+    from src.zeitgeist.automatic_spend import TARGET
+
+    # Set first, so that monkeypatch puts back whatever the command changes.
+    monkeypatch.setenv("GCP_PROJECT_ID", "synthetic")
+    monkeypatch.delenv("GCP_PROJECT_ID")
+    monkeypatch.delenv("STATE_STORE_BACKEND", raising=False)
+    if named:
+        monkeypatch.setenv("STATE_STORE_BACKEND", named)
+    opened = []
+    monkeypatch.setattr(state_store, "get_state_store", lambda **kwargs: opened.append(kwargs["backend"]))
+    script = _load_script()
+    script._store()
+    assert opened == [used] and script.os.environ["GCP_PROJECT_ID"] == TARGET["project_id"]
