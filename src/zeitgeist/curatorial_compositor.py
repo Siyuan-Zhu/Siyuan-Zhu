@@ -1,15 +1,13 @@
-"""Curatorial 5-Archetype Compositor & Quadrant Edge-Density Detector (WS3 Seam 4).
+"""Curatorial plate compositor: edge-density quadrant detection, archetype choice and plate rendering.
 
-Implements the Stitch Curatorial Editorial System:
-  1. `compute_quietest_quadrant(image_bytes)` — evaluates 4 quadrants of a 1200x800 (3:2)
+  1. `compute_quietest_quadrant(image_bytes)` evaluates 4 quadrants of a 1200x800 (3:2)
      plate for normalized Sobel/gradient edge density and WCAG relative luminance.
-  2. `select_curatorial_archetype(...)` — selects today's curatorial archetype across
-     the 5-style 30-day rotation (`POETIC_CINEMA`, `LITERARY_JOURNAL`, `STUDIO_MONOGRAPH`,
-     `KYOTO_TANKOBON`, `CONCRETE_POETRY`) with consecutive-day anti-repetition.
-  3. `render_curatorial_plates(...)` — renders dual-mode 1200x800 WebP plates
-     (`assets/daily_pulse_light.webp` and `assets/daily_pulse_dark.webp`) across all 5
-     archetypes for both real Unsplash photography (~80%) and commissioned AI/procedural
-     plates (~20%).
+  2. `select_curatorial_archetype(...)` picks today's archetype from `POETIC_CINEMA`,
+     `LITERARY_JOURNAL`, `STUDIO_MONOGRAPH`, `KYOTO_TANKOBON` and `CONCRETE_POETRY`.
+     It skips ineligible ones and yesterday's, then takes the one furthest under its
+     target share of the last 30 days.
+  3. `render_curatorial_plates(...)` renders the light and dark 1200x800 WebP plates
+     (`assets/daily_pulse_light.webp` and `assets/daily_pulse_dark.webp`).
 """
 
 from __future__ import annotations
@@ -183,7 +181,7 @@ def select_curatorial_archetype(
     if not eligible:
         eligible = ["LITERARY_JOURNAL", "STUDIO_MONOGRAPH", "KYOTO_TANKOBON"]
 
-    # When breakout surge triggers and CONCRETE_POETRY hasn't been used yesterday, prioritize it if under target
+    # Never repeat yesterday's archetype while another one is eligible.
     yesterday = cleaned_history[0] if cleaned_history else None
     if yesterday and len(eligible) > 1 and yesterday in eligible:
         eligible = [a for a in eligible if a != yesterday]

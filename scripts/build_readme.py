@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Assemble the Minimalist `Siyuan-Zhu/Siyuan-Zhu` Profile README and Role Variants.
+"""Build the profile README.md and the role and layout variants in variants/.
 
-Design principles (aligned with Ticket #14 & Ticket #17):
-  1. Compact approved introduction and subordinate public-feed attribution
-     with zero duplicate sidebar chrome or unbuilt website links.
-  2. GitHub-themed daily WebP artwork paired with a concise `<= 50`-character
-     caption, platform-level photo credit (or `<= 50`-character SVG explanation), and 1-click Mood poll.
-  3. Reactive, rotatable Community Game section (`Connect 4`, `Word Guess`, `20 Questions`) rendered by
-     `src/game_engine.py` (`render_readme_game_section`), with turn-locked 1-click move links,
-     collapsible `<details>` recent moves log, and `##### How it works`.
+With --check it writes nothing and reports whether the files match current state.
+The game section comes from src/game_engine.py.
 """
 
 from __future__ import annotations

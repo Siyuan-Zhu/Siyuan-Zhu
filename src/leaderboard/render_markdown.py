@@ -1,4 +1,8 @@
-"""Markdown renderer for the Identity-Staked README Game & Hall of Records."""
+"""Markdown renderer for the staked game section and the Hall of Records.
+
+The README does not use it: the README game section comes from src/game_engine.py.
+Only the re-export in src/leaderboard/__init__.py and tests call it.
+"""
 
 from __future__ import annotations
 
@@ -236,7 +240,7 @@ def render_game_section_md(
     board_svg_path: str | None = "./assets/connect4_board.svg",
     status_text: str | None = None,
 ) -> str:
-    """Render the complete minimalist README game section with 1-click stakes and Hall of Records."""
+    """Render a game section as markdown: move table with stake links, then the Hall of Records."""
     # Support flexible positional arguments if caller passes (valid_moves, ledger)
     resolved_ledger: Mapping[str, Any] | None = None
     resolved_moves: Sequence[Any] | None = moves
