@@ -1,4 +1,4 @@
-"""The optional music line shown above the picture credit.
+"""The optional music line shown below the picture credit.
 
 The file is read for display only: anything wrong with it means no line, never
 a failed build.
@@ -17,7 +17,9 @@ from urllib.parse import urlsplit
 
 SOUNDTRACK_PATH = "data/soundtrack.json"
 SCHEMA_VERSION = 1
-FIELDS = ("date", "word", "title", "maker", "licence", "licence_url", "source", "url")
+FIELDS = ("date", "word", "title", "credit", "maker", "licence", "licence_url", "source", "url")
+# "played by" when the performer did not write the piece.
+CREDITS = {"by", "played by"}
 SHORT_FIELDS = {"title", "maker"}
 SHORT_LIMIT = 120
 LONG_LIMIT = 300
@@ -29,9 +31,12 @@ LICENCES = {
     "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
     "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
 }
-HOSTS = frozenset(
-    {"www.jamendo.com", "archive.org", "freemusicarchive.org", "commons.wikimedia.org", "musopen.org"}
-)
+SOURCES = {
+    "www.jamendo.com": "Jamendo",
+    "archive.org": "Internet Archive",
+    "freemusicarchive.org": "Free Music Archive",
+    "commons.wikimedia.org": "Wikimedia Commons",
+}
 # Cc covers line breaks and tabs; Cs cannot be written as UTF-8.
 _REFUSED_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
 _DIRECTION_CODES = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
@@ -50,13 +55,13 @@ def _check_text(name: str, value: object) -> str:
     return value
 
 
-def _check_link(value: str) -> None:
-    if any(char.isspace() for char in value) or "#" in value:
+def _check_link(url: str, source: str) -> None:
+    if any(char.isspace() for char in url) or "#" in url:
         raise ValueError("url must not hold spaces or a fragment")
-    parts = urlsplit(value)
+    parts = urlsplit(url)
     # Comparing the raw host part also refuses a user name, a port or capitals.
-    if parts.scheme != "https" or parts.netloc not in HOSTS:
-        raise ValueError("url must be an https link on a listed host")
+    if parts.scheme != "https" or SOURCES.get(parts.netloc) != source:
+        raise ValueError("url must be an https link on the named source")
 
 
 def validate_piece(payload: object) -> dict:
@@ -71,7 +76,9 @@ def validate_piece(payload: object) -> dict:
     datetime.date.fromisoformat(piece["date"])
     if LICENCES.get(piece["licence"]) != piece["licence_url"]:
         raise ValueError("licence and licence_url do not match")
-    _check_link(piece["url"])
+    if piece["credit"] not in CREDITS:
+        raise ValueError("unknown credit")
+    _check_link(piece["url"], piece["source"])
     return {"schema_version": version, **piece}
 
 
@@ -103,7 +110,8 @@ def load_piece(root: Path | str, date: str, word: str) -> dict | None:
 
 
 def line_html(piece: dict) -> str:
-    # Placeholder markup until the final line design is chosen.
-    link, title, maker = escape(piece["url"]), escape(piece["title"]), escape(piece["maker"])
-    licence_link, licence = escape(piece["licence_url"]), escape(piece["licence"])
-    return f'Music: <a href="{link}"><i>{title}</i></a> by {maker}, <a href="{licence_link}">{licence}</a>'
+    value = {name: escape(piece[name]) for name in FIELDS}
+    return (
+        f'Music: <a href="{value["url"]}">{value["title"]}</a> {value["credit"]}&nbsp;{value["maker"]}'
+        f' on {value["source"]}, <a href="{value["licence_url"]}">{value["licence"]}</a>'
+    )

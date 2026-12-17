@@ -17,6 +17,7 @@ PIECE = {
     "date": "2026-12-16",
     "word": "Gaudete",
     "title": "Winter Morning",
+    "credit": "by",
     "maker": "A. Composer",
     "licence": "CC BY 4.0",
     "licence_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -29,6 +30,13 @@ LICENCES = {
     "Public Domain Mark 1.0": "https://creativecommons.org/publicdomain/mark/1.0/",
     "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
     "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
+}
+
+SOURCES = {
+    "www.jamendo.com": "Jamendo",
+    "archive.org": "Internet Archive",
+    "freemusicarchive.org": "Free Music Archive",
+    "commons.wikimedia.org": "Wikimedia Commons",
 }
 
 HIDDEN = {
@@ -74,7 +82,9 @@ def bad_payloads():
         "date with time": piece(date="2026-12-16T00:00:00"),
         "overlong title": piece(title="t" * 121),
         "overlong maker": piece(maker="m" * 121),
-        "overlong source": piece(source="s" * 301),
+        "source that is not the linked site": piece(source="Internet Archive"),
+        "unknown credit": piece(credit="feat."),
+        "unlisted music site": piece(url="https://musopen.org/music/1"),
         "overlong link": piece(url="https://www.jamendo.com/" + "a" * 300),
         "wrong schema version": piece(schema_version=2),
         "boolean schema version": piece(schema_version=True),
@@ -99,12 +109,12 @@ def test_a_valid_piece_passes_and_every_licence_has_its_own_link():
     assert validate_piece(PIECE) == PIECE
     for licence, url in LICENCES.items():
         assert validate_piece(piece(licence=licence, licence_url=url))["licence"] == licence
-    for host in ("www.jamendo.com", "archive.org", "freemusicarchive.org", "commons.wikimedia.org", "musopen.org"):
-        validate_piece(piece(url="https://" + host + "/x?a=1&b=2"))
+    for host, source in SOURCES.items():
+        validate_piece(piece(url="https://" + host + "/x?a=1&b=2", source=source))
 
 
-def test_title_and_maker_may_be_120_characters_and_the_rest_300():
-    validate_piece(piece(title="t" * 120, maker="я" * 120, source="s" * 300))
+def test_title_and_maker_may_be_120_characters():
+    validate_piece(piece(title="t" * 120, maker="я" * 120))
 
 
 @pytest.mark.parametrize("name", list(BAD))
@@ -190,30 +200,21 @@ def test_loading_names_the_errors_it_catches():
 class _Line(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.links, self.text, self.italic = [], "", ""
-        self._in_i = False
+        self.links, self.text = [], ""
 
     def handle_starttag(self, tag, attrs):
         if tag == "a":
             self.links.append(dict(attrs)["href"])
-        if tag == "i":
-            self._in_i = True
-
-    def handle_endtag(self, tag):
-        if tag == "i":
-            self._in_i = False
 
     def handle_data(self, data):
-        self.text += data
-        if self._in_i:
-            self.italic += data
+        self.text += data.replace(chr(0xA0), " ")
 
 
-def test_the_line_names_the_piece_its_maker_and_its_licence():
+@pytest.mark.parametrize("credit", ["by", "played by"])
+def test_the_line_names_the_piece_its_maker_its_source_and_its_licence(credit):
     parsed = _Line()
-    parsed.feed(line_html(PIECE))
-    assert parsed.text == "Music: Winter Morning by A. Composer, CC BY 4.0"
-    assert parsed.italic == "Winter Morning"
+    parsed.feed(line_html(validate_piece(piece(credit=credit))))
+    assert parsed.text == f"Music: Winter Morning {credit} A. Composer on Jamendo, CC BY 4.0"
     assert parsed.links == [PIECE["url"], PIECE["licence_url"]]
 
 
@@ -225,11 +226,10 @@ def test_every_value_is_escaped_and_shows_correctly():
     )
     markup = line_html(hostile)
     assert "<b>" not in markup and "<2>" not in markup
-    assert markup.count("<a ") == 2 and markup.count("<i>") == 1
+    assert markup.count("<a ") == 2
     parsed = _Line()
     parsed.feed(markup)
-    assert parsed.italic == '<b>"Q" & \'x\'</b>'
-    assert parsed.text.endswith("by Пётр Чайковский, CC BY 4.0")
+    assert parsed.text == 'Music: <b>"Q" & \'x\'</b> by Пётр Чайковский on Jamendo, CC BY 4.0'
     assert parsed.links[0] == hostile["url"]
 
 
@@ -276,13 +276,13 @@ def edition_piece(root, **changes):
 
 
 def music_block(value):
-    return '<p align="left"><sub>' + line_html(value) + "</sub></p>\n\n"
+    return '\n\n<p align="left"><sub>' + line_html(value) + "</sub></p>"
 
 
 def committed(name):
     """The committed page without any music line, so the tests hold once a piece is committed."""
     page = (ROOT / name).read_text(encoding="utf-8")
-    return re.sub(r'<p align="left"><sub>Music: .*?</sub></p>\n\n', "", page, count=1).encode("utf-8")
+    return re.sub(r'\n\n<p align="left"><sub>Music: .*?</sub></p>', "", page, count=1).encode("utf-8")
 
 
 def test_without_a_file_every_page_is_the_committed_page(root):
@@ -293,7 +293,7 @@ def test_without_a_file_every_page_is_the_committed_page(root):
         assert (root / name).read_bytes() == committed(name)
 
 
-def test_the_line_appears_once_in_all_nine_pages_above_the_credit_line(root):
+def test_the_line_appears_once_in_all_nine_pages_below_the_credit_line(root):
     value = edition_piece(root)
     write(root, value)
     block = music_block(value)
@@ -302,8 +302,10 @@ def test_the_line_appears_once_in_all_nine_pages_above_the_credit_line(root):
     for name in PAGES:
         page = (root / name).read_text(encoding="utf-8")
         assert page.count("Music: ") == 1 and page.count(block) == 1
-        after = page[page.index(block) + len(block):]
-        assert after.startswith('<p align="left"><sub>') and "RESONANCE" in after.split("\n", 1)[0]
+        before, after = page.split(block)
+        credit = before.rsplit("\n", 1)[-1]
+        assert credit.startswith('<p align="left"><sub>') and "RESONANCE" in credit
+        assert after.startswith("\n\n---\n")
         assert page.replace(block, "").encode("utf-8") == committed(name)
     assert build_readme.check_all_readmes(root)
 
@@ -317,8 +319,7 @@ def test_a_title_with_markup_and_a_cyrillic_maker_show_correctly(root):
         assert "Пётр Чайковский" in page and "<i>\"Q\"</i>" not in page
         parsed = _Line()
         parsed.feed(page[page.index("Music: "):].split("</sub>", 1)[0])
-        assert parsed.italic == '<i>"Q"</i> & \'x\''
-        assert parsed.text.endswith("by Пётр Чайковский, CC BY 4.0")
+        assert parsed.text == 'Music: <i>"Q"</i> & \'x\' by Пётр Чайковский on Jamendo, CC BY 4.0'
 
 
 @pytest.mark.parametrize("name", list(BAD))
