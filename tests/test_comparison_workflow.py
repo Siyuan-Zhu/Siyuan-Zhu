@@ -62,7 +62,7 @@ def _run_body(text):
     return "\n".join(lines).strip() + "\n"
 
 
-def test_dispatch_only_with_the_seven_inputs():
+def test_dispatch_only_with_the_eight_inputs():
     on = _top_level(_text(), "on")
     assert "workflow_dispatch:" in on
     for trigger in ("schedule", "push", "pull_request", "workflow_run", "repository_dispatch"):
@@ -76,8 +76,10 @@ def test_dispatch_only_with_the_seven_inputs():
     assert re.search(r"\n      reflect_model:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
     assert re.search(r"\n      reflect_allow_same_model:\n(?: {8}.*\n)*? {8}default: \"false\"", on + "\n")
     assert re.findall(r"\n      ([a-z_]+):\n", on) == ["arms", "repeats", "reflect", "reflect_arm", "reflect_model",
-                                                       "reflect_allow_same_model", "notice_max_usd"]
+                                                       "reflect_allow_same_model", "notice_max_usd", "listen_max_usd"]
     assert re.search(r"\n      notice_max_usd:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
+    assert re.search(r"\n      listen_max_usd:\n(?: {8}.*\n)*? {8}required: false", on + "\n")
+    assert re.search(r"\n      listen_max_usd:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
 
 
 def test_condition_permissions_concurrency_timeout_and_setup_match_the_private_run():
@@ -86,12 +88,12 @@ def test_condition_permissions_concurrency_timeout_and_setup_match_the_private_r
         assert _top_level(text, key) == _top_level(private, key), key
     # The same job header but its timeout: a comparison makes up to 12 naming attempts, two photo
     # paths and one re-embedding, so it gets 25 minutes where the private run has 15. The word instructions are
-    # asked about 46 times in a row, so that comparison gets 60.
+    # asked about 46 times in a row, so that comparison gets 60, and so do Neon's listening questions.
     assert "    timeout-minutes: 15\n" in _job_header(private)
     # It also checks who triggered it, as owner_repair.yml does: a re-run by someone else is refused.
     assert _job_header(text) == _job_header(private).replace(
         "    timeout-minutes: 15\n",
-        "    timeout-minutes: " + D + "{{ inputs.notice_max_usd != '' && 60 || 25 }}\n").replace(
+        "    timeout-minutes: " + D + "{{ (inputs.notice_max_usd != '' || inputs.listen_max_usd != '') && 60 || 25 }}\n").replace(
         "github.actor == 'Siyuan-Zhu' &&", "github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&")
     assert text.count("timeout-minutes:") == 1
     assert "contents: write" not in text and "contents: read" in text
@@ -108,7 +110,7 @@ def test_the_job_checks_the_triggering_actor_beside_the_actor_as_owner_repair_do
     assert pair in header and header.count("github.triggering_actor") == 1
 
 
-def test_the_env_block_is_the_private_runs_plus_the_seven_inputs():
+def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
     text, private = _text(), PRIVATE.read_text(encoding="utf-8")
     assert _step_env(text) == _step_env(private) + [
         "COMPARISON_ARMS: " + D + "{{ inputs.arms }}",
@@ -118,6 +120,7 @@ def test_the_env_block_is_the_private_runs_plus_the_seven_inputs():
         "REFLECT_MODEL: " + D + "{{ inputs.reflect_model }}",
         "REFLECT_ALLOW_SAME_MODEL: " + D + "{{ inputs.reflect_allow_same_model }}",
         "NOTICE_MAX_USD: " + D + "{{ inputs.notice_max_usd }}",
+        "LISTEN_MAX_USD: " + D + "{{ inputs.listen_max_usd }}",
     ]
     assert PIN.findall(text) == PIN.findall(private) and len(PIN.findall(text)) == 1
 
@@ -133,8 +136,8 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
     assert D not in body and "inputs." not in body
     run_lines = [line for line in text.splitlines() if line.strip().startswith("run:")]
     assert all("inputs." not in line and D not in line for line in run_lines)
-    # Seven in the step's environment and one in the job's timeout.
-    assert sum("inputs." in line for line in text.splitlines()) == 8
+    # Eight in the step's environment and one in the job's timeout.
+    assert sum("inputs." in line for line in text.splitlines()) == 9
     assert ('[sys.executable, "scripts/private_run.py", "--arms", os.environ.get("COMPARISON_ARMS", ""), '
             '"--repeats", os.environ.get("COMPARISON_REPEATS", "")]') in body
     assert ('[sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", '
@@ -142,7 +145,7 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
 
 
 def _run_the_body(monkeypatch, codes, *, arms="previous,current", reflect=None, reflect_arm="current",
-                  reflect_model=None, allow_same=None, notice_max_usd=None):
+                  reflect_model=None, allow_same=None, notice_max_usd=None, listen_max_usd=None):
     calls = []
 
     def fake_run(command, *args, **kwargs):
@@ -169,6 +172,10 @@ def _run_the_body(monkeypatch, codes, *, arms="previous,current", reflect=None, 
         monkeypatch.delenv("NOTICE_MAX_USD", raising=False)
     else:
         monkeypatch.setenv("NOTICE_MAX_USD", notice_max_usd)
+    if listen_max_usd is None:
+        monkeypatch.delenv("LISTEN_MAX_USD", raising=False)
+    else:
+        monkeypatch.setenv("LISTEN_MAX_USD", listen_max_usd)
     with pytest.raises(SystemExit) as stopped:
         exec(compile(_run_body(_text()), "comparison_run.yml", "exec"), {"__name__": "__main__"})
     return calls, stopped.value.code
@@ -273,6 +280,35 @@ def test_a_notice_cap_alone_runs_only_that_comparison_and_passes_its_exit_code(m
 def test_the_first_failure_is_the_exit_code_when_everything_runs(monkeypatch):
     calls, code = _run_the_body(monkeypatch, [0, 0, 3, 1], reflect="true", notice_max_usd="5")
     assert calls == [[sys.executable, *MAINTENANCE], ARMS_COMMAND, NOTICE_COMMAND, _reflect_command()] and code == 3
+
+
+LISTEN_COMMAND = [sys.executable, "scripts/neon_listens.py", "run", "--max-usd", "2"]
+
+
+@pytest.mark.parametrize("cap", [None, "", "  "])
+def test_without_a_listen_cap_neon_is_not_asked_to_listen(monkeypatch, cap):
+    calls, code = _run_the_body(monkeypatch, [0, 0, 0], notice_max_usd="5", listen_max_usd=cap)
+    assert calls == [[sys.executable, *MAINTENANCE], ARMS_COMMAND, NOTICE_COMMAND] and code == 0
+
+
+def test_a_listen_cap_alone_runs_only_the_listening_and_passes_its_exit_code(monkeypatch):
+    calls, code = _run_the_body(monkeypatch, [0, 3], arms="", listen_max_usd=" 2 ")
+    assert calls == [[sys.executable, *MAINTENANCE], LISTEN_COMMAND] and code == 3
+
+
+def test_the_listening_runs_after_the_word_instructions_and_before_the_reflector(monkeypatch):
+    calls, code = _run_the_body(monkeypatch, [0, 0, 2, 3, 1], reflect="true", notice_max_usd="5",
+                                listen_max_usd="2")
+    assert calls == [[sys.executable, *MAINTENANCE], ARMS_COMMAND, NOTICE_COMMAND, LISTEN_COMMAND,
+                     _reflect_command()] and code == 2
+    calls, code = _run_the_body(monkeypatch, [0, 0, 0, 3, 1], reflect="true", notice_max_usd="5",
+                                listen_max_usd="2")
+    assert code == 3
+
+
+def test_a_failed_maintenance_stops_before_the_listening(monkeypatch):
+    calls, code = _run_the_body(monkeypatch, [1], arms="", listen_max_usd="2")
+    assert calls == [[sys.executable, *MAINTENANCE]] and code == 1
 
 
 def test_a_failed_maintenance_stops_before_the_word_instructions(monkeypatch):
