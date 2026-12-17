@@ -574,7 +574,10 @@ def gemini_metadata_verified(fresh, operations):
 
 
 def gemini_rate_excess(account, pinned, price, now):
-    """Rates above the approved rates but inside the band, or None when any rate is over the band or missing."""
+    """Rates above the approved rates but inside the band, or None when any rate is over the band or missing.
+
+    Fields prefixed future_ are read only when the approval outlasts the dated current rate.
+    """
     review = gemini_rate_review(account, pinned, price, now)
     if review is None or review[1]:
         return None

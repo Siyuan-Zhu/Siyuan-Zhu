@@ -64,7 +64,11 @@ def _score(cluster: Any) -> float:
 
 
 def standing_groups(clusters: Sequence[Any], *, min_days: int = MIN_DAYS) -> list:
-    """Clusters after the first that fall on at least `min_days` distinct UTC dates, most days first."""
+    """Clusters after the first that fall on at least `min_days` distinct UTC dates, most days first.
+
+    Ties go to the higher `commission_score`, then the smaller `cluster_id`. Items without a readable
+    `published_at` are ignored.
+    """
     counted = [(cluster, _distinct_days(cluster)) for cluster in list(clusters or ())[1:]]
     qualifying = [(cluster, days) for cluster, days in counted if days >= int(min_days)]
     qualifying.sort(key=lambda pair: (-pair[1], -_score(pair[0]), str(getattr(pair[0], "cluster_id", ""))))

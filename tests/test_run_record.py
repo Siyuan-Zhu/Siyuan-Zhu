@@ -342,7 +342,7 @@ def test_the_module_makes_no_network_or_provider_call(monkeypatch) -> None:
         assert forbidden not in source
 
 
-# ---- adding test numbers to a stored record ----
+# Adding test numbers to a stored record
 
 
 def _stored(record=None):
@@ -411,7 +411,7 @@ def test_add_test_numbers_with_unplain_numbers_returns_false_and_keeps_the_recor
     assert store.load_run_record(RUN_ID) == before
 
 
-# ---- records carry their id; pruning by age ----
+# Records carry their id; pruning by age
 
 
 def test_a_written_record_carries_its_run_id() -> None:
@@ -496,7 +496,7 @@ def test_the_record_says_which_cutoffs_grouped_the_night() -> None:
     assert _build(cutoffs_source="legacy")["cutoffs_source"] == "legacy"
 
 
-# ---- lone surrogates never reach the store ----
+# Lone surrogates never reach the store
 
 HIGH, LOW, OTHER_LOW, REPLACEMENT = chr(0xD800), chr(0xDFFF), chr(0xDC80), chr(0xFFFD)
 
@@ -538,7 +538,7 @@ def test_the_callers_record_keeps_its_own_text() -> None:
     assert record["evidence_text"] == "synthetic " + HIGH + " evidence"
 
 
-# ---- links and realm counts (links plan, Task 3) ----
+# Links and realm counts
 
 
 def _link(number: int, members: tuple) -> SimpleNamespace:

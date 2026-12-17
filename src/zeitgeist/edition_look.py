@@ -585,7 +585,7 @@ class NightPlan:
     centred: bool
     placement: Optional[dict] = field(default=None, compare=False)
     setting: str = "standard"  # "large" gives the photograph about one sixth more width (Plate, Sleeve, Entry, Wall)
-    lettering: str = "v1"  # "v2": shaped, readable gloss, one quiet line)
+    lettering: str = "v1"  # "v2": shaped text, readable gloss, one quiet line
 
 
 def edition_number(date_iso: str) -> int:

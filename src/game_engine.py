@@ -1372,7 +1372,6 @@ def process_move(
     """Check the move request, apply the visitor move and the bot reply, and render the outputs."""
     working = normalize_game_state(state)
 
-    # `invalid_login`
     login = (request.player_login or "").strip()
     if not GITHUB_LOGIN_RE.fullmatch(login) or login.lower().endswith("-bot"):
         return _rejected_result(
@@ -1382,7 +1381,6 @@ def process_move(
             repo_slug=repo_slug,
         )
 
-    # `wrong_game`
     active_game = working["active_game"]
     req_game = (request.game_key or "").strip().lower()
     if req_game not in _GAME_MECHANICS or req_game != active_game:
@@ -1393,7 +1391,6 @@ def process_move(
             repo_slug=repo_slug,
         )
 
-    # `stale_turn`
     current_turn = int(working.get("turn", 1))
     if request.expected_turn is not None and int(request.expected_turn) != current_turn:
         return _rejected_result(
@@ -1406,7 +1403,6 @@ def process_move(
             repo_slug=repo_slug,
         )
 
-    # `cooldown_active` and `rate_limited`
     now_ts = float(request.timestamp_epoch or 0.0)
     login_key = login.lower()
     rate_limits: dict[str, list[float]] = working.setdefault("rate_limits", {})
@@ -1443,7 +1439,6 @@ def process_move(
                 repo_slug=repo_slug,
             )
 
-    # `invalid_move`
     mechanics = _GAME_MECHANICS[active_game]
     step = mechanics.apply_move(working, request.move_id, player_login=login)
     if not step.valid:
