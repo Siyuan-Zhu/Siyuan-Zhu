@@ -24,6 +24,8 @@ from src.zeitgeist.automatic_spend_runtime import (
     PrivateFirestoreStore, maintain_spend_control, observe_provider_metadata,
 )
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle
+from src.zeitgeist.owner_reasons import TRANSIENT_SPEND_CODES, public_error_type, public_spend_code
+from src.zeitgeist.spend_guard import SpendBlocked
 
 
 PROVIDER_HOSTS = {
@@ -32,7 +34,16 @@ PROVIDER_HOSTS = {
     'api.bfl.ai': 'bfl',
     'api.unsplash.com': 'unsplash',
 }
+# Anonymous public pricing pages read while the spend plan is checked.
+PUBLIC_TARIFF_HOSTS = {
+    'ai.google.dev': 'gemini',
+    'aistudio.google.com': 'gemini',
+    'bfl.ai': 'bfl',
+}
 PROVIDERS = tuple(PROVIDER_HOSTS.values())
+# Every step a blocked run can name. The spend plan calls the three provider steps, then resumes.
+STAGES = ('owner_guard', 'configuration', 'policy_pin', 'credentials', 'state_store', 'publication',
+          'spend_plan', 'provider_metadata', 'unsplash_metadata', 'provider_status')
 _BaseClient = httpx.Client
 
 
@@ -47,9 +58,11 @@ class ProviderReadLog:
         self.records = []
 
     def note(self, request, response=None, error=None):
-        provider = PROVIDER_HOSTS.get(request.url.host)
+        host = request.url.host
+        provider = PROVIDER_HOSTS.get(host) or PUBLIC_TARIFF_HOSTS.get(host)
         if provider is None:
             return
+        tariff = host in PUBLIC_TARIFF_HOSTS
         validate = request.method == 'POST' and request.url.path.endswith('/validate-input')
         status = response.status_code if response is not None else None
         if response is None:
@@ -58,14 +71,16 @@ class ProviderReadLog:
                            error, (httpx.NetworkError, httpx.RemoteProtocolError))
                        else 'request_error')
         elif 200 <= status < 300:
-            outcome = 'ok' if self._well_formed(provider, response) else 'invalid_response'
+            outcome = 'ok' if tariff or self._well_formed(provider, response) else 'invalid_response'
+        elif tariff and 300 <= status < 400:
+            outcome = 'redirect'  # the pricing reader checks the target itself
         elif validate and status == 400:
             outcome = 'expected_rejection'  # Apify rejecting the legacy field is the contract
         else:
             outcome = 'http_error'
         self.records.append(dict(
             event='provider_metadata_read', provider=provider,
-            read='validate_input' if validate else 'metadata',
+            read='public_tariff' if tariff else 'validate_input' if validate else 'metadata',
             http_status=status if isinstance(status, int) and 100 <= status <= 599 else None,
             outcome=outcome))
 
@@ -121,8 +136,24 @@ class ReadOnlySpendStore:
         raise RuntimeError('Read-only readiness cannot commit')
 
 
-def probe(env, *, root=ROOT, now=None):
-    """Return no private data; any failed dependency fails the entire probe."""
+def public_reason(error):
+    """The fixed public code or exception type for a failure, never its message."""
+    try:
+        if isinstance(error, SpendBlocked):
+            # A provider outage raises with the credential-check message; its class names the real cause.
+            transient = getattr(type(error), 'transient_code', None)
+            return {'code': transient if transient in TRANSIENT_SPEND_CODES else public_spend_code(error)}
+        return {'error_type': public_error_type(error)}
+    except Exception:
+        return {'error_type': 'UnexpectedError'}
+
+
+def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
+    """Return no private data; any failed dependency fails the entire probe.
+
+    `stage` is called with each name in STAGES as the probe reaches that step.
+    """
+    stage('owner_guard')
     repository = env.get('GITHUB_REPOSITORY')
     owner_dispatch = (env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
                       and env.get('GITHUB_ACTOR') == 'Siyuan-Zhu')
@@ -135,20 +166,25 @@ def probe(env, *, root=ROOT, now=None):
             or repository not in {
                 'Siyuan-Zhu/readme-live-sandbox', 'Siyuan-Zhu/Siyuan-Zhu'}):
         raise RuntimeError('Owner manual dispatch required')
+    stage('configuration')
     if configuration_errors(env, daily=True, visitor=True):
         raise RuntimeError('Incomplete reviewed configuration')
+    stage('policy_pin')
     if not re.fullmatch('[a-f0-9]{64}', env.get('SPEND_POLICY_SHA256', '')):
         raise RuntimeError('Pinned policy required')
+    stage('credentials')
     for name in ('GEMINI_API_KEY', 'BFL_API_KEY', 'APIFY_TOKEN', 'UNSPLASH_ACCESS_KEY'):
         if not env.get(name):
             raise RuntimeError('Provider credential required')
 
+    stage('state_store')
     # Explicit factory mode refuses checkout fallback and performs no mirrors.
     store = get_state_store(repo_root=root, backend='firestore',
                             collection_prefix=env.get('FIRESTORE_COLLECTION_PREFIX', ''))
     if not store.canonical_only:
         raise RuntimeError('Canonical-only store required')
     projection = store.canonical_projections(write_mirrors=False)
+    stage('publication')
     manifest = verify_publication_bundle(root, require_manifest=True,
                                          require_current_pulse=True)
     pulse = projection['zeitgeist_state.json']
@@ -157,14 +193,19 @@ def probe(env, *, root=ROOT, now=None):
         raise RuntimeError('Canonical publication identity mismatch')
 
     def observer(policy, observed_now):
+        stage('provider_metadata')
         report = observe_provider_metadata(policy, env, observed_now)
+        stage('unsplash_metadata')
         with httpx.Client(timeout=20, follow_redirects=False) as client:
             report['unsplash'] = inspect_unsplash(client, env['UNSPLASH_ACCESS_KEY'])
+        stage('provider_status')
         if any(report.get(provider, {}).get('status') != 'metadata_verified'
                for provider in ('apify', 'gemini', 'bfl', 'unsplash')):
             raise RuntimeError('Provider metadata unavailable')
+        stage('spend_plan')
         return report
 
+    stage('spend_plan')
     result = maintain_spend_control(ReadOnlySpendStore(PrivateFirestoreStore()),
         expected_policy_sha=env['SPEND_POLICY_SHA256'], observer=observer,
         now=now or datetime.now(timezone.utc), apply=False)
@@ -175,6 +216,8 @@ def probe(env, *, root=ROOT, now=None):
 
 def main():
     status = 'blocked'
+    failure = {}
+    reached = [STAGES[0]]
     log = ProviderReadLog()
     previous_logging = logging.root.manager.disable
     original_client = httpx.Client
@@ -183,10 +226,10 @@ def main():
         # Neither dependency prints nor raw exceptions may reach a public runner.
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             httpx.Client = recording_client_class(log)
-            probe(os.environ)
+            probe(os.environ, stage=reached.append)
         status = 'ready'
-    except BaseException:
-        pass
+    except BaseException as error:
+        failure = dict(public_reason(error), stage=reached[-1] if reached[-1] in STAGES else 'unknown')
     finally:
         httpx.Client = original_client
         logging.disable(previous_logging)
@@ -194,7 +237,7 @@ def main():
     for line in log.lines():
         print(line)
     print(json.dumps({'status': status, 'mode': 'read_only',
-                      'paid_calls': 0, 'ledger_writes': 0}, sort_keys=True))
+                      'paid_calls': 0, 'ledger_writes': 0, **failure}, sort_keys=True))
     return 0 if status == 'ready' else 2
 
 

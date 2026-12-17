@@ -20,14 +20,12 @@ from src.zeitgeist.automatic_spend_runtime import (
     PrivateFirestoreStore, TransientProviderRead, maintain_spend_control, observe_provider_metadata,
 )
 from src.zeitgeist import owner_alert
-from src.zeitgeist.owner_reasons import SPEND_ERROR_TYPES
+from src.zeitgeist.owner_reasons import public_error_type, public_spend_code
 from src.zeitgeist.spend_guard import SpendBlocked
 from src.zeitgeist.public_tariff_http import TransientPublicRead, validate_retry_not_before
 from scripts.promote_release_state import _private_write
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC_CODES = frozenset(SpendBlocked._PUBLIC_REASONS.values()) | {'budget-admission-rejected'}
-PUBLIC_ERROR_TYPES = SPEND_ERROR_TYPES - {'UnexpectedError'}
 OBSERVATION_KEYS = frozenset({'schema_version','observed_at','mode','metadata_ok','gemini','bfl','apify','price_snapshots'})
 PROVIDER_KEYS = frozenset({'status','http_status','transport_error','credential_fingerprint','account_fingerprint',
     'billing','billing_status','free_tier_verified','inference_performed','required_models',
@@ -43,12 +41,8 @@ OMIT_KEYS = frozenset({'error','errors','message','detail','body','body_utf8','r
 def public_failure(error):
     """No exception message or provider-supplied dynamic field leaves this CLI."""
     if isinstance(error,SpendBlocked):
-        raw=error.public_diagnostics
-        code=raw.get('code') if isinstance(raw,dict) else None
-        return {'code':code if isinstance(code,str) and code in PUBLIC_CODES else 'budget-admission-rejected'}
-    name=type(error).__name__
-    return {'code':'maintenance-unavailable',
-            'error_type':name if name in PUBLIC_ERROR_TYPES else 'UnexpectedError'}
+        return {'code':public_spend_code(error)}
+    return {'code':'maintenance-unavailable','error_type':public_error_type(error)}
 
 
 def _secrets(env):

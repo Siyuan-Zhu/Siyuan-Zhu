@@ -7,6 +7,7 @@ import pytest
 
 from scripts import probe_profile_readiness as probe
 from scripts.provider_preflight import run_preflight
+from src.zeitgeist.spend_guard import SpendBlocked
 from tests.test_provider_preflight import provider_client
 
 NOW = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
@@ -16,7 +17,8 @@ KEYS = dict(apify='APIFY_TOKEN', gemini='GEMINI_API_KEY', bfl='BFL_API_KEY',
             unsplash='UNSPLASH_ACCESS_KEY')
 ALLOWED_FIELDS = {'event', 'provider', 'read', 'http_status', 'outcome'}
 OUTCOMES = {'ok', 'http_error', 'transport_error', 'timeout', 'request_error',
-            'invalid_response', 'expected_rejection', 'not_reached'}
+            'invalid_response', 'expected_rejection', 'not_reached', 'redirect'}
+READS = {'metadata', 'validate_input', 'public_tariff'}
 
 
 def run_one(provider, handler):
@@ -57,6 +59,7 @@ def test_every_record_is_allowlisted(provider):
         record = json.loads(line)
         assert set(record) <= ALLOWED_FIELDS
         assert record['provider'] in PROVIDERS and record['outcome'] in OUTCOMES
+        assert record['read'] in READS
         assert record['http_status'] is None or 100 <= record['http_status'] <= 599
 
 
@@ -145,12 +148,14 @@ def lines_of(out):
     return [json.loads(l) for l in out.strip().splitlines()]
 
 
-def run_main(monkeypatch, capsys, body, failure=False):
-    def fake_probe(env):
+def run_main(monkeypatch, capsys, body, failure=False, stages=()):
+    def fake_probe(env, stage):
         print('dependency stdout ' + SECRET)
+        for name in stages:
+            stage(name)
         body()
         if failure:
-            raise RuntimeError(SECRET)
+            raise failure if isinstance(failure, BaseException) else RuntimeError(SECRET)
     monkeypatch.setattr(probe, 'probe', fake_probe)
     code = probe.main()
     return code, capsys.readouterr()
@@ -165,8 +170,9 @@ def test_main_logs_records_then_unchanged_summary(monkeypatch, capsys, failure):
     code, out = run_main(monkeypatch, capsys, reads, failure)
     assert code == (2 if failure else 0) and out.err == '' and SECRET not in out.out
     parsed = lines_of(out.out)
-    assert parsed[-1] == dict(status='blocked' if failure else 'ready', mode='read_only',
-                              paid_calls=0, ledger_writes=0)
+    ready = dict(status='ready', mode='read_only', paid_calls=0, ledger_writes=0)
+    assert parsed[-1] == (dict(ready, status='blocked', stage='owner_guard', error_type='RuntimeError')
+                          if failure else ready)
     by = {r['provider']: r for r in parsed[:-1]}
     assert list(by) == list(PROVIDERS)
     assert (by['bfl']['http_status'], by['bfl']['outcome']) == (503, 'http_error')
@@ -200,3 +206,64 @@ def test_owner_guard_failure_logs_no_provider_reads_and_no_secrets(monkeypatch, 
     assert out.err == '' and SECRET not in out.out
     assert [r['outcome'] for r in parsed[:-1]] == ['not_reached'] * 4
     assert parsed[-1]['status'] == 'blocked'
+
+
+# --- a blocked summary names where it stopped and why, from fixed lists only -----
+
+def summary_of(monkeypatch, capsys, error, stages=()):
+    code, out = run_main(monkeypatch, capsys, lambda: None, failure=error, stages=stages)
+    assert code == 2 and out.err == '' and SECRET not in out.out
+    return lines_of(out.out)[-1]
+
+
+def test_spend_block_prints_its_public_code_and_stage(monkeypatch, capsys):
+    error = SpendBlocked('Public Gemini tariff is unavailable, ambiguous or changed')
+    got = summary_of(monkeypatch, capsys, error,
+                     stages=('owner_guard', 'configuration', 'spend_plan', 'provider_metadata'))
+    assert got == dict(status='blocked', mode='read_only', paid_calls=0, ledger_writes=0,
+                       stage='provider_metadata',
+                       code='automatic-public-gemini-tariff-is-unavailable-ambiguous-or-changed')
+
+
+def test_unknown_spend_message_and_tampered_code_stay_private(monkeypatch, capsys):
+    error = SpendBlocked('key=' + SECRET)
+    error.public_diagnostics.update(code=SECRET, provider=SECRET, status=SECRET)
+    got = summary_of(monkeypatch, capsys, error, stages=('spend_plan',))
+    assert (got['stage'], got['code']) == ('spend_plan', 'budget-admission-rejected')
+    assert set(got) == {'status', 'mode', 'paid_calls', 'ledger_writes', 'stage', 'code'}
+
+
+def test_unlisted_exception_type_is_reported_as_unexpected(monkeypatch, capsys):
+    error = type('LeakyTokenError_' + SECRET, (Exception,), {})(SECRET)
+    got = summary_of(monkeypatch, capsys, error, stages=('state_store',))
+    assert (got['stage'], got['error_type']) == ('state_store', 'UnexpectedError')
+
+
+def test_a_stage_outside_the_list_is_not_printed(monkeypatch, capsys):
+    got = summary_of(monkeypatch, capsys, RuntimeError(SECRET), stages=(SECRET,))
+    assert got['stage'] == 'unknown'
+
+
+def test_a_provider_outage_prints_the_transient_code(monkeypatch, capsys):
+    from src.zeitgeist.automatic_spend_runtime import TransientProviderRead
+    error = TransientProviderRead(not_before=NOW, observed_at=NOW)
+    got = summary_of(monkeypatch, capsys, error, stages=('provider_metadata',))
+    assert got['code'] == 'transient-provider-unreachable'
+
+
+@pytest.mark.parametrize('url,status,provider,outcome', [
+    ('https://ai.google.dev/gemini-api/docs/pricing', 301, 'gemini', 'redirect'),
+    ('https://aistudio.google.com/docs/pricing', 200, 'gemini', 'ok'),
+    ('https://aistudio.google.com/docs/pricing', 503, 'gemini', 'http_error'),
+    ('https://bfl.ai/pricing', 200, 'bfl', 'ok'),
+    ('https://bfl.ai/pricing', 404, 'bfl', 'http_error'),
+])
+def test_public_pricing_page_reads_are_logged(url, status, provider, outcome):
+    log = probe.ProviderReadLog()
+    client = probe.recording_client_class(log)(transport=httpx.MockTransport(
+        lambda req: httpx.Response(status, text='<html>' + SECRET, headers={'X-Echo': SECRET})))
+    client.get(url + '?q=' + SECRET)
+    got = [r for r in records(log, provider) if r['read'] == 'public_tariff']
+    assert got == [dict(event='provider_metadata_read', provider=provider, read='public_tariff',
+                        http_status=status, outcome=outcome)]
+    assert SECRET not in '\n'.join(log.lines())
