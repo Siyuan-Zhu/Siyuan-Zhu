@@ -14,4 +14,6 @@ their copyright notices and full licenses accompany them.
 - Marcellus, regular (OFL-Marcellus.txt)
 - Sorts Mill Goudy, regular and italic (OFL-SortsMillGoudy.txt)
 
+Source: the official Google Fonts repository, https://github.com/google/fonts/tree/main/ofl
+
 Rendering code reads these files from the repository and downloads no fonts.

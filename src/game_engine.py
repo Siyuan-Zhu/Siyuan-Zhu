@@ -1,7 +1,8 @@
 """Connect 4 community game: game state, move rules, the SVG board and the README game section.
 
-process_move checks each move for a valid GitHub login, the active game, the turn lock, a
-300 second cooldown and a limit of 6 moves per hour per player, and a fixed list of moves.
+process_move accepts a move only with a valid GitHub login, for the active game and the current
+turn, and from a fixed list of moves. Each player waits 300 seconds between moves in a row and
+gets at most 6 moves an hour.
 """
 
 from __future__ import annotations
