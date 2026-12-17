@@ -20,7 +20,8 @@ PRIVATE_ORBIT = "ZEITGEIST_PRIVATE_ORBIT"
 ANNOUNCEMENT_YIELDS = "ZEITGEIST_ANNOUNCEMENT_YIELDS"
 LOG = "ZEITGEIST_INTAKE_LOG"
 ONE_VOICE = "ZEITGEIST_ONE_VOICE"
-SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE)
+FEEDS_AS_WORLD = "ZEITGEIST_FEEDS_AS_WORLD"
+SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD)
 
 ACCOUNTS_DOCUMENT = "orbit_accounts"
 LOG_DOCUMENT = "intake_log"
@@ -79,6 +80,21 @@ def voices(store: Any) -> Dict[str, str]:
     except Exception as exc:
         logger.warning("Publisher groups unavailable (%s); every account counts by itself", type(exc).__name__)
         return {}
+
+
+def as_world(rows: Iterable[Any]) -> Iterable[Any]:
+    """The rows with every orbit feed counted as the wider world, so that only Instagram accounts are the orbit.
+
+    Rows are stored with the labels in the configuration and changed only when they are read. A stored post moves
+    on the first night, and switching off brings everything back.
+    """
+    if not switch_on(FEEDS_AS_WORLD):
+        return rows
+    world = {"bucket": "MACRO", "tier": "M1", "source_tier": "MACRO", "origin": "curated_M1_M3",
+             "weight": 1.0, "orbit_weight": 1.0}
+    return [{**row, **world} if isinstance(row, dict) and str(row.get("bucket") or "").upper() == "ORBIT"
+            and "_ig_" not in str(row.get("source_id") or "") and row.get("origin") != "offline_demo" else row
+            for row in rows]
 
 
 _CLOCK = re.compile(r"\b\d{1,2}(:\d{2})?\s?(am|pm|a\.m\.|p\.m\.)(?![a-z])", re.I)
