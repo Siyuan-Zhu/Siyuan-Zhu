@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 import pytest
@@ -48,7 +48,7 @@ def _run(replies, model=mc.HYDROGEN, packet=True):
 
 @pytest.fixture(autouse=True)
 def switches(monkeypatch):
-    for name in (notice.SWITCH_ENV, notice.PHOTOS_ENV, "ZEITGEIST_WHY"):
+    for name in (notice.SWITCH_ENV, notice.PHOTOS_ENV, "ZEITGEIST_WHY", "ZEITGEIST_CHOSEN_GROUP_FIELDS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
     return monkeypatch
@@ -126,6 +126,15 @@ def test_other_models_and_the_older_prompt_are_left_alone(switches, model, packe
         "status": "skipped", "reason": "no_gemini_4_packet_attempt"}
 
 
+def test_an_id_the_director_was_not_shown_is_never_supported(switches):
+    switches.setenv(notice.SWITCH_ENV, "1")
+    switches.setenv("ZEITGEIST_CHOSEN_GROUP_FIELDS", "1")
+    commission, _ = _run([_noticed(selected_cluster_id="c_never_shown")])
+    assert pipeline.chosen_id_mapped(commission) is True
+    kept = pipeline.director_evidence(commission)["notice"]
+    assert (kept["supported"], kept["support_reason"]) == (False, "chosen_id_not_shown")
+
+
 # ---- the why block ----
 
 
@@ -137,32 +146,52 @@ class _Store:
         self.saved[run_id] = json.loads(json.dumps(document))
 
 
-def _record(commission, **extra):
+def _record(main, published_commission=None, **extra):
     store = _Store()
     models = mc.RunModels(mc.HYDROGEN, mc.HYDROGEN, mc.EMBED_001)
-    assert pipeline._write_daily_run_record(store, "2026-11-21", models, None, _clusters(), commission, commission, **extra)
+    assert pipeline._write_daily_run_record(
+        store, "2026-11-21", models, None, _clusters(), published_commission or main, main, **extra)
     return next(iter(store.saved.values()))
 
 
-def test_without_the_why_switch_the_record_has_no_why_key(switches):
-    switches.setenv(notice.SWITCH_ENV, "1")
+def _rows(count):
+    return [{"index": i, "photo_id": f"p{i}", "unsplash_url": f"https://example.org/p{i}", "safety_pass": True,
+             "composite_score": 0.5 + i / 10, "semantic_alignment": 0.5, "image_bytes": b"raw"} for i in range(count)]
+
+
+def _published(index):
+    return SimpleNamespace(selected_candidate_index=index, visual_medium="PHOTOGRAPHY")
+
+
+def test_with_both_switches_off_the_record_has_no_why_key():
     assert "why" not in _record(_run([_noticed()])[0])
+
+
+def test_the_reasons_are_kept_when_only_the_notice_switch_is_on(switches):
+    switches.setenv(notice.SWITCH_ENV, "1")
+    block = _record(_run([_noticed()])[0])["why"]
+    assert block["word"]["objection"] == "Too neat." and block["photos"] == []
 
 
 def test_the_why_block_is_stored_without_image_bytes(switches):
     switches.setenv(notice.SWITCH_ENV, "1")
-    rows = [{"photo_id": f"p{i}", "unsplash_url": f"https://example.org/p{i}", "composite_score": 0.5 + i / 10,
-             "semantic_alignment": 0.5, "image_bytes": b"raw", "chosen": i == 0} for i in range(5)]
-    block = _record(_run([_noticed()])[0], photo_entries=rows)["why"]
-    assert block["status"] == "ok" and block["word"]["objection"] == "Too neat."
-    assert block["word"]["posts"] == ["1.1"]
+    block = _record(_run([_noticed()])[0], photo_phases=[_rows(5)], published=_published(0))["why"]
+    assert block["status"] == "ok" and block["word"]["posts"] == ["1.1"]
+    assert block["visual_medium"] == "PHOTOGRAPHY"
     assert [photo["photo_id"] for photo in block["photos"]] == ["p4", "p3", "p2", "p0"]
     assert block["photos"][-1] == {"photo_id": "p0", "link": "https://example.org/p0", "semantic_alignment": 0.5,
                                    "compositional_clarity": None, "editorial_memorability": None,
-                                   "composite_score": 0.5, "published": True}
+                                   "composite_score": 0.5, "safety_pass": True, "published": True}
 
 
-def test_the_why_block_works_with_the_notice_switch_off():
-    block = _record(_run([_reply(candidate_words=_words())])[0], photo_entries=[])["why"]
-    assert block["word"]["fit"] == "own fit"
-    assert block["word"]["supported"] is None and block["photos"] == []
+def test_when_the_photo_step_changes_the_word_the_reasons_stay_with_the_first():
+    main = _run([_reply(candidate_words=_words())])[0]
+    word = _record(main, replace(main, word="Warp"), photo_phases=[], published=_published(None))["why"]["word"]
+    assert (word["first_pass"], word["published"], word["applies"]) == (main.word, "Warp", False)
+    assert word["fit"] == "own fit"
+
+
+def test_a_photo_list_that_cannot_be_read_costs_only_the_block():
+    record = _record(_run([_reply()])[0], photo_phases=[[{"index": object(), "photo_id": object()}]],
+                     published=_published(0))
+    assert record["why"]["status"] == "ok" and record["why"]["photos"][0]["photo_id"] is None

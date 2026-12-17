@@ -35,10 +35,10 @@ def test_each_switch_is_on_only_for_one(value, on):
 
 def test_titles_are_numbered_and_everything_else_stays():
     numbered, shown = notice.number_posts(PACKET)
-    assert shown == {"c_rail": ["1.1", "1.2"], "c_bread": ["2.1"], "link_1": ["3.1"]}
+    assert shown == {"c_rail": ["1.1", "1.2"], "c_bread": ["2.1"], "link_1": ["1.1"]}
     assert "1.1 Trains stop for a third week" in numbered
     assert "1.2 The station's clock keeps time" in numbered
-    assert numbered.replace("1.1 ", "").replace("1.2 ", "").replace("2.1 ", "").replace("3.1 ", "") == PACKET
+    assert numbered.replace("1.1 ", "").replace("1.2 ", "").replace("2.1 ", "") == PACKET
 
 
 def test_a_packet_that_cannot_be_read_is_refused():
@@ -113,3 +113,35 @@ def test_the_instructions_name_no_kind_of_source():
     for kind in ("faith", "film", "software", "newspaper", "podcast"):
         assert kind not in text
     json.dumps(text)
+
+
+def test_a_word_chosen_for_a_link_may_cite_the_group_the_post_came_from():
+    _, shown = notice.number_posts(PACKET)
+    _, reasons = notice.take_reasons(_reply(), shown)
+    assert notice.judge_support(reasons, "Vigil", "link_1", shown)["supported"] is True
+
+
+def test_an_id_that_was_not_shown_is_named_as_the_reason():
+    _, shown = notice.number_posts(PACKET)
+    _, reasons = notice.take_reasons(_reply(), shown)
+    assert notice.judge_support(reasons, "Vigil", "", shown)["support_reason"] == "chosen_id_not_shown"
+
+
+def test_post_numbers_written_as_numbers_are_read():
+    _, shown = notice.number_posts(PACKET)
+    words = [{"word": "Vigil", "posts": [1.1, 7, True, "1.2"]}]
+    assert notice.take_reasons(_reply(candidate_words=words), shown)[1]["words"][0]["posts"] == ["1.1", "1.2"]
+
+
+def test_bracketed_post_numbers_never_reach_the_public_text():
+    _, shown = notice.number_posts(PACKET)
+    rest, _ = notice.take_reasons(_reply(commissioned_thesis="They waited (1.1, 1.2) all night [2.1].",
+                                         gloss="a watch kept (3.5) times"), shown)
+    assert rest["commissioned_thesis"] == "They waited all night."
+    assert rest["gloss"] == "a watch kept (3.5) times"
+
+
+def test_a_runaway_reason_is_cut():
+    _, shown = notice.number_posts(PACKET)
+    _, reasons = notice.take_reasons(_reply(objection="x" * 50000), shown)
+    assert len(reasons["objection"]) == notice.MAX_REASON_CHARS

@@ -14,7 +14,6 @@ each edition rests on, to be shown after the editions), key.json (which letter i
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import logging
 import math
@@ -33,11 +32,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.compare_arms_local import _inside_git_checkout, _write_private  # noqa: E402
-from src.zeitgeist import adk_pipeline as pipeline  # noqa: E402
-from src.zeitgeist import evidence_archive, notice, run_record  # noqa: E402
-from src.zeitgeist.model_choice import GEMINI_4, resolve_run_models  # noqa: E402
-from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch  # noqa: E402
+from scripts.compare_arms_local import _inside_git_checkout, _write_private
+from src.zeitgeist import adk_pipeline as pipeline
+from src.zeitgeist import evidence_archive, notice, run_record
+from src.zeitgeist.model_choice import GEMINI_4, resolve_run_models
+from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
 
 KIND = "notice_compare"
 TODAY, NOTICE = "today", "notice"
@@ -184,12 +183,8 @@ def archived_request(store: Any, meta_id: str) -> Optional[str]:
 
 def _titles(prompt: str) -> Dict[str, List[str]]:
     """Each candidate's sample titles as the prompt showed them, by candidate id."""
-    titles = {}
-    for line in prompt.split("\n"):
-        if line.startswith(("- Cluster ", "- Link ")) and notice.TITLES_KEY in line:
-            head, text = line.split(notice.TITLES_KEY, 1)
-            titles[head.split(" ", 2)[2].split(":", 1)[0]] = [str(title) for title in ast.literal_eval(text)]
-    return titles
+    candidates = filter(None, map(notice.read_candidate, prompt.split("\n")))
+    return {candidate_id: [str(title) for title in titles] for candidate_id, _, titles in candidates}
 
 
 def _history(prompt: str) -> List[str]:

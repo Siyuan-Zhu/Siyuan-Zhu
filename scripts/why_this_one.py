@@ -6,7 +6,6 @@ Run on the owner's machine only. It reads the newest daily_run record for the da
 from __future__ import annotations
 
 import argparse
-import ast
 import os
 import re
 import sys
@@ -17,28 +16,24 @@ from typing import Any, Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.zeitgeist.notice import read_candidate
+
 MISSING = "not recorded that night"
 RECORD_LIMIT = 1000
 # A numbered title starts with its number, as in "2.3 ", inside the quoted string.
 NUMBER_PREFIX = re.compile(r"^\d+(?:\.\d+)+\s+")
 
 
-def parse_posts(evidence_text: Optional[str], chosen_id: Optional[str]) -> Optional[List[str]]:
+def parse_posts(evidence_text: Optional[str], chosen_id: Optional[str], *, numbered: bool) -> Optional[List[str]]:
     """The titles of the chosen group or link, or None when they cannot be read."""
-    if not evidence_text or not chosen_id:
-        return None
-    for line in evidence_text.splitlines():
-        if line.startswith((f"- Cluster {chosen_id}:", f"- Link {chosen_id}:")):
-            marker = "sample_titles="
-            if marker not in line:
-                return None
-            try:
-                titles = ast.literal_eval(line[line.rindex(marker) + len(marker):])
-            except (ValueError, SyntaxError):
-                return None
-            if not isinstance(titles, list):
-                return None
-            return [NUMBER_PREFIX.sub("", str(title)) for title in titles]
+    for line in (evidence_text or "").splitlines():
+        try:
+            candidate = read_candidate(line)
+        except ValueError:
+            continue
+        if candidate is not None and candidate[0] == chosen_id:
+            # Only a night asked to cite posts had numbers put before its titles.
+            return [NUMBER_PREFIX.sub("", str(title)) if numbered else str(title) for title in candidate[2]]
     return None
 
 
@@ -63,12 +58,17 @@ def _word_block(record: Dict[str, Any]) -> Dict[str, Any]:
             "fit": _fit_from_candidates(record, first)}
 
 
+def _asked(word: Dict[str, Any]) -> bool:
+    """True when the Director was asked what the word says, with numbered posts, and its reply was read."""
+    return (word.get("notice") or {}).get("status") == "ok"
+
+
 def _claim_lines(word: Dict[str, Any]) -> List[str]:
     runner_up = word.get("runner_up")
     runner = _say(None if not runner_up else f"{runner_up.get('word')} (fit: {_say(runner_up.get('fit'))})")
     supported = word.get("supported")
     beyond = word.get("says_beyond")
-    asked = (word.get("notice") or {}).get("status") == "ok"
+    asked = _asked(word)
     return [
         f"Fit: {_say(word.get('fit'))}",
         "What it says beyond its subject: "
@@ -81,9 +81,9 @@ def _claim_lines(word: Dict[str, Any]) -> List[str]:
 
 def _photo_lines(record: Dict[str, Any]) -> List[str]:
     block = record.get("why")
-    if not isinstance(block, dict) or not block.get("photos"):
+    if not isinstance(block, dict) or "photos" not in block:
         return [MISSING]
-    return [
+    lines = [
         "{mark}{id}  meaning {sem}  clarity {clar}  memorability {mem}  overall {total}  {link}".format(
             mark="* " if photo.get("published") else "  ", id=_say(photo.get("photo_id")),
             sem=_say(photo.get("semantic_alignment")), clar=_say(photo.get("compositional_clarity")),
@@ -91,6 +91,9 @@ def _photo_lines(record: Dict[str, Any]) -> List[str]:
             link=_say(photo.get("link")))
         for photo in block["photos"]
     ]
+    if not any(photo.get("published") for photo in block["photos"]):
+        lines.append(f"None of these was published. The published image was: {_say(block.get('visual_medium'))}")
+    return lines
 
 
 def render(record: Dict[str, Any]) -> str:
@@ -98,7 +101,7 @@ def render(record: Dict[str, Any]) -> str:
     word = _word_block(record)
     lines = [f"Word: {_say(record.get('word'))}", f"Gloss: {_say(record.get('gloss'))}",
              f"Meaning: {_say(record.get('thesis'))}", "", "The posts"]
-    posts = parse_posts(record.get("evidence_text"), record.get("chosen_cluster_id"))
+    posts = parse_posts(record.get("evidence_text"), record.get("chosen_cluster_id"), numbered=_asked(word))
     lines += [f"{number}. {title}" for number, title in enumerate(posts, 1)] if posts else [MISSING]
     lines += ["", "The engine's own claim"]
     if not word.get("applies", True):
@@ -107,7 +110,7 @@ def render(record: Dict[str, Any]) -> str:
     if isinstance(block, dict) and block.get("status") == "failed":
         lines.append(f"The why block failed that night: {_say(block.get('reason'))}")
     lines += _claim_lines(word)
-    lines += ["", "The photos (* is the one published)"] + _photo_lines(record)
+    lines += ["", "The photos (* is the one published; one that fails on meaning or safety loses, whatever its overall score)"] + _photo_lines(record)
     return "\n".join(lines)
 
 

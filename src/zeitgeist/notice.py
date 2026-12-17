@@ -9,12 +9,15 @@ from __future__ import annotations
 import ast
 import json
 import os
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+import re
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 SWITCH_ENV = "ZEITGEIST_NOTICE"
 PHOTOS_ENV = "ZEITGEIST_NOTICE_PHOTOS"
 ANGLES = ("said", "tension", "unsaid")
 TITLES_KEY = "sample_titles="
+# A reason is one sentence; a longer one is cut, so a runaway reply cannot make the record too large to store.
+MAX_REASON_CHARS = 400
 
 QUESTION_TEXT = (
     "Ask this of the word and the gloss: does this say something about the day, or only name it?\n"
@@ -53,25 +56,38 @@ def photos_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
     return env.get(PHOTOS_ENV) == "1"
 
 
+def read_candidate(line: str) -> Optional[Tuple[str, str, List[str]]]:
+    """A candidate line as (its id, the text before its titles, the titles); None for any other line.
+
+    Raises ValueError when the titles cannot be read.
+    """
+    if not line.startswith(("- Cluster ", "- Link ")) or TITLES_KEY not in line:
+        return None
+    head, titles_text = line.split(TITLES_KEY, 1)
+    try:
+        titles = ast.literal_eval(titles_text)
+    except (SyntaxError, ValueError) as error:
+        raise ValueError("unreadable sample titles") from error
+    if not isinstance(titles, list):
+        raise ValueError("unreadable sample titles")
+    return head.split(" ", 2)[2].split(":", 1)[0], head + TITLES_KEY, titles
+
+
 def number_posts(text: str) -> Tuple[str, Dict[str, List[str]]]:
     """Number every sample title as "candidate.title"; return the text and each candidate's numbers.
 
-    Raises ValueError when no candidate line can be read, so the caller keeps the prompt it had.
+    A title shown again keeps its first number: a link repeats the titles of the groups it joins. Raises
+    ValueError when no candidate line can be read, so the caller keeps the prompt it had.
     """
-    lines, shown = [], {}
+    lines, shown, first = [], {}, {}
     for line in text.split("\n"):
-        if line.startswith(("- Cluster ", "- Link ")) and TITLES_KEY in line:
-            head, titles_text = line.split(TITLES_KEY, 1)
-            try:
-                titles = ast.literal_eval(titles_text)
-            except (SyntaxError, ValueError) as error:
-                raise ValueError("unreadable sample titles") from error
-            if not isinstance(titles, list):
-                raise ValueError("unreadable sample titles")
+        candidate = read_candidate(line)
+        if candidate is not None:
+            candidate_id, head, titles = candidate
             position = len(shown) + 1
-            numbers = [f"{position}.{index}" for index in range(1, len(titles) + 1)]
-            shown[head.split(" ", 2)[2].split(":", 1)[0]] = numbers
-            line = head + TITLES_KEY + repr([f"{number} {title}" for number, title in zip(numbers, titles)])
+            numbers = [first.setdefault(title, f"{position}.{index}") for index, title in enumerate(titles, 1)]
+            shown[candidate_id] = numbers
+            line = head + repr([f"{number} {title}" for number, title in zip(numbers, titles)])
         lines.append(line)
     if not shown:
         raise ValueError("no candidate with sample titles")
@@ -87,7 +103,21 @@ def apply(prompt: str, list_line: str, *, photos: bool = False) -> Tuple[str, Di
 
 
 def _text(value: Any) -> Optional[str]:
-    return value.strip() or None if isinstance(value, str) else None
+    return value.strip()[:MAX_REASON_CHARS] or None if isinstance(value, str) else None
+
+
+def _cited(posts: Any, allowed: Set[str]) -> List[str]:
+    """The shown post numbers among `posts`; a model may write 1.2 as a JSON number."""
+    cited = [str(post) for post in posts if isinstance(post, (str, float))] if isinstance(posts, list) else []
+    return [post for post in cited if post in allowed]
+
+
+def _without_citations(value: Any, allowed: Set[str]) -> Any:
+    """A text without bracketed post numbers, such as " (1.2, 2.1)": they mean nothing to a visitor."""
+    if not isinstance(value, str):
+        return value
+    return re.sub(r"\s*[(\[]([\d., ]+)[)\]]",
+                  lambda m: "" if set(re.split(r"[, ]+", m[1].strip())) <= allowed else m[0], value)
 
 
 def take_reasons(raw: Any, shown: Mapping[str, List[str]]) -> Tuple[Any, Dict[str, Any]]:
@@ -112,17 +142,16 @@ def take_reasons(raw: Any, shown: Mapping[str, List[str]]) -> Tuple[Any, Dict[st
         for entry in entries if isinstance(entries, list) else ():
             if not isinstance(entry, dict) or _text(entry.get("word")) is None:
                 continue
-            posts = entry.get("posts")
             words.append({
                 "word": _text(entry["word"]),
                 "fit": _text(entry.get("fit")),
                 "angle": entry.get("angle") if entry.get("angle") in ANGLES else None,
-                "posts": [p for p in posts if isinstance(p, str) and p in allowed] if isinstance(posts, list) else [],
+                "posts": _cited(entry.get("posts"), allowed),
             })
         reasons = {"status": "ok", "reason": None, "words": words}
         for key in ("says_beyond", "objection", "runner_up"):
             reasons[key] = _text(data.pop(key, None))
-        return data, reasons
+        return {key: _without_citations(value, allowed) for key, value in data.items()}, reasons
     except Exception as error:
         return raw, {"status": "failed", "reason": type(error).__name__}
 
@@ -144,6 +173,8 @@ def judge_support(
         reason = "word_not_listed"
     elif not posts:
         reason = "no_posts_cited"
+    elif not own:
+        reason = "chosen_id_not_shown"
     elif not own & set(posts):
         reason = "posts_from_another_candidate"
     else:

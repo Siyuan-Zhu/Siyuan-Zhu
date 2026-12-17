@@ -27,13 +27,13 @@ NOTICE = {
 
 
 def _photo(photo_id, composite, semantic=0.5, **extra):
-    return {"photo_id": photo_id, "unsplash_url": f"https://example.test/{photo_id}", "semantic_alignment": semantic,
+    return {"render_call": 1, "chosen": False, "photo_id": photo_id, "unsplash_url": f"https://example.test/{photo_id}", "semantic_alignment": semantic,
             "compositional_clarity": 0.4, "editorial_memorability": 0.3, "composite_score": composite, **extra}
 
 
 def _build(**over):
     args = dict(published_word="Lantern", first_word="Lantern", candidate_words=CANDIDATES, notice=NOTICE,
-                photo_rows=[_photo("p1", 70)], published_photo_id="p1")
+                photo_rows=[_photo("p1", 70, chosen=True)], visual_medium="PHOTOGRAPHY")
     args.update(over)
     return why.build_why(**args)
 
@@ -85,31 +85,37 @@ def test_photo_recovery_changed_the_word():
 def test_photos_top_three_plus_published_and_only_listed_fields():
     rows = [
         _photo("a", 60, image_bytes=b"\x00\x01", image_data_uri="data:image/png;base64,AAAA"),
-        _photo("b", 90), _photo("c", 80), _photo("d", 80, semantic=0.9), _photo("low", 10),
+        _photo("b", 90), _photo("c", 80), _photo("d", 80, semantic=0.9), _photo("low", 10, chosen=True),
     ]
-    photos = _build(photo_rows=rows, published_photo_id="low")["photos"]
+    photos = _build(photo_rows=rows)["photos"]
     assert [p["photo_id"] for p in photos] == ["b", "d", "c", "low"]
     assert [p["published"] for p in photos] == [False, False, False, True]
     assert set(photos[0]) == {"photo_id", "link", "semantic_alignment", "compositional_clarity",
-                              "editorial_memorability", "composite_score", "published"}
+                              "editorial_memorability", "composite_score", "safety_pass", "published"}
 
 
 def test_published_photo_inside_top_three_is_not_repeated():
-    rows = [_photo("a", 90), _photo("b", 80)]
-    photos = _build(photo_rows=rows, published_photo_id="b")["photos"]
+    rows = [_photo("a", 90), _photo("b", 80, chosen=True)]
+    photos = _build(photo_rows=rows)["photos"]
     assert [p["photo_id"] for p in photos] == ["a", "b"]
+
+
+def test_photos_judged_in_an_earlier_render_are_left_out():
+    """Photo recovery renders again, often for another word, so the earlier scores do not compare."""
+    rows = [_photo("old", 95), _photo("new", 80, render_call=2, chosen=True)]
+    assert [p["photo_id"] for p in _build(photo_rows=rows)["photos"]] == ["new"]
 
 
 def test_result_is_plain_json_even_when_rows_carry_bytes():
     rows = [_photo("a", 90, image_bytes=b"\xff", image_data_uri="data:image/png;base64,AAAA")]
-    block = _build(photo_rows=rows, published_photo_id="a")
+    block = _build(photo_rows=rows)
     json.dumps(block)
     run_record._plain(block)
 
 
 def test_error_returns_failed_with_class_name():
     block = _build(photo_rows=[5])
-    assert block["status"] == "failed" and block["reason"] == "AttributeError"
+    assert block["status"] == "failed" and block["reason"] == "TypeError"
     assert block["photos"] == []
 
 
@@ -145,17 +151,27 @@ def _record(**over):
 
 def test_parse_posts_numbered_and_unnumbered():
     script = _load_script()
-    assert script.parse_posts(EVIDENCE, "g2") == ["Lamp in the window", "It's dusk again"]
-    assert script.parse_posts(EVIDENCE, "g1") == ["Kettle on the hob", "Steam at six"]
-    assert script.parse_posts(EVIDENCE, "l1") == ["Tea and lamps"]
+    assert script.parse_posts(EVIDENCE, "g2", numbered=True) == ["Lamp in the window", "It's dusk again"]
+    assert script.parse_posts(EVIDENCE, "g1", numbered=False) == ["Kettle on the hob", "Steam at six"]
+    assert script.parse_posts(EVIDENCE, "l1", numbered=False) == ["Tea and lamps"]
+
+
+def test_a_number_that_belongs_to_a_title_is_kept_on_a_night_without_post_numbers():
+    script = _load_script()
+    assert script.parse_posts(EVIDENCE, "g2", numbered=False)[0] == "2.1 Lamp in the window"
+
+
+def test_a_title_holding_the_titles_key_is_still_read():
+    line = "- Cluster g7: keywords=[], sample_titles=['what sample_titles=[] means', 'Second']"
+    assert _load_script().parse_posts(line, "g7", numbered=False) == ["what sample_titles=[] means", "Second"]
 
 
 def test_parse_posts_missing_cases_return_none():
     script = _load_script()
-    assert script.parse_posts(EVIDENCE, "g9") is None
-    assert script.parse_posts(None, "g2") is None
-    assert script.parse_posts("- Cluster g2: sample_titles=[oops", "g2") is None
-    assert script.parse_posts(EVIDENCE, None) is None
+    assert script.parse_posts(EVIDENCE, "g9", numbered=False) is None
+    assert script.parse_posts(None, "g2", numbered=False) is None
+    assert script.parse_posts("- Cluster g2: sample_titles=[oops", "g2", numbered=False) is None
+    assert script.parse_posts(EVIDENCE, None, numbered=False) is None
 
 
 def test_render_full_record():
@@ -255,9 +271,11 @@ def test_main_rejects_a_bad_date(monkeypatch):
         script.main(["not-a-date"])
 
 
-def test_a_photo_scored_twice_is_listed_once():
-    block = _build(photo_rows=[_photo("p1", 0.4), _photo("p1", 0.9)], published_photo_id="p1")
-    assert [(photo["photo_id"], photo["composite_score"]) for photo in block["photos"]] == [("p1", 0.9)]
+def test_render_names_the_medium_when_no_photo_was_published():
+    record = _record()
+    record["why"] = _build(photo_rows=[_photo("a", 90)], visual_medium="BESPOKE_SVG")
+    text = _load_script().render(record)
+    assert "None of these was published. The published image was: BESPOKE_SVG" in text
 
 
 def test_a_skipped_notice_leaves_the_block_ok_and_says_so():

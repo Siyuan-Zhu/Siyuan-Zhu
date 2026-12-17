@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 SWITCH_ENV = "ZEITGEIST_WHY"
 TOP_PHOTOS = 3
 PHOTO_FIELDS = ("photo_id", "semantic_alignment", "compositional_clarity",
-                "editorial_memorability", "composite_score")
+                "editorial_memorability", "composite_score", "safety_pass")
 
 
 def why_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
@@ -63,24 +63,27 @@ def _rank_key(row: Mapping[str, Any]):
     return (-number("composite_score"), -number("semantic_alignment"))
 
 
-def _photo_block(photo_rows: Optional[Sequence[Mapping[str, Any]]], published_photo_id: Any) -> List[Dict[str, Any]]:
-    # A photo can be scored in more than one search round; the last score stands.
-    by_id = {row.get("photo_id"): row for row in photo_rows or () if row.get("photo_id") is not None}
-    rows = list(by_id.values()) + [row for row in photo_rows or () if row.get("photo_id") is None]
-    shown = sorted(rows, key=_rank_key)[:TOP_PHOTOS]
-    is_published = lambda row: published_photo_id is not None and row.get("photo_id") == published_photo_id
-    shown += [row for row in rows if is_published(row) and not any(row is kept for kept in shown)][:1]
+def _photo_block(photo_rows: Optional[Sequence[Mapping[str, Any]]]) -> List[Dict[str, Any]]:
+    """The highest-scoring photos of the render that published, and the published one if it is not among them.
+
+    An earlier render judged its photos for another word or another search, so its scores do not compare.
+    """
+    last = max((row["render_call"] for row in photo_rows or ()), default=None)
+    rows = sorted((row for row in photo_rows or () if row["render_call"] == last), key=_rank_key)
+    shown = rows[:TOP_PHOTOS] + [row for row in rows[TOP_PHOTOS:] if row.get("chosen")]
     return [{**{name: _plain_value(row.get(name)) for name in PHOTO_FIELDS},
-             "link": _plain_value(row.get("unsplash_url")), "published": is_published(row)} for row in shown]
+             "link": _plain_value(row.get("unsplash_url")), "published": bool(row.get("chosen"))} for row in shown]
 
 
-def build_why(*, published_word, first_word, candidate_words, notice, photo_rows, published_photo_id) -> Dict[str, Any]:
+def build_why(*, published_word, first_word, candidate_words, notice, photo_rows, visual_medium) -> Dict[str, Any]:
+    """`photo_rows` are the edition's scored photos, each with its `render_call` and whether it was `chosen`."""
     try:
         return {
             "status": "ok",
             "reason": None,
             "word": _word_block(published_word, first_word, candidate_words, notice),
-            "photos": _photo_block(photo_rows, published_photo_id),
+            "photos": _photo_block(photo_rows),
+            "visual_medium": _plain_value(visual_medium),
         }
     except Exception as exc:
-        return {"status": "failed", "reason": type(exc).__name__, "word": None, "photos": []}
+        return {"status": "failed", "reason": type(exc).__name__, "word": None, "photos": [], "visual_medium": None}

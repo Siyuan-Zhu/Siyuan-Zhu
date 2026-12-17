@@ -1073,7 +1073,7 @@ class ZeitgeistADKOrchestrator:
         c_sil = float(field_cluster.silhouette_score) if field_cluster is not None else 0.75
 
         # Stage 4: Multimodal Visual Critic Funnel & Dual-Resolution WebP/SVG Renderer
-        _reach(capture, "photo", photo_phases=photo_phases, revisions=photo_revisions)
+        _reach(capture, "photo", photo_phases=photo_phases if archive_on else None, revisions=photo_revisions)
         curated_candidates = None
         live_unsplash_enabled = os.environ.get("ZEITGEIST_LIVE_UNSPLASH", "1").strip() != "0"
         has_live_unsplash_key = (
@@ -1250,7 +1250,7 @@ class ZeitgeistADKOrchestrator:
                                                                  shown=extra_group_shown(original_commission)),
             }
             if why_on:
-                self._run_record_inputs["photo_entries"] = _photo_candidate_entries(photo_phases, published)
+                self._run_record_inputs.update(photo_phases=photo_phases, published=published)
         if archive_on:
             self._evidence_archive_inputs = {
                 "date_iso": date_iso, "rows": loaded_rows, "items": raw_signals, "clusters": scored_clusters,
@@ -1687,18 +1687,21 @@ def _write_daily_run_record(
     store: Any, date_iso: str, run_models: RunModels, embedding_run: Optional[EmbeddingRun],
     clusters: Sequence[Any], commission: DirectorCommission, main_commission: DirectorCommission,
     links: Optional[Sequence[Any]] = None, realm_counts: Optional[Dict[str, Any]] = None, links_on: bool = False,
-    reflector_candidate: Optional[Dict[str, Any]] = None, photo_entries: Optional[Sequence[Dict[str, Any]]] = None,
+    reflector_candidate: Optional[Dict[str, Any]] = None,
+    photo_phases: Optional[Sequence[Sequence[Dict[str, Any]]]] = None, published: Any = None,
 ) -> bool:
     """The edition's private run record, after its state is saved; True when written. Never raises, prints or logs.
 
-    `photo_entries`, given only with the why switch on, adds the record's `why` block.
+    The record gets a `why` block with the why switch on, which gives `photo_phases` and `published`. With only
+    the notice switch on it holds the Director's reasons and no photos, so those are never lost.
     """
     try:
         evidence = director_evidence(main_commission)
-        reasons = None if photo_entries is None else why.build_why(
+        reasons = None if photo_phases is None and "notice" not in evidence else why.build_why(
             published_word=commission.word, first_word=main_commission.word,
-            candidate_words=evidence["candidate_words"], notice=evidence.get("notice"), photo_rows=photo_entries,
-            published_photo_id=next((row.get("photo_id") for row in photo_entries if row.get("chosen")), None),
+            candidate_words=evidence["candidate_words"], notice=evidence.get("notice"),
+            photo_rows=_photo_candidate_entries(photo_phases, published),
+            visual_medium=getattr(published, "visual_medium", None),
         )
         record = run_record.build_run_record(
             kind="daily_run", date_iso=date_iso, now_utc=datetime.now(timezone.utc), environ=os.environ,
