@@ -9,7 +9,7 @@ import logging
 import os
 import re
 from collections import Counter
-from typing import Any, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .orbit_roster import HANDLE
 
@@ -19,7 +19,8 @@ FALLBACK = "ZEITGEIST_INTAKE_FALLBACK"
 PRIVATE_ORBIT = "ZEITGEIST_PRIVATE_ORBIT"
 ANNOUNCEMENT_YIELDS = "ZEITGEIST_ANNOUNCEMENT_YIELDS"
 LOG = "ZEITGEIST_INTAKE_LOG"
-SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG)
+ONE_VOICE = "ZEITGEIST_ONE_VOICE"
+SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE)
 
 ACCOUNTS_DOCUMENT = "orbit_accounts"
 LOG_DOCUMENT = "intake_log"
@@ -57,6 +58,25 @@ def private_accounts(store: Any) -> Optional[Tuple[List[str], Set[str]]]:
     except Exception as exc:
         logger.warning("Private account list unavailable (%s); using the public list", type(exc).__name__)
         return None
+
+
+def voices(store: Any) -> Dict[str, str]:
+    """For each account that shares a publisher, the one source id they all count as; empty with the switch off.
+
+    The groups are the lists under "publishers" in the private document. If they cannot be used, every account
+    counts by itself, as with the switch off. An account in two groups is a typing mistake and refuses them all.
+    """
+    if not switch_on(ONE_VOICE):
+        return {}
+    try:
+        groups = [_names(group) for group in (store.load_calibration(ACCOUNTS_DOCUMENT) or {}).get("publishers", [])]
+        names = [name for group in groups for name in group]
+        if len(set(names)) != len(names) or not all(HANDLE.fullmatch(name) for name in names):
+            raise ValueError("A publisher group holds a malformed or repeated name")
+        return {f"{tier}_ig_{name}": f"o3_ig_{group[0]}" for group in groups for name in group for tier in ("o3", "o4")}
+    except Exception as exc:
+        logger.warning("Publisher groups unavailable (%s); every account counts by itself", type(exc).__name__)
+        return {}
 
 
 _CLOCK = re.compile(r"\b\d{1,2}(:\d{2})?\s?(am|pm|a\.m\.|p\.m\.)(?![a-z])", re.I)

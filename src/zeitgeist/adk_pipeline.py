@@ -952,15 +952,18 @@ class ZeitgeistADKOrchestrator:
         understanding_v1 = understanding_v1_enabled()
         # With the interim grouping switch off, both calls are today's.
         interim_grouping = interim_grouping_enabled()
+        voices = intake.voices(store)
+        voice_kwargs = {"voices": voices} if voices else {}
         if embedding_run is None:
             scored_clusters = score_and_cluster_signals(
                 raw_signals,
                 now_utc=reference_time,
+                **voice_kwargs,
                 **({"exclude_captionless": True} if interim_grouping else {}),
             )
         else:
             scored_clusters = embedding_migration.cluster_for_run(
-                raw_signals, embedding_run, store=store, now_utc=reference_time,
+                raw_signals, embedding_run, store=store, now_utc=reference_time, **voice_kwargs,
                 **({"interim_grouping": True} if interim_grouping else {}))
             print(embedding_migration.embedding_line(embedding_run))
         if interim_grouping:
