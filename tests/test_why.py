@@ -310,3 +310,8 @@ def test_the_command_reads_the_live_store_unless_another_is_named(monkeypatch, n
     script = _load_script()
     script._store()
     assert opened == [used] and script.os.environ["GCP_PROJECT_ID"] == TARGET["project_id"]
+
+
+def test_scores_are_printed_with_two_decimals():
+    record = _record(why=_build(photo_rows=[_photo("a", 0.7939999999999999, chosen=True)]))
+    assert "overall 0.79  " in _load_script().render(record)

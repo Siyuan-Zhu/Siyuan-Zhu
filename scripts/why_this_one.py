@@ -79,6 +79,10 @@ def _claim_lines(word: Dict[str, Any]) -> List[str]:
     ]
 
 
+def _score(value: Any) -> str:
+    return f"{value:.2f}" if isinstance(value, float) else _say(value)
+
+
 def _photo_lines(record: Dict[str, Any]) -> List[str]:
     block = record.get("why")
     if not isinstance(block, dict) or "photos" not in block:
@@ -86,8 +90,8 @@ def _photo_lines(record: Dict[str, Any]) -> List[str]:
     lines = [
         "{mark}{id}  meaning {sem}  clarity {clar}  memorability {mem}  overall {total}  {link}".format(
             mark="* " if photo.get("published") else "  ", id=_say(photo.get("photo_id")),
-            sem=_say(photo.get("semantic_alignment")), clar=_say(photo.get("compositional_clarity")),
-            mem=_say(photo.get("editorial_memorability")), total=_say(photo.get("composite_score")),
+            sem=_score(photo.get("semantic_alignment")), clar=_score(photo.get("compositional_clarity")),
+            mem=_score(photo.get("editorial_memorability")), total=_score(photo.get("composite_score")),
             link=_say(photo.get("link")))
         for photo in block["photos"]
     ]
