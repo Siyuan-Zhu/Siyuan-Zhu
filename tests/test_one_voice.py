@@ -20,8 +20,21 @@ from tests.test_interim_grouping import _accepted, _basis, _full, _item, _member
 PAIR = {"o3_ig_pub_a": "o3_ig_pub_a", "o3_ig_pub_b": "o3_ig_pub_a"}
 
 
-def _store(publishers):
-    store = InMemoryStateStore()
+class _StrictStore(InMemoryStateStore):
+    """Refuses a list directly inside a list, as Firestore does and the in-memory store does not."""
+
+    def save_calibration(self, name, document):
+        def check(value, inside_list=False):
+            if isinstance(value, list) and inside_list:
+                raise ValueError("a list directly inside a list")
+            for part in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+                check(part, isinstance(value, list))
+        check(document)
+        super().save_calibration(name, document)
+
+
+def _store(publishers, store=None):
+    store = store or InMemoryStateStore()
     store.save_calibration("orbit_accounts", {"handles": ["pub_a", "pub_b", "other"], "publishers": publishers})
     return store
 
@@ -29,7 +42,12 @@ def _store(publishers):
 def test_each_account_of_a_group_counts_as_the_first(monkeypatch):
     monkeypatch.setenv(intake.ONE_VOICE, "1")
     found = {"o4_ig_pub_a": "o3_ig_pub_a", "o4_ig_pub_b": "o3_ig_pub_a"}
-    assert intake.voices(_store([["@Pub_A", "pub_b"]])) == {**PAIR, **found}
+    assert intake.voices(_store({"one": ["@Pub_A", "pub_b"]}, _StrictStore())) == {**PAIR, **found}
+
+
+def test_groups_as_a_list_of_lists_could_not_be_stored():
+    with pytest.raises(ValueError, match="inside a list"):
+        _store([["pub_a", "pub_b"]], _StrictStore())
 
 
 @pytest.mark.parametrize("value", [None, "0", "true"])
@@ -40,7 +58,8 @@ def test_with_the_switch_off_nothing_is_read(monkeypatch, value):
 
 
 @pytest.mark.parametrize("publishers", [
-    "pub_a", ["pub_a"], [["pub_a", "not a name"]], [["pub_a", "pub_b"], ["pub_b", "other"]], 7])
+    "pub_a", 7, [["pub_a", "pub_b"]], {"one": "pub_a"}, {"one": ["pub_a", "not a name"]},
+    {"one": ["pub_a", "pub_b"], "two": ["pub_b", "other"]}])
 def test_groups_that_cannot_be_used_leave_every_account_by_itself(monkeypatch, caplog, publishers):
     monkeypatch.setenv(intake.ONE_VOICE, "1")
     with caplog.at_level(logging.WARNING):
