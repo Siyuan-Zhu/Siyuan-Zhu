@@ -348,6 +348,9 @@ def collect_96h_signals(
     health = health if health is not None else {}
     health.update(mode="cache", instagram="not_requested", apify_batch_succeeded=False,
                   live_item_count=0, cache_item_count=len(existing_cache_map))
+    stand_ins: Dict[str, str] = {}  # a reserve feed's id, and the broken feed whose place it takes tonight
+    def source(row):
+        return stand_ins.get(str(row.get("source_id")), str(row.get("source_id")))
     def require_live_coverage(candidate_rows, *, final=False):
         # The feeds are counted on their own labels, so a moved feed never stands in for a missing world source.
         rows = [r for r in candidate_rows if r.get("origin") != "offline_demo"]
@@ -360,8 +363,8 @@ def collect_96h_signals(
             tier_counts[tier]=tier_counts.get(tier,0)+1
         health.update(orbit_item_count=len(orbit), macro_item_count=len(macro), instagram_item_count=len(instagram), seeded=False,
                       fresh_items_by_tier=tier_counts,
-                      orbit_source_count=len({str(r.get("source_id")) for r in orbit}),
-                      macro_source_count=len({str(r.get("source_id")) for r in macro}),
+                      orbit_source_count=len({source(r) for r in orbit}),
+                      macro_source_count=len({source(r) for r in macro}),
                       instagram_fetched_successfully=health.get("instagram") in {"live","empty"})
         feeds_moved = intake.switch_on(intake.FEEDS_AS_WORLD)
         accounts = {str(r.get("source_id")) for r in orbit if "_ig_" in str(r.get("source_id", ""))}
@@ -369,8 +372,8 @@ def collect_96h_signals(
                            and (not feeds_moved or fresh(r, 96))
                            and str(r.get("tier") or r.get("source_tier")) in requirements["required_orbit_tiers"]]
         nonsocial_macro = [r for r in macro if str(r.get("tier") or r.get("source_tier")) in requirements["required_macro_tiers"]]
-        orbit_sources = {str(r.get("source_id")) for r in nonsocial_orbit}
-        macro_sources = {str(r.get("source_id")) for r in nonsocial_macro}
+        orbit_sources = {source(r) for r in nonsocial_orbit}
+        macro_sources = {source(r) for r in nonsocial_macro}
         orbit_tiers = {str(r.get("tier") or r.get("source_tier")) for r in nonsocial_orbit}
         macro_tiers = {str(r.get("tier") or r.get("source_tier")) for r in nonsocial_macro}
         health.update(nonsocial_orbit_source_count=len(orbit_sources), nonsocial_macro_source_count=len(macro_sources),
@@ -404,6 +407,7 @@ def collect_96h_signals(
         # V3 collects every configured non-social source each day. Instagram's
         # separate eight-of-twelve rotation must not filter the O3 RSS tier.
         curated_items, feed_health = source_health.read_feeds(sources_config, now_utc, fetch_all_curated_feeds)
+        stand_ins.update((feed_health or {}).get("stand_ins", {}))
         health["curated_item_count"] = len(curated_items or [])
         hold(list(existing_cache_map.values()) + list(curated_items or []))
 
@@ -482,7 +486,7 @@ def collect_96h_signals(
         health["mode"] = "live" if live_raw_items else "cache"
 
         mentions = extract_one_hop_mentions(
-            live_raw_items,
+            [row for row in live_raw_items if row.get("source_id") not in stand_ins],
             curated_handles=set(curated_ig_handles),
             blocklist=blocklist_set,
             instagram_only=True,
@@ -524,6 +528,8 @@ def collect_96h_signals(
             if not eligible_live_row(row):
                 continue
             key = str(row.get("url_hash") or row.get("url_sha256") or compute_url_hash(str(row.get("url") or row.get("title") or "")))
+            if row.get("source_id") in stand_ins and key in active_rows:
+                continue  # a chosen feed brought this link on a night before
             active_rows[key] = dict(row, url_hash=key)
             live_hashes.add(key)
         health.update(embedding_eligible_item_count=len(active_rows),
@@ -588,7 +594,9 @@ def collect_96h_signals(
                     if (u_hash in live_hashes or old_row.get("embedding_model") != item_dict.get("embedding_model")
                             or old_row.get("embedding_source") != "gemini"
                             or old_row.get("embedding_f16") != item_dict.get("embedding_f16")):
-                        day_shard[u_hash] = dict(item_dict)
+                        # A stand-in's post carries borrowed labels. It is read again each night, so it is not stored.
+                        if item_dict.get("source_id") not in stand_ins:
+                            day_shard[u_hash] = dict(item_dict)
                     retained_cache[u_hash] = dict(item_dict)
             existing_cache_map = retained_cache
             if save_day and day_shard and hasattr(active_store, "save_ingestion_cache_day"):
@@ -597,6 +605,9 @@ def collect_96h_signals(
                 embedding_run.items = len(retained_cache)
                 if embedding_run.mode == "switch_over":
                     _hold_switch_over_rows(embedding_run, retained_cache, active_genai_client, ref_dt_str)
+                    if embedding_run.pending_rows:
+                        embedding_run.pending_rows = {key: row for key, row in embedding_run.pending_rows.items()
+                                                      if row.get("source_id") not in stand_ins}
         else:
             existing_cache_map = {}
 
@@ -2048,7 +2059,7 @@ def _night_links(store: Any, config: Any, clusters: Sequence[Any]) -> Tuple[List
     except Exception:
         roster = None
     try:
-        feeds = config.get("feeds") if isinstance(config, dict) else None
+        feeds = [*(config.get("feeds") or ()), *source_health.reserve_feeds(config)] if isinstance(config, dict) else None
         realm_map = source_realm_map(feeds, private, roster)
     except Exception:
         return [], None
