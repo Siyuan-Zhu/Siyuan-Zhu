@@ -1,4 +1,4 @@
-"""SIY-221: the interim grouping repair behind ZEITGEIST_INTERIM_GROUPING. Synthetic vectors only; no network."""
+"""The interim grouping repair behind ZEITGEIST_INTERIM_GROUPING. Synthetic vectors only; no network."""
 
 from __future__ import annotations
 
@@ -111,8 +111,6 @@ def _full(clusters):
     return out
 
 
-# ---- the switch and the stand-in test ----
-
 @pytest.mark.parametrize("value, on", [("1", True), ("0", False), ("", False), ("true", False), (None, False)])
 def test_the_switch_is_on_only_for_1(value, on):
     environ = {} if value is None else {SWITCH: value}
@@ -129,7 +127,7 @@ def test_a_captionless_post_is_known_by_its_mark_or_for_older_rows_by_the_stand_
     assert not methodology.is_captionless(_item("x", "s", vec))
 
 
-# ---- part 1: stand-ins leave the similarity matrix but are still counted ----
+# Part 1: stand-ins leave the similarity matrix but are still counted
 
 def test_switch_off_the_stand_ins_group_together_as_today():
     groups = _groups(score_and_cluster_signals(_world(), now_utc=NOW))
@@ -171,8 +169,6 @@ def test_switch_off_grouping_is_byte_for_byte_todays():
     assert implicit and implicit == explicit
 
 
-# ---- part 2: calibrated cutoffs run to their loosest tier ----
-
 def test_the_tier_loop_stops_at_the_strictest_tier_by_default():
     clusters = cluster_and_score(_world(False), now_utc=NOW, cutoffs=CALIBRATED)
     assert clusters and all(c.threshold_used == pytest.approx(0.917) for c in clusters)
@@ -205,7 +201,7 @@ def test_legacy_cutoffs_are_unchanged_without_the_loosest_flag():
         score_and_cluster_signals(_world(), now_utc=NOW, use_loosest_cutoff=False))
 
 
-# ---- cluster_for_run: what reaches the clustering, and the calibration maths ----
+# Cluster_for_run: what reaches the clustering, and the calibration maths
 
 @pytest.fixture
 def score_spy(monkeypatch):
@@ -335,8 +331,6 @@ def test_the_gates_candidate_grouping_keeps_the_tier_loop_with_the_switch_on(sco
     assert _full(out) == _full(tier_loop)
 
 
-# ---- collection marks the stand-in ----
-
 def _collected(monkeypatch):
     posts = [_post("requested_a", "with_caption"), _post("requested_a", "no_caption", caption="")]
     return _fetch_instagram(monkeypatch, posts, ["requested_a"])
@@ -368,7 +362,7 @@ def test_a_stored_mark_reaches_the_grouping_item():
     assert unmarked.extra == {}
 
 
-# ---- the edition run: wiring and the public line ----
+# The edition run: wiring and the public line
 
 def _staged(tmp_path, monkeypatch, *, switch, model=None, document=None):
     (tmp_path / "config").mkdir()
@@ -438,8 +432,6 @@ def test_the_edition_passes_the_switch_to_the_embedding_run(tmp_path, monkeypatc
     assert len(_grouping_lines(capsys.readouterr().out)) == (1 if passed else 0)
 
 
-# ---- the private run groups as the edition does ----
-
 def _accepted():
     return em.calibration_document(em.Calibration("accepted", "2026-11-20", 120, PERCENTILES, 2, 0.3, 3))
 
@@ -459,8 +451,6 @@ def test_the_private_run_passes_the_switch_to_its_grouping(monkeypatch, switch, 
     base = {"store": None, "now_utc": NOW} if kind == "run" else {"now_utc": NOW}
     assert kw == {**base, **extra}
 
-
-# ---- workflows pass the switch, defaulting to off ----
 
 DOLLAR = chr(36)
 SWITCH_LINE = "ZEITGEIST_INTERIM_GROUPING: " + DOLLAR + "{{ vars.ZEITGEIST_INTERIM_GROUPING || '0' }}"

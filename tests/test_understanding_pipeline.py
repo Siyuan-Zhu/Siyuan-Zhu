@@ -1,4 +1,4 @@
-"""Task 3: the ZEITGEIST_UNDERSTANDING_V1 switch wired into the pipeline. Synthetic data only."""
+"""The ZEITGEIST_UNDERSTANDING_V1 switch wired into the pipeline. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -298,7 +298,7 @@ def test_commission_dict_unchanged_when_defaults():
     assert flagged["packet_used"] is True
 
 
-# ---- pipeline wiring ----
+# Pipeline wiring
 
 LINE_RE = re.compile(
     r"^\[understanding_v1\] top_changed=[01] new_top_legacy_rank=\d+ attempt=\d+ packet=[01] "

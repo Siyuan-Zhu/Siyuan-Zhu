@@ -1,4 +1,4 @@
-"""Apify price band (SIY-291): up to 30% above the policy-approved per-event price, never above it compounding."""
+"""Apify price band: up to 30% above the policy-approved per-event price, never above it compounding."""
 import copy
 from decimal import Decimal
 
@@ -183,7 +183,7 @@ def test_in_band_excess_counts_posts():
             auto.in_band_excess_usd(_record(context))
 
 
-# --- Task 2: the hold records its post rates; the run's charge limit follows the charged rate ---
+# The hold records its post rates; the run's charge limit follows the charged rate
 
 import httpx
 
@@ -307,7 +307,7 @@ def test_a_guard_without_rates_keeps_the_fixed_limit(monkeypatch):
 
 
 
-# --- End to end: the real collector through the real guard to settlement (production-shaped policy) ---
+# End to end: the real collector through the real guard to settlement (production-shaped policy)
 
 def run_through(monkeypatch, observed, handles):
     guard, store = apify_guard(observed)
@@ -348,7 +348,7 @@ def test_after_a_rollback_a_hold_with_rates_still_counts_without_the_terms(monke
     assert auto.month_spend_increase_usd(ledger) == Decimal('0.018')
 
 
-# ---- tiers other than the account's own tier ---------------------------------------------------------------------
+# Tiers other than the account's own tier
 
 def without(tiers, base=TERMS):
     """TERMS with the given tiers removed from every event."""

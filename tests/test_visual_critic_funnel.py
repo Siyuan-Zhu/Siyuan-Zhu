@@ -1,4 +1,4 @@
-"""Unit tests for WS3 Seam 4: Multimodal Visual Critic Funnel, Dual-Res WebP & SVG Vote-Bar."""
+"""Unit tests for the photo critic, the WebP output and the SVG vote bar."""
 
 from __future__ import annotations
 

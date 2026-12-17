@@ -24,7 +24,7 @@ def _empty_board() -> list[list[int]]:
 
 
 class TestConnect4BitboardAndSolver(unittest.TestCase):
-    """Seam 1: 64-bit bitboard, 8-ply Negamax, and Tabular TD(lambda)."""
+    """64-bit bitboard, 8-ply Negamax, and Tabular TD(lambda)."""
 
     def test_bitboard_win_detection_all_four_directions_and_sentinel(self) -> None:
         # 1. Horizontal win on bottom row (row=5, cols 1..4) for player 1
@@ -192,7 +192,7 @@ class TestConnect4BitboardAndSolver(unittest.TestCase):
 
 
 class TestConnect4DualModeStateMachine(unittest.TestCase):
-    """Seam 2: Dual-Mode (VS_BOT / PVP_DUEL) transitions, team affinity, stall takeover, stale turn."""
+    """Dual-Mode (VS_BOT / PVP_DUEL) transitions, team affinity, stall takeover, stale turn."""
 
     def test_auto_reset_on_first_move_after_completed_round(self) -> None:
         state = build_initial_game_state("connect4", round_id=3)
@@ -358,7 +358,7 @@ class TestConnect4DualModeStateMachine(unittest.TestCase):
 
 
 class TestPrewarmAndVisitorEventPipeline(unittest.TestCase):
-    """Seam 5: Cold-start self-play prewarming and process_visitor_event end-to-end integration."""
+    """Cold-start self-play prewarming and process_visitor_event end-to-end integration."""
 
     def test_prewarm_connect4_book_generates_states(self) -> None:
         from scripts.prewarm_connect4_book import prewarm_connect4_book

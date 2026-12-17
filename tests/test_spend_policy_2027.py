@@ -24,7 +24,7 @@ class flash:  # the contract fixtures of 3.8 Flash, named for what the tests rea
 GEMINI_4_TESTS = [pytest.param(hydrogen, id='hydrogen'), pytest.param(neon, id='neon')]
 
 
-# ---- Hydrogen and Neon tariffs run through 2027 ------------------------------------------------------------
+# Hydrogen and Neon tariffs run through 2027
 
 def test_the_gemini_4_tariffs_are_announced_through_the_end_of_2027():
     assert spend_guard.HYDROGEN_PRICING_ANNOUNCED_UNTIL == END_OF_2027
@@ -69,7 +69,7 @@ def test_the_whole_policy_validates_with_every_provider_valid_through_the_end_of
         assert budget.bounded_genai_request(module.OP, module.request())['model'] == module.MODEL
 
 
-# ---- an unknown gemini-3 model name is not a reviewed model -------------------------------------------------
+# An unknown gemini-3 model name is not a reviewed model
 
 def unknown_model_guard(model):
     doc = document()
@@ -143,7 +143,7 @@ def test_sampling_controls_stay_unsupported_for_the_reviewed_models():
     assert sampling_controls_supported('gemini-2.5-flash') is True
 
 
-# ---- explicit cache controls are refused before spend ----------------------------------------------------------
+# Explicit cache controls are refused before spend
 
 CACHE_REASON = 'Explicit Gemini cache controls are not permitted'
 
@@ -202,8 +202,6 @@ def test_the_new_refusals_have_public_codes_the_owner_page_resolves():
     for code in ('unverified-gemini3-policy', 'unpriced-cache-control'):
         assert owner_reasons.resolve(stage='spend_maintenance', code=code)[0] == code
 
-
-# ---- review fixes ---------------------------------------------------------------------------------------------
 
 def guard_for(operation):
     """A guard whose policy carries the operation with loose limits, so only the model-name rule can refuse it."""

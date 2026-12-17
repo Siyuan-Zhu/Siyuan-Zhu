@@ -1,4 +1,4 @@
-"""Unit tests for WS3 Seam 1: Stratified Asymmetric Window & Farthest-Point Diversity."""
+"""Unit tests for the stratified asymmetric window and farthest-point diversity."""
 
 from __future__ import annotations
 

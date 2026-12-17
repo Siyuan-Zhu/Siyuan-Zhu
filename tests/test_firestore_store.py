@@ -698,7 +698,7 @@ FIRESTORE_PULSE_HISTORY_ALLOWED_FIELDS = LEGACY_EDITORIAL_FIELDS
 def test_firestore_state_store_all_write_methods_conform_to_firestore_rules(
     tmp_path: Path,
 ) -> None:
-    """Slice 4: Every FirestoreStateStore write method emits documents matching firestore.rules."""
+    """Every FirestoreStateStore write method emits documents matching firestore.rules."""
     from src.game_engine import build_midgame_showcase_state
 
     rec_client = _RecordingFirestoreClient()

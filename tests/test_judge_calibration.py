@@ -1,4 +1,4 @@
-"""Task G1: the critic's pass marks are values a per-model calibration can set. Synthetic data only."""
+"""The critic's pass marks are values a per-model calibration can set. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -56,10 +56,10 @@ def _winner(tmp_path, candidates, **kwargs):
 
 
 # Composite = 0.50 meaning + 0.30 clarity + 0.20 memorability.
-# "edge": meaning 0.70, composite 0.70 -- passes today's marks exactly at the meaning edge.
-# "lowmeaning": meaning 0.69, composite 0.79 -- fails today's meaning mark only.
-# "lowcomposite": meaning 0.80, composite 0.67 -- fails today's composite mark only.
-# "middling": meaning 0.65, composite 0.64 -- fails both of today's marks.
+# "edge": meaning 0.70, composite 0.70; passes today's marks exactly at the meaning edge.
+# "lowmeaning": meaning 0.69, composite 0.79; fails today's meaning mark only.
+# "lowcomposite": meaning 0.80, composite 0.67; fails today's composite mark only.
+# "middling": meaning 0.65, composite 0.64; fails both of today's marks.
 EDGE = ("edge", 0.70, 0.70, 0.70)
 LOW_MEANING = ("lowmeaning", 0.69, 0.90, 0.90)
 LOW_COMPOSITE = ("lowcomposite", 0.80, 0.50, 0.60)
@@ -76,7 +76,7 @@ def test_default_gate_ranks_passing_photos_by_composite(tmp_path):
     assert _winner(tmp_path, [_candidate(*EDGE), _candidate(*strong)]) == "strong"
 
 
-# ---- matched_marks ----
+# Matched_marks
 
 def _pairs(meanings, composites):
     return list(zip(meanings, composites))
@@ -158,7 +158,7 @@ def test_matched_marks_refuse_unpaired_lists():
     assert jc.matched_marks(FLASH_12, JUDGE_12[:11]) is None
 
 
-# ---- build_document and marks_for ----
+# Build_document and marks_for
 
 
 def _document(**overrides):
@@ -234,8 +234,6 @@ def test_load_document_reads_the_judge_calibration_by_name():
     assert jc.load_document(store) == _document()
 
 
-# ---- the gate reads its marks from a parameter ----
-
 
 def test_gate_applies_marks_passed_as_values(tmp_path):
     assert _winner(tmp_path, [_candidate(*MIDDLING)], pass_marks=(0.60, 0.58)) == "middling"
@@ -252,7 +250,7 @@ def test_lowered_marks_do_not_change_the_ranking(tmp_path):
     assert _winner(tmp_path, [_candidate(*MIDDLING), _candidate(*LOW_MEANING)], pass_marks=(0.60, 0.58)) == "lowmeaning"
 
 
-# ---- Review Focus 5: a mid-run fallback to Flash applies Flash's marks ----
+# A mid-run fallback to Flash applies Flash's marks
 
 
 def _refusal():
@@ -303,7 +301,7 @@ def test_marks_follow_the_judge_actually_used_at_gate_time(tmp_path, monkeypatch
     assert calls == ([mc.HYDROGEN, mc.FLASH] if refuse else [mc.HYDROGEN])
 
 
-# ---- pipeline wiring ----
+# Pipeline wiring
 
 
 def _pipeline_marks(tmp_path, monkeypatch, *, judge=None, director=None, document=None, load_error=False,

@@ -142,7 +142,7 @@ def test_recorder_failure_never_changes_the_request_result(monkeypatch):
             raising(httpx.ConnectError('x')))).get('https://api.bfl.ai/v1/credits')
 
 
-# --- through main(): records print after the suppression block -----------------
+# Through main(): records print after the suppression block
 
 def lines_of(out):
     return [json.loads(l) for l in out.strip().splitlines()]
@@ -208,7 +208,7 @@ def test_owner_guard_failure_logs_no_provider_reads_and_no_secrets(monkeypatch, 
     assert parsed[-1]['status'] == 'blocked'
 
 
-# --- a blocked summary names where it stopped and why, from fixed lists only -----
+# A blocked summary names where it stopped and why, from fixed lists only
 
 def summary_of(monkeypatch, capsys, error, stages=()):
     code, out = run_main(monkeypatch, capsys, lambda: None, failure=error, stages=stages)

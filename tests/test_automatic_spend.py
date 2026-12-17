@@ -64,7 +64,7 @@ def refresh(ledger,policy,observation,now=NOW):
     return auto.prepare_refresh(ledger,policy,observation,expected_policy_sha=auto.digest(policy),now=now)['after']
 
 
-# David, 2026-11-28 (SIY-198): a 30 USD policy ceiling, matching Google's 30 USD monthly auto-charge limit.
+# David, 2026-11-28: a 30 USD policy ceiling, matching Google's 30 USD monthly auto-charge limit.
 RELOAD_CEILING = '30.00'
 
 
@@ -655,7 +655,7 @@ def gemini_review(ledger, policy, obs):
 
 
 def test_an_approval_past_the_dated_rate_reads_the_rate_published_from_the_next_day():
-    """SIY-198: a policy approved at the 2027 rate through 2027 refreshes on Google's December page."""
+    """A policy approved at the 2027 rate through 2027 refreshes on Google's December page."""
     ledger,policy,obs=fixtures();approved_through(ledger,policy,'2027-12-31T23:59:59Z')
     observe_contract(obs,dated_contract(('0.30','2.50')))
     assert gemini_review(ledger,policy,obs)==[]
@@ -1190,7 +1190,7 @@ def test_band_audit_rejects_a_duplicate_operation_and_rate():
 
 
 def test_apify_without_an_image_digest_still_refreshes_on_the_pinned_build_id():
-    # Apify no longer returns the build's image digest (2026-11-27); build ID, schema and pricing still pin it.
+    # Apify returns no image digest for a build; build ID, schema and pricing still pin it.
     ledger, policy, observation = fixtures()
     observation['apify']['image_digest'] = None
     refresh(ledger, policy, observation)
@@ -1224,7 +1224,7 @@ def test_a_policy_without_a_digest_pin_refreshes_whatever_digest_apify_reports()
     refresh(ledger, policy, observation)
 
 
-# ---- Apify newest safe build (Task 2) -------------------------------------------------------------------------
+# Apify newest safe build
 
 def _newest_safe(newest=None):
     ledger, policy, observation = fixtures()

@@ -51,7 +51,7 @@ POLICY = {'providers': {
               'account': {'credential_fingerprint': 'aaaaaa1111111111'}}}}
 
 
-# --- fakes ----------------------------------------------------------------------------
+# Fakes
 
 class FakeClient:
     """Firestore-like client with exact-revision conditional commits."""
@@ -203,7 +203,7 @@ def plan_code_of(entries):
     return plans[0]['plan_code']
 
 
-# --- guard ----------------------------------------------------------------------------
+# Guard
 
 WF = 'Siyuan-Zhu/Siyuan-Zhu/.github/workflows/owner_repair.yml@refs/heads/main'
 
@@ -262,8 +262,6 @@ def test_guard_runs_before_any_store_secret_or_subprocess(sent, capsys):
     assert capsys.readouterr().out == '{"status":"refused"}\n' * 3
 
 
-# --- plan code ------------------------------------------------------------------------
-
 def test_plan_code_alphabet_and_normalisation():
     plan = {'action': 'retry-today', 'edition_date': EDITION}
     salt = bytes(range(16))
@@ -283,7 +281,7 @@ def test_plan_code_alphabet_and_normalisation():
         assert repair.normalise_plan_code(bad) is None
 
 
-# --- retry-today plan refusals --------------------------------------------------------
+# Retry-today plan refusals
 
 @pytest.mark.parametrize('claim_value,code', [
     (None, 'no-failed-run'),
@@ -352,7 +350,7 @@ def test_plan_refuses_unless_maintenance_plan_is_planned(stdout, rc):
 
 
 def test_the_owner_page_does_not_call_a_provider_outage_a_price_page_wait():
-    """SIY-624: a preflight_retryable claim may now come from a provider check, not only a price page."""
+    """A preflight_retryable claim may come from a provider check, not only a price page."""
     wait = repair.refusal_reason(repair.Refusal('wait', minutes=5), EDITION).headline.lower()
     assert 'provider' in wait and 'wait' in wait
     plan = {'claim_stage': 'preflight_retryable', 'edition_date': EDITION}
@@ -396,7 +394,7 @@ def test_plan_is_deterministic_and_reads_prefixed_claim():
     assert ('stg_editorial_executions', EDITION) in store.client.reads
 
 
-# --- plan then apply ------------------------------------------------------------------
+# Plan then apply
 
 def test_plan_then_apply_happy_path(sent, capsys):
     store = store_with(claim())
@@ -515,7 +513,7 @@ def test_apply_step_failure_after_cas_keeps_code_used(sent, capsys, failing, exp
     assert len(sent) == 1 and sent[0]['class'] == 'repair-result'
 
 
-# --- check-credentials ----------------------------------------------------------------
+# Check-credentials
 
 def test_check_credentials_is_read_only(sent, capsys, monkeypatch):
     calls = []
@@ -583,7 +581,7 @@ def test_check_credentials_unexpected_error_is_generic(sent, capsys, monkeypatch
     assert sent[0]['class'] == 'repair-result'
 
 
-# --- public surface -------------------------------------------------------------------
+# Public surface
 
 def test_stdout_is_only_status_json(sent, capsys, monkeypatch):
     def noisy(policy, env, now):
@@ -628,7 +626,7 @@ def test_script_has_no_dollar_and_no_print_of_codes():
     assert text.count('print(') == 1
 
 
-# --- workflow text --------------------------------------------------------------------
+# Workflow text
 
 def _digest_env_line(name):
     text = DAILY.read_text()
@@ -673,8 +671,6 @@ def test_workflow_yaml_shape():
     body = text.split('run: |', 1)[1]
     assert D not in body and 'inputs.' not in body
 
-
-# --- fix round 1 ----------------------------------------------------------------------
 
 SECRET_NOTE = ('The page cannot change a GitHub secret, so a token fix is a hand step,'
                ' then check-credentials, then retry-today.')

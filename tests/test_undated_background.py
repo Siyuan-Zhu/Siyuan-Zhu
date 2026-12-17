@@ -49,7 +49,7 @@ def _by_url(items):
     return {item["url"].rsplit("/", 1)[1]: item for item in items}
 
 
-# ---- collection records whether the date was real ----
+# Collection records whether the date was real
 
 
 def test_rss_entry_without_a_date_is_marked_undated_and_a_dated_one_known() -> None:
@@ -125,8 +125,6 @@ def test_the_cache_schema_keeps_the_mark_and_derives_it_for_old_rows() -> None:
     assert set(collectors.sanitize_feed_cache_item(old_dated)) == set(collectors.FEED_CACHE_ALLOWED_KEYS)
 
 
-# ---- the undated rule, for new and stored rows ----
-
 
 @pytest.mark.parametrize("row, known", [
     ({"date_known": False, "published_at": "2026-11-18T10:00:00Z", "fetched_at": "2026-11-19T10:00:00Z"}, False),
@@ -160,7 +158,7 @@ def test_the_switch_is_read_like_the_other_switches(monkeypatch) -> None:
     assert undated_as_background_enabled() is True
 
 
-# ---- scoring ----
+# Scoring
 
 
 def _axis(*components: tuple[int, float]) -> list[float]:
@@ -250,8 +248,6 @@ def test_the_switch_from_the_environment_reaches_the_night_s_scoring(monkeypatch
     assert sorted(i["url_hash"] for c in on for i in c.items) == sorted(i["url_hash"] for c in off for i in c.items)
     assert _cluster_of(on, "essay").items[0]["weight"] == _cluster_of(off, "essay").items[0]["weight"]
 
-
-# ---- the workflows pass the switch, off by default ----
 
 
 def test_the_daily_workflow_passes_the_switch_to_the_edition_job_only() -> None:

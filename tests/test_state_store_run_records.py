@@ -171,7 +171,7 @@ def test_json_run_records_are_gitignored(tmp_path) -> None:
     assert result.returncode == 0
 
 
-# ---- one record by id: read and delete ----
+# One record by id: read and delete
 
 
 def test_every_store_has_the_single_record_read_and_delete(store) -> None:

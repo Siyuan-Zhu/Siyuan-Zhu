@@ -69,8 +69,6 @@ def resolved(after):
     return account.get('resolved_build'), account.get('resolved_build_id'), account.get('resolved_reason')
 
 
-# ---- the policy without a build pin -------------------------------------------------------------------------
-
 def test_the_validator_accepts_the_pinned_shape_and_the_successor_shape():
     policy = fixtures()[1]
     for mode in ('pinned', 'newest_safe'):
@@ -100,7 +98,7 @@ def test_the_successor_shape_is_refused_under_any_other_mode(mode):
         auto.validate_policy(policy, auto.digest(policy), NOW)
 
 
-# ---- nightly resolution ---------------------------------------------------------------------------------------
+# Nightly resolution
 
 def test_latest_ok_runs_the_latest_build():
     after = refresh(*nightly())
@@ -196,7 +194,7 @@ def test_the_run_uses_the_last_good_build_when_this_refresh_left_no_resolution()
         auto.approved_apify_build(policy, '', resolution=account)
 
 
-# ---- the last good pointer ------------------------------------------------------------------------------------
+# The last good pointer
 
 def submitted_ledger(build='0.0.700', *, request_id='run123', policy_shape='successor'):
     ledger, policy, observation = nightly(shape=policy_shape)
@@ -276,7 +274,7 @@ def test_the_pointer_moves_under_the_pinned_policy_too():
     assert advance(ledger, policy) is True
 
 
-# ---- preflight against a mocked Apify --------------------------------------------------------------------------
+# Preflight against a mocked Apify
 
 LATEST_ID = 'default-build-id'
 
@@ -401,7 +399,7 @@ def test_build_contract_ok_is_kept_in_the_private_report():
     assert 'build_contract_ok' in maintenance.PROVIDER_KEYS
 
 
-# ---- collection: the real collector through the real guard --------------------------------------------------
+# Collection: the real collector through the real guard
 
 def collection_guard(*, last_good=True, anchor_ok=True):
     ledger, policy, observation = priced_setup()
@@ -609,8 +607,6 @@ def test_maintenance_hands_the_observer_the_last_good_build(monkeypatch):
     assert (view['providers']['apify']['actor_build'], view['providers']['apify']['actor_build_id']) == (GOOD, GOOD_ID)
 
 
-# ---- review fixes ----------------------------------------------------------------------------------------------
-
 def test_a_refresh_records_a_fallback_only_for_an_anchor_it_verified():
     account = refresh(*nightly())['providers']['apify']
     assert (account['fallback_build'], account['fallback_build_id']) == (GOOD, GOOD_ID)
@@ -653,8 +649,6 @@ def test_a_frozen_or_foreign_ledger_never_takes_a_pointer_move():
         assert guard.record_apify_last_good_build('hold-1', '0.0.700', {}) is False
         assert frozen.document['providers']['apify']['last_good_build'] == seed()
 
-
-# ---- the month rollover --------------------------------------------------------------------------------------
 
 HANDOFF_AT = datetime(2026, 11, 1, 0, 1, tzinfo=timezone.utc)
 

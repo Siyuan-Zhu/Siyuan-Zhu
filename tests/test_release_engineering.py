@@ -1,4 +1,4 @@
-"""Release engineering tests for Ticket R-01:
+"""Release engineering tests:
 - Flagship repository link remediation (`finance-analytics-warehouse`, `oecd-aid-finance-llm-classifier`, `computer-vision-document-motion-convnet`)
 - Configurable repository slug routing (`resolve_repo_slug`, `TARGET_REPO_SLUG`, `--repo-slug`)
 - Automated release link and asset validator CLI (`scripts/validate_release_links.py`)

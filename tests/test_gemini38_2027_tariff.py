@@ -1,4 +1,4 @@
-"""The guard admits 3.8 Flash at its 2027 Standard tariff, approved through 2027 (SIY-198)."""
+"""The guard admits 3.8 Flash at its 2027 Standard tariff, approved through 2027."""
 from decimal import Decimal
 
 import pytest

@@ -27,8 +27,6 @@ from tests.test_understanding_pipeline import _reply
 NEON = 'gemini-4-neon'
 
 
-# ---- model choice ----
-
 
 def test_neon_is_an_allowed_director_and_judge():
     assert mc.NEON == NEON and mc.NEON in mc.GEMINI_4 and mc.HYDROGEN in mc.GEMINI_4
@@ -66,8 +64,6 @@ def test_neon_configs_carry_no_temperature():
     assert vr.critic_config(NEON) == {'response_mime_type': 'application/json'}
 
 
-# ---- the candidate slate ----
-
 
 def test_neon_packet_prompt_ends_with_the_slate_line():
     commission, calls, _ = _packet_run([_slate_reply(_slate(9))], director=NEON)
@@ -85,7 +81,7 @@ def test_no_slate_after_a_neon_refusal_moves_the_director_to_flash():
     assert commission.slate_count == 0 and rm.fallback_fired
 
 
-# ---- the judge calibration ----
+# The judge calibration
 
 
 def test_pipeline_neon_judge_uses_the_stored_neon_marks(tmp_path, monkeypatch):
@@ -141,8 +137,6 @@ def test_a_flash_judged_private_run_does_not_measure(monkeypatch):
     assert line is None and store.saved == []
 
 
-# ---- the reflector ----
-
 
 def test_the_reflector_runs_on_neon_without_temperature(tmp_path, monkeypatch):
     assert reflect.MODELS == (mc.FLASH, mc.HYDROGEN, NEON)
@@ -154,7 +148,7 @@ def test_the_reflector_runs_on_neon_without_temperature(tmp_path, monkeypatch):
     assert _stored(store, run_id)['model'] == NEON
 
 
-# ---- an offline staged run on Neon under the real guard ----
+# An offline staged run on Neon under the real guard
 
 
 def _thumb():

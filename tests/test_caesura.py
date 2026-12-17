@@ -1,4 +1,4 @@
-"""Tests for Caesura, the eighth plate template (SIY-204): the subject breaks the line of type."""
+"""Tests for Caesura, the eighth plate template: the subject breaks the line of type."""
 
 from __future__ import annotations
 

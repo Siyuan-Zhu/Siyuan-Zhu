@@ -18,8 +18,6 @@ def _unit(*vector):
     return [value / norm for value in vector]
 
 
-# ---- the switch ----
-
 
 @pytest.mark.parametrize("value, expected", [(None, False), ("0", False), ("true", False), ("1", True)])
 def test_the_switch_is_on_only_for_one(value, expected):
@@ -34,7 +32,7 @@ def test_the_switch_reads_the_process_environment(monkeypatch):
     assert own_group.own_group_enabled() is True
 
 
-# ---- the arithmetic ----
+# The arithmetic
 
 
 def test_the_three_figures_of_a_hand_computed_case():
@@ -121,7 +119,7 @@ def test_the_items_may_be_objects_with_an_f16_vector():
     assert numbers["own"] == pytest.approx(1.0, abs=1e-3)
 
 
-# ---- the guarded step ----
+# The guarded step
 
 
 from types import SimpleNamespace  # noqa: E402
@@ -363,7 +361,7 @@ def test_a_missing_word_or_gloss_is_skipped_without_a_call():
 
 
 
-# ---- a link word (links plan, Task 3) ----
+# A link word
 
 
 def _shown_link(link_id, *members):
@@ -406,7 +404,7 @@ def test_a_link_id_that_was_not_shown_is_skipped_without_a_call():
     assert ok is False and client.requests == []
 
 
-# ---- the time budget ----
+# The time budget
 
 
 import signal  # noqa: E402
@@ -487,7 +485,7 @@ def test_an_exit_in_the_main_thread_while_waiting_propagates():
 
 
 
-# ---- the reflector's extra group, when the word is about it ----
+# The reflector's extra group, when the word is about it
 
 
 def test_a_word_about_the_extra_group_is_measured_against_it_with_the_five_as_the_others():

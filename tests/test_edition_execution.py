@@ -109,7 +109,7 @@ def at_retryable_bound(monkeypatch, **changes):
 
 @pytest.mark.parametrize('source_revision',['abc','fixed'])
 def test_a_proven_pre_inference_retry_does_not_exhaust_the_attempt_bound(monkeypatch,source_revision):
-    """SIY-624: a provider outage that spans three catch-ups must not lock the edition for every commit."""
+    """A provider outage that spans three catch-ups must not lock the edition for every commit."""
     memory,b=at_retryable_bound(monkeypatch)
     b.claim(now=NOW+timedelta(minutes=21),source_revision=source_revision,trigger='workflow_dispatch')
     assert memory.value['stage']=='preflight' and memory.value['attempt']==4

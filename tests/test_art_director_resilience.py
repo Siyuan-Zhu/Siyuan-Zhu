@@ -1,4 +1,4 @@
-"""The art director's retry and exit behaviour through the real spend guard (SIY-284 follow-ups)."""
+"""The art director's retry and exit behaviour through the real spend guard."""
 import json
 import pathlib
 import subprocess

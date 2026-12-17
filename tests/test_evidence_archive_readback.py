@@ -169,8 +169,6 @@ def test_a_dict_whose_only_key_is_nested_list_reads_back_as_a_dict(store):
     assert store.load_evidence_archive_doc("2026-11-21:wrapped") == document
 
 
-# ---- the JSON store, and the same night through both ----
-
 
 def test_a_night_round_trips_through_the_json_store(tmp_path):
     json_store = JsonFileStateStore(repo_root=tmp_path)

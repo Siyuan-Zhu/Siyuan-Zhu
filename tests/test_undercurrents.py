@@ -136,7 +136,7 @@ def test_cluster_centroid_cancelling_vectors_is_zero():
     assert not np.any(cen)
 
 
-# ---- Task 2: links and undercurrents ----
+# Links and undercurrents
 
 _DIM = 8
 
@@ -320,7 +320,7 @@ def test_ties_break_on_lower_index():
     assert [(i, j) for i, j, _ in links] == [(0, 1)]
 
 
-# ---- Task 3: cross-day null and realm report ----
+# Cross-day null and realm report
 
 _NULL_REALM_SOURCES = [
     ("s_tech", "s_tech2"),

@@ -262,7 +262,7 @@ def test_sub_cause_mapping(obs, expected):
     assert owner_alert.sub_cause_from_observation({'apify': obs}, policy(apify='aaaaaa1111111111')) == expected
 
 
-# ---- what the owner reads when a provider check stops spend maintenance ----------------------------------------
+# What the owner reads when a provider check stops spend maintenance
 
 B1 = 'automatic-provider-metadata-or-credential-binding-failed'
 RETRY_WORDS = ('retries on its own', 'status page')

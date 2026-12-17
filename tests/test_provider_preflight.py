@@ -463,7 +463,7 @@ def test_non_numeric_pin_cannot_trigger_metadata_or_validation_requests(pin):
 
 def test_a_build_without_an_image_digest_is_verified_by_its_immutable_id():
     # Apify stopped returning imageDigest on 2026-11-27 for every build; the immutable build ID, actor, number,
-    # input schema and pricing still identify it (SIY-285).
+    # input schema and pricing still identify it.
     base, requests = provider_client(default_build="0.0.649")
 
     def handler(request):
@@ -485,7 +485,7 @@ def test_a_build_without_an_image_digest_is_verified_by_its_immutable_id():
     assert report["apify"]["build_pin_verified"] is True
 
 
-# ---- newest build next to the pin (Apify newest safe build, Task 1) ----------------------------------------
+# Newest build next to the pin
 
 def _with_newest(newest="0.0.700", *, required=("username",), newest_status=200, legacy_refused=True,
                  shape=None, tagged=None, validate_error=False):

@@ -58,7 +58,7 @@ def _fetch(monkeypatch, rows, handles=("asked_a", "asked_b"), guard=None, **opti
     return items, sent
 
 
-# --- one bad record -------------------------------------------------------------------------------
+# One bad record
 
 
 @pytest.mark.parametrize("bad", BAD_RECORDS.values(), ids=BAD_RECORDS)
@@ -174,7 +174,7 @@ def test_the_production_spend_path_marks_a_refusal_the_same_way(monkeypatch, ste
     assert getattr(error.value, "refused_before_dispatch", False) is expected
 
 
-# --- the whole batch ------------------------------------------------------------------------------
+# The whole batch
 
 
 def _refusal(before_dispatch):
@@ -231,7 +231,7 @@ def test_a_block_after_the_request_was_sent_still_stops_the_run(monkeypatch, tmp
         _collect(monkeypatch, tmp_path, _raises(_refusal(False)))
 
 
-# --- the private list -----------------------------------------------------------------------------
+# The private list
 
 
 def _store(handles=CHOSEN, blocklist=(), found=()):
@@ -319,7 +319,7 @@ def test_found_names_stay_private_after_the_switch_goes_off_again(monkeypatch, t
         assert set(roster["handles"]) == {"found_1"} and public_orbit_roster(roster)["handles"] == {}
 
 
-# --- announcements --------------------------------------------------------------------------------
+# Announcements
 
 
 ANNOUNCEMENTS = ["Join us by the pond, kites go up at 3:20PM", "You're invited to our winter tea",
@@ -377,7 +377,7 @@ def test_the_ranking_uses_the_rule_only_with_its_switch(monkeypatch):
     assert ids() == [before[1], before[0], *before[2:]]
 
 
-# --- the log --------------------------------------------------------------------------------------
+# The log
 
 
 def _night(store):

@@ -1,4 +1,4 @@
-"""Unit tests for WS3 Seam 3: Editorial Director Agent & Latin-Script / 30-Day Deduplication Gate."""
+"""Unit tests for the editorial director: the Latin-script and 30-day deduplication gate."""
 
 from __future__ import annotations
 

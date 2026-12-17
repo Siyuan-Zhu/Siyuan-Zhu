@@ -1,4 +1,4 @@
-"""Integration and unit tests for WS5 (#25): GitHub Actions Workflows, requirements.txt, and README Assembler."""
+"""Integration and unit tests for the GitHub Actions workflows, requirements.txt and the README assembler."""
 
 from __future__ import annotations
 

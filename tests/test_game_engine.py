@@ -1,4 +1,4 @@
-"""Unit & integration tests for the Rotatable Community Game Engine (`src/game_engine.py`) and Persistence Seam (`src/state_store.py`)."""
+"""Unit and integration tests for the game engine (`src/game_engine.py`) and the state store (`src/state_store.py`)."""
 
 from __future__ import annotations
 

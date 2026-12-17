@@ -1,4 +1,4 @@
-"""SIY-624: a blocked spend maintenance names its public rule in the job log and the outcome artifact.
+"""A blocked spend maintenance names its public rule in the job log and the outcome artifact.
 
 On Dec 1 and Dec 8 `maintain_spend_control.py --apply` exited 2 and the run showed only the exit status,
 because its public summary line was captured and discarded. These tests pin that the validated summary

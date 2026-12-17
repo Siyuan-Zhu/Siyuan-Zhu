@@ -225,7 +225,7 @@ def test_a_committed_soundtrack_file_validates():
         validate_piece(json.loads(path.read_text(encoding="utf-8")))
 
 
-# --- rendering -------------------------------------------------------------
+# Rendering
 
 PAGES = ["README.md"] + [
     "variants/" + path.name for path in sorted((ROOT / "variants").glob("*.md"))
@@ -353,7 +353,7 @@ def test_a_new_edition_does_not_show_the_previous_edition_line(root, capsys):
     assert "Music: " in build_readme.render_profile_markdown(root, write_assets=False)
 
 
-# --- public export ---------------------------------------------------------
+# Public export
 
 
 def pin_piece(accepted, tmp_path, monkeypatch, payload):
@@ -431,7 +431,7 @@ def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, m
     assert "Music: " not in (tmp_path / "out/README.md").read_text(encoding="utf-8")
 
 
-# --- a committed piece cannot stop the next edition ------------------------
+# A committed piece cannot stop the next edition
 
 
 def pages(root):

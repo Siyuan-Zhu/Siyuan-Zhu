@@ -42,8 +42,6 @@ def _size(document):
     return len(json.dumps(document, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8"))
 
 
-# ---- the switch ----
-
 
 @pytest.mark.parametrize("value, on", [(None, False), ("0", False), ("true", False), ("1", True)])
 def test_the_switch_is_on_only_for_one(value, on):
@@ -52,7 +50,7 @@ def test_the_switch_is_on_only_for_one(value, on):
     assert evidence_archive.archive_enabled(environ) is on
 
 
-# ---- documents: a meta document and chunks under the size limit ----
+# Documents: a meta document and chunks under the size limit
 
 
 def _vector_b64(seed):
@@ -117,8 +115,6 @@ def test_image_bytes_and_data_uris_are_left_out_and_embedding_bytes_are_kept_as_
                      "display_url": "https://example.invalid/p.jpg"}
 
 
-# ---- the stores: its own collection, never mirrored ----
-
 
 def test_every_store_has_the_archive_write():
     assert hasattr(StateStore, "save_evidence_archive_doc")
@@ -154,7 +150,7 @@ def test_the_json_archive_folder_is_gitignored(tmp_path):
     assert result.returncode == 0
 
 
-# ---- the edition: written after publication, never able to cost it ----
+# The edition: written after publication, never able to cost it
 
 
 class _ArchiveStore(_RecordingStore):
@@ -464,8 +460,6 @@ def test_a_failed_publication_writes_no_archive(tmp_path, monkeypatch, capsys):
     assert store.archive == {}
     assert "evidence_archive" not in capsys.readouterr().out
 
-
-# ---- the workflows pass the switch to the production edition, off by default ----
 
 
 def _job_lines(text, job):

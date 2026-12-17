@@ -1,4 +1,4 @@
-"""Unit tests for Persistent ELO Rating & Finisher Bonus Ledger (WS4 Seam 4)."""
+"""Unit tests for the ELO rating and finisher bonus ledger."""
 
 from __future__ import annotations
 

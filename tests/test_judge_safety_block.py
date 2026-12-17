@@ -1,4 +1,4 @@
-"""Task F2: a safety block from the judge fails the batch closed, whatever the judge model. Synthetic data only."""
+"""A safety block from the judge fails the batch closed, whatever the judge model. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def test_a_later_hand_over_does_not_ask_flash_about_a_safety_blocked_batch(monke
     assert rm.fallback_fired
 
 
-# ---- Task F3: a safety-blocked photo stays out for the whole run ----
+# A safety-blocked photo stays out for the whole run
 
 from src.zeitgeist import adk_pipeline as pipeline  # noqa: E402
 from tests.test_model_choice_pipeline import Stop, _live  # noqa: E402

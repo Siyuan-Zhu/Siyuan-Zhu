@@ -1,4 +1,4 @@
-"""Unit tests for WS2 Orbit & Macro Ingestion Collectors (Ticket #22)."""
+"""Unit tests for the orbit and macro ingestion collectors."""
 
 from __future__ import annotations
 
