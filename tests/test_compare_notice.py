@@ -137,7 +137,7 @@ def test_records_hold_the_chosen_candidate_titles_searches_and_notice_reasons():
     records = _stored(store)
     today, new = records[(DATES[0], "today")], records[(DATES[0], "notice")]
     for record in (today, new):
-        assert record["kind"] == "notice_compare"
+        assert record["kind"] == "notice_compare_2"
         assert (record["word"], record["gloss"], record["chosen_cluster_id"]) == (
             "Lantern", "A small light kept going", "cluster_a")
         assert record["thesis"] == "An invented thesis."
@@ -147,7 +147,7 @@ def test_records_hold_the_chosen_candidate_titles_searches_and_notice_reasons():
     assert "notice" not in today
     assert new["notice"]["supported"] is True and new["notice"]["posts"] == ["1.1"]
     assert new["notice"]["runner_up"] == "Kiln"
-    assert today["run_id"] == f"notice_compare:{DATES[0]}:today"
+    assert today["run_id"] == f"notice_compare_2:{DATES[0]}:today"
 
 
 def test_a_second_start_calls_nothing_for_stored_nights():
@@ -355,21 +355,25 @@ def test_the_newest_daily_run_record_of_a_date_names_the_archive():
     assert _run(store)["skipped"] == 0 and len(_stored(store)) == 2
 
 
-def test_main_refuses_a_cap_over_five_and_a_model_that_is_not_gemini_4(monkeypatch, capsys):
+def test_main_refuses_a_cap_over_the_limit_and_a_model_that_is_not_gemini_4(monkeypatch, capsys):
     monkeypatch.setattr(cn, "_store", lambda: pytest.fail("no store before a refusal"))
-    assert cn.main(["run", "--max-usd", "5.01"]) == 2
+    assert cn.main(["run", "--max-usd", "2.51"]) == 2
     monkeypatch.setenv("ZEITGEIST_DIRECTOR_MODEL", "gemini-3.8-flash")
     assert cn.main(["run", "--max-usd", "1"]) == 2
     assert capsys.readouterr().out == "[compare_notice] refused=1\n[compare_notice] refused=2\n"
 
 
 def test_main_prints_numbers_only(monkeypatch, capsys):
-    store = _store()
+    store = _first_test(DATES)
     monkeypatch.setenv("ZEITGEIST_DIRECTOR_MODEL", MODEL)
     monkeypatch.setattr(cn, "_store", lambda: store)
     monkeypatch.setattr(cn, "_client_and_guard", lambda: (FakeClient(), FakeGuard()))
-    assert cn.main(["run", "--max-usd", "5"]) == 0
-    assert capsys.readouterr().out == "[compare_notice] nights=3 calls=6 skipped=0 stopped=0\n"
+    assert cn.main(["run", "--max-usd", "2.5"]) == 0
+    # None of these dates is one of the first nights, so the run stops at the first of them.
+    assert capsys.readouterr().out == "[compare_notice] nights=1 calls=0 skipped=0 stopped=4\n"
+    monkeypatch.setattr(cn, "_store", _store)
+    assert cn.main(["run", "--max-usd", "2.5"]) == 3
+    assert capsys.readouterr().out == "[compare_notice] nights=0 calls=0 skipped=0 stopped=6\n"
 
 
 def test_text_a_library_prints_never_leaves_the_process(monkeypatch, capsys):
@@ -379,9 +383,103 @@ def test_text_a_library_prints_never_leaves_the_process(monkeypatch, capsys):
 
     monkeypatch.setenv("ZEITGEIST_DIRECTOR_MODEL", MODEL)
     monkeypatch.setattr(cn, "_store", noisy)
-    assert cn.main(["run", "--max-usd", "5"]) == 3
+    assert cn.main(["run", "--max-usd", "2.5"]) == 3
     out = capsys.readouterr()
     assert out.out == "[compare_notice] failed=1\n" and out.err == ""
+
+
+# The second test
+
+
+NIGHTS = cn.FIRST_NIGHTS + tuple(f"2026-12-{day:02d}" for day in range(1, 17, 2))
+
+
+def _first_test(days=NIGHTS, *, model=MODEL, **fields):
+    """A store as the first test left it: each night has a "today" reply and a longer "notice" reply."""
+    store = _store(dates=days, archived=days)
+    for day in days:
+        for arm in ("today", "notice"):
+            run_id = f"{cn.FIRST_KIND}:{day}:{arm}"
+            store.save_run_record(run_id, {
+                "run_id": run_id, "kind": cn.FIRST_KIND, "date": day, "arm": arm, "model": model, "valid": True,
+                "reason": "valid", "word": "Ledger", "gloss": "g", "titles": [f"invented {day}"], "cost_usd": "1.50",
+                "written_at": f"{day}T06:00:00+00:00", **fields})
+    return store
+
+
+def _used(output, text=None):
+    usage = SimpleNamespace(prompt_token_count=1400, total_token_count=1400 + output, thoughts_token_count=output - 900)
+    reply = Reply(text or _reply(), usage)
+    reply.model_version, reply.candidates = "invented-version", [SimpleNamespace(finish_reason="STOP")]
+    return reply
+
+
+def _second(store, answer=lambda prompt, n: _used(4000), **kwargs):
+    client = FakeClient(answer)
+    counts = cn.run_comparison(store, client, FakeGuard(cost="0.09"), model=MODEL, max_usd=Decimal("2.5"), second=True,
+                               **kwargs)
+    return counts, client.models.calls
+
+
+def test_the_second_test_asks_only_the_new_instructions_and_pairs_them_with_the_stored_replies():
+    store = _first_test()
+    counts, calls = _second(store)
+    changed = notice.apply(_prompt(), pipeline._SLATE_LINE)[0]
+    assert [call["contents"] for call in calls] == [changed] * len(NIGHTS)
+    assert counts == {"nights": len(NIGHTS), "calls": len(NIGHTS), "skipped": 0, "stopped": 0}
+    records = _stored(store)
+    assert {records[(day, "today")]["word"] for day in NIGHTS} == {"Ledger"}
+    assert {records[(day, "today")]["cost_usd"] for day in NIGHTS} == {"0"}
+    page, left_out = cn.build_page(list(records.values()), seed=1)
+    assert set(page["key"]) == set(NIGHTS) and left_out == 0
+    assert _second(store)[1] == []
+
+
+def test_each_new_record_says_where_its_tokens_went():
+    store = _first_test()
+    _second(store)
+    record = _stored(store)[(NIGHTS[0], "notice")]
+    assert (record["output_tokens"], record["thinking_tokens"]) == (4000, 3100)
+    assert (record["model_version"], record["finish_reason"]) == ("invented-version", "STOP")
+
+
+def test_a_night_the_first_test_did_not_answer_is_not_asked():
+    store = _first_test()
+    newer = "daily_run:2026-12-18:77:1"
+    store.save_run_record(newer, {"kind": "daily_run", "date": "2026-12-18", "run_id": newer,
+                                  "written_at": "2026-12-18T06:00:00+00:00"})
+    assert _second(store)[0]["nights"] == len(NIGHTS)
+    assert not any(day == "2026-12-18" for day, _ in _stored(store))
+
+
+@pytest.mark.parametrize("reply, goes_on", [
+    (_used(5000), True), (_used(5001), False), (_used(4000, "{"), False), (Reply(_reply()), False),
+    (TimeoutError("invented"), False)])
+def test_the_run_stops_after_the_first_nights_unless_each_reply_was_read_and_short_enough(reply, goes_on):
+    store = _first_test()
+    counts, calls = _second(store, lambda prompt, n: reply if n == 2 else _used(4000))
+    assert len(calls) == (len(NIGHTS) if goes_on else 4)
+    assert counts["stopped"] == (0 if goes_on else cn.STOP_FIRST_NIGHTS)
+    assert {day for day, arm in _stored(store) if arm == "notice"} >= set(cn.FIRST_NIGHTS)
+    if not goes_on:
+        again, calls = _second(store)
+        assert calls == [] and again["stopped"] == cn.STOP_FIRST_NIGHTS
+
+
+def test_the_run_stops_when_the_pass_mark_is_out_of_reach():
+    # The new replies of 27 to 29 November share their titles, so those are one story; with 25 November and the eight
+    # later nights that makes 10, and 10 stories need 9 wins. One lost night leaves 9, a second ends it.
+    assert cn.needed_wins(10) == 9
+    counts, calls = _second(_first_test(), lambda prompt, n: _used(4000) if n <= 4 else _used(6000, "{"))
+    assert counts["stopped"] == cn.STOP_LOST and len(calls) == 4 + 2
+    counts, calls = _second(_first_test(), lambda prompt, n: _used(6000, "{") if n == 5 else _used(4000))
+    assert counts["stopped"] == 0 and len(calls) == len(NIGHTS)
+
+
+@pytest.mark.parametrize("fields", [{"model": "gemini-4-hydrogen"}, {"valid": False}])
+def test_nothing_is_asked_without_stored_replies_from_the_same_model(fields):
+    counts, calls = _second(_first_test(**fields))
+    assert calls == [] and counts["stopped"] == cn.STOP_NO_PAIR
 
 
 # The page

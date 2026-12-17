@@ -4,8 +4,8 @@ name: Comparison Run
 # Publishes nothing: no commit, no push, no README, no artifact. Its state writes: one private run record per arm
 # and repeat, the spend ledger refresh through maintain_spend_control.py --apply, and the spend holds its paid calls
 # write. The arm list and the repeat count reach the script only through the environment, and the script checks them
-# against its fixed list. With notice_max_usd set, scripts/compare_notice.py then asks both sets of word instructions
-# on every archived night, up to that many dollars, and stores one private record per call. With reflect set to "true"
+# against its fixed list. With notice_max_usd set, scripts/compare_notice.py then asks the new word instructions on the
+# past nights of its first test, up to that many dollars, and stores one private record per call. With reflect set to "true"
 # the reflector then runs on the newest record of the named arm and stores its numbers on that record. The log carries
 # numbers and public model names only.
 on:
@@ -42,7 +42,7 @@ on:
         required: false
         default: "false"
       notice_max_usd:
-        description: "Compare the word instructions on past nights, up to this many dollars (5 at most); empty skips it"
+        description: "Compare the word instructions on past nights, up to this many dollars (2.50 at most); empty skips it"
         type: string
         required: false
         default: ""
