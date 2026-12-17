@@ -80,7 +80,7 @@ from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
-from . import own_group, run_record
+from . import notice, own_group, run_record, why
 from . import reflector
 from .embedding_migration import EmbeddingRun
 from .model_choice import GEMINI_4, RunModels, activate, model_choice_line, resolve_run_models
@@ -894,7 +894,8 @@ class ZeitgeistADKOrchestrator:
         # The evidence archive's capture, each given only with its switch on.
         archive_on = evidence_archive.archive_enabled()
         loaded_rows: Optional[List[Dict[str, Any]]] = [] if archive_on else None
-        photo_phases: Optional[List[List[Dict[str, Any]]]] = [] if archive_on else None
+        why_on = why.why_enabled() and run_record.run_record_enabled()
+        photo_phases: Optional[List[List[Dict[str, Any]]]] = [] if archive_on or why_on else None
         photo_revisions: Optional[List[DirectorCommission]] = [] if archive_on else None
         archive_collect_kwargs = {"loaded_rows_out": loaded_rows} if loaded_rows is not None else {}
         if reached_rows is not None:
@@ -1248,6 +1249,8 @@ class ZeitgeistADKOrchestrator:
                 "reflector_candidate": reflector.candidate_record(reflector_candidate,
                                                                  shown=extra_group_shown(original_commission)),
             }
+            if why_on:
+                self._run_record_inputs["photo_entries"] = _photo_candidate_entries(photo_phases, published)
         if archive_on:
             self._evidence_archive_inputs = {
                 "date_iso": date_iso, "rows": loaded_rows, "items": raw_signals, "clusters": scored_clusters,
@@ -1589,6 +1592,7 @@ _DIRECTOR_EVIDENCE_ATTR = "_director_evidence"
 
 def _keep_director_evidence(
     commission: Any, candidate_words: Sequence[Dict[str, str]], evidence_text: Optional[str], prompt: str,
+    reasons: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Keep what the Director was shown and listed beside the commission, never as a dataclass field.
 
@@ -1602,6 +1606,8 @@ def _keep_director_evidence(
             "candidate_words": [dict(entry) for entry in candidate_words],
             "evidence_text": evidence_text,
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+            # Present only with the notice switch on.
+            **({} if reasons is None else {"notice": reasons}),
         })
     except Exception:
         pass
@@ -1656,6 +1662,7 @@ def director_evidence(commission: Any) -> Dict[str, Any]:
         "candidate_words": [dict(entry) for entry in kept.get("candidate_words") or ()],
         "evidence_text": kept.get("evidence_text"),
         "prompt_sha256": kept.get("prompt_sha256"),
+        **({"notice": kept["notice"]} if "notice" in kept else {}),
     }
 
 
@@ -1680,11 +1687,19 @@ def _write_daily_run_record(
     store: Any, date_iso: str, run_models: RunModels, embedding_run: Optional[EmbeddingRun],
     clusters: Sequence[Any], commission: DirectorCommission, main_commission: DirectorCommission,
     links: Optional[Sequence[Any]] = None, realm_counts: Optional[Dict[str, Any]] = None, links_on: bool = False,
-    reflector_candidate: Optional[Dict[str, Any]] = None,
+    reflector_candidate: Optional[Dict[str, Any]] = None, photo_entries: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> bool:
-    """The edition's private run record, after its state is saved; True when written. Never raises, prints or logs."""
+    """The edition's private run record, after its state is saved; True when written. Never raises, prints or logs.
+
+    `photo_entries`, given only with the why switch on, adds the record's `why` block.
+    """
     try:
         evidence = director_evidence(main_commission)
+        reasons = None if photo_entries is None else why.build_why(
+            published_word=commission.word, first_word=main_commission.word,
+            candidate_words=evidence["candidate_words"], notice=evidence.get("notice"), photo_rows=photo_entries,
+            published_photo_id=next((row.get("photo_id") for row in photo_entries if row.get("chosen")), None),
+        )
         record = run_record.build_run_record(
             kind="daily_run", date_iso=date_iso, now_utc=datetime.now(timezone.utc), environ=os.environ,
             run_models=run_models,
@@ -1693,7 +1708,7 @@ def _write_daily_run_record(
             candidate_words=evidence["candidate_words"], chosen_cluster_id=main_commission.selected_cluster_id,
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
-            reflector_candidate=reflector_candidate,
+            reflector_candidate=reflector_candidate, why=reasons,
         )
         return run_record.write_run_record(store, run_record.make_run_id("daily_run", date_iso), record)
     except Exception:
@@ -2367,6 +2382,11 @@ def commission_daily_zeitgeist(
     # Every attempt's request and reply, kept for the evidence archive only with its switch on.
     archive_attempts: Optional[List[Dict[str, Any]]] = (
         attempts_out if attempts_out is not None else [] if evidence_archive.archive_enabled() else None)
+    # The notice instructions get one attempt; any later attempt uses today's, so they never cost a second one.
+    notice_on = notice.notice_enabled()
+    notice_tried = False
+    notice_reason = "no_gemini_4_packet_attempt"
+
     def shown_mark(commission: DirectorCommission) -> DirectorCommission:
         # Whether any attempt of the loop showed the night's links (a packet attempt, links given).
         setattr(commission, _LINKS_SHOWN_ATTR, links is not None and packet_attempts > 0)
@@ -2402,6 +2422,7 @@ def commission_daily_zeitgeist(
                 prompt = None
                 slate_prompt = None
                 block = slate_block = None
+                shown_posts = None
                 if use_packet:
                     try:
                         prompt, block = _director_prompt_and_block(
@@ -2427,6 +2448,15 @@ def commission_daily_zeitgeist(
                     except Exception:
                         packet_phase_over = True
                         continue
+                    if notice_on and not notice_tried and slate_prompt is not None:
+                        try:
+                            numbered_block = notice.number_posts(slate_block)[0]
+                            slate_prompt, shown_posts = notice.apply(
+                                slate_prompt, _SLATE_LINE, photos=notice.photos_enabled())
+                            slate_block = numbered_block
+                        except Exception as exc:
+                            # Today's prompt is sent, and the record says why.
+                            notice_tried, notice_reason = True, type(exc).__name__
                 attempts_made += 1
                 packet_attempts += use_packet
                 if prompt is None:
@@ -2473,6 +2503,10 @@ def commission_daily_zeitgeist(
                         )
                     slate_count = 0
                     slate_words: List[Dict[str, str]] = []
+                    reasons: Optional[Dict[str, Any]] = None
+                    if slate_sent and shown_posts is not None:
+                        notice_tried, notice_reason = True, "reply_refused"
+                        raw_resp, reasons = notice.take_reasons(raw_resp, shown_posts)
                     if slate_sent:
                         raw_resp, slate_count, slate_words = _take_candidate_slate(raw_resp)
                     commission = _coerce_director_commission(raw_resp)
@@ -2533,8 +2567,14 @@ def commission_daily_zeitgeist(
                     commission.packet_used = use_packet
                     commission.echo_rejections = echo_rejections
                     commission.slate_count = slate_count
+                    if reasons is not None:
+                        # An id that was not shown was mapped to the top group, so no cited post is its own.
+                        reasons = notice.judge_support(
+                            reasons, commission.word, "" if mapped else commission.selected_cluster_id, shown_posts)
+                    elif notice_on:
+                        reasons = {"status": "skipped", "reason": notice_reason}
                     _keep_director_evidence(commission, slate_words, slate_block if slate_sent else block,
-                                            slate_prompt if slate_sent else prompt)
+                                            slate_prompt if slate_sent else prompt, reasons)
                     if archive_attempts is not None:
                         _mark_accepted_attempt(archive_attempts, attempts_made, slate_words,
                                                slate_block if slate_sent else block)

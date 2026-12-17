@@ -44,6 +44,9 @@ SWITCH_NAMES = (
     "ZEITGEIST_INTERIM_GROUPING",
     "ZEITGEIST_EVIDENCE_ARCHIVE",
     "ZEITGEIST_DROP_FALSE_FIELDS",
+    "ZEITGEIST_NOTICE",
+    "ZEITGEIST_NOTICE_PHOTOS",
+    "ZEITGEIST_WHY",
     "ZEITGEIST_FAILED_NIGHT_ARCHIVE",
     "ZEITGEIST_ART_DIRECTOR_MODEL",
 )
@@ -174,6 +177,7 @@ def build_run_record(
     realm_counts: Optional[Mapping[str, Any]] = None,
     chosen_mapped: Optional[bool] = None,
     reflector_candidate: Optional[Mapping[str, Any]] = None,
+    why: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """The record as plain values.
 
@@ -181,7 +185,8 @@ def build_run_record(
     Director's main pass when photo recovery revised it; the prompt path and attempts come from it.
     `links` and `realm_counts` are null unless the links switch gave them. `chosen_mapped` is null unless the
     links or the repair switch checked the Director's choice. `reflector_candidate` is null unless the
-    reflector's candidate switch looked for a pointed group before the Director call.
+    reflector's candidate switch looked for a pointed group before the Director call. `why` is a key of the
+    record only when it is given.
     """
     main = commission if main_commission is None else main_commission
     groups = [_group(rank, cluster) for rank, cluster in enumerate(list(clusters or ())[:MAX_GROUPS], 1)]
@@ -228,6 +233,8 @@ def build_run_record(
         "chosen_mapped": None if chosen_mapped is None else bool(chosen_mapped),
         "reflector_candidate": None if reflector_candidate is None else dict(reflector_candidate),
     }
+    if why is not None:
+        record["why"] = dict(why)
     return _plain(record)
 
 

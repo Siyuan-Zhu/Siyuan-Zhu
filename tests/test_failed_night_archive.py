@@ -28,6 +28,8 @@ PUBLIC_LINE = re.compile(r"evidence_archive=(ok docs=\d+ bytes=\d+|failed error_
 
 SWITCH = "ZEITGEIST_FAILED_NIGHT_ARCHIVE"
 OLD_SWITCH = evidence_archive.SWITCH_ENV
+# Listed after the fingerprints were taken. Each adds its own name to the archived switch map, and nothing else.
+LATER_SWITCHES = ("ZEITGEIST_NOTICE", "ZEITGEIST_NOTICE_PHOTOS", "ZEITGEIST_WHY")
 
 # Fingerprints taken from main (b07c994) before the change: the published night with the evidence archive on and
 # with it off, a failed publication and a failed Director call with the evidence archive on. The one key left out
@@ -54,7 +56,7 @@ def _fingerprint(value):
 
 
 def _platform_stable(value):
-    """The value with each publication id reduced to its shape.
+    """The value with each publication id reduced to its shape, and without the names of later switches.
 
     The id digests the rendered artwork. Pillow's text rasterising differs between its macOS and Linux wheels, so
     the artwork's bytes, and with them the id, differ by platform for the same edition. Everything else is kept.
@@ -62,7 +64,7 @@ def _platform_stable(value):
     if isinstance(value, dict):
         return {key: ("<publication_id>" if key == "publication_id" and isinstance(item, str)
                       and re.fullmatch(r"[0-9a-f]{20}", item) else _platform_stable(item))
-                for key, item in value.items()}
+                for key, item in value.items() if key not in LATER_SWITCHES}
     if isinstance(value, list):
         return [_platform_stable(item) for item in value]
     return value
