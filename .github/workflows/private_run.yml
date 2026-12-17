@@ -39,7 +39,7 @@ jobs:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
           APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
-          SPEND_POLICY_SHA256: "0aaa97f56949a8e5ce5908e4a8cee7e4884cea7ff02486c20c7f9bda3eafcb9a"
+          SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
           ZEITGEIST_LIVE_LLM: "1"
           ZEITGEIST_LIVE_COLLECT: "1"
           ZEITGEIST_LIVE_UNSPLASH: "1"
