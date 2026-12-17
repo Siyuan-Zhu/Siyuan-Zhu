@@ -357,3 +357,70 @@ def test_a_new_edition_does_not_show_the_previous_edition_line(root, capsys):
     assert capsys.readouterr().out == "[soundtrack] ignored: other edition\n"
     write(root, {**old, "date": "2026-12-17", "word": "Another"})
     assert "Music: " in build_readme.render_profile_markdown(root, write_assets=False)
+
+
+# --- public export ---------------------------------------------------------
+
+import os
+import subprocess
+
+from scripts import export_public_release as export
+from tests.test_public_export import accepted, perform, source_checkout  # noqa: F401  (fixtures)
+
+
+def pin_piece(accepted, tmp_path, monkeypatch, payload):
+    """Commit data/soundtrack.json into a copy of the source fixture and export from that."""
+    bundle, plan, _ = accepted
+    source = tmp_path / "pinned-source"
+    shutil.copytree(export.ROOT, source)
+    write(source, payload)
+    environment = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+    command = ["git", "-C", str(source), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+               "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"]
+    for args in (("add", "."), ("commit", "-qm", "Add a piece")):
+        subprocess.run(command + list(args), env=environment, check=True, capture_output=True)
+    head = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+    monkeypatch.setattr(export, "ROOT", source)
+    return lambda destination: export.export_release(
+        source, head, bundle, plan, plan["plan_sha256"], destination
+    )
+
+
+def accepted_edition(accepted):
+    state = json.loads((accepted[0] / "data/zeitgeist_state.json").read_text(encoding="utf-8"))
+    return {"date": state["date"][:10], "word": state["word"]}
+
+
+def test_a_valid_piece_is_exported_and_shown_in_the_public_pages(accepted, tmp_path, monkeypatch):
+    value = piece(**accepted_edition(accepted))
+    export_pinned = pin_piece(accepted, tmp_path, monkeypatch, value)
+    report = export_pinned(tmp_path / "out")
+    assert json.loads((tmp_path / "out" / SOUNDTRACK_PATH).read_text(encoding="utf-8")) == value
+    assert SOUNDTRACK_PATH in report["export_files"] and SOUNDTRACK_PATH in report["source_files"]
+    block = music_block(value)
+    names = ["README.md"] + ["variants/" + p.name for p in sorted((tmp_path / "out/variants").glob("*.md"))]
+    assert len(names) == 9
+    for name in names:
+        assert (tmp_path / "out" / name).read_text(encoding="utf-8").count(block) == 1
+
+
+def test_a_piece_for_another_edition_is_exported_without_a_line(accepted, tmp_path, monkeypatch):
+    value = piece(**{**accepted_edition(accepted), "word": "Another"})
+    report = pin_piece(accepted, tmp_path, monkeypatch, value)(tmp_path / "out")
+    assert SOUNDTRACK_PATH in report["export_files"]
+    assert "Music: " not in (tmp_path / "out/README.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["http link", "extra key", "unknown licence", "title with newline"])
+def test_an_invalid_piece_stops_the_export(name, accepted, tmp_path, monkeypatch):
+    run = pin_piece(accepted, tmp_path, monkeypatch, json.dumps(BAD[name]))
+    with pytest.raises(ValueError):
+        run(tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path):
+    report = perform(accepted, tmp_path / "out")
+    assert SOUNDTRACK_PATH not in report["export_files"]
+    assert not (tmp_path / "out" / SOUNDTRACK_PATH).exists()
+    assert "Music: " not in (tmp_path / "out/README.md").read_text(encoding="utf-8")
