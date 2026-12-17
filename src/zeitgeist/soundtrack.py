@@ -11,6 +11,7 @@ import json
 from html import escape
 from pathlib import Path
 import re
+import sys
 import unicodedata
 from urllib.parse import urlsplit
 
@@ -83,17 +84,20 @@ def _read(path: Path) -> object:
 
 
 def load_piece(root: Path | str, date: str, word: str) -> dict | None:
-    """The piece for this edition, or None. Never raises; prints a fixed line when it refuses."""
+    """The piece for this edition, or None. Never raises.
+
+    A refusal prints one fixed line on stderr, since stdout carries JSON in some callers.
+    """
     path = Path(root) / SOUNDTRACK_PATH
     try:
         piece = validate_piece(_read(path))
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError):
-        print("[soundtrack] ignored: invalid")
+        print("[soundtrack] ignored: invalid", file=sys.stderr)
         return None
     if piece["date"] != date or piece["word"].casefold() != word.casefold():
-        print("[soundtrack] ignored: other edition")
+        print("[soundtrack] ignored: other edition", file=sys.stderr)
         return None
     return piece
 

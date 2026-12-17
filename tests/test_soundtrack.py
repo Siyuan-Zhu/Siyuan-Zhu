@@ -1,6 +1,7 @@
 """The optional music line: file validation, loading and markup."""
 import copy
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -113,57 +114,72 @@ def test_a_damaged_piece_is_refused_and_not_shown(name, tmp_path, capsys):
     # A lone surrogate cannot be written as UTF-8, so it travels as an escape.
     write(tmp_path, json.dumps(BAD[name]))
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
-    assert capsys.readouterr().out == "[soundtrack] ignored: invalid\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
 
 
 @pytest.mark.parametrize("raw", [b"{", b"", bytes([255, 254]) + b"{}", b"[" * 200000, b"null", b"\x00" * 10])
 def test_damaged_json_gives_no_piece_and_no_exception(raw, tmp_path, capsys):
     write(tmp_path, raw)
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
-    assert capsys.readouterr().out == "[soundtrack] ignored: invalid\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
 
 
 def test_a_file_that_is_too_large_is_ignored(tmp_path, capsys):
     write(tmp_path, json.dumps(PIECE) + " " * 200000)
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
-    assert capsys.readouterr().out == "[soundtrack] ignored: invalid\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
 
 
 def test_a_directory_in_place_of_the_file_is_ignored(tmp_path, capsys):
     (tmp_path / SOUNDTRACK_PATH).mkdir(parents=True)
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
-    assert capsys.readouterr().out == "[soundtrack] ignored: invalid\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
 
 
 def test_no_file_gives_none_and_prints_nothing(tmp_path, capsys):
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
 
 
 def test_the_piece_loads_for_its_own_edition_and_the_word_ignores_case(tmp_path, capsys):
     write(tmp_path, PIECE)
     for word in ("Gaudete", "GAUDETE", "gaudete"):
         assert load_piece(tmp_path, "2026-12-16", word) == PIECE
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == ""
 
 
 @pytest.mark.parametrize("date,word", [("2026-12-15", "Gaudete"), ("2026-12-16", "Other")])
 def test_another_edition_gets_no_line(date, word, tmp_path, capsys):
     write(tmp_path, PIECE)
     assert load_piece(tmp_path, date, word) is None
-    assert capsys.readouterr().out == "[soundtrack] ignored: other edition\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: other edition\n"
 
 
-def test_messages_hold_no_value_from_the_file(tmp_path, capsys):
+def test_messages_hold_no_value_from_the_file_and_leave_stdout_alone(tmp_path, capsys):
     secret = "Zq9-unmistakable"
     write(tmp_path, piece(title=secret, maker=secret, url="https://www.jamendo.com/" + secret))
     load_piece(tmp_path, "2026-12-16", "Another")
-    other = capsys.readouterr().out
+    first = capsys.readouterr()
     write(tmp_path, piece(title=secret, maker=secret, url="http://www.jamendo.com/" + secret))
     load_piece(tmp_path, "2026-12-16", "Gaudete")
-    invalid = capsys.readouterr().out
+    second = capsys.readouterr()
+    other, invalid = first.err, second.err
+    assert first.out == "" and second.out == ""
     assert other == "[soundtrack] ignored: other edition\n"
     assert invalid == "[soundtrack] ignored: invalid\n"
+
+
+def test_a_reader_that_runs_out_of_stack_is_ignored(tmp_path, monkeypatch, capsys):
+    write(tmp_path, PIECE)
+
+    def too_deep(text):
+        raise RecursionError
+
+    monkeypatch.setattr(soundtrack.json, "loads", too_deep)
+    assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
+    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
 
 
 def test_loading_names_the_errors_it_catches():
@@ -264,7 +280,9 @@ def music_block(value):
 
 
 def committed(name):
-    return (ROOT / name).read_bytes()
+    """The committed page without any music line, so the tests hold once a piece is committed."""
+    page = (ROOT / name).read_text(encoding="utf-8")
+    return re.sub(r'<p align="left"><sub>Music: .*?</sub></p>\n\n', "", page, count=1).encode("utf-8")
 
 
 def test_without_a_file_every_page_is_the_committed_page(root):
@@ -309,7 +327,7 @@ def test_a_damaged_file_gives_a_page_without_a_line(name, root, capsys):
     write(root, json.dumps(BAD[name]))
     assert build_readme.render_profile_markdown(root, write_assets=False) == plain
     assert "Music: " not in plain
-    assert capsys.readouterr().out == "[soundtrack] ignored: invalid\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
 
 
 @pytest.mark.parametrize("change", [{"date": "2026-12-15"}, {"word": "Another"}])
@@ -317,7 +335,7 @@ def test_a_piece_for_another_edition_gives_no_line(change, root, capsys):
     plain = build_readme.render_profile_markdown(root, write_assets=False)
     write(root, edition_piece(root, **change))
     assert build_readme.render_profile_markdown(root, write_assets=False) == plain
-    assert capsys.readouterr().out == "[soundtrack] ignored: other edition\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: other edition\n"
 
 
 def test_the_word_is_matched_without_case(root):
@@ -354,7 +372,7 @@ def test_a_new_edition_does_not_show_the_previous_edition_line(root, capsys):
     store.save_pulse_state(state)
     page = build_readme.render_profile_markdown(root, write_assets=False)
     assert "Another" in page and "Music: " not in page
-    assert capsys.readouterr().out == "[soundtrack] ignored: other edition\n"
+    assert capsys.readouterr().err == "[soundtrack] ignored: other edition\n"
     write(root, {**old, "date": "2026-12-17", "word": "Another"})
     assert "Music: " in build_readme.render_profile_markdown(root, write_assets=False)
 
@@ -373,11 +391,14 @@ def pin_piece(accepted, tmp_path, monkeypatch, payload):
     bundle, plan, _ = accepted
     source = tmp_path / "pinned-source"
     shutil.copytree(export.ROOT, source)
-    write(source, payload)
+    if payload is None:
+        (source / SOUNDTRACK_PATH).unlink(missing_ok=True)
+    else:
+        write(source, payload)
     environment = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
     command = ["git", "-C", str(source), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
                "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"]
-    for args in (("add", "."), ("commit", "-qm", "Add a piece")):
+    for args in (("add", "-A"), ("commit", "-qm", "Pin the source", "--allow-empty")):
         subprocess.run(command + list(args), env=environment, check=True, capture_output=True)
     head = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     monkeypatch.setattr(export, "ROOT", source)
@@ -419,8 +440,8 @@ def test_an_invalid_piece_stops_the_export(name, accepted, tmp_path, monkeypatch
     assert not (tmp_path / "out").exists()
 
 
-def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path):
-    report = perform(accepted, tmp_path / "out")
+def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, monkeypatch):
+    report = pin_piece(accepted, tmp_path, monkeypatch, None)(tmp_path / "out")
     assert SOUNDTRACK_PATH not in report["export_files"]
     assert not (tmp_path / "out" / SOUNDTRACK_PATH).exists()
     assert "Music: " not in (tmp_path / "out/README.md").read_text(encoding="utf-8")
