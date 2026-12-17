@@ -48,7 +48,7 @@ def test_exhausted_overlong_director_fails_closed_without_demo_fallback():
 
 @pytest.mark.parametrize('quadrant', ['upper_left','upper_right','lower_left','lower_right'])
 def test_poetic_text_uses_real_font_bounds_and_complete_pixel_wrapping(quadrant):
-    from src.zeitgeist.curatorial_compositor import layout_poetic_cinema_text, QUADRANT_BOUNDS_1200X800
+    from src.zeitgeist.plate.curatorial_compositor import layout_poetic_cinema_text, QUADRANT_BOUNDS_1200X800
     # Wide glyphs expose why character-count wrapping cannot prove a safe fit.
     word, gloss = 'Wide Margins', 'W'*50
     hero = Image.new('RGB', (1200,800), (240,238,234))
@@ -63,7 +63,7 @@ def test_poetic_text_uses_real_font_bounds_and_complete_pixel_wrapping(quadrant)
 
 
 def test_poetic_ink_is_readable_on_local_bright_text_background_not_whole_quadrant():
-    from src.zeitgeist.curatorial_compositor import layout_poetic_cinema_text
+    from src.zeitgeist.plate.curatorial_compositor import layout_poetic_cinema_text
     hero = Image.new('RGB', (1200,800), (12,12,12))
     ImageDraw.Draw(hero).rectangle((648,448,1152,752), fill=(245,245,245))
     layout = layout_poetic_cinema_text(hero, word='Dilution',
@@ -84,7 +84,7 @@ def test_poetic_ink_is_readable_on_local_bright_text_background_not_whole_quadra
 
 @pytest.mark.parametrize('word',['Countermovements','Common Ground'])
 def test_enlarged_literary_title_stays_inside_existing_column(word):
-    from src.zeitgeist.curatorial_compositor import layout_literary_title,_load_font,_SERIF_FONT_CANDIDATES
+    from src.zeitgeist.plate.curatorial_compositor import layout_literary_title,_load_font,_SERIF_FONT_CANDIDATES
     font=_load_font(_SERIF_FONT_CANDIDATES,57.5)
     runs,gloss_y=layout_literary_title(word)
     assert ''.join(text for text,_ in runs).replace(' ','')==word.replace(' ','')
@@ -95,7 +95,7 @@ def test_enlarged_literary_title_stays_inside_existing_column(word):
 
 
 def test_enlarged_concrete_title_preserves_full_word_inside_grid():
-    from src.zeitgeist.curatorial_compositor import layout_concrete_title,_load_font,_SERIF_FONT_CANDIDATES
+    from src.zeitgeist.plate.curatorial_compositor import layout_concrete_title,_load_font,_SERIF_FONT_CANDIDATES
     runs,gloss_y,size=layout_concrete_title('Common Commonwealth')
     font=_load_font(_SERIF_FONT_CANDIDATES,size)
     assert ''.join(t for t,_ in runs).replace(' ','')=='COMMONCOMMONWEALTH'

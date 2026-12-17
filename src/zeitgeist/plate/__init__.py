@@ -1,0 +1,1 @@
+"""Draws the edition image."""

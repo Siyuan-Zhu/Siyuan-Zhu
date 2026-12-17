@@ -18,7 +18,7 @@ from typing import Optional, Sequence
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps, features as _pil_features
 
-FONT_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
+FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
 WIDTH = 1200
 # Plates are laid out on the 1200 px grid and drawn at SCALE times that size, so they stay sharp
 # on high-density screens (GitHub shows them at 846 CSS px, about 1692 device px).

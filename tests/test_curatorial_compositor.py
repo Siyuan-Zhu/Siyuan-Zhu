@@ -14,7 +14,7 @@ from src.game.ledger import BOT_INITIAL_ELO, DEFAULT_BOT_ELO
 from src.state_store import InMemoryStateStore
 from src.zeitgeist.adk_pipeline import DirectorCommission, ZeitgeistADKOrchestrator
 from src.zeitgeist.collectors import compute_url_hash, compute_url_hash_128
-from src.zeitgeist.curatorial_compositor import (
+from src.zeitgeist.plate.curatorial_compositor import (
     ALL_ARCHETYPES,
     QUADRANT_NAMES,
     compute_quietest_quadrant,

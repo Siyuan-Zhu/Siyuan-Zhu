@@ -10,7 +10,7 @@ import pytest
 
 from scripts import refresh_studio_footer as footer
 from src import state_store as stores
-from src.zeitgeist import curatorial_compositor as compositor
+from src.zeitgeist.plate import curatorial_compositor as compositor
 from src.zeitgeist.publication import write_publication_manifest, verify_publication_bundle
 from tests.test_publication_atomic_commit import WireFirestore
 

@@ -7,8 +7,8 @@ import datetime as dt
 import pytest
 from PIL import Image, ImageDraw
 
-from src.zeitgeist import caesura as C
-from src.zeitgeist import edition_look as L
+from src.zeitgeist.plate import caesura as C
+from src.zeitgeist.plate import edition_look as L
 
 SKY = (200, 215, 230)
 BAR = (520, 580)

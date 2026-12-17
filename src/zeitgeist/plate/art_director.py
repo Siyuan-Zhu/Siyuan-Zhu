@@ -24,7 +24,7 @@ from typing import Any, Callable, Optional, Sequence
 from PIL import Image
 
 from . import edition_look as L
-from . import model_choice
+from .. import model_choice
 
 logger = logging.getLogger(__name__)
 
@@ -276,7 +276,7 @@ def _default_client_factory() -> Callable[[], Any]:
     def make():
         from google import genai
 
-        from .spend_guard import guard_genai_client
+        from ..spend_guard import guard_genai_client
 
         return guard_genai_client(genai.Client(api_key=key), credential_key=key,
                                   request_timeout_seconds=REQUEST_SECONDS)
@@ -330,7 +330,7 @@ def _retryable(error: BaseException) -> bool:
     import httpx
     from google.genai import errors
 
-    from .spend_guard import SpendBlocked, refused_before_dispatch
+    from ..spend_guard import SpendBlocked, refused_before_dispatch
 
     if isinstance(error, SpendBlocked):
         # A failed token count is refused before any reservation or paid call, so a retry costs nothing; retry it
@@ -360,7 +360,7 @@ class _Session:
     def ask(self, images: Sequence[bytes], texts: Sequence[str], prompt: str) -> dict:
         from google.genai import types
 
-        from .visual_router import critic_config
+        from ..visual_router import critic_config
 
         if len(images) > MAX_IMAGES:
             raise _Stop("error")
@@ -520,7 +520,7 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
     error ends the director with no further calls. outcome, when given, receives the numbers, ids and enum reason
     for the run log (calls counts attempts); nothing the model wrote is kept.
     """
-    from .spend_guard import SpendBlocked
+    from ..spend_guard import SpendBlocked
 
     run_models = model_choice.active()
     used = run_models.current("art_director") if run_models else model

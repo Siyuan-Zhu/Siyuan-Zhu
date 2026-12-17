@@ -12,7 +12,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 import pytest
 
 from scripts import refresh_studio_footer as footer
-from src.zeitgeist import edition_look as L
+from src.zeitgeist.plate import edition_look as L
 from src.zeitgeist.publication import write_publication_manifest
 from src.zeitgeist.visual_router import encode_plate
 
