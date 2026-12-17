@@ -11,7 +11,7 @@ from src.spend import ledger
 from src.spend.calls import Call, Hold, Receipt, Refusal, Settlement
 from src.spend.catalogue import CATALOGUE, Operation
 from src.spend.guard import Guard, counted, fingerprint
-from src.spend.ledger import MemoryStore
+from src.spend.ledger import MemoryStore, decode, encode
 
 D = Decimal
 UTC = timezone.utc
@@ -55,7 +55,7 @@ def small(operation=FLASH, kind="edition"):
 
 
 def doc(guard, month="2026-12"):
-    return guard.store.read(month).data
+    return ledger.decode(guard.store.read(month).data)
 
 
 def spent(guard, month="2026-12"):
@@ -80,8 +80,8 @@ def test_a_call_books_its_highest_possible_cost_before_it_is_made():
     assert isinstance(hold, Hold) and hold.amount == D("0.045") and hold.month == "2026-12" and hold.alerts == ()
     assert spent(guard) == D("0.045")
     record = doc(guard)["holds"][hold.id]
-    assert (record["status"], record["kind"], record["day"], record["provider"]) == (
-        "open", "edition", "2026-12-17", "gemini")
+    assert (record["status"], record["kind"], record["created_at"][:10], record["operation"]) == (
+        "open", "edition", "2026-12-17", NEON)
 
 
 def test_every_input_type_is_priced_and_the_full_window_equals_the_catalogue_cap():
@@ -96,7 +96,9 @@ def test_the_ledger_holds_maps_and_strings_only():
     guard.book(neon())
     hold = guard.book(neon(text=5))
     guard.settle(hold, Receipt("r1", input_tokens={"text": 5}, output_tokens=1))
-    assert not any(isinstance(value, (list, float, Decimal)) for value in walk(doc(guard)))
+    stored = guard.store.docs["2026-12"][0]
+    assert not any(isinstance(value, (list, float, Decimal)) for value in walk(stored))
+    assert all(isinstance(text, str) for text in stored["holds"].values())
 
 
 def test_settle_books_the_real_cost_when_it_is_lower_or_higher_than_the_hold():
@@ -116,11 +118,55 @@ def test_a_provider_reported_cost_is_booked_as_reported():
     assert guard.settle(hold, Receipt("r", cost=D("0.08"))).cost == D("0.08")
 
 
+def test_a_receipt_missing_its_input_or_its_output_figure_leaves_the_hold_open_at_its_maximum():
+    guard, _ = make()
+    hold = guard.book(neon(text=10000, output=1000))
+    for receipt in (Receipt("r", input_tokens={"text": 10000}), Receipt("r", output_tokens=900),
+                    Receipt("r", input_tokens={}, output_tokens=900)):
+        settled = guard.settle(hold, receipt)
+        assert settled.cost is None and not settled.settled and settled.alerts
+    assert spent(guard) == D("0.045") and doc(guard)["holds"][hold.id]["status"] == "open"
+    assert guard.settle(hold, Receipt("r", input_tokens={"text": 0}, output_tokens=0)).cost == 0
+
+
+def test_a_hold_with_no_output_rate_settles_on_its_input_figure_alone():
+    guard, _ = make()
+    hold = guard.book(Call("embed_content:gemini-embedding-2", "edition", input_tokens={"text": 1_000_000 // 10}))
+    assert guard.settle(hold, Receipt("r", input_tokens={"text": 100_000})).cost == D("0.02")
+
+
 def test_a_later_price_never_reprices_an_old_call():
     guard, _ = make()
     hold = guard.book(neon(text=10000, output=1000))
     assert doc(guard)["holds"][hold.id]["rates"] == {"text": "3.00", "output": "15.00"}
     assert guard.settle(hold, Receipt("r", input_tokens={"text": 10000}, output_tokens=1000)).cost == D("0.045")
+
+
+# alerts are kept on the hold's record, in the write that made or settled it
+
+def test_a_holds_alerts_are_written_with_the_hold_and_nothing_else_is_written_for_them():
+    guard, _ = make('{"month":300,"day":5,"tests_month":10}')
+    hold = guard.book(Call(FLASH, "edition", input_tokens={"text": 70000}, max_output_tokens=5, key=KEY))
+    assert hold.alerts and doc(guard)["holds"][hold.id]["alerts"] == list(hold.alerts)
+    assert guard.store.writes == 1
+
+
+def test_a_settlements_alerts_are_added_in_the_settlement_write():
+    guard, _ = make()
+    hold = guard.book(neon(text=10000, output=1000))
+    before = guard.store.writes
+    settled = guard.settle(hold, Receipt("r", cost=D("0.05")))
+    assert guard.store.writes == before + 1
+    assert doc(guard)["holds"][hold.id]["alerts"] == list(settled.alerts) and settled.alerts
+
+
+def test_an_alert_with_nothing_to_write_costs_no_write():
+    guard, _ = make()
+    hold = guard.book(neon())
+    before = guard.store.writes
+    assert guard.settle(hold, Receipt("r")).alerts
+    assert guard.release(hold, refused_status=500)
+    assert guard.store.writes == before
 
 
 # one hold is one request
@@ -357,6 +403,23 @@ def test_a_model_that_is_not_in_the_table_cannot_be_paid_for():
     assert guard.store.read("2026-12") is None
 
 
+@pytest.mark.parametrize("text", ["{not json", "[1]", None])
+def test_a_hold_that_cannot_be_read_makes_the_ledger_unreadable_for_every_call(text):
+    guard, _ = make()
+    first = guard.book(neon())
+    guard.store.docs["2026-12"][0]["holds"]["bad"] = text
+    assert guard.book(neon()).reason == "ledger_unreadable"
+    assert guard.settle(first, Receipt("r", cost=D("0.01"))).cost is None
+    assert guard.release(first, refused_status=400)
+
+
+def test_a_hold_whose_figures_cannot_be_read_refuses_the_next_booking():
+    guard, _ = make()
+    guard.book(neon())
+    guard.store.docs["2026-12"][0]["holds"]["bad"] = '{"status":"open","hold":"not money","kind":"edition"}'
+    assert guard.book(neon()).reason == "ledger_unreadable"
+
+
 def test_a_ledger_that_cannot_be_read_or_written_refuses_the_call():
     guard, _ = make()
     guard.store.unreadable = True
@@ -475,6 +538,47 @@ def test_only_a_short_hash_of_a_key_is_stored():
     assert fingerprint(" key-1 ") == fingerprint(KEY) and fingerprint("") is None and fingerprint(None) is None
 
 
+def test_a_call_with_no_key_is_not_a_changed_key_and_does_not_erase_the_stored_one():
+    guard, _ = make()
+    guard.book(neon())
+    assert guard.book(replace(neon(), key=None)).alerts == ()
+    assert doc(guard)["keys"]["gemini"] == fingerprint(KEY)
+    assert guard.book(neon()).alerts == ()
+    assert guard.book(replace(neon(), key="  ")).alerts == ()
+
+
+def test_a_key_changed_over_a_month_end_is_seen_from_the_month_before():
+    guard, clock = make(clock=Clock(datetime(2026, 12, 31, 23, 50, tzinfo=UTC)))
+    guard.book(neon())
+    clock.advance(minutes=20)
+    changed = guard.book(replace(neon(), key="key-2"))
+    assert isinstance(changed, Hold) and any("gemini" in alert for alert in changed.alerts)
+    assert doc(guard, "2027-01")["keys"]["gemini"] == fingerprint("key-2")
+    assert guard.book(replace(neon(), key="key-2")).alerts == ()
+
+
+def test_the_same_key_over_a_month_end_raises_no_alert_and_a_missing_key_keeps_the_old_one():
+    guard, clock = make(clock=Clock(datetime(2026, 12, 31, 23, 50, tzinfo=UTC)))
+    guard.book(neon())
+    clock.advance(minutes=20)
+    assert guard.book(replace(neon(), key=None)).alerts == ()
+    assert doc(guard, "2027-01")["keys"] == {"gemini": fingerprint(KEY)}
+
+
+def test_a_month_before_that_is_missing_or_unreadable_is_gone_without():
+    guard, clock = make(clock=Clock(datetime(2027, 1, 5, tzinfo=UTC)))
+    assert guard.book(replace(neon(), key="key-2")).alerts == ()  # no December document at all
+
+    class NoDecember(MemoryStore):
+        def read(self, doc_id):
+            if doc_id == "2026-12":
+                raise RuntimeError("down")
+            return super().read(doc_id)
+    other, _ = make(store=NoDecember(), clock=Clock(datetime(2027, 1, 5, tzinfo=UTC)))
+    other.store.docs["2026-12"] = ({"month": "2026-12", "holds": {}, "keys": {"gemini": "old"}}, 1)
+    assert isinstance(other.book(neon()), Hold)
+
+
 def test_a_changed_key_is_reported_once_and_stops_nothing():
     guard, _ = make()
     assert guard.book(neon()).alerts == ()
@@ -575,7 +679,7 @@ def test_a_hold_open_over_midnight_counts_on_the_day_it_started_and_settles_ther
     clock.advance(minutes=20)  # 00:10 UTC on the 18th
     assert isinstance(guard.book(neon()), Hold)  # the new day has its own room
     guard.settle(hold, Receipt("r", cost=D("0.1")))
-    assert doc(guard)["holds"][hold.id]["day"] == "2026-12-17" and spent(guard) == D("0.1") + FULL
+    assert doc(guard)["holds"][hold.id]["created_at"][:10] == "2026-12-17" and spent(guard) == D("0.1") + FULL
     assert guard.book(neon()).reason == "day_limit"
 
 
@@ -600,3 +704,24 @@ def test_the_guard_names_no_provider_or_model():
         source = (Path(__file__).resolve().parents[1] / "src" / "spend" / name).read_text().lower()
         for word in ("gemini", "neon", "hydrogen", "flash", "bfl", "apify", "flux", "embedding", "music"):
             assert word not in source, (name, word)
+
+
+def test_a_month_of_1500_holds_stays_far_inside_firestores_index_and_size_limits():
+    """Counted, not estimated. Index: every scalar field costs 2 entries (ascending, descending). Size: Firestore's own
+    rule, a field name's length + 1 plus its value (a string's length + 1), over every field of the document."""
+    def entries(value):
+        return sum(entries(child) for child in value.values()) if isinstance(value, dict) else 2
+
+    def size(value):
+        if isinstance(value, dict):
+            return sum(len(name.encode()) + 1 + size(child) for name, child in value.items())
+        return len(value.encode()) + 1 if isinstance(value, str) else 1
+    guard, _ = make('{"month":300,"day":5,"tests_month":10}')
+    sample = guard.book(Call(FLASH, "edition", input_tokens={"text": 70000, "image": 9000}, max_output_tokens=5, key=KEY))
+    record = doc(guard)["holds"][sample.id]
+    record.update(status="settled", cost="0.123456", receipts={"req-7f3a9c2e41": "0.123456"},
+                  alerts=list(sample.alerts)[:1] + ["Cost 0.123456 is above the hold 0.109554"])
+    holds = {f"2026-12-{n:016x}": record for n in range(1500)}
+    stored = encode({"month": "2026-12", "holds": holds, "keys": {"gemini": "0123456789abcdef", "bfl": "0123456789abcdef"}})
+    assert entries(stored) < 5000 and size(stored) < 900 * 1024, (entries(stored), size(stored))
+    assert len(decode(stored)["holds"]) == 1500

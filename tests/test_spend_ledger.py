@@ -7,7 +7,7 @@ import pytest
 from src.spend import ledger
 
 from src.spend.ledger import (
-    COLLECTION, Conflict, FirestoreStore, LedgerError, MemoryStore, OutcomeUnknown, StoreUnavailable, day_id,
+    COLLECTION, decode, encode, Conflict, FirestoreStore, LedgerError, MemoryStore, OutcomeUnknown, StoreUnavailable, day_id,
     month_id, update)
 from src.state_store import PublicationConflict, PublicationOutcomeUnknown
 
@@ -219,3 +219,31 @@ def test_a_failed_read_is_an_unavailable_store():
     client.read_error = OSError("no route")
     with pytest.raises(StoreUnavailable):
         FirestoreStore(client).read("2026-12")
+
+
+def test_each_hold_is_stored_as_one_compact_text_and_read_back_as_a_record():
+    record = {"hold": "0.1", "alerts": ["a", "b"], "receipts": {"r": "0.2"}, "cost": None, "overrun": False}
+    stored = encode({"month": "2026-12", "holds": {"h1": record}, "keys": {"p": "k"}})
+    assert stored["holds"]["h1"] == '{"alerts":["a","b"],"cost":null,"hold":"0.1","overrun":false,"receipts":{"r":"0.2"}}'
+    assert stored["keys"] == {"p": "k"}
+    assert decode(stored)["holds"]["h1"] == record
+
+
+def test_the_store_only_ever_sees_the_text_form():
+    store = MemoryStore()
+    update(store, "m", EMPTY, *add("a"))
+    assert store.read("m").data["holds"] == {"a": '{"hold":"1"}'}
+
+
+@pytest.mark.parametrize("holds", [{"a": "{not json"}, {"a": "[1]"}, {"a": {"hold": "1"}}, {"a": None}, ["a"], None])
+def test_a_hold_whose_text_cannot_be_read_makes_the_ledger_unreadable_and_is_never_skipped(holds):
+    store = MemoryStore()
+    store.write("m", {"month": "m", "holds": holds}, None)
+    with pytest.raises(LedgerError, match="cannot be read"):
+        update(store, "m", EMPTY, *add("b"))
+
+
+def test_a_new_document_may_start_from_what_a_function_returns():
+    store = MemoryStore()
+    update(store, "m", lambda: {"month": "m", "holds": {}, "keys": {"p": "k"}}, *add("a"))
+    assert store.read("m").data["keys"] == {"p": "k"}

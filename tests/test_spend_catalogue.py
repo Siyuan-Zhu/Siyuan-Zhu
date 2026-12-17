@@ -1,8 +1,8 @@
 """The catalogue holds the limits and per-call caps the live spend policy holds today.
 
 The live values are rebuilt from the code that pins them (spend_guard, spend_successor, automatic_spend) and from
-the fixtures that mirror the installed policy. Hydrogen's output cap and image floor and Neon's image floor exist
-only in the private ledger; the fixtures' values stand in for them.
+the fixtures that mirror the installed policy. Where the live policy differs from a fixture (Hydrogen's output cap
+and image floor, the embeddings' byte limit), the test states the live value.
 """
 import dataclasses
 from decimal import Decimal
@@ -27,8 +27,9 @@ def live_gemini():
     flash = dict(test_gemini38_contract.limits(), input_token_usd_per_million='1.50',
                  output_token_usd_per_million='7.50')
     flash_cap = flash_cap_usd(flash, guard.GEMINI_38_2027_TARIFF)
-    embedding_001 = installed()[1]['providers']['gemini']['account']['request_limits'][EMBEDDING_001_OPERATION]
-    hydrogen = hydrogen_operation(flash, model_version='x', tokens_per_image=1088, max_output_tokens=4000,
+    embedding_001 = dict(installed()[1]['providers']['gemini']['account']['request_limits'][EMBEDDING_001_OPERATION],
+                         max_input_bytes=4194304)
+    hydrogen = hydrogen_operation(flash, model_version='x', tokens_per_image=1091, max_output_tokens=6000,
                                   thinking_level='high')
     neon = neon_operation(flash, model_version='x', tokens_per_image=1091, max_output_tokens=6000,
                           thinking_level='medium')

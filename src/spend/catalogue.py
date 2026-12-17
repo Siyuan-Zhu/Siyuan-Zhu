@@ -38,23 +38,22 @@ class Catalogue:
         raise KeyError(name)
 
 
-def gemini(model, kind, text_rate, output_rate, cap, **limits):
+def gemini(model, kind, text_rate, output_rate, cap, max_input_bytes=2_000_000, **limits):
     rates = (("text", D(text_rate)), ("image", D(text_rate)))  # images are billed at the text rate
-    return Operation("gemini", f"{kind}:{model}", rates, D(output_rate), max_cost=D(cap), max_input_bytes=2_000_000,
-                     **limits)
+    return Operation("gemini", f"{kind}:{model}", rates, D(output_rate), max_cost=D(cap),
+                     max_input_bytes=max_input_bytes, **limits)
 
 
 FLASH_LEVELS = ("low", "medium", "high")
 GEMINI_4_LEVELS = ("low", "medium", "high", "xhigh")
-EMBEDDING_WINDOW = dict(max_input_tokens=204_800)
-# Output tokens and image floors below are the installed fixtures' values; the live ones sit in the private ledger.
+EMBEDDING_WINDOW = dict(max_input_tokens=204_800, max_input_bytes=4_194_304)
 CATALOGUE = Catalogue(
     operations=(
         # 3.8 Flash at the rate Google publishes from 2027-01-01
         gemini("gemini-3.8-flash", "generate_content", "1.50", "7.50", "0.109554", max_input_tokens=65_536,
                max_input_images=9, max_output_tokens=1500, image_tokens_per_image=1120, thinking_levels=FLASH_LEVELS),
-        gemini("gemini-4-hydrogen", "generate_content", "1.50", "7.50", "0.128304", max_input_tokens=65_536,
-               max_input_images=9, max_output_tokens=4000, image_tokens_per_image=1088,
+        gemini("gemini-4-hydrogen", "generate_content", "1.50", "7.50", "0.143304", max_input_tokens=65_536,
+               max_input_images=9, max_output_tokens=6000, image_tokens_per_image=1091,
                thinking_levels=GEMINI_4_LEVELS),
         gemini("gemini-4-neon", "generate_content", "3.00", "15.00", "0.286608", max_input_tokens=65_536,
                max_input_images=9, max_output_tokens=6000, image_tokens_per_image=1091,

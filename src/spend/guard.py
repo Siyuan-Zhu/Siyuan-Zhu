@@ -4,7 +4,7 @@ An edition call is refused only for money (the month or the day limit), because 
 ledger cannot be read or written, or because the model is not in the catalogue. Anything else is booked and reported
 in the alerts that come back with the hold. The pure decisions come first; the Guard class only reads and writes.
 """
-from datetime import timezone
+from datetime import timedelta, timezone
 from decimal import Decimal
 import hashlib
 import uuid
@@ -34,7 +34,7 @@ def decide(*, holds, today, limits, operation, kind, amount):
         value = counted(record)
         month += value
         tests += value if record["kind"] == "test" else 0
-        if record["day"] == today:
+        if record["created_at"][:10] == today:  # created_at is UTC, so its date is the UTC day
             day += value
             stopped = stopped or (record["overrun"] and record["operation"] == operation)
     if month + amount > limits.month:
@@ -78,26 +78,42 @@ class Guard:
             alerts += (f"The call's kind {call.kind!r} is not edition or test, so it is treated as a test",)
         now = self.clock()
         month, today = month_id(now), day_id(now)
-        hold_id, used = f"{month}-{uuid.uuid4().hex}", fingerprint(call.key)
+        hold_id, used = f"{month}-{uuid.uuid4().hex[:16]}", fingerprint(call.key)
 
         def change(data):
             reason = decide(holds=data["holds"], today=today, limits=limits, operation=call.operation, kind=kind,
                             amount=plan.amount)
             if reason:
                 return Refusal(reason), False
-            keys = data.setdefault("keys", {})  # the key each provider was last booked with this month
-            more = (f"The key for {plan.provider} changed",) if keys.get(plan.provider, used) != used else ()
-            keys[plan.provider] = used
+            keys = data.setdefault("keys", {})  # the key each provider was last booked with
+            more = ()
+            if used is not None:  # a call that names no key neither changes the stored one nor counts as a change
+                more = (f"The key for {plan.provider} changed",) if keys.get(plan.provider, used) != used else ()
+                keys[plan.provider] = used
+            notes = alerts + plan.alerts + more
             data["holds"][hold_id] = {
-                "provider": plan.provider, "operation": call.operation, "kind": kind, "day": today,
+                "operation": call.operation, "kind": kind,
                 "created_at": now.astimezone(timezone.utc).isoformat(), "hold": format(plan.amount, FORMAT),
                 "rates": {name: format(rate, FORMAT) for name, rate in plan.rates.items()},
-                "status": "open", "cost": None, "receipts": {}, "overrun": False}
-            return Hold(hold_id, month, plan.amount, alerts + plan.alerts + more), True
+                "status": "open", "cost": None, "receipts": {}, "overrun": False, "alerts": list(notes)}
+            return Hold(hold_id, month, plan.amount, notes), True
         try:
-            return update(self.store, month, _empty(month), change, lambda data: hold_id in data["holds"])
+            return update(self.store, month, lambda: self._new_month(month, now), change,
+                          lambda data: hold_id in data["holds"])
         except Exception as error:
             return Refusal("ledger_unreadable", str(error))
+
+    def _new_month(self, month, now):
+        """A month's first document starts with the keys of the month before, so a key changed over the turn is seen."""
+        data = _empty(month)
+        try:
+            before = month_id(now.replace(day=1) - timedelta(days=1))
+            found = self.store.read(before)
+            if found is not None and isinstance(found.data.get("keys"), dict):
+                data["keys"] = dict(found.data["keys"])
+        except Exception:
+            pass  # without the month before, go on
+        return data
 
     def settle(self, hold: Hold, receipt: Receipt) -> Settlement:
         """Book the real cost, even when it is higher than the hold. Never raises.
@@ -124,7 +140,8 @@ class Guard:
             overrun = record["overrun"] or total > held
             if record["status"] == "settled" and Decimal(record["cost"]) == total and record["overrun"] == overrun:
                 return Settlement(total, True, notes), False
-            record.update(status="settled", cost=format(total, FORMAT), overrun=overrun)
+            record.update(status="settled", cost=format(total, FORMAT), overrun=overrun,
+                          alerts=record["alerts"] + [note for note in notes if note not in record["alerts"]])
             return Settlement(total, True, notes), True
         try:
             return update(self.store, hold.month, _empty(hold.month), change,

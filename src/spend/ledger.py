@@ -5,6 +5,7 @@ A write whose outcome is unknown is settled by reading the document back and nev
 import copy
 from dataclasses import dataclass
 from datetime import timezone
+import json
 import random
 from types import SimpleNamespace
 import threading
@@ -127,13 +128,33 @@ class FirestoreStore:
             raise StoreUnavailable("write refused") from None
 
 
+def encode(data):
+    """The document as stored. Each hold is one compact JSON text, so Firestore indexes 2 entries for it, not ~36."""
+    return dict(data, holds={key: json.dumps(record, separators=(",", ":"), sort_keys=True)
+                             for key, record in data["holds"].items()})
+
+
+def decode(data):
+    """The stored document with every hold as a record. A hold that cannot be read is an error, never skipped."""
+    try:
+        holds = {key: json.loads(text) for key, text in data["holds"].items()}
+        if not all(isinstance(text, str) for text in data["holds"].values()) or not all(
+                isinstance(record, dict) for record in holds.values()):
+            raise ValueError("not a record")
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise LedgerError("The spend ledger holds a record that cannot be read") from None
+    return dict(data, holds=holds)
+
+
 def read_document(store, doc_id, empty):
-    """The document's data and version, or a copy of `empty` and None when it does not exist yet."""
+    """The document's data and version; when it does not exist yet, `empty` (a dict, or a function that makes one)."""
     try:
         found = store.read(doc_id)
     except StoreUnavailable:
         raise LedgerError("The spend ledger cannot be read") from None
-    return (copy.deepcopy(empty) if found is None else found.data), (None if found is None else found.version)
+    if found is None:
+        return (empty() if callable(empty) else copy.deepcopy(empty)), None
+    return decode(found.data), found.version
 
 
 def wait(attempt):
@@ -153,7 +174,7 @@ def update(store, doc_id, empty, change: Callable, landed: Callable):
         if not changed:
             return result
         try:
-            store.write(doc_id, data, version)
+            store.write(doc_id, encode(data), version)
             return result
         except Conflict:
             wait(attempt)

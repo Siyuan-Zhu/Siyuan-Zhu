@@ -80,6 +80,9 @@ def settle_cost(rates, receipt):
         tokens = dict(receipt.input_tokens)
         if not rates or (not tokens and receipt.output_tokens is None):
             return None
+        if ("output" in rates and receipt.output_tokens is None) or (
+                any(kind not in ("output", "unit") for kind in rates) and not tokens):
+            return None  # a figure the hold was priced on is missing, so what it cost is not known
         if not _whole(*tokens.values(), receipt.output_tokens or 0):
             return None
         known = {kind: Decimal(rate) for kind, rate in rates.items()}
