@@ -25,9 +25,6 @@ QUESTION_TEXT = (
     "reader learns only the topic.\n"
     "Says something: for the same day, a word for what the waiting did to people.\n"
     "These two show the difference. Do not borrow their subject or wording.\n"
-    "Before listing words, look in the evidence for three things: what the posts say outright (said), where they "
-    "pull against each other (tension), and what they mean but leave unsaid (unsaid). Leave out an angle the "
-    "evidence does not hold. Never invent one.\n"
     "A word the posts do not support is worse than a plain one. Between two supported words, prefer the one a "
     "reader can follow with the help of the gloss.\n"
 )
@@ -35,14 +32,14 @@ PHOTO_TEXT = (
     "Write visual_anchor and unsplash_queries for a scene that carries the meaning of the gloss. A literal scene is "
     "fine when the word is a metaphor. Avoid a scene that shows only the subject's usual place or equipment.\n"
 )
+# The Director's thinking counts against the same output limit as its reply, so this asks for little beside the word.
 LIST_LINE = (
-    "Each sample title begins with its post number. Before the commission, list 8 to 12 candidate words the evidence "
-    "supports, under the key candidate_words as [{\"word\": \"...\", \"fit\": \"...\", \"angle\": \"said\", "
-    "\"posts\": [\"1.2\"]}]. fit is a note of at most 15 words on how it fits the evidence, angle is said, tension or "
-    "unsaid, and posts are the numbers the word rests on, all from one candidate. Then choose one and return the "
-    "commission keys. Also return says_beyond (one sentence on what the word tells a reader beyond the topic, or an "
-    "empty string if it tells nothing more), objection (the strongest reason this word is wrong for the day) and "
-    "runner_up (the next best word from the list). Never put a post number in any other key."
+    "Each sample title begins with its post number. Before the commission, list 5 candidate words the evidence "
+    "supports, under the key candidate_words as [{\"word\": \"...\", \"fit\": \"...\", \"posts\": [\"1.2\"]}]. fit is a "
+    "note of at most 15 words on how it fits the evidence, and posts are the numbers the word rests on, all from one "
+    "candidate. Then choose one and return the commission keys. Also return says_beyond (one sentence on what the "
+    "word tells a reader beyond the topic, or an empty string if it tells nothing more). Never put a post number in "
+    "any other key."
 )
 
 

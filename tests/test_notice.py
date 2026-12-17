@@ -108,6 +108,23 @@ def test_a_word_without_posts_is_not_supported():
     assert (judged["supported"], judged["support_reason"]) == (False, "no_posts_cited")
 
 
+def test_the_instructions_ask_for_five_words_and_one_reason():
+    text = notice.QUESTION_TEXT + notice.LIST_LINE
+    assert "list 5 candidate words" in text and "says_beyond" in text and '"posts": ["1.2"]' in text
+    for dropped in ("angle", "tension", "unsaid", "objection", "runner_up", "8 to 12"):
+        assert dropped not in text
+
+
+def test_a_reply_without_the_reasons_no_longer_asked_for_is_read():
+    _, shown = notice.number_posts(PACKET)
+    words = [{"word": "Vigil", "fit": "waiting together", "posts": ["1.1"]}]
+    reply = {"candidate_words": words, "word": "Vigil", "says_beyond": "The wait became the event."}
+    reasons = notice.take_reasons(reply, shown)[1]
+    assert reasons["status"] == "ok" and reasons["says_beyond"] == "The wait became the event."
+    assert (reasons["objection"], reasons["runner_up"], reasons["words"][0]["angle"]) == (None, None, None)
+    assert notice.judge_support(reasons, "Vigil", "c_rail", shown)["supported"] is True
+
+
 def test_the_instructions_name_no_kind_of_source():
     text = (notice.QUESTION_TEXT + notice.PHOTO_TEXT + notice.LIST_LINE).lower()
     for kind in ("faith", "film", "software", "newspaper", "podcast"):

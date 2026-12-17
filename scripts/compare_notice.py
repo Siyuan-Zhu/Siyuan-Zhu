@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Test the notice instructions against today's on past nights, before they go live.
 
-run --max-usd N runs in the owner-started workflow. For each archived night it sends the Director the exact
-prompt it got that night ("today") and the same prompt changed by notice.apply ("notice"), once each on the
-configured Gemini 4 Director model, through the spend guard. It stores one private run record per night and arm
-and prints only numbers. A stored night and arm is never asked again.
+run --max-usd N runs in the owner-started workflow. It is the second test. It copies each valid reply the first test
+got to the exact prompt of a past night ("today") and sends the Director, once and through the spend guard, the same
+prompt changed by notice.apply ("notice"). It stores one private run record per night and arm and prints only
+numbers. A stored night and arm is never asked again. FIRST_NIGHTS are asked first, and the run stops after them if
+a reply was unreadable or too long. It also stops once the pass mark is out of reach.
 
 page OUT_DIR --seed S runs on the owner's machine only. It reads the stored records and writes, readable by the
 owner only: first/editions.json (each night as two unlabelled editions, word and gloss only), second/posts.json
@@ -44,14 +45,19 @@ from src.zeitgeist.model_choice import GEMINI_4, resolve_run_models
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
 from src.zeitgeist.understanding import echo_violation
 
-KIND = "notice_compare"
+FIRST_KIND = "notice_compare"
+KIND = "notice_compare_2"
 TODAY, NOTICE = "today", "notice"
-MAX_USD = Decimal("5")
+MAX_USD = Decimal("2.50")
+# Nights whose reply to the first test's longer instructions was cut off at the output limit of 6,000 tokens.
+FIRST_NIGHTS = ("2026-11-25", "2026-11-27", "2026-11-28", "2026-11-29")
+FIRST_NIGHTS_OUTPUT_TOKENS = 5000
 RECORD_LIMIT = 5000
 TEMPERATURE = 0.3
 READERS = 3
 # The reason of a call that left no reply: nothing is known about the instructions, so the night is left out.
 NO_REPLY = "no_reply:"
+UNREADABLE = "unreadable:"
 PAGE_FILES = {"editions": "first/editions.json", "posts": "second/posts.json", "key": "key/key.json",
               "searches": "key/searches.json"}
 RETRY_MARK = "PREVIOUS ATTEMPT REJECTED"
@@ -63,8 +69,9 @@ FAILED_LINE = "[compare_notice] failed=1"
 PAGE_LINE = "[compare_notice] nights=%d left_out=%d"
 SCORE_LINE = "[compare_notice] stories=%d won=%d needed=%s passed=%d nights=%d changed=%d unsupported=%d"
 REFUSE_CAP, REFUSE_MODEL, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS = 1, 2, 3, 4, 5, 6
-# Why a run stopped early: the cap, the spend guard, or a record that could not be stored.
-STOP_CAP, STOP_BLOCKED, STOP_UNSTORED = 1, 2, 3
+# Why a run stopped early: the cap, the spend guard, a record that could not be stored, a first night whose reply was
+# unreadable or too long, a pass mark out of reach, or no "today" replies from the configured model.
+STOP_CAP, STOP_BLOCKED, STOP_UNSTORED, STOP_FIRST_NIGHTS, STOP_LOST, STOP_NO_PAIR = 1, 2, 3, 4, 5, 6
 
 
 class CapReached(RuntimeError):
@@ -75,6 +82,14 @@ class RecordNotStored(RuntimeError):
     """A paid reply could not be stored, so a later start would pay for it again."""
 
 
+class StopEarly(RuntimeError):
+    """The second test has its answer, or cannot give one, before every night is asked."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 def used_usd(reply: Any, counted: Mapping[str, Any]) -> Optional[Decimal]:
     """What a reply cost at the guard's rates, every token past the prompt billed as output; None if unknown."""
     usage = getattr(reply, "usage_metadata", None)
@@ -83,6 +98,22 @@ def used_usd(reply: Any, counted: Mapping[str, Any]) -> Optional[Decimal]:
     if type(prompt) is not int or type(total) is not int or not 0 < prompt <= total or None in rates:
         return None
     return (prompt * _money(rates[0]) + (total - prompt) * _money(rates[1])) / 1_000_000
+
+
+def reply_facts(reply: Any) -> Dict[str, Any]:
+    """The model version, why the reply ended and its token counts; None for what it does not say."""
+    usage = getattr(reply, "usage_metadata", None)
+
+    def count(name: str) -> Optional[int]:
+        value = getattr(usage, name, None)
+        return value if type(value) is int else None
+
+    prompt, total = count("prompt_token_count"), count("total_token_count")
+    finish = getattr((getattr(reply, "candidates", None) or [None])[0], "finish_reason", None)
+    return {"model_version": getattr(reply, "model_version", None),
+            "finish_reason": None if finish is None else str(getattr(finish, "name", finish)),
+            "thinking_tokens": count("thoughts_token_count"),
+            "output_tokens": None if prompt is None or total is None else total - prompt}
 
 
 class Budget:
@@ -237,7 +268,7 @@ def read_reply(raw: Any, arm: str, night: Night) -> Dict[str, Any]:
         commission = pipeline._coerce_director_commission(pipeline._take_candidate_slate(raw)[0])
     except Exception as error:
         # A JSON array, for one, reaches the commission as an AttributeError.
-        return {**_invalid("unreadable:" + type(error).__name__), **({} if reasons is None else {"notice": reasons})}
+        return {**_invalid(UNREADABLE + type(error).__name__), **({} if reasons is None else {"notice": reasons})}
     valid, reason = pipeline.validate_director_commission(commission, night.history)
     if valid:
         titles = [{"title": title, "bucket": "ORBIT"} for shown in night.titles.values() for title in shown]
@@ -291,17 +322,70 @@ def ask(client: Any, budget: Budget, store: Any, night: Night, arm: str, model: 
             raise
     else:
         budget.settle(reply)
-        save(read_reply(reply, arm, night))
+        save({**read_reply(reply, arm, night), **reply_facts(reply)})
 
 
-def run_comparison(store: Any, raw_client: Any, guard: Any, *, model: str, max_usd: Decimal) -> Dict[str, int]:
-    """Ask both arms on every archived night not yet stored, within max_usd. Counts only."""
+def carry_today(store: Any, model: str) -> List[str]:
+    """Copy the first test's valid "today" replies into this one, at no cost; return their dates.
+
+    Raises StopEarly when there are none or another model wrote one: the two arms would not be comparable.
+    """
+    first = [record for record in store.load_run_records(kind=FIRST_KIND, limit=RECORD_LIMIT)
+             if record.get("arm") == TODAY and record.get("valid") is True]
+    if not first or any(record.get("model") != model for record in first):
+        raise StopEarly(STOP_NO_PAIR)
+    for record in first:
+        carried = run_id(record["date"], TODAY)
+        if store.load_run_record(carried) is None and not run_record.write_run_record(
+                store, carried, {**record, "kind": KIND, "cost_usd": "0"}):
+            raise RecordNotStored("record not stored")
+    return [record["date"] for record in first]
+
+
+def can_still_pass(arms: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> bool:
+    """Whether "notice" would pass if it won every night it has not lost yet.
+
+    An unasked night is counted with the titles of its "today" edition, so its story is the one those titles give it.
+    """
+    counted = {day: by_arm for day, by_arm in arms.items()
+               if TODAY in by_arm and not str(by_arm.get(NOTICE, {}).get("reason")).startswith(NO_REPLY)}
+    runs = units(list(counted), {day: {arm: record.get("titles") or [] for arm, record in by_arm.items()}
+                                 for day, by_arm in counted.items()})
+    open_ = {day for day, by_arm in counted.items() if by_arm.get(NOTICE, {}).get("valid", True) is True}
+    needed = needed_wins(len(runs))
+    return needed is not None and sum(2 * len(open_ & set(run)) > len(run) for run in runs) >= needed
+
+
+def check_before(store: Any, day: str) -> None:
+    """Raise StopEarly when what is stored says the run should not go on to `day`."""
+    if day in FIRST_NIGHTS:
+        return
+    arms = by_night(store.load_run_records(kind=KIND, limit=RECORD_LIMIT))
+    for first in FIRST_NIGHTS:
+        record = arms.get(first, {}).get(NOTICE, {})
+        if (str(record.get("reason")).startswith((NO_REPLY, UNREADABLE))
+                or not (record.get("output_tokens") or math.inf) <= FIRST_NIGHTS_OUTPUT_TOKENS):
+            raise StopEarly(STOP_FIRST_NIGHTS)
+    if not can_still_pass(arms):
+        raise StopEarly(STOP_LOST)
+
+
+def run_comparison(store: Any, raw_client: Any, guard: Any, *, model: str, max_usd: Decimal,
+                   second: bool = False) -> Dict[str, int]:
+    """Ask both arms on every archived night not yet stored, within max_usd. Counts only.
+
+    With `second`, "today" comes from the first test, only its nights are asked, and the run can stop early.
+    """
     counts = {"nights": 0, "calls": 0, "skipped": 0, "stopped": 0}
     stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     budget = Budget(max_usd, sum((_money(record.get("cost_usd")) for record in stored), Decimal("0")))
     client = guard_genai_client(raw_client, CappedGuard(guard, budget))
     try:
-        for day, meta_id in nights(store):
+        asked = nights(store)
+        if second:
+            carried = carry_today(store, model)
+            asked = sorted((night for night in asked if night[0] in carried), key=lambda n: n[0] not in FIRST_NIGHTS)
+        for day, meta_id in asked:
             counts["nights"] += 1
             pending = [arm for arm in arm_order(day) if store.load_run_record(run_id(day, arm)) is None]
             if not pending:
@@ -311,8 +395,12 @@ def run_comparison(store: Any, raw_client: Any, guard: Any, *, model: str, max_u
             if night is None:
                 counts["skipped"] += 1
                 continue
+            if second:
+                check_before(store, day)
             for arm in pending:
                 ask(client, budget, store, night, arm, model)
+    except StopEarly as stop:
+        counts["stopped"] = stop.code
     except CapReached:
         counts["stopped"] = STOP_CAP
     except SpendBlocked:
@@ -323,17 +411,22 @@ def run_comparison(store: Any, raw_client: Any, guard: Any, *, model: str, max_u
     return counts
 
 
+def by_night(records: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Mapping[str, Any]]]:
+    """The records by date, then by arm."""
+    arms: Dict[str, Dict[str, Mapping[str, Any]]] = {}
+    for record in records:
+        arms.setdefault(str(record.get("date")), {})[str(record.get("arm"))] = record
+    return arms
+
+
 def build_page(records: Sequence[Mapping[str, Any]], *, seed: Any) -> Tuple[Dict[str, Dict[str, Any]], int]:
     """The four page files, and how many nights are left out because a call left no reply or was never made.
 
     Pure; the letters are fixed by seed and date.
     """
-    by_night: Dict[str, Dict[str, Mapping[str, Any]]] = {}
-    for record in records:
-        by_night.setdefault(str(record.get("date")), {})[str(record.get("arm"))] = record
     page: Dict[str, Dict[str, Any]] = {name: {} for name in PAGE_FILES}
     left_out = 0
-    for day, arms in sorted(by_night.items()):
+    for day, arms in sorted(by_night(records).items()):
         if set(arms) != {TODAY, NOTICE} or any(str(r.get("reason")).startswith(NO_REPLY) for r in arms.values()):
             left_out += 1
             continue
@@ -461,9 +554,9 @@ def _run_main(max_usd: str) -> Tuple[List[str], int]:
     client, guard = _client_and_guard()
     if client is None:
         return [REFUSED_LINE % REFUSE_CLIENT], 2
-    counts = run_comparison(store, client, guard, model=model, max_usd=cap)
+    counts = run_comparison(store, client, guard, model=model, max_usd=cap, second=True)
     line = COUNTS_LINE % tuple(counts[name] for name in ("nights", "calls", "skipped", "stopped"))
-    return [line], 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED) else 0
+    return [line], 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED, STOP_NO_PAIR) else 0
 
 
 def _page_main(out_dir: str, seed: str) -> int:
