@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import html
 from urllib.parse import parse_qs, urlsplit
 import pytest
-from src.game_engine import create_initial_game_state, render_readme_game_section, apply_visitor_move
+from src.game.engine import create_initial_game_state, render_readme_game_section, apply_visitor_move
 ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize('game,editorial,title,expected', [(True, False, 'game:move:connect4:col:1:turn=1:round=1003', True), (True, False, 'game:mode:connect4:new_pvp:turn=1:round=1003', True), (False, True, 'game:move:connect4:col:1:turn=1:round=1003', False), (False, False, 'game:move:connect4:col:1:turn=1:round=1003', False), (True, False, 'pulse:vote:spot_on', False), (True, False, 'orbit:word:Test', False), (False, True, 'pulse:vote:spot_on', True), (True, False, 'ordinary issue', False)])

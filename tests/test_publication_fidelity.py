@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 import pytest
 from PIL import Image
 
-from src.game_engine import create_initial_game_state, render_board_svg, render_readme_game_section
+from src.game.engine import create_initial_game_state, render_board_svg, render_readme_game_section
 from src.zeitgeist.curatorial_compositor import ALL_ARCHETYPES, render_curatorial_plate_pair
 from src.zeitgeist.visual_router import select_and_render_pulse_assets, update_svg_mood_vote_bar
 

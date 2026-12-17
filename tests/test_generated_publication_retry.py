@@ -7,7 +7,7 @@ import subprocess
 import pytest
 from src import state_store as state
 from tests.test_firestore_store import _RecordingFirestoreClient
-from src.game_engine import create_initial_game_state
+from src.game.engine import create_initial_game_state
 from src.zeitgeist.publication import write_publication_manifest
 
 ROOT=Path(__file__).resolve().parents[1]

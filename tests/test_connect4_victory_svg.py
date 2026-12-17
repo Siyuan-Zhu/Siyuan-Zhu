@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 import xml.etree.ElementTree as ET
 
-from src.game_engine import (
+from src.game.engine import (
     build_initial_game_state,
     render_board_svg,
     render_readme_game_section,

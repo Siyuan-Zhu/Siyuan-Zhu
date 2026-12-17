@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from src import game_engine as game
+from src.game import engine as game
 from src.state_store import _apply_game_rate_limit
 from tests.test_atomic_game_events import setup_event, event
 from tests.test_canonical_game_continuity import BASE
@@ -31,7 +31,7 @@ def test_failed_settlement_aborts_every_canonical_document(tmp_path,monkeypatch)
     before = copy.deepcopy(client.docs)
     def fail(*args,**kwargs):
         raise RuntimeError('synthetic settlement failure')
-    monkeypatch.setattr('src.leaderboard.elo_ledger.settle_round',fail)
+    monkeypatch.setattr('src.game.ledger.settle_round',fail)
     with pytest.raises(RuntimeError,match='settlement'):
         event(root,store)
     assert client.docs==before
@@ -71,7 +71,7 @@ def test_winning_ack_identifies_outcome_and_stands_down_bot(tmp_path):
 
 
 def test_missing_legacy_outcome_never_fabricates_a_winner():
-    from src.game_records import history_markdown
+    from src.game.records import history_markdown
     state=game.create_initial_game_state()
     state['past_rounds']=[{'round_id':42,'winner':None}]
     text=history_markdown(state)
@@ -79,7 +79,7 @@ def test_missing_legacy_outcome_never_fabricates_a_winner():
 
 
 def test_leaderboard_preserves_existing_rating_tie_rules():
-    from src.game_records import leaderboard_markdown
+    from src.game.records import leaderboard_markdown
     text=leaderboard_markdown({'players':{'alice':{'elo':800,'wins':0},'bob':{'elo':800,'wins':2}},'bot_elo':800})
     assert text.index('@bob')<text.index('@alice')
 
@@ -153,8 +153,8 @@ def test_draw_on_house_takeover_is_settled_once(tmp_path):
 
 def test_bot_display_projection_preserves_record_identity():
     import copy
-    from src.game_records import display_bot_copy, leaderboard_markdown, history_markdown
-    from src.game_engine import create_initial_game_state, render_readme_game_section
+    from src.game.records import display_bot_copy, leaderboard_markdown, history_markdown
+    from src.game.engine import create_initial_game_state, render_readme_game_section
     ledger = {'players': {'House': {'elo': 1201}}, 'bot_elo': 1200}
     before = copy.deepcopy(ledger)
     md = leaderboard_markdown(ledger)
@@ -171,6 +171,6 @@ def test_bot_display_projection_preserves_record_identity():
 
 
 def test_human_bot_handle_is_not_a_bot_display_label():
-    from src.game_records import history_markdown
+    from src.game.records import history_markdown
     state = {'round_id': 2, 'past_rounds': [{'round_id': 1, 'winner': 'red', 'mode': 'VS_BOT', 'finisher_handle': 'bot', 'moves_count': 7}]}
     assert 'Terracotta won · @bot' in history_markdown(state)

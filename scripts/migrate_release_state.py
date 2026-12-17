@@ -30,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.game_engine import (  # noqa: E402
+from src.game.engine import (  # noqa: E402
     _c4_norm_cell,
     encode_bitboard,
     normalize_game_state,

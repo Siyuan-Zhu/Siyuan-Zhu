@@ -1,4 +1,4 @@
-"""Unit and integration tests for the game engine (`src/game_engine.py`) and the state store (`src/state_store.py`)."""
+"""Unit and integration tests for the game engine (`src/game/engine.py`) and the state store (`src/state_store.py`)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from scripts.process_visitor_event import process_event
-from src.game_engine import (
+from src.game.engine import (
     COOLDOWN_SECONDS,
     MAX_MOVES_PER_USER_PER_HOUR,
     VALID_GAMES,

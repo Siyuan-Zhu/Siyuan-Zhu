@@ -222,7 +222,7 @@ class PublicationWorkspace:
         """
         if not isinstance(store, FirestoreStateStore):
             return  # Explicit JSON/in-memory demonstrations keep their local behavior.
-        from src.game_engine import normalize_game_state
+        from src.game.engine import normalize_game_state
 
         client = store._get_client()
         if client is None:

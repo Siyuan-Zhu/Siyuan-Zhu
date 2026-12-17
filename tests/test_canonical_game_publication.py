@@ -8,7 +8,7 @@ import re
 import pytest
 
 from src import state_store as stores
-from src.game_engine import (
+from src.game.engine import (
     create_initial_game_state,
     normalize_game_state,
     render_board_svg,

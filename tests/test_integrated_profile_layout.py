@@ -5,7 +5,7 @@ from urllib.parse import parse_qs,urlsplit
 import pytest
 from scripts.build_readme import render_profile_markdown
 from src.state_store import InMemoryStateStore
-from src.game_engine import create_initial_game_state,render_readme_game_section,render_board_svg
+from src.game.engine import create_initial_game_state,render_readme_game_section,render_board_svg
 
 ROOT=Path(__file__).resolve().parents[1]
 class DisclosureParser(HTMLParser):

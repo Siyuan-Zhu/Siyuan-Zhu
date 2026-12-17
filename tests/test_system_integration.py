@@ -30,7 +30,7 @@ from scripts.orbit import (
     main as orbit_main,
 )
 from scripts.process_visitor_event import process_event
-from src.game_engine import (
+from src.game.engine import (
     VALID_GAMES,
     MoveRequest,
     build_initial_game_state,
@@ -38,7 +38,7 @@ from src.game_engine import (
     process_move,
     render_board_svg,
 )
-from src.leaderboard.elo_ledger import (
+from src.game.ledger import (
     INITIAL_ELO,
     STAKE_TIERS,
     build_seeded_ledger,
@@ -50,8 +50,8 @@ from src.leaderboard.elo_ledger import (
     record_move,
     settle_round,
 )
-from src.leaderboard.identity_verifier import verify_github_player
-from src.leaderboard.render_markdown import render_game_section_md
+from src.game.identity import verify_github_player
+from src.game.hall_of_records import render_game_section_md
 from src.zeitgeist.adk_pipeline import ZeitgeistADKOrchestrator, run_daily_zeitgeist
 from src.zeitgeist.methodology import (
     analyze_seven_bucket_orbit,

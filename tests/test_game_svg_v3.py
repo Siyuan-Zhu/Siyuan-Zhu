@@ -2,7 +2,7 @@
 import xml.etree.ElementTree as ET
 import json
 
-from src.game_engine import build_initial_game_state, render_board_svg, render_readme_game_section
+from src.game.engine import build_initial_game_state, render_board_svg, render_readme_game_section
 
 NS = {"s": "http://www.w3.org/2000/svg"}
 

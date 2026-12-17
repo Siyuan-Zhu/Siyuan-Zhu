@@ -38,7 +38,7 @@ def completed_record(state):
     """Archive only the known active round, never infer legacy round identities."""
     if not is_complete(state) or type(state.get('round_id')) is not int:
         raise ValueError('Completed round identity required')
-    from src.game_engine import _winning_coordinates
+    from src.game.engine import _winning_coordinates
     return {key: copy.deepcopy(value) for key,value in {
         'round_id': state['round_id'], 'game_key': state.get('active_game','connect4'),
         'mode': state.get('mode','VS_BOT'), 'winner': state.get('winner'),
@@ -86,7 +86,7 @@ def history_markdown(state):
 
 
 def leaderboard_markdown(ledger):
-    from src.leaderboard.elo_ledger import get_sorted_leaderboard
+    from src.game.ledger import get_sorted_leaderboard
     ledger = ledger or {}
     players = ledger.get('players') or {}
     recorded = {key:row for key,row in players.items()

@@ -20,8 +20,8 @@ import urllib.request
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from scripts.migrate_release_state import PROFILE_STATE_DOC_IDS, _verified_backup, _sha256_file
-from src.game_engine import create_initial_game_state
-from src.leaderboard.elo_ledger import create_empty_ledger
+from src.game.engine import create_initial_game_state
+from src.game.ledger import create_empty_ledger
 from src.state_store import (PublicationConflict, PublicationOutcomeUnknown,
     _FirestoreRestClient, _py_to_firestore_value, _firestore_error_status)
 from src.zeitgeist.publication import verify_publication_bundle, verify_current_pulse

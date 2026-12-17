@@ -3,8 +3,8 @@
 from __future__ import annotations
 import unittest
 
-from src.leaderboard.identity_verifier import PlayerIdentity, verify_github_player
-from src.leaderboard.elo_ledger import (
+from src.game.identity import PlayerIdentity, verify_github_player
+from src.game.ledger import (
     DEFAULT_LEDGER_PATH,
     INITIAL_ELO,
     STAKE_TIERS,
@@ -17,7 +17,7 @@ from src.leaderboard.elo_ledger import (
     record_move,
     settle_round,
 )
-from src.leaderboard.render_markdown import render_game_section_md
+from src.game.hall_of_records import render_game_section_md
 
 
 class IdentityVerifierTest(unittest.TestCase):

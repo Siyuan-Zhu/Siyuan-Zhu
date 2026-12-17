@@ -3,7 +3,7 @@ import copy
 from datetime import datetime, timezone
 import json
 import pytest
-from src import game_engine as game
+from src.game import engine as game
 from src import state_store as stores
 from scripts import process_visitor_event as visitor
 from tests.test_canonical_runtime_factory import fixtures
