@@ -1201,6 +1201,7 @@ def cluster_and_score(
     exclude_captionless: bool = False,
     use_loosest_cutoff: bool = False,
     undated_as_background: Optional[bool] = None,
+    voices: Optional[Mapping[str, str]] = None,
 ) -> List[ScoredCluster]:
     """Cluster items via pure-numpy average linkage and rank by Disjoint Surge Velocity & Orbit Resonance.
 
@@ -1209,7 +1210,11 @@ def cluster_and_score(
 
     With undated_as_background (default: the ZEITGEIST_UNDATED_AS_BACKGROUND switch), an item whose feed
     gave no date is never counted as recent; it counts as base, still a source of its group.
+
+    Sources that voices maps to the same id count as one source in a group's score. How posts are grouped, and
+    the weight of each post, stay the same.
     """
+    voices = voices or {}
     if undated_as_background is None:
         undated_as_background = undated_as_background_enabled()
     if cohesion_mode not in COHESION_MODES:
@@ -1312,6 +1317,7 @@ def cluster_and_score(
             item = items[idx]
             w_i = item_weights[idx]
             src = str(_get_item_field(item, "source_id", f"src_{idx}") or f"src_{idx}")
+            src = voices.get(src, src)
             is_orbit = _is_personal_orbit_item(item)
 
             pub_raw = _get_item_field(item, "published_at")
@@ -1425,6 +1431,7 @@ def score_and_cluster_signals(
     exclude_captionless: bool = False,
     use_loosest_cutoff: bool = False,
     undated_as_background: Optional[bool] = None,
+    voices: Optional[Mapping[str, str]] = None,
 ) -> List[ScoredCluster]:
     """Run Stage 1-2 stratified windowing (14d Orbit / 4d Macro) followed by average-linkage clustering."""
     cutoffs = _validated_cutoffs(cutoffs)
@@ -1443,6 +1450,7 @@ def score_and_cluster_signals(
         exclude_captionless=exclude_captionless,
         use_loosest_cutoff=use_loosest_cutoff,
         undated_as_background=undated_as_background,
+        voices=voices,
     )
 
 
