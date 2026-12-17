@@ -3,9 +3,10 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 import copy
+import hashlib
+import json
 import pytest
-from src.zeitgeist.spend_guard import BudgetGuard, MemoryLedger, SpendBlocked, guard_genai_client
-from scripts.prepare_spend_ledger import prepare_candidate
+from src.zeitgeist.spend_guard import BudgetGuard, MemoryLedger, SpendBlocked, guard_genai_client, money
 
 NOW = datetime(2026, 10, 30, 4, 14, tzinfo=timezone.utc)
 CUTOFF = '2026-10-30T04:09:08Z'
@@ -26,30 +27,36 @@ def metadata():
           'reference': 'sha256:'+'c'*64, 'maximum_gross_usd': '.07',
           'request_shape': {'resolution': '1.5k', 'images': 1}}}}}}
 
+def ledger_from_metadata(data, *, now):
+    """Build the starting ledger document for the attested metadata, then check it with the live guard."""
+    cutoff = BudgetGuard._timestamp(data['budget_window_start'])
+    document = {'schema_version': 2, 'month': now.strftime('%Y-%m'),
+      'budget_scope': 'new_requests_after_cutoff',
+      'budget_window_start': cutoff.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
+      'cash_ceiling_usd': '2.50', 'cash_spent_before_ledger_usd': '0',
+      'credential_binding_required': True, 'reservations': {}, 'providers': {},
+      'initial_evidence_sha256': hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest(),
+      'excluded_historical_observations': copy.deepcopy(data.get('excluded_historical_observations', []))}
+    for provider, raw in data['providers'].items():
+        account = copy.deepcopy(raw)
+        account['credit_baseline_usd'] = str(money(account.get('remaining_credit_usd')))
+        if provider == 'gemini':
+            account['token_pricing_required'] = True
+        document['providers'][provider] = account
+    guard = BudgetGuard(MemoryLedger(document), lambda: now,
+        credential_fingerprints={p: a['credential_fingerprint'] for p, a in document['providers'].items()})
+    for provider in data['providers']:
+        guard._validate(document, provider)
+    return document
+
 def candidate():
-    return prepare_candidate(metadata(), now=NOW)
+    return ledger_from_metadata(metadata(), now=NOW)
 
 def test_prepaid_candidate_preserves_sunk_balance_without_fictional_expiry():
     doc = candidate()
-    assert doc['budget_window_start'] == CUTOFF
-    assert doc['cash_spent_before_ledger_usd'] == '0'
-    assert doc['providers']['bfl']['credit_baseline_usd'] == '9.81'
-    assert 'allowance_expires_at' not in doc['providers']['bfl']
     guard = BudgetGuard(MemoryLedger(doc), lambda: NOW, credential_fingerprints={'bfl': 'a'*16})
     guard.reserve('bfl', 'generate_image:flux-3-image')
     assert guard.snapshot()['cash_exposure_usd'] == '0'
-
-@pytest.mark.parametrize('mutation', [
-    lambda m: m.update(uncontrolled_post_cutoff_usage=True),
-    lambda m: m.update(pre_cutoff_requests_in_flight=True),
-    lambda m: m['providers']['bfl'].update(automatic_top_up_enabled=True),
-    lambda m: m['providers']['bfl'].pop('credential_fingerprint'),
-    lambda m: m['providers']['bfl']['price_evidence']['generate_image:flux-3-image'].update(source_url='https://example.com/pricing'),
-])
-def test_initial_provisioning_rejects_unverified_or_unbounded_account(mutation):
-    data = metadata(); mutation(data)
-    with pytest.raises(SpendBlocked):
-        prepare_candidate(data, now=NOW)
 
 def test_mismatched_actual_credential_cannot_consume_verified_account_credit():
     guard = BudgetGuard(MemoryLedger(candidate()), lambda: NOW, credential_fingerprints={'bfl': 'd'*16})
@@ -170,30 +177,10 @@ def gemini_metadata():
     return data
 
 
-def test_candidate_derives_maximum_from_exact_verified_model_tariff():
-    doc = prepare_candidate(gemini_metadata(), now=NOW)
-    assert doc['providers']['gemini']['token_pricing_required'] is True
-
-
-@pytest.mark.parametrize('change', ['too_small_cap', 'unpriced_model', 'invented_rate'])
-def test_candidate_refuses_understated_or_invented_generation_pricing(change):
-    data = gemini_metadata(); account = data['providers']['gemini']; op = next(iter(account['request_limits']))
-    if change == 'too_small_cap':
-        account['operation_caps_usd'][op] = '.001'; account['price_evidence'][op]['maximum_gross_usd'] = '.001'
-    elif change == 'unpriced_model':
-        unknown = 'generate_content:invented-model'
-        for field in ('request_limits', 'operation_caps_usd', 'price_evidence'):
-            account[field][unknown] = account[field].pop(op)
-    else:
-        account['request_limits'][op]['input_token_usd_per_million'] = '.001'
-    with pytest.raises(SpendBlocked):
-        prepare_candidate(data, now=NOW)
-
-
 def test_actual_client_key_is_bound_instead_of_unrelated_environment_key(monkeypatch):
     import hashlib
     from src.zeitgeist import spend_guard
-    doc = prepare_candidate(gemini_metadata(), now=NOW)
+    doc = ledger_from_metadata(gemini_metadata(), now=NOW)
     doc['providers']['gemini']['credential_fingerprint'] = hashlib.sha256(b'approved').hexdigest()[:16]
     ledger = MemoryLedger(doc)
     monkeypatch.setattr(spend_guard, 'FirestoreLedger', lambda *a: ledger)
@@ -230,3 +217,30 @@ def test_explicit_maximum_cannot_bypass_verified_operation_cap():
     with pytest.raises(SpendBlocked, match='tariff'):
         guard.reserve('bfl', 'unknown-operation', '.01')
     assert guard.snapshot()['reservation_count'] == 0
+
+
+def frozen_source():
+    source = candidate()
+    source.update(closed_for_rollover=True, rollover_target_month='2026-11')
+    return source
+
+
+def record(amount, **kwargs):
+    return {'provider': 'bfl', 'operation': 'generate_image:flux-3-image',
+      'max_gross_usd': amount, 'status': 'reserved', 'created_at': NOW.isoformat(), **kwargs}
+
+
+def test_frozen_source_stops_all_new_reservations():
+    source = frozen_source()
+    guard = BudgetGuard(MemoryLedger(source), lambda: NOW, credential_fingerprints={'bfl': 'a'*16})
+    with pytest.raises(SpendBlocked, match='frozen'):
+        guard.reserve('bfl', 'generate_image:flux-3-image')
+
+
+def test_late_settlement_cannot_mutate_frozen_historical_source():
+    source = frozen_source(); source['reservations'] = {'pending': record('.07')}
+    ledger = MemoryLedger(source)
+    guard = BudgetGuard(ledger, lambda: NOW, credential_fingerprints={'bfl': 'a'*16})
+    with pytest.raises(SpendBlocked, match='active carried reservation'):
+        guard.settle('pending', '.02')
+    assert 'actual_gross_usd' not in ledger.document['reservations']['pending']

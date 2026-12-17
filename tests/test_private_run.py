@@ -1920,3 +1920,27 @@ def test_with_no_match_the_reflector_arm_runs_as_current_and_says_offered_false(
     assert client.prompts[0:2] == client.prompts[2:4]
     reflected = [record for run_id, record in records.items() if ":current_reflector:" in run_id]
     assert len(reflected) == 2 and all(record["reflector_candidate"]["offered"] is False for record in reflected)
+
+
+def _top_level_block(text, key):
+    match = re.search(r"^" + key + r":\n(?:  .*\n)+", text, re.MULTILINE)
+    return match.group(0) if match else None
+
+
+def test_daily_workflow_has_the_owner_guard_and_writer_queue():
+    daily = DAILY.read_text()
+    actor = "github.actor == 'Siyuan-Zhu' &&"
+    repository = ("(github.repository == 'Siyuan-Zhu/readme-live-sandbox' || "
+                  "github.repository == 'Siyuan-Zhu/Siyuan-Zhu')")
+    assert actor in daily and repository in daily
+    block = "concurrency:\n  group: readme-state-writer\n  cancel-in-progress: false\n  queue: max\n"
+    assert _top_level_block(daily, "concurrency") == block
+
+
+def test_private_run_workflow_comment_names_every_state_write():
+    text = (ROOT / ".github/workflows/private_run.yml").read_text()
+    comments = " ".join(line.lstrip("# ").strip() for line in text.splitlines() if line.startswith("#"))
+    assert "only state write" not in comments
+    assert "judge_calibration" in comments
+    assert "maintain_spend_control.py --apply" in comments and "spend ledger" in comments
+    assert "holds" in comments

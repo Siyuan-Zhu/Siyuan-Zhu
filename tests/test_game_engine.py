@@ -9,7 +9,6 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from deploy.cloud_run_service import dispatch_get_request
 from scripts.process_visitor_event import process_event
 from src.game_engine import (
     COOLDOWN_SECONDS,
@@ -329,7 +328,7 @@ class TestStateStoreAdaptersAndFirestoreSeam(unittest.TestCase):
             recent = json_store.get_recent_pulse_words(days=30)
             self.assertEqual(recent[:2], ["ANCHORED", "CONVERGENCE"])
 
-    def test_firestore_state_store_with_mock_client_and_cloud_run_vote_redirect(self) -> None:
+    def test_firestore_state_store_with_mock_client_and_mood_vote(self) -> None:
         fake_client = _FakeFirestoreClient()
         with tempfile.TemporaryDirectory() as tmpdir:
             fallback = JsonFileStateStore(repo_root=Path(tmpdir))
@@ -354,29 +353,23 @@ class TestStateStoreAdaptersAndFirestoreSeam(unittest.TestCase):
             self.assertIn("CALIBRATION", words)
             self.assertIn("2026-10-24", fake_client.db["pulse_history"])
 
-            # 3. Cloud Run GET /vote?dir=spot_on backed by FirestoreStateStore
-            code1, body1, headers1 = dispatch_get_request(
-                "/vote?dir=spot_on",
+            # 3. A mood vote is recorded once per visitor per day in FirestoreStateStore
+            voter_hmac = compute_voter_hmac(
                 client_ip="198.51.100.7",
                 user_agent="TestBrowser/1.0",
-                store=fs_store,
                 date_str="2026-10-24",
             )
-            self.assertEqual(code1, 302)
-            self.assertTrue(body1["accepted"])
-            self.assertEqual(headers1["Location"], "https://github.com/Siyuan-Zhu#mood-spot_on")
+            accepted1, tally1 = fs_store.record_mood_vote(
+                date_str="2026-10-24", mood_key="spot_on", voter_hmac=voter_hmac
+            )
+            self.assertTrue(accepted1)
 
-            # Duplicate click from same IP + User-Agent on same day still redirects 302 but does not increment
-            code2, body2, _ = dispatch_get_request(
-                "/vote?dir=spot_on",
-                client_ip="198.51.100.7",
-                user_agent="TestBrowser/1.0",
-                store=fs_store,
-                date_str="2026-10-24",
+            # Duplicate vote from the same IP + User-Agent on the same day is not counted
+            accepted2, tally2 = fs_store.record_mood_vote(
+                date_str="2026-10-24", mood_key="spot_on", voter_hmac=voter_hmac
             )
-            self.assertEqual(code2, 302)
-            self.assertFalse(body2["accepted"])
-            self.assertEqual(body2["tally"]["spot_on"], body1["tally"]["spot_on"])
+            self.assertFalse(accepted2)
+            self.assertEqual(tally2["spot_on"], tally1["spot_on"])
 
     def test_end_to_end_process_event_connect4(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

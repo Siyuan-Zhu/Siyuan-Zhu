@@ -44,8 +44,6 @@ STATIC_FILES = {
     "firebase.json",
     "firestore.rules",
     "firestore.indexes.json",
-    "deploy/cloud_run_service.py",
-    "deploy/Dockerfile",
     "assets/fonts/CormorantGaramond.ttf",
     "assets/fonts/CormorantGaramond-Italic.ttf",
     "assets/fonts/IBMPlexMono-Regular.ttf",
@@ -67,7 +65,6 @@ WORKFLOWS = {
     ".github/workflows/visitor_workflow_feedback.yml",
     ".github/workflows/daily_zeitgeist.yml",
     ".github/workflows/mobile_interject.yml",
-    ".github/workflows/sealed_production_secret_export.yml",
     ".github/workflows/staging_zeitgeist_dryrun.yml",
 }
 # Public DTO fields only. Source rows, prompts, owner notes, account metadata,
