@@ -29,7 +29,8 @@ PUBLIC_LINE = re.compile(r"evidence_archive=(ok docs=\d+ bytes=\d+|failed error_
 SWITCH = "ZEITGEIST_FAILED_NIGHT_ARCHIVE"
 OLD_SWITCH = evidence_archive.SWITCH_ENV
 # Listed after the fingerprints were taken. Each adds its own name to the archived switch map, and nothing else.
-LATER_SWITCHES = ("ZEITGEIST_NOTICE", "ZEITGEIST_NOTICE_PHOTOS", "ZEITGEIST_WHY")
+LATER_SWITCHES = ("ZEITGEIST_NOTICE", "ZEITGEIST_NOTICE_PHOTOS", "ZEITGEIST_WHY",
+                  "ZEITGEIST_SECOND_PUBLISHER_TRIAL")
 
 # Fingerprints taken from main (b07c994) before the change: the published night with the evidence archive on and
 # with it off, a failed publication and a failed Director call with the evidence archive on. The one key left out
