@@ -59,8 +59,10 @@ def test_the_successor_refuses_a_policy_with_terms():
 def test_the_receipts_extend_the_policy_chain():
     assert runtime.APIFY_CUSHION_RECEIPT_ID == 'spend_successor_20261128_cushion'
     assert runtime.APIFY_CUSHION_ROLLBACK_RECEIPT_ID == 'spend_rollback_20261128_cushion'
-    assert runtime.POLICY_REPAIR_RECEIPTS[-8:-4] == ('spend_successor_20261128', 'spend_rollback_20261128',
-                                                   'spend_successor_20261128_cushion', 'spend_rollback_20261128_cushion')
+    receipts = runtime.POLICY_REPAIR_RECEIPTS
+    at = receipts.index('spend_successor_20261128')
+    assert receipts[at:at + 4] == ('spend_successor_20261128', 'spend_rollback_20261128',
+                                   'spend_successor_20261128_cushion', 'spend_rollback_20261128_cushion')
 
 
 def test_plan_writes_nothing_and_names_the_new_policy(monkeypatch):

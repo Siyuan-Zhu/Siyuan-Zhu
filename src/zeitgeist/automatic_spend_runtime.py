@@ -85,7 +85,7 @@ class PrivateFirestoreStore:
         )
 
     def read(self, document_id):
-        if not re.fullmatch(r"(?:\d{4}-\d{2}|policy_[a-f0-9]{64}|handoff_\d{4}-\d{2}|price_repair_20261103|apify_build_repair_20261106|price_repair_20261113|spend_successor_20261122|spend_rollback_20261122|spend_successor_20261125|spend_rollback_20261125|spend_successor_20261128|spend_rollback_20261128|spend_successor_20261128_cushion|spend_rollback_20261128_cushion|spend_successor_december_2026|spend_rollback_december_2026|spend_successor_20261210|spend_rollback_20261210)", document_id):
+        if not re.fullmatch(r"(?:\d{4}-\d{2}|policy_[a-f0-9]{64}|handoff_\d{4}-\d{2}|price_repair_20261103|apify_build_repair_20261106|price_repair_20261113|spend_successor_20261122|spend_rollback_20261122|spend_successor_20261125|spend_rollback_20261125|spend_successor_20261128|spend_rollback_20261128|spend_successor_20261128_cushion|spend_rollback_20261128_cushion|spend_successor_december_2026|spend_rollback_december_2026|spend_successor_20261210|spend_rollback_20261210|spend_successor_2027|spend_rollback_2027)", document_id):
             raise SpendBlocked("Unapproved private spend document")
         return self.client.collection("spend_control").document(document_id).get()
 
@@ -242,13 +242,16 @@ DECEMBER_SUCCESSOR_RECEIPT_ID = "spend_successor_december_2026"
 DECEMBER_ROLLBACK_RECEIPT_ID = "spend_rollback_december_2026"
 LAST_GOOD_SUCCESSOR_RECEIPT_ID = "spend_successor_20261210"
 LAST_GOOD_ROLLBACK_RECEIPT_ID = "spend_rollback_20261210"
+SUCCESSOR_2027_RECEIPT_ID = "spend_successor_2027"
+SUCCESSOR_2027_ROLLBACK_RECEIPT_ID = "spend_rollback_2027"
 POLICY_REPAIR_RECEIPTS = ("price_repair_20261103", "apify_build_repair_20261106", "price_repair_20261113",
                           SUCCESSOR_RECEIPT_ID, ROLLBACK_RECEIPT_ID,
                           NEON_SUCCESSOR_RECEIPT_ID, NEON_ROLLBACK_RECEIPT_ID,
                           APIFY_SUCCESSOR_RECEIPT_ID, APIFY_ROLLBACK_RECEIPT_ID,
                           APIFY_CUSHION_RECEIPT_ID, APIFY_CUSHION_ROLLBACK_RECEIPT_ID,
                           DECEMBER_SUCCESSOR_RECEIPT_ID, DECEMBER_ROLLBACK_RECEIPT_ID,
-                          LAST_GOOD_SUCCESSOR_RECEIPT_ID, LAST_GOOD_ROLLBACK_RECEIPT_ID)
+                          LAST_GOOD_SUCCESSOR_RECEIPT_ID, LAST_GOOD_ROLLBACK_RECEIPT_ID,
+                          SUCCESSOR_2027_RECEIPT_ID, SUCCESSOR_2027_ROLLBACK_RECEIPT_ID)
 
 
 def _successor_policy(store, policy_sha, month):

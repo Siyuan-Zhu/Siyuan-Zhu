@@ -443,7 +443,9 @@ def test_rollback_without_an_install_receipt_is_refused(monkeypatch):
 def test_the_receipts_extend_the_policy_chain():
     assert runtime.LAST_GOOD_SUCCESSOR_RECEIPT_ID == 'spend_successor_20261210'
     assert runtime.LAST_GOOD_ROLLBACK_RECEIPT_ID == 'spend_rollback_20261210'
-    assert runtime.POLICY_REPAIR_RECEIPTS[-2:] == ('spend_successor_20261210', 'spend_rollback_20261210')
+    receipts = runtime.POLICY_REPAIR_RECEIPTS
+    at = receipts.index('spend_successor_20261210')
+    assert receipts[at:at + 2] == ('spend_successor_20261210', 'spend_rollback_20261210')
 
 
 @pytest.mark.parametrize('document_id', ['spend_successor_20261210', 'spend_rollback_20261210'])
