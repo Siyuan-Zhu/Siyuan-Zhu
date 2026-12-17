@@ -9,7 +9,8 @@ import logging
 import os
 import re
 from collections import Counter
-from typing import Any, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from datetime import datetime
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .orbit_roster import HANDLE
 
@@ -19,7 +20,8 @@ FALLBACK = "ZEITGEIST_INTAKE_FALLBACK"
 PRIVATE_ORBIT = "ZEITGEIST_PRIVATE_ORBIT"
 ANNOUNCEMENT_YIELDS = "ZEITGEIST_ANNOUNCEMENT_YIELDS"
 LOG = "ZEITGEIST_INTAKE_LOG"
-SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG)
+NEW_ACCOUNTS_WAIT = "ZEITGEIST_NEW_ACCOUNTS_WAIT"
+SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, NEW_ACCOUNTS_WAIT)
 
 ACCOUNTS_DOCUMENT = "orbit_accounts"
 LOG_DOCUMENT = "intake_log"
@@ -30,6 +32,8 @@ POSTS_PER_ACCOUNT = 3
 NEWER_THAN = "3 days"
 LOG_NIGHTS = 60
 SILENT_NIGHTS = 14
+# The score compares an account's last days with its last 14, so it cannot judge one followed for less.
+WAIT_DAYS = 14
 
 
 def switch_on(name: str, environ: Optional[Mapping[str, str]] = None) -> bool:
@@ -91,6 +95,33 @@ def yield_first_place(groups: List[Any]) -> List[Any]:
 
 def _account(row: Mapping[str, Any]) -> str:
     return str(row.get("source_id") or "").partition("_ig_")[2]
+
+
+def new_sources(store: Any, now: datetime, config: Mapping[str, Any]) -> Set[str]:
+    """Source ids of the chosen accounts first logged less than 14 days ago; none with the switch off.
+
+    An account taken off the private list and added again starts anew. Accounts on the public list were followed
+    before the log began, so they are never new. If the log cannot be read, no account is treated as new, as with
+    the switch off. Both prefixes are given, because the engine may have found an account before it was chosen.
+    """
+    if not switch_on(NEW_ACCOUNTS_WAIT):
+        return set()
+    try:
+        known = set(_names(config.get("curated_o3_instagram_handles") or []))
+        first: Dict[str, str] = {}
+        nights = (store.load_calibration(LOG_DOCUMENT) or {}).get("nights") or {}
+        for date in sorted(nights):
+            accounts = nights[date].get("accounts") or {}
+            if nights[date].get("list") == "private":
+                first = {name: since for name, since in first.items() if name in accounts}
+            for name in accounts:
+                first.setdefault(name, date)
+        new = [name for name, date in first.items()
+               if name not in known and (now.date() - datetime.fromisoformat(date).date()).days < WAIT_DAYS]
+        return {f"{tier}_ig_{name}" for name in new for tier in ("o3", "o4")}
+    except Exception as exc:
+        logger.warning("New accounts not known (%s); every account counts in full", type(exc).__name__)
+        return set()
 
 
 def log_night(

@@ -536,7 +536,7 @@ def collect_96h_signals(
         hold({**existing_cache_map, **active_rows}.values())
         # Coverage depends on source metadata, not embeddings. Reject an
         # unusable corpus before model calls or cache writes; recheck afterward.
-        if ig_reason or intake.switch_on(intake.LOG):
+        if ig_reason or intake.switch_on(intake.LOG) or intake.switch_on(intake.NEW_ACCOUNTS_WAIT):
             intake.log_night(active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles,
                              posts=ig_items, failed=ig_failed, rows=active_rows.values(), health=health,
                              reason=ig_reason, source="private" if private_list is not None
@@ -952,15 +952,18 @@ class ZeitgeistADKOrchestrator:
         understanding_v1 = understanding_v1_enabled()
         # With the interim grouping switch off, both calls are today's.
         interim_grouping = interim_grouping_enabled()
+        new_accounts = intake.new_sources(store, reference_time, config)
+        new_kwargs = {"new_sources": new_accounts} if new_accounts else {}
         if embedding_run is None:
             scored_clusters = score_and_cluster_signals(
                 raw_signals,
                 now_utc=reference_time,
+                **new_kwargs,
                 **({"exclude_captionless": True} if interim_grouping else {}),
             )
         else:
             scored_clusters = embedding_migration.cluster_for_run(
-                raw_signals, embedding_run, store=store, now_utc=reference_time,
+                raw_signals, embedding_run, store=store, now_utc=reference_time, **new_kwargs,
                 **({"interim_grouping": True} if interim_grouping else {}))
             print(embedding_migration.embedding_line(embedding_run))
         if interim_grouping:

@@ -165,15 +165,18 @@ def _cluster_stored(store: Any, rows: List[Any], items: List[Any], now: datetime
     model = _vector_model(rows)
     # The same interim grouping switch the edition reads; off, both calls are today's.
     interim = interim_grouping_enabled()
+    config = pipeline.load_orbit_config(ROOT / "config" / "orbit_sources.json")
+    new_accounts = pipeline.intake.new_sources(store, now, config)
+    new_kwargs = {"new_sources": new_accounts} if new_accounts else {}
     if model == em.EMBED_2:
         plan = em.plan_embedding_run(store, em.EMBED_2)
         if plan is not None and plan.mode == "migrated":
             # Migrated mode never touches the store; it is given none so nothing can be written.
-            clusters = em.cluster_for_run(items, plan, store=None, now_utc=now,
+            clusters = em.cluster_for_run(items, plan, store=None, now_utc=now, **new_kwargs,
                                           **({"interim_grouping": True} if interim else {}))
             calibrated = plan.cutoffs is not None and not plan.fallback
             return Grouping(clusters, "calibrated" if calibrated else "legacy", model)
-    clusters = pipeline.score_and_cluster_signals(items, now_utc=now,
+    clusters = pipeline.score_and_cluster_signals(items, now_utc=now, **new_kwargs,
                                                   **({"exclude_captionless": True} if interim else {}))
     return Grouping(clusters, "legacy", model)
 
