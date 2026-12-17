@@ -183,14 +183,14 @@ def _refusal(before_dispatch):
     return error
 
 
-def _collect(monkeypatch, tmp_path, fetch, store=None, saved=None, feeds=(), **rows):
+def _collect(monkeypatch, tmp_path, fetch, store=None, saved=None, feeds=(), fetch_feeds=None, **rows):
     fixture = _live_fixture(monkeypatch, tmp_path)
     cached = {**fixture.load_ingestion_cache(), **rows}
     store = store or fixture
     store.load_ingestion_cache = lambda **_: {key: dict(row) for key, row in cached.items() if row}
     store.save_ingestion_cache_day = lambda _, rows: None if saved is None else saved.update(rows)
-    if feeds:
-        monkeypatch.setattr(pipeline, "fetch_all_curated_feeds", lambda *a, **k: list(feeds))
+    if feeds or fetch_feeds:
+        monkeypatch.setattr(pipeline, "fetch_all_curated_feeds", fetch_feeds or (lambda *a, **k: list(feeds)))
     if fetch is not None:
         monkeypatch.setattr(pipeline, "fetch_instagram_batch", fetch)
     health = {}
