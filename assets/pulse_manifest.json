@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-16",
-  "word": "Gaudete",
-  "gloss": "A rose-lit pause of enduring joy in midwinter.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-17",
+  "word": "Examen",
+  "gloss": "Looking back with care before charting ahead.",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "64653d4e16a179c5ce801dbee420cb6571d71b5cf8a47928ffc54c4cd53f60ef",
-    "assets/daily_pulse_dark.webp": "82ce1dca56386b5437efdeab3d5ab49e27e0d13bb424ce95ee7f4b4fba31612e",
-    "assets/daily_pulse.svg": "75eb554e1773ef2baf9c85053009dbdc223f6b0a75f11c9595b1e5c3b85bef0c",
-    "assets/pulse/2026-12-16.webp": "5234c2c6770a4644d85faedc21bf2c102848f628c7281ab1981e41216293f955"
+    "assets/daily_pulse_light.webp": "9a52fbae54f70913a54325982a22698e389450a785bf79249a3bae966bcc079e",
+    "assets/daily_pulse_dark.webp": "d6dd4cebe8e8bc84819ed977f115c5a1b2c739f012c85c8f84668c44dbba81ff",
+    "assets/daily_pulse.svg": "438194ac190645bc9ba293861cef1f483bc2035b877158c163e7c2df9fb1a288",
+    "assets/pulse/2026-12-17.webp": "2ecfdcfe8a5d8869c0f1af98fd7e644c4bf629eebcbd9d289c854337f211acc3"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "ljgXKpUugqw",
-    "source_url": "https://unsplash.com/photos/ljgXKpUugqw",
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON Z 6",
+    "asset_id": "SjwHMCqT-1M",
+    "source_url": "https://unsplash.com/photos/SjwHMCqT-1M",
+    "camera_make": "Canon",
+    "camera_model": "Canon EOS 5D Mark III",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "0bc67406347e739fa256"
+  "publication_id": "6e2fc88369bf5e8e8116"
 }
