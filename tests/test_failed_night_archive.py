@@ -28,6 +28,8 @@ PUBLIC_LINE = re.compile(r"evidence_archive=(ok docs=\d+ bytes=\d+|failed error_
 
 SWITCH = "ZEITGEIST_FAILED_NIGHT_ARCHIVE"
 OLD_SWITCH = evidence_archive.SWITCH_ENV
+# Listed after the fingerprints were taken. Each adds its own name to the archived switch map, and nothing else.
+LATER_SWITCHES = ("ZEITGEIST_NOTICE", "ZEITGEIST_NOTICE_PHOTOS", "ZEITGEIST_WHY")
 
 # Fingerprints taken from main (b07c994) before the change: the published night with the evidence archive on and
 # with it off, a failed publication and a failed Director call with the evidence archive on. The one key left out
@@ -69,14 +71,14 @@ def _platform_stable(value):
 
 
 def _night_print(store, out):
-    """The archived night and the output, without the clock readings and this switch's own meta entry."""
+    """The archived night and the output, without the clock readings and the switches' own meta entries."""
     if not store.archive:
         return {"archive": {}, "out": _lines(out.out), "err": _lines(out.err)}
     night = evidence_archive.assemble(store.archive, META_ID)
     for published in night.get("published", []):
         published["entry"] = _untimed(published["entry"])
     meta = {key: value for key, value in store.archive[META_ID].items() if key != "written_at"}
-    meta["switches"] = {key: value for key, value in meta["switches"].items() if key != SWITCH}
+    meta["switches"] = {key: value for key, value in meta["switches"].items() if key not in (SWITCH, *LATER_SWITCHES)}
     return {"night": night, "meta": meta,
             "out": [line for line in _lines(out.out) if not line.startswith("evidence_archive=ok")],
             "err": _lines(out.err),
