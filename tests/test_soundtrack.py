@@ -445,3 +445,92 @@ def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, m
     assert SOUNDTRACK_PATH not in report["export_files"]
     assert not (tmp_path / "out" / SOUNDTRACK_PATH).exists()
     assert "Music: " not in (tmp_path / "out/README.md").read_text(encoding="utf-8")
+
+
+# --- a committed piece cannot stop the next edition ------------------------
+
+import copy
+from datetime import date, timedelta
+from types import SimpleNamespace
+
+from scripts.refresh_daily_digest import publication_due
+from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle, write_publication_manifest
+from src.zeitgeist.publication_commit import PublicationWorkspace, publish_bundle
+
+
+def pages(root):
+    return {name: (root / name).read_bytes() for name in PAGES}
+
+
+def test_a_committed_piece_leaves_the_publication_checks_green(root):
+    write(root, edition_piece(root))
+    build_readme.build_all_readmes(root)
+    manifest = verify_publication_bundle(root, require_current_pulse=True)
+    pulse = JsonFileStateStore(root).load_pulse_state()
+    verify_current_pulse(pulse, manifest)
+    store = SimpleNamespace(canonical_only=True, load_pulse_state=lambda: copy.deepcopy(pulse))
+    published = date.fromisoformat(manifest["date"])
+    assert publication_due(root, store, published) is False
+    assert publication_due(root, store, published + timedelta(days=1)) is True
+
+
+def test_removing_the_file_and_rebuilding_restores_the_earlier_pages(root):
+    build_readme.build_all_readmes(root)
+    before = pages(root)
+    write(root, edition_piece(root))
+    build_readme.build_all_readmes(root)
+    assert all(b"Music: " in page for page in pages(root).values())
+    (root / SOUNDTRACK_PATH).unlink()
+    build_readme.build_all_readmes(root)
+    assert pages(root) == before
+
+
+def stage_next_edition(root, workspace):
+    """Publish a following edition into the workspace, as the nightly run does."""
+    store = JsonFileStateStore(root)
+    old = store.load_pulse_state()
+    entry = copy.deepcopy(old["published_pulse"])
+    new_date = (date.fromisoformat(entry["date"]) + timedelta(days=1)).isoformat()
+    archive = "assets/pulse/" + new_date + ".webp"
+    shutil.copy2(workspace.path / entry["fallback_webp_path"], workspace.path / archive)
+    manifest = write_publication_manifest(
+        workspace.path, date=new_date, word="Another", gloss=entry["gloss"],
+        archetype=old["curatorial_archetype"], medium=entry["visual_medium"],
+        archive_path=archive, media_provenance=entry.get("media_provenance"),
+    )
+    entry.update(
+        date=new_date, word="Another", fallback_webp_path=archive,
+        publication_id=manifest["publication_id"],
+        published_at=new_date + "T08:00:00Z", updated_at=new_date + "T08:00:00Z",
+    )
+    analysis = {**old["analysis"], "date_iso": new_date, "word_of_the_day": "Another"}
+    visual = {**old["visual_decision"], "word_of_the_day": "Another"}
+    payload = {
+        "date_iso": new_date, "publication_id": manifest["publication_id"],
+        "analysis": analysis, "visual_decision": visual, "published_pulse": entry,
+    }
+    feed = json.loads((root / "data/pulse_feed.json").read_text(encoding="utf-8"))
+    state = publish_bundle(store, payload, entry, expected=old, local_feed=feed, prepare=workspace.prepare)
+    return state, new_date
+
+
+def test_the_next_edition_is_published_without_the_previous_line(root):
+    write(root, edition_piece(root))
+    build_readme.build_all_readmes(root)
+    workspace = PublicationWorkspace(root)
+    try:
+        assert (workspace.path / SOUNDTRACK_PATH).exists()
+        state, new_date = stage_next_edition(root, workspace)
+        assert state["date"] == new_date
+        for name in PAGES:
+            page = (workspace.path / name).read_text(encoding="utf-8")
+            assert "Another" in page and "Music: " not in page
+        assert build_readme.check_all_readmes(workspace.path, state_store=JsonFileStateStore(workspace.path))
+        workspace.install(state)
+    finally:
+        workspace.close()
+    assert build_readme.check_all_readmes(root)
+    manifest = verify_publication_bundle(root, require_current_pulse=True)
+    pulse = JsonFileStateStore(root).load_pulse_state()
+    store = SimpleNamespace(canonical_only=True, load_pulse_state=lambda: copy.deepcopy(pulse))
+    assert publication_due(root, store, date.fromisoformat(manifest["date"])) is False
