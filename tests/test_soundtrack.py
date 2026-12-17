@@ -1,14 +1,31 @@
-"""The optional music line: file validation, loading and markup."""
+"""The optional music line: file validation, loading, markup, pages and export."""
 import copy
 import json
+import os
 import re
+import shutil
+import subprocess
+from datetime import date, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from scripts import build_readme
+from scripts import export_public_release as export
+from scripts.refresh_daily_digest import publication_due
+from src.state_store import JsonFileStateStore, compute_voter_hmac
 from src.zeitgeist import soundtrack
+from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle, write_publication_manifest
+from src.zeitgeist.publication_commit import PublicationWorkspace, publish_bundle
 from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, line_html, load_piece, validate_piece
+from tests import test_public_export
+
+# The export fixtures, shared with the public export tests.
+accepted = test_public_export.accepted
+perform = test_public_export.perform
+source_checkout = test_public_export.source_checkout
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -241,11 +258,6 @@ def test_a_committed_soundtrack_file_validates():
 
 # --- rendering -------------------------------------------------------------
 
-import shutil
-
-from scripts import build_readme
-from src.state_store import JsonFileStateStore, compute_voter_hmac
-
 PAGES = ["README.md"] + [
     "variants/" + path.name for path in sorted((ROOT / "variants").glob("*.md"))
 ]
@@ -265,9 +277,9 @@ def pristine(tmp_path_factory):
 
 @pytest.fixture
 def root(pristine, tmp_path):
-    copy = tmp_path / "edition"
-    shutil.copytree(pristine, copy)
-    return copy
+    edition = tmp_path / "edition"
+    shutil.copytree(pristine, edition)
+    return edition
 
 
 def edition_piece(root, **changes):
@@ -380,12 +392,6 @@ def test_a_new_edition_does_not_show_the_previous_edition_line(root, capsys):
 
 # --- public export ---------------------------------------------------------
 
-import os
-import subprocess
-
-from scripts import export_public_release as export
-from tests.test_public_export import accepted, perform, source_checkout  # noqa: F401  (fixtures)
-
 
 def pin_piece(accepted, tmp_path, monkeypatch, payload):
     """Commit data/soundtrack.json into a copy of the source fixture and export from that."""
@@ -451,14 +457,6 @@ def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, m
 
 
 # --- a committed piece cannot stop the next edition ------------------------
-
-import copy
-from datetime import date, timedelta
-from types import SimpleNamespace
-
-from scripts.refresh_daily_digest import publication_due
-from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle, write_publication_manifest
-from src.zeitgeist.publication_commit import PublicationWorkspace, publish_bundle
 
 
 def pages(root):
