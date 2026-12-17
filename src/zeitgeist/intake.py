@@ -63,13 +63,15 @@ def private_accounts(store: Any) -> Optional[Tuple[List[str], Set[str]]]:
 def voices(store: Any) -> Dict[str, str]:
     """For each account that shares a publisher, the one source id they all count as; empty with the switch off.
 
-    The groups are the lists under "publishers" in the private document. If they cannot be used, every account
-    counts by itself, as with the switch off. An account in two groups is a typing mistake and refuses them all.
+    "publishers" in the private document gives each group a name and a list of its accounts. It is not a list of
+    lists, because Firestore stores none. If the groups cannot be used, every account counts by itself, as with
+    the switch off. An account in two groups is a typing mistake and refuses them all.
     """
     if not switch_on(ONE_VOICE):
         return {}
     try:
-        groups = [_names(group) for group in (store.load_calibration(ACCOUNTS_DOCUMENT) or {}).get("publishers", [])]
+        publishers = (store.load_calibration(ACCOUNTS_DOCUMENT) or {}).get("publishers", {})
+        groups = [_names(group) for group in publishers.values()]
         names = [name for group in groups for name in group]
         if len(set(names)) != len(names) or not all(HANDLE.fullmatch(name) for name in names):
             raise ValueError("A publisher group holds a malformed or repeated name")
