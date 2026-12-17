@@ -92,11 +92,12 @@ def test_the_private_log_counts_the_sides_the_engine_used(monkeypatch, tmp_path)
 
 @pytest.mark.parametrize("accounts, gone, more", [
     (4, [], []),
+    (4, [], [("o3_ig_account_0", "O3", 3), ("o3_ig_account_1", "O3", 3)]),
     (5, ["o1_source_0"], []),
     (5, ["o1_source_0"], [("o1_old", "O1", 120)]),
     (5, ["m2_source_1"], [(f"o1_more_{n}", "O1", 2) for n in range(6)]),
     (5, ["m1_source_0", "m1_source_3"], [("m2_more_1", "M2", 2), ("m2_more_2", "M2", 2)]),
-], ids=["too few accounts", "too few feeds", "a feed older than the four days it now has",
+], ids=["too few accounts", "too few accounts with many posts", "too few feeds", "a feed older than the four days it now has",
         "too few real world sources, with feeds to spare", "a kind of world source missing"])
 def test_a_night_that_is_too_thin_is_still_refused(monkeypatch, tmp_path, accounts, gone, more):
     monkeypatch.setenv(intake.FEEDS_AS_WORLD, "1")
