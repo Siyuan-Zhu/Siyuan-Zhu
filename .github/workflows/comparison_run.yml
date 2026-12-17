@@ -4,8 +4,10 @@ name: Comparison Run
 # Publishes nothing: no commit, no push, no README, no artifact. Its state writes: one private run record per arm
 # and repeat, the spend ledger refresh through maintain_spend_control.py --apply, and the spend holds its paid calls
 # write. The arm list and the repeat count reach the script only through the environment, and the script checks them
-# against its fixed list. With reflect set to "true" the reflector then runs on the newest record of the named arm and
-# stores its numbers on that record. The log carries numbers and public model names only.
+# against its fixed list. With notice_max_usd set, scripts/compare_notice.py then asks both sets of word instructions
+# on every archived night, up to that many dollars, and stores one private record per call. With reflect set to "true"
+# the reflector then runs on the newest record of the named arm and stores its numbers on that record. The log carries
+# numbers and public model names only.
 on:
   workflow_dispatch:
     inputs:
@@ -39,6 +41,11 @@ on:
         type: string
         required: false
         default: "false"
+      notice_max_usd:
+        description: "Compare the word instructions on past nights, up to this many dollars (5 at most); empty skips it"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: readme-state-writer
@@ -55,7 +62,7 @@ jobs:
       github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
       (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.notice_max_usd != '' && 60 || 25 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -118,6 +125,7 @@ jobs:
           REFLECT_ARM: ${{ inputs.reflect_arm }}
           REFLECT_MODEL: ${{ inputs.reflect_model }}
           REFLECT_ALLOW_SAME_MODEL: ${{ inputs.reflect_allow_same_model }}
+          NOTICE_MAX_USD: ${{ inputs.notice_max_usd }}
         shell: python
         run: |
           import os
@@ -130,6 +138,10 @@ jobs:
           if os.environ.get("COMPARISON_ARMS", "").strip():
               command = [sys.executable, "scripts/private_run.py", "--arms", os.environ.get("COMPARISON_ARMS", ""), "--repeats", os.environ.get("COMPARISON_REPEATS", "")]
               code = subprocess.run(command).returncode
+          if os.environ.get("NOTICE_MAX_USD", "").strip():
+              notice = [sys.executable, "scripts/compare_notice.py", "run", "--max-usd", os.environ.get("NOTICE_MAX_USD", "").strip()]
+              notice_code = subprocess.run(notice).returncode
+              code = code or notice_code
           if os.environ.get("REFLECT", "") == "true":
               reflect = [sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", os.environ.get("REFLECT_ARM", "")]
               if os.environ.get("REFLECT_MODEL", "").strip():
