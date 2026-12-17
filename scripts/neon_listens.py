@@ -9,10 +9,15 @@ refused, so an answer can never be uploaded with the questions.
 run --max-usd N runs in the owner-started workflow, N at most 2 dollars in total across every start. It asks every
 hearing item once, then each day with its clips as stored, then each day with them swapped, on Gemini 4 Neon through
 the spend guard, and stores each reply as a private record. A stored question is never asked again. It goes on after
-its first call only if the guard settled that call's hold at or below the hold, and it makes no call between 03:00
-and 05:00 in New York. It prints one line of numbers, publishes nothing and writes no edition data.
+a call only if the guard settled that call's hold at or below the hold with no prompt tokens above the admitted
+count, books each call at the ledger's figure, and makes no call between 03:00 and 05:00 in New York. It prints one
+line of numbers, publishes nothing and writes no edition data.
 
-export FILE on the owner's machine writes the stored answers, readable by the owner only, outside any git checkout.
+export FILE on the owner's machine writes one row per question, readable by the owner only, outside any git checkout:
+the stored answer and how the reply ended, or reason "not_asked".
+
+forget on the owner's machine then deletes the stored questions, audio and photos, never the answers, so the nightly
+run does not read them.
 """
 from __future__ import annotations
 
@@ -29,14 +34,15 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from io import BytesIO, StringIO
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.compare_arms_local import _inside_git_checkout, _write_private
-from scripts.compare_notice import Budget, CappedGuard, CapReached, RecordNotStored, _client_and_guard, _money
+from scripts.compare_notice import (
+    Budget, CappedGuard, CapReached, RecordNotStored, _client_and_guard, _money, reply_facts)
 from src.zeitgeist import run_record
 from src.zeitgeist.automatic_guard import request_digest
 from src.zeitgeist.spend_guard import (
@@ -48,7 +54,8 @@ MODEL = NEON_MODEL
 MAX_USD = Decimal("2")
 # Two clips a call, each at most 40.5 seconds.
 ALLOWANCE_SECONDS = 81
-MAX_OUTPUT_TOKENS = 3000
+# The Neon policy's output cap: medium thinking counts against it, and a lower cap cut replies off.
+MAX_OUTPUT_TOKENS = 6000
 RECORD_LIMIT = 5000
 RECORD_BYTES = 900_000
 ANSWER_CHARS = 2000
@@ -70,10 +77,12 @@ DAY_PROMPT = ('One day is shown here as a word, a phrase and a photograph. Then 
 COUNTS_LINE = "[neon_listens] hearing=%d days=%d calls=%d stopped=%d"
 LOAD_LINE = "[neon_listens] hearing=%d days=%d"
 EXPORT_LINE = "[neon_listens] answers=%d"
+FORGET_LINE = "[neon_listens] forgotten=%d"
+NOT_ASKED = "not_asked"
 REFUSED_LINE = "[neon_listens] refused=%d"
 FAILED_LINE = "[neon_listens] failed=1"
 REFUSE_CAP, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_HOURS, REFUSE_INPUT = range(1, 8)
-# Why a run stopped early: the cap, the spend guard, a record not stored, the first hold, the quiet hours.
+# Why a run stopped early: the cap, the spend guard, a record not stored, a hold, the quiet hours.
 STOP_CAP, STOP_BLOCKED, STOP_UNSTORED, STOP_HOLD, STOP_HOURS = range(1, 6)
 
 
@@ -82,7 +91,7 @@ class QuietHours(RuntimeError):
 
 
 class HoldNotSettled(RuntimeError):
-    """The first call's hold is not settled at or below what was held."""
+    """A call's hold is not settled at or below what was held, or its prompt was billed above the admitted count."""
 
 
 class ListeningGuard(CappedGuard):
@@ -243,35 +252,49 @@ def questions(store: Any) -> List[Tuple[str, List[Any], List[int]]]:
     return asked
 
 
-def hold_settled(guard: Any, request_sha256: Optional[str]) -> bool:
-    """Whether the ledger holds exactly one hold for this request, settled at or below what was held."""
-    def read(document: Dict[str, Any]) -> List[Dict[str, Any]]:
-        if document.get("reconciliation_required"):
-            return []
-        return [copy.deepcopy(record) for record in (document.get("reservations") or {}).values()
-                if request_sha256 and record.get("request_sha256") == request_sha256]
+def book(guard: Any, request_sha256: Optional[str], budget: Budget, store: Any, question: str,
+         booked: Set[str]) -> bool:
+    """Book the last call at its ledger figure, on the budget and its record, and say whether its hold settled cleanly.
+
+    The figure is the settled amount, or the held one while the hold is not settled. Clean means exactly one hold for
+    the request not booked before in this run (an identical question asked twice makes an identical request), settled
+    at or below the hold, no reconciliation asked for and no prompt tokens above the admitted
+    count. Never raises.
+    """
+    def read(document: Dict[str, Any]) -> Tuple[bool, List[Dict[str, Any]]]:
+        return bool(document.get("reconciliation_required")), [
+            (key, copy.deepcopy(record)) for key, record in (document.get("reservations") or {}).items()
+            if request_sha256 and record.get("request_sha256") == request_sha256 and key not in booked]
+    clean = False
     try:
-        found = guard.ledger.mutate(read)
+        frozen, found = guard.ledger.mutate(read)
+        if len(found) == 1:
+            key, record = found[0]
+            booked.add(key)
+            settled = record.get("status") == "settled" and "actual_gross_usd" in record
+            cost = money(record["actual_gross_usd"] if settled else record["max_gross_usd"])
+            budget.spent += cost - budget.last
+            budget.last = cost
+            clean = (settled and not frozen and not record.get("reconciliation_required")
+                     and cost <= money(record["max_gross_usd"])
+                     and not (record.get("usage_receipt") or {}).get("prompt_tokens_over_admitted"))
+        stored = store.load_run_record(run_id(question))
+        if stored is not None and stored.get("cost_usd") != str(budget.last):
+            clean = run_record.write_run_record(store, run_id(question), {**stored, "cost_usd": str(budget.last)}) and clean
     except Exception:
         return False
-    if len(found) != 1:
-        return False
-    record = found[0]
-    try:
-        return (record.get("status") == "settled" and not record.get("reconciliation_required")
-                and money(record["actual_gross_usd"]) <= money(record["max_gross_usd"]))
-    except Exception:
-        return False
+    return clean
 
 
 def ask(client: Any, budget: Budget, store: Any, question: str, contents: List[Any], order: List[int]) -> None:
-    """Make one call, with no retry, and store its record, saved before the call too as compare_notice.ask does."""
+    """Make one call, with no retry, and store its record at the held cost, saved before the call too as
+    compare_notice.ask does."""
     item, item_id = question.split(":")[:2]
 
-    def save(answer: Optional[str], reason: str) -> None:
+    def save(answer: Optional[str], reason: str, facts: Optional[Mapping[str, Any]] = None) -> None:
         record = {"record_schema": 1, "kind": KIND, "question": question, "item": item, "id": item_id,
                   "clip_order": order, "model": MODEL, "written_at": _now().isoformat(),
-                  "cost_usd": str(budget.last), "answer": answer, "reason": reason}
+                  "cost_usd": str(budget.last), "answer": answer, "reason": reason, **(facts or {})}
         if not run_record.write_run_record(store, run_id(question), record):
             raise RecordNotStored("record not stored")
 
@@ -296,9 +319,11 @@ def ask(client: Any, budget: Budget, store: Any, question: str, contents: List[A
         if isinstance(error, SpendBlocked):
             raise
     else:
-        budget.settle(reply)
-        text = getattr(reply, "text", None)
-        save(text[:ANSWER_CHARS] if isinstance(text, str) else None, "answered")
+        try:
+            text = reply.text
+        except Exception:
+            text = None
+        save(text[:ANSWER_CHARS] if isinstance(text, str) else None, "answered", reply_facts(reply))
 
 
 def run_listening(store: Any, raw_client: Any, guard: Any, *, max_usd: Decimal,
@@ -309,22 +334,22 @@ def run_listening(store: Any, raw_client: Any, guard: Any, *, max_usd: Decimal,
     budget = Budget(min(max_usd, MAX_USD), sum((_money(r.get("cost_usd")) for r in stored), Decimal("0")))
     listening = ListeningGuard(guard, budget)
     client = guard_genai_client(raw_client, listening, max_input_audio_seconds=ALLOWANCE_SECONDS)
-    first = True
+    booked: Set[str] = set()
     try:
         for question, contents, order in questions(store):
             if store.load_run_record(run_id(question)) is not None:
                 continue
             if quiet(now()):
                 raise QuietHours()
+            clean = False
             try:
                 ask(client, budget, store, question, contents, order)
             finally:
                 if budget.last is not None:
                     counts["hearing" if question.startswith("hearing:") else "days"] += 1
-            if first:
-                first = False
-                if not hold_settled(guard, listening.request_sha256):
-                    raise HoldNotSettled()
+                    clean = book(guard, listening.request_sha256, budget, store, question, booked)
+            if not clean:
+                raise HoldNotSettled()
     except CapReached:
         counts["stopped"] = STOP_CAP
     except SpendBlocked:
@@ -381,6 +406,25 @@ def _load_main(folder: str) -> int:
     return 0
 
 
+def _question_key(question: str) -> Tuple[int, str]:
+    rank = {"stored": 1, "swapped": 2}.get(question.split(":")[-1], 3) if question.startswith("day:") else 0
+    return rank, question
+
+
+def export_rows(store: Any) -> List[Dict[str, Any]]:
+    """One row per question known from the stored inputs or answers, in the order they are asked."""
+    answers = {str(r.get("question")): r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)}
+    known = set(answers)
+    for r in store.load_run_records(kind=INPUT_KIND, limit=RECORD_LIMIT):
+        known |= ({f"hearing:{r['id']}"} if r.get("item") == "hearing"
+                  else {f"day:{r['id']}:stored", f"day:{r['id']}:swapped"})
+    fields = ("item", "id", "clip_order", "answer", "reason", "finish_reason", "thinking_tokens", "output_tokens",
+              "model", "model_version", "cost_usd", "written_at")
+    return [{"question": question, **({name: answers[question].get(name) for name in fields}
+                                      if question in answers else {"reason": NOT_ASKED})}
+            for question in sorted(known, key=_question_key)]
+
+
 def _export_main(out_file: str) -> int:
     out = Path(out_file).expanduser().resolve()
     if _inside_git_checkout(out.parent):
@@ -389,13 +433,18 @@ def _export_main(out_file: str) -> int:
     if out.exists():
         print(REFUSED_LINE % REFUSE_EXISTS)
         return 2
-    fields = ("question", "item", "id", "clip_order", "answer", "reason", "model", "cost_usd", "written_at")
-    answers = sorted(({name: record.get(name) for name in fields}
-                      for record in _store().load_run_records(kind=KIND, limit=RECORD_LIMIT)),
-                     key=lambda record: str(record["question"]))
-    _write_private(out, json.dumps(answers, indent=2, sort_keys=True) + "\n")
-    print(EXPORT_LINE % len(answers))
+    rows = export_rows(_store())
+    _write_private(out, json.dumps(rows, indent=2, sort_keys=True) + "\n")
+    print(EXPORT_LINE % len(rows))
     return 0
+
+
+def forget(store: Any) -> int:
+    """Delete every stored input record, never an answer. The number deleted."""
+    records = store.load_run_records(kind=INPUT_KIND, limit=RECORD_LIMIT)
+    for record in records:
+        store.delete_run_record(record["run_id"])
+    return len(records)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -404,11 +453,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     modes.add_parser("run").add_argument("--max-usd", required=True)
     modes.add_parser("load").add_argument("folder")
     modes.add_parser("export").add_argument("out_file")
+    modes.add_parser("forget")
     args = parser.parse_args(argv)
     if args.mode != "run":
         if os.environ.get("GITHUB_ACTIONS"):
             print(REFUSED_LINE % REFUSE_ACTIONS)
             return 2
+        if args.mode == "forget":
+            print(FORGET_LINE % forget(_store()))
+            return 0
         return _load_main(args.folder) if args.mode == "load" else _export_main(args.out_file)
     # Library prints and log records can carry private text; none of it leaves this process.
     hidden = StringIO()

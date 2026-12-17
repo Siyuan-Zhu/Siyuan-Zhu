@@ -108,11 +108,12 @@ def test_loading_the_same_input_again_changes_nothing_and_a_changed_item_is_refu
         nl.load(store, tmp_path)
 
 
-def test_load_and_export_are_refused_in_actions(tmp_path, monkeypatch, capsys):
+def test_load_export_and_forget_are_refused_in_actions(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('GITHUB_ACTIONS', 'true')
     assert nl.main(['load', str(tmp_path)]) == 2
     assert nl.main(['export', str(tmp_path / 'out.json')]) == 2
-    assert capsys.readouterr().out == (nl.REFUSED_LINE % nl.REFUSE_ACTIONS + '\n') * 2
+    assert nl.main(['forget']) == 2
+    assert capsys.readouterr().out == (nl.REFUSED_LINE % nl.REFUSE_ACTIONS + '\n') * 3
 
 
 # run
@@ -129,8 +130,8 @@ class Guard:
 
     automatic_accounting_enabled = False
 
-    def __init__(self, cost='0.06', block_after=None, settled=True):
-        self.cost, self.block_after, self.settled = cost, block_after, settled
+    def __init__(self, cost='0.06', block_after=None, settled=True, actual='0.05'):
+        self.cost, self.block_after, self.settled, self.actual = cost, block_after, settled, actual
         self.dispatched = 0
         self.allowances = []
         self.ledger = SimpleNamespace(mutate=self._mutate)
@@ -153,7 +154,7 @@ class Guard:
     def _mutate(self, read):
         from src.zeitgeist.automatic_guard import request_digest
         records = {str(n): {'request_sha256': d, 'status': 'settled' if self.settled else 'reserved',
-                            'max_gross_usd': self.cost, **({'actual_gross_usd': '0.05'} if self.settled else {})}
+                            'max_gross_usd': self.cost, **({'actual_gross_usd': self.actual} if self.settled else {})}
                    for n, d in enumerate(self.digests)}
         return read({'reservations': records})
 
@@ -198,7 +199,7 @@ def test_the_order_is_hearing_then_days_as_stored_then_days_swapped(tmp_path):
     assert [parts(call['contents']) for call in client.calls] == [hearing, hearing, day(a, b), day(a, b),
                                                                     day(b, a), day(b, a)]
     assert {call['model'] for call in client.calls} == {'gemini-4-neon'}
-    assert all(call['config'] == {'response_mime_type': 'application/json', 'max_output_tokens': 3000}
+    assert all(call['config'] == {'response_mime_type': 'application/json', 'max_output_tokens': 6000}
                for call in client.calls)
     assert guard.allowances == [81] * 6
 
@@ -213,7 +214,7 @@ def test_the_prompts_are_exactly_as_specified():
         '{"belongs": 1 or 2, "why": "one short sentence"}')
 
 
-def test_each_reply_is_stored_privately_with_answer_order_cost_and_model(tmp_path):
+def test_each_reply_is_stored_privately_with_answer_order_ledger_cost_and_model(tmp_path):
     store = loaded(tmp_path)
     run(store)
     records = {r['question']: r for r in store.load_run_records(kind=nl.KIND, limit=100)}
@@ -223,8 +224,29 @@ def test_each_reply_is_stored_privately_with_answer_order_cost_and_model(tmp_pat
     assert swapped['answer'] == '{"belongs": 1, "why": "An invented reason."}'
     assert swapped['clip_order'] == [1, 0] and records['day:day-1:stored']['clip_order'] == [0, 1]
     assert records['hearing:piano-1']['clip_order'] == [0]
-    assert swapped['model'] == 'gemini-4-neon' and swapped['cost_usd'] == '0.06'
+    # Booked at the ledger's settled figure, not the 0.06 held.
+    assert swapped['model'] == 'gemini-4-neon' and swapped['cost_usd'] == '0.05'
     assert {r['kind'] for r in store.load_run_records(limit=100)} == {nl.KIND, nl.INPUT_KIND}
+
+
+def test_each_record_keeps_how_the_reply_ended(tmp_path):
+    store = loaded(tmp_path)
+    nl.run_listening(store, real_client(lambda n: neon_reply(500)), neon_guard(), max_usd=Decimal('2'),
+                     now=lambda: DAYTIME)
+    record = store.load_run_record('neon_listen:hearing:piano-1')
+    assert (record['finish_reason'], record['thinking_tokens'], record['output_tokens']) == ('STOP', 300, 320)
+    assert record['model_version'] == NEON_VERSION and record['answer'] == '{"belongs": 2}'
+
+
+def test_hearing_alone_first_then_a_later_load_adds_the_days_and_the_next_run_asks_only_those(tmp_path):
+    store = InMemoryStateStore()
+    nl.load(store, folder(tmp_path, days=()))
+    counts, _, _ = run(store)
+    assert counts == {'hearing': 2, 'days': 0, 'calls': 2, 'stopped': 0}
+    nl.load(store, folder(tmp_path))
+    counts, client, _ = run(store)
+    assert counts == {'hearing': 0, 'days': 4, 'calls': 4, 'stopped': 0}
+    assert all(call['contents'][0] == nl.DAY_PROMPT for call in client.calls)
 
 
 def test_a_stored_question_is_never_asked_again(tmp_path):
@@ -255,9 +277,9 @@ def test_a_refusal_before_dispatch_deletes_the_saved_record_and_stops(tmp_path):
 
 def test_the_total_across_starts_never_passes_two_dollars(tmp_path):
     store = loaded(tmp_path)
-    counts, _, _ = run(store, guard=Guard(cost='0.70'), max_usd='2')
+    counts, _, _ = run(store, guard=Guard(cost='0.70', actual='0.70'), max_usd='2')
     assert counts['calls'] == 2 and counts['stopped'] == nl.STOP_CAP
-    counts, client, _ = run(store, guard=Guard(cost='0.70'), max_usd='2')
+    counts, client, _ = run(store, guard=Guard(cost='0.70', actual='0.70'), max_usd='2')
     assert client.calls == [] and counts['stopped'] == nl.STOP_CAP
     spent = sum(Decimal(r['cost_usd']) for r in store.load_run_records(kind=nl.KIND, limit=100))
     assert spent <= 2
@@ -269,7 +291,33 @@ def test_a_cap_outside_0_to_2_is_refused(cap, capsys):
     assert capsys.readouterr().out == nl.REFUSED_LINE % nl.REFUSE_CAP + '\n'
 
 
-# After the first call
+def test_the_two_dollars_count_the_settled_figures_from_the_ledger(tmp_path):
+    store = loaded(tmp_path)
+    # Held at 0.70, settled at 0.05: all six fit in 2 dollars because each is booked at what it settled at.
+    counts, _, _ = run(store, guard=Guard(cost='0.70', actual='0.05'), max_usd='2')
+    assert counts == {'hearing': 2, 'days': 4, 'calls': 6, 'stopped': 0}
+    assert {r['cost_usd'] for r in store.load_run_records(kind=nl.KIND, limit=100)} == {'0.05'}
+
+
+# After every call
+
+
+def test_an_unsettled_hold_is_booked_at_the_held_figure(tmp_path):
+    store = loaded(tmp_path)
+    guard = Guard(settled=False)
+    run(store, Client(guard=guard), guard)
+    assert [r['cost_usd'] for r in store.load_run_records(kind=nl.KIND, limit=100)] == ['0.06']
+
+
+def test_a_later_hold_that_is_not_settled_stops_the_run(tmp_path):
+    store = loaded(tmp_path)
+    guard = Guard()
+
+    def answer(kwargs, n):
+        guard.settled = n < 3
+        return Reply()
+    counts, client, _ = run(store, Client(answer, guard=guard), guard)
+    assert len(client.calls) == 3 and counts['stopped'] == nl.STOP_HOLD
 
 
 def test_a_first_hold_that_is_not_settled_stops_the_run(tmp_path):
@@ -298,26 +346,99 @@ REPLIES = iter(range(10 ** 6))
 def neon_reply(prompt_tokens, *, usage=True):
     return types.GenerateContentResponse(
         response_id='synthetic-listen-%d' % next(REPLIES), model_version=NEON_VERSION,
-        candidates=[types.Candidate(content=types.Content(role='model', parts=[types.Part(text='{"belongs": 2}')]))],
+        candidates=[types.Candidate(content=types.Content(role='model', parts=[types.Part(text='{"belongs": 2}')]),
+                                    finish_reason='STOP')],
         usage_metadata={'prompt_token_count': prompt_tokens, 'candidates_token_count': 20,
                         'thoughts_token_count': 300, 'total_token_count': prompt_tokens + 320,
                         'candidates_tokens_details': [{'modality': 'TEXT', 'token_count': 20}]} if usage else None)
 
 
 def real_client(reply):
-    counts = []
+    counts, calls = [], []
 
     def count_tokens(**kwargs):
         counts.append(1)
         return SimpleNamespace(total_tokens=600 if len(counts) % 2 else 300)
-    return SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kwargs: reply(kwargs),
-                                                  count_tokens=count_tokens))
+
+    def generate_content(**kwargs):
+        calls.append(kwargs)
+        result = reply(len(calls))
+        if isinstance(result, BaseException):
+            raise result
+        return result
+    return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content, count_tokens=count_tokens))
+
+
+# A hearing call: the full count 600, the text 300 plus 64 for a 1.02 s clip, plus the 256 allowance.
+HEARING_ADMITTED = 600 + 256
+
+
+def listen(tmp_path, reply):
+    store = loaded(tmp_path)
+    guard = neon_guard()
+    counts = nl.run_listening(store, real_client(reply), guard, max_usd=Decimal('2'), now=lambda: DAYTIME)
+    return counts, store, guard
+
+
+def test_a_prompt_billed_above_the_admitted_count_settles_but_stops_the_run(tmp_path):
+    counts, store, guard = listen(tmp_path, lambda n: neon_reply(HEARING_ADMITTED + 50))
+    hold = next(iter(guard.ledger.document['reservations'].values()))
+    assert hold['status'] == 'settled' and hold['usage_receipt']['prompt_tokens_over_admitted'] == 50
+    assert counts['calls'] == 1 and counts['stopped'] == nl.STOP_HOLD
+    assert store.load_run_record('neon_listen:hearing:piano-1')['cost_usd'] == hold['actual_gross_usd']
+
+
+def test_a_reply_that_freezes_the_ledger_stops_the_run(tmp_path, monkeypatch, capsys):
+    over = types.GenerateContentResponse(
+        response_id='synthetic-frozen', model_version=NEON_VERSION,
+        candidates=[types.Candidate(finish_reason='MAX_TOKENS')],
+        usage_metadata={'prompt_token_count': HEARING_ADMITTED + 1, 'candidates_token_count': 1,
+                        'thoughts_token_count': 6000, 'total_token_count': HEARING_ADMITTED + 6002,
+                        'candidates_tokens_details': [{'modality': 'TEXT', 'token_count': 1}]})
+    counts, store, guard = listen(tmp_path, lambda n: neon_reply(500) if n == 1 else over)
+    assert guard.ledger.document['reconciliation_required'] is True
+    assert counts['calls'] == 2 and counts['stopped'] == nl.STOP_BLOCKED
+    record = store.load_run_record('neon_listen:hearing:cello-1')
+    assert record['reason'] == 'no_reply:SpendBlocked' and Decimal(record['cost_usd']) > Decimal('0.09')
+
+
+def blocked_for_safety(n):
+    return types.GenerateContentResponse(
+        response_id='synthetic-blocked-%d' % n, model_version=NEON_VERSION,
+        prompt_feedback={'block_reason': 'SAFETY'},
+        usage_metadata={'prompt_token_count': 500, 'total_token_count': 500})
+
+
+def cut_off_without_a_candidate_count(n):
+    return types.GenerateContentResponse(
+        response_id='synthetic-cut-%d' % n, model_version=NEON_VERSION,
+        candidates=[types.Candidate(finish_reason='MAX_TOKENS')],
+        usage_metadata={'prompt_token_count': 500, 'thoughts_token_count': 6000, 'total_token_count': 6500})
+
+
+@pytest.mark.parametrize('reply', [lambda n: TimeoutError(), blocked_for_safety, cut_off_without_a_candidate_count],
+                         ids=['timeout', 'safety-block-without-candidates', 'cut-off-without-candidate-count'])
+def test_a_call_whose_hold_stays_reserved_stops_the_run_and_exits_3(tmp_path, monkeypatch, capsys, reply):
+    second = lambda n: neon_reply(500) if n == 1 else reply(n)
+    counts, store, guard = listen(tmp_path, second)
+    first, hold = guard.ledger.document['reservations'].values()
+    assert first['status'] == 'settled' and hold['status'] == 'reserved'
+    assert counts['calls'] == 2 and counts['stopped'] == nl.STOP_HOLD
+    assert store.load_run_record('neon_listen:hearing:cello-1')['cost_usd'] == hold['max_gross_usd']
+    store2 = InMemoryStateStore()
+    for record in store.load_run_records(kind=nl.INPUT_KIND, limit=100):
+        store2.save_run_record(record['run_id'], record)
+    monkeypatch.setattr(nl, '_now', lambda: DAYTIME)
+    monkeypatch.setattr(nl, '_store', lambda: store2)
+    monkeypatch.setattr(nl, '_client_and_guard', lambda: (real_client(second), neon_guard()))
+    assert nl.main(['run', '--max-usd', '2']) == 3
+    assert capsys.readouterr().out == '[neon_listens] hearing=2 days=0 calls=2 stopped=%d\n' % nl.STOP_HOLD
 
 
 def test_through_the_automatic_guard_every_call_settles_and_the_run_goes_on(tmp_path):
     store = loaded(tmp_path)
     guard = neon_guard()
-    counts = nl.run_listening(store, real_client(lambda kwargs: neon_reply(500)), guard, max_usd=Decimal('2'),
+    counts = nl.run_listening(store, real_client(lambda n: neon_reply(500)), guard, max_usd=Decimal('2'),
                               now=lambda: DAYTIME)
     assert counts == {'hearing': 2, 'days': 4, 'calls': 6, 'stopped': 0}
     holds = list(guard.ledger.document['reservations'].values())
@@ -327,7 +448,7 @@ def test_through_the_automatic_guard_every_call_settles_and_the_run_goes_on(tmp_
 def test_through_the_automatic_guard_a_reply_without_usage_stops_after_the_first_call(tmp_path):
     store = loaded(tmp_path)
     guard = neon_guard()
-    counts = nl.run_listening(store, real_client(lambda kwargs: neon_reply(500, usage=False)), guard,
+    counts = nl.run_listening(store, real_client(lambda n: neon_reply(500, usage=False)), guard,
                               max_usd=Decimal('2'), now=lambda: DAYTIME)
     assert counts['calls'] == 1 and counts['stopped'] == nl.STOP_HOLD
 
@@ -337,12 +458,14 @@ def test_a_two_clip_call_with_40_second_clips_is_held_at_this_figure(tmp_path):
     store = InMemoryStateStore()
     nl.load(store, folder(tmp_path, hearing=(), days=('day-1',), files=files))
     guard = neon_guard()
-    nl.run_listening(store, real_client(lambda kwargs: neon_reply(500)), guard, max_usd=Decimal('2'),
+    nl.run_listening(store, real_client(lambda n: neon_reply(500)), guard, max_usd=Decimal('2'),
                      now=lambda: DAYTIME)
     holds = [h for h in guard.ledger.document['reservations'].values()]
-    # Text 300 counted, the photo's 1091, two clips of 40.009 s at 41 x 32 each, the 256 allowance.
+    # Text 300 counted, the photo's 1091, two clips of 40.009 s at 41 x 32 each, the 256 allowance; 6000 output.
     assert {h['request_context']['admitted_input_tokens'] for h in holds} == {300 + 1091 + 2 * 41 * 32 + 256}
-    assert {Decimal(h['max_gross_usd']) for h in holds} == {Decimal('0.057813')}
+    assert {Decimal(h['max_gross_usd']) for h in holds} == {Decimal('0.102813')}
+    # Settled at 500 prompt tokens billed below the admitted 4271, and 320 output: the admitted figure stands.
+    assert {Decimal(h['actual_gross_usd']) for h in holds} == {(Decimal(4271) * 3 + Decimal(320) * 15) / 1000000}
 
 
 # Quiet hours
@@ -399,18 +522,29 @@ def test_a_stop_by_the_hold_check_exits_3(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out == '[neon_listens] hearing=1 days=0 calls=1 stopped=%d\n' % nl.STOP_HOLD
 
 
-def test_export_writes_the_answers_to_a_private_file_outside_a_checkout(tmp_path, monkeypatch, capsys):
+def test_export_has_one_row_per_question_and_forget_keeps_the_answers(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
     (tmp_path / 'in').mkdir()
     store = loaded(tmp_path / 'in')
-    run(store)
+    run(store, guard=Guard(cost='0.70', actual='0.70'), max_usd='2')   # two answers, four questions not asked
     monkeypatch.setattr(nl, '_store', lambda: store)
     out = tmp_path / 'answers.json'
     assert nl.main(['export', str(out)]) == 0
-    answers = json.loads(out.read_text())
-    assert len(answers) == 6 and answers[0]['question'] == 'day:day-1:stored'
-    assert 'clips' not in json.dumps(answers) and stat.S_IMODE(os.stat(out).st_mode) == 0o600
-    assert capsys.readouterr().out == '[neon_listens] answers=6\n'
+    rows = json.loads(out.read_text())
+    assert [row['question'] for row in rows] == ['hearing:cello-1', 'hearing:piano-1', 'day:day-1:stored',
+                                                 'day:day-2:stored', 'day:day-1:swapped', 'day:day-2:swapped']
+    assert [row['reason'] for row in rows] == ['answered'] * 2 + ['not_asked'] * 4
+    assert rows[0]['answer'] == '{"belongs": 1, "why": "An invented reason."}' and rows[0]['cost_usd'] == '0.70'
+    assert 'clips' not in out.read_text() and stat.S_IMODE(os.stat(out).st_mode) == 0o600
     assert nl.main(['export', str(out)]) == 2
     inside = nl.ROOT / 'neon-answers.json'
     assert nl.main(['export', str(inside)]) == 2 and not inside.exists()
+    assert nl.main(['forget']) == 0
+    assert store.load_run_records(kind=nl.INPUT_KIND, limit=100) == []
+    assert len(store.load_run_records(kind=nl.KIND, limit=100)) == 2
+    after = tmp_path / 'after.json'
+    assert nl.main(['export', str(after)]) == 0
+    assert [row['question'] for row in json.loads(after.read_text())] == ['hearing:cello-1', 'hearing:piano-1']
+    assert capsys.readouterr().out.splitlines() == [
+        '[neon_listens] answers=6', nl.REFUSED_LINE % nl.REFUSE_EXISTS, nl.REFUSED_LINE % nl.REFUSE_CHECKOUT,
+        '[neon_listens] forgotten=4', '[neon_listens] answers=2']
