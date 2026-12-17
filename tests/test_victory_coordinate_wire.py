@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from src.game_engine import find_winning_cells, normalize_game_state, render_board_svg
+from src.game.engine import find_winning_cells, normalize_game_state, render_board_svg
 from src import state_store
 
 

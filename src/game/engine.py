@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 from functools import lru_cache
 import time
-from src.game_records import outcome_text, display_bot_copy
+from src.game.records import outcome_text, display_bot_copy
 from dataclasses import dataclass
 import hashlib
 import re
@@ -1282,7 +1282,7 @@ def render_readme_game_section(
     mechanics = _GAME_MECHANICS[active_key]
 
     from src.editorial_typography import picture
-    from src.game_records import outcome_text, is_complete, history_markdown, leaderboard_markdown, display_bot_copy
+    from src.game.records import outcome_text, is_complete, history_markdown, leaderboard_markdown, display_bot_copy
     controls_md = mechanics.render_controls_md(normalized, repo_slug=repo_slug)
     next_action = "<sub>Next round: choose a column.</sub>\n\n" if is_complete(normalized) and enabled else ""
     status_text = xml_escape(outcome_text(normalized))
@@ -1533,7 +1533,7 @@ def _settle_elo_if_provided(
     if not isinstance(elo_ledger, dict):
         return 0
     from datetime import datetime, timezone
-    from src.leaderboard.elo_ledger import settle_round
+    from src.game.ledger import settle_round
     now_iso = datetime.fromtimestamp(float(now_epoch or 0.0),tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if round_id is not None and any(row.get("round_id")==round_id for row in elo_ledger.get("recent_rounds",[])):
         raise RuntimeError("Round settlement already recorded")
@@ -1602,7 +1602,7 @@ def apply_visitor_move(
     now_ts = float(now_epoch or 0.0)
 
     # Preserve the completed position before the first explicit next-round action.
-    from src.game_records import archive_completed_round
+    from src.game.records import archive_completed_round
 
     # Auto-reset completed round on first action of the next round
     if (

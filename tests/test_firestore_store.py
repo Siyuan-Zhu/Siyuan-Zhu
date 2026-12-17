@@ -699,7 +699,7 @@ def test_firestore_state_store_all_write_methods_conform_to_firestore_rules(
     tmp_path: Path,
 ) -> None:
     """Every FirestoreStateStore write method emits documents matching firestore.rules."""
-    from src.game_engine import build_midgame_showcase_state
+    from src.game.engine import build_midgame_showcase_state
 
     rec_client = _RecordingFirestoreClient()
     fs_store = FirestoreStateStore(
@@ -835,7 +835,7 @@ def test_public_json_files_match_runtime_schema_and_no_base64_bloat() -> None:
     if game_state.get("schema_version") == "2.0":
         _assert_valid_active_game_state(game_state)
     else:
-        from src.game_engine import normalize_game_state
+        from src.game.engine import normalize_game_state
         board = game_state["board"]
         assert len(board) == 6 and all(len(row) == 7 for row in board)
         assert all(cell in {0, 1, 2, ".", "C", "B", "R", "Y"} for row in board for cell in row)

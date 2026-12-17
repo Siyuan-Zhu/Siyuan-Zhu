@@ -8,7 +8,7 @@ import json
 import pathlib
 from typing import Any, Mapping
 
-from src.leaderboard.identity_verifier import PlayerIdentity, verify_github_player
+from src.game.identity import PlayerIdentity, verify_github_player
 
 
 INITIAL_ELO: int = 800

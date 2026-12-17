@@ -9,7 +9,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0,str(ROOT))
-from src.game_engine import choose_bot_move, encode_bitboard, has_won_bitboard
+from src.game.engine import choose_bot_move, encode_bitboard, has_won_bitboard
 
 
 def positions():

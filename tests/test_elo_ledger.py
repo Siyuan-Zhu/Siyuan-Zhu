@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from src.leaderboard.elo_ledger import (
+from src.game.ledger import (
     BOT_INITIAL_ELO,
     FINISHER_BONUS,
     INITIAL_ELO,

@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 import pytest
 
 from scripts.process_visitor_event import parse_cli_args, process_event
-from src.leaderboard.elo_ledger import BOT_INITIAL_ELO, DEFAULT_BOT_ELO
+from src.game.ledger import BOT_INITIAL_ELO, DEFAULT_BOT_ELO
 from src.state_store import InMemoryStateStore
 from src.zeitgeist.adk_pipeline import DirectorCommission, ZeitgeistADKOrchestrator
 from src.zeitgeist.collectors import compute_url_hash, compute_url_hash_128

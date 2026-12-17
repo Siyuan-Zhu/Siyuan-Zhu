@@ -815,7 +815,7 @@ class InMemoryStateStore:
 
     def load_game_state(self) -> dict[str, Any]:
         if self._game_state is None:
-            from src.game_engine import build_midgame_showcase_state
+            from src.game.engine import build_midgame_showcase_state
 
             self._game_state = build_midgame_showcase_state("connect4", round_id=1)
         return copy.deepcopy(self._game_state)
@@ -1011,7 +1011,7 @@ class JsonFileStateStore:
         return None
 
     def load_game_state(self) -> dict[str, Any]:
-        from src.game_engine import build_midgame_showcase_state, normalize_game_state
+        from src.game.engine import build_midgame_showcase_state, normalize_game_state
 
         raw = self._peek_local_game_state()
         if raw is not None:
@@ -1022,7 +1022,7 @@ class JsonFileStateStore:
         return default_state
 
     def save_game_state(self, state: dict[str, Any]) -> None:
-        from src.game_engine import normalize_game_state
+        from src.game.engine import normalize_game_state
 
         cleaned = _strip_transient_keys(state)
         normalized = _strip_transient_keys(normalize_game_state(cleaned))
@@ -2103,7 +2103,7 @@ class FirestoreStateStore:
             raise
 
     def load_game_state(self) -> dict[str, Any]:
-        from src.game_engine import build_midgame_showcase_state, normalize_game_state
+        from src.game.engine import build_midgame_showcase_state, normalize_game_state
 
         client = self._get_client()
         if client is None and self._fallback_store is not None:
@@ -2151,7 +2151,7 @@ class FirestoreStateStore:
     @staticmethod
     def game_state_document(state: dict[str, Any]) -> dict[str, Any]:
         """Serialize the normalized game domain for scalar or atomic writes."""
-        from src.game_engine import encode_bitboard, normalize_game_state
+        from src.game.engine import encode_bitboard, normalize_game_state
 
         cleaned = _strip_transient_keys(state)
         normalized = _strip_transient_keys(normalize_game_state(cleaned))
@@ -2245,7 +2245,7 @@ class FirestoreStateStore:
         return fs_doc
 
     def save_game_state(self, state: dict[str, Any]) -> None:
-        from src.game_engine import normalize_game_state
+        from src.game.engine import normalize_game_state
 
         fs_doc = self.game_state_document(state)
         client = self._get_client()

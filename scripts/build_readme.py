@@ -2,7 +2,7 @@
 """Build the profile README.md and the role and layout variants in variants/.
 
 With --check it writes nothing and reports whether the files match current state.
-The game section comes from src/game_engine.py.
+The game section comes from src/game/engine.py.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.game_engine import (
+from src.game.engine import (
     render_board_svg,
     render_readme_game_section,
 )

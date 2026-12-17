@@ -17,7 +17,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.game_engine import (
+from src.game.engine import (
     CENTER_ORDER,
     canonical_board_key,
     choose_bot_move,

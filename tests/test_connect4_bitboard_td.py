@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 import unittest
 
-from src.game_engine import (
+from src.game.engine import (
     apply_visitor_move,
     build_initial_game_state,
     canonical_board_key,

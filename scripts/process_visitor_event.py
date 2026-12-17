@@ -21,7 +21,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.build_readme import resolve_repo_slug
-from src.game_engine import (
+from src.game.engine import (
     DEFAULT_GAME_KEY,
     GITHUB_LOGIN_RE,
     MoveRequest,
@@ -283,8 +283,8 @@ def process_event(
 
     # 2. Reactive Community Game Move (`game:move:<game>:<move_id>:turn=<N>` or `connect4: drop <N>`)
     if isinstance(state_store, FirestoreStateStore):
-        from src.game_events import apply_issue
-        from src.game_engine import render_board_svg
+        from src.game.events import apply_issue
+        from src.game.engine import render_board_svg
 
         response, canonical_game, ledger = apply_issue(
             state_store, repository=resolve_repo_slug(repo_slug), issue_number=issue_number,

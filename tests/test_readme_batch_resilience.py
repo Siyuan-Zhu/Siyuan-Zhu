@@ -115,7 +115,7 @@ def _accepted_publication(tmp_path):
     for name in ('assets', 'data', 'config'):
         shutil.copytree(source / name, root / name)
     shutil.copy2(source / 'PROJECTS.md', root / 'PROJECTS.md')
-    from src.game_engine import create_initial_game_state
+    from src.game.engine import create_initial_game_state
     store = state.JsonFileStateStore(root)
     store.save_game_state(create_initial_game_state())
     return root, store
