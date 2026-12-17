@@ -7,7 +7,7 @@ Allows instant interjection from:
      - `python3 scripts/orbit.py interject --word "ANCHORED" --phrase "Morning coffee in Williamsburg." --mode photo`
      - `python3 scripts/orbit.py clear-interjection`
      - `python3 scripts/orbit.py add-source --lens personal_orbit --id "new_creator" --name "Creator" --uri "https://..."`
-  2. Phone (via GitHub Mobile App `workflow_dispatch` or Cloud Run webhook):
+  2. Phone (via GitHub Mobile App `workflow_dispatch`):
      - Automatically maps mobile form inputs into `config/orbit_sources.json` and regenerates
        `assets/daily_pulse.svg`, `assets/game_board.svg`, and `README.md`.
 """

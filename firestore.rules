@@ -10,7 +10,7 @@ rules_version = '2';
 //
 // All production writes, rate-limit deduplication checks, and TTL pruning
 // sweeps are performed server-side via the Google Cloud Firestore Admin SDK or
-// authenticated service-account REST client running in GitHub Actions / Cloud Run.
+// authenticated service-account REST client running in GitHub Actions.
 // Public read access (`allow get, list`) is permitted only on sanitized display
 // documents (`profile_state/daily_pulse`, `profile_state/active_game`,
 // `profile_state/elo_ledger`, `pulse_history/{dateId}`, `pulse_votes/{dateId}`),

@@ -451,7 +451,7 @@ class TestSubsystem3IdentityEloAndPulsePoll(unittest.TestCase):
 
 
 class TestSubsystem4MobileControlPlaneCloudRunAndAssembler(unittest.TestCase):
-    """Subsystem 4: Mobile Control Plane, Cloud Run Service & Master Assembler."""
+    """Subsystem 4: Mobile Control Plane and Master Assembler."""
 
     def test_orbit_cli_interject_clear_add_source_and_switch_game(self) -> None:
         tmp, tmp_root = _clone_repo_to_tempdir()
