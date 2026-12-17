@@ -192,7 +192,7 @@ def _publication_fixture(tmp_path, monkeypatch):
     )
     old = json.loads((tmp_path / "data/zeitgeist_state.json").read_text())
     feed = json.loads((tmp_path / "data/pulse_feed.json").read_text())
-    from src.game_engine import create_initial_game_state
+    from src.game.engine import create_initial_game_state
     initial = {
         "staging_profile_state/active_game": create_initial_game_state(),
         "staging_profile_state/elo_ledger": {"state_version": 0, "players": {}, "recent_rounds": []},

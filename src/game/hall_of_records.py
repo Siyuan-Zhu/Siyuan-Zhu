@@ -1,7 +1,7 @@
 """Markdown renderer for the staked game section and the Hall of Records.
 
-The README does not use it: the README game section comes from src/game_engine.py.
-Only the re-export in src/leaderboard/__init__.py and tests call it.
+The README does not use it: the README game section comes from src/game/engine.py.
+Only tests call it.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 import urllib.parse
 
-from src.leaderboard.elo_ledger import (
+from src.game.ledger import (
     INITIAL_ELO,
     STAKE_TIERS,
     compute_reputation_rank,

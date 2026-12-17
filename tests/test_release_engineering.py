@@ -130,7 +130,7 @@ def test_validate_release_bundle_passes_on_valid_bundle_and_catches_errors(
     shutil.copytree(REPO_ROOT / "data", tmp_path / "data")
     shutil.copytree(REPO_ROOT / "assets", tmp_path / "assets")
     shutil.copy2(REPO_ROOT / "PROJECTS.md", tmp_path / "PROJECTS.md")
-    from src.game_engine import create_initial_game_state
+    from src.game.engine import create_initial_game_state
     import json
     (tmp_path / "data/game_state.json").write_text(json.dumps(create_initial_game_state()))
     legacy = tmp_path / "data/connect4_state.json"

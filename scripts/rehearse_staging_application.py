@@ -28,7 +28,7 @@ if str(ROOT) not in sys.path:
 from scripts import process_visitor_event
 from scripts.build_readme import build_all_readmes, check_all_readmes, resolve_repo_slug
 from scripts.validate_release_links import validate_release_bundle
-from src.game_engine import create_initial_game_state
+from src.game.engine import create_initial_game_state
 from src.state_store import (
     FirestoreStateStore,
     JsonFileStateStore,

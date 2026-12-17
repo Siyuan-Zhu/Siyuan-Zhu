@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from src import game_engine as game
+from src.game import engine as game
 
 
 def midgame(mirrored):

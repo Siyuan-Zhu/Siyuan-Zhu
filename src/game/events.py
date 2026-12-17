@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import hashlib
 import re
 
-from src.game_engine import apply_visitor_move, check_issue_round_lock, normalize_game_state, parse_move_issue_title
+from src.game.engine import apply_visitor_move, check_issue_round_lock, normalize_game_state, parse_move_issue_title
 from src.state_store import (
     PublicationConflict, PublicationOutcomeUnknown, _apply_game_rate_limit,
     _commit_documents, _strip_transient_keys,
@@ -112,7 +112,7 @@ def apply_issue(store, *, repository, issue_number, actor, title, now_epoch):
         return response, None, None
     archive_write = None
     if result.new_state['round_id'] != raw_game['round_id']:
-        from src.game_records import completed_record
+        from src.game.records import completed_record
         if result.new_state['round_id'] != raw_game['round_id'] + 1:
             raise RuntimeError('Game round must advance exactly once')
         archive_id = 'game_round_' + hashlib.sha256(

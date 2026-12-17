@@ -3,7 +3,7 @@ from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
 from src.editorial_typography import ASSETS, ATTRIBUTION, write_typography
-from src.game_engine import create_initial_game_state, render_readme_game_section
+from src.game.engine import create_initial_game_state, render_readme_game_section
 from tests.test_integrated_profile_layout import DisclosureParser
 
 

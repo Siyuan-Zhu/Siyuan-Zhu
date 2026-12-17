@@ -116,7 +116,7 @@ def test_receipts_bind_repository_identity_not_only_issue_number(tmp_path):
 
 
 def test_cross_round_turn_collision_and_legacy_titles_never_reapply_same_issue(tmp_path):
-    from src.game_engine import create_initial_game_state
+    from src.game.engine import create_initial_game_state
     root, client, store = setup_event(tmp_path)
     initial = create_initial_game_state()
     initial['mode'] = 'PVP_DUEL'

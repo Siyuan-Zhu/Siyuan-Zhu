@@ -89,7 +89,7 @@ def test_git_commit_and_push_with_retry_sets_reconcile_flag_on_exhaustion(
 
 
 def test_render_profile_markdown_includes_cache_busting_7_columns_mode_and_moods() -> None:
-    from src.game_engine import create_initial_game_state
+    from src.game.engine import create_initial_game_state
     store = InMemoryStateStore()
     store.save_game_state(create_initial_game_state())
     md = render_profile_markdown(REPO_ROOT, state_store=store, write_assets=False)

@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from src import game_engine as game
-from src.game_events import apply_issue
+from src.game import engine as game
+from src.game.events import apply_issue
 from src.state_store import FirestoreStateStore
 from tests.test_atomic_game_events import setup_event
 from tests.test_canonical_game_continuity import BASE

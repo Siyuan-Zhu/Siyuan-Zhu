@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 import pytest
 from src import state_store as state
-from src.game_engine import create_initial_game_state, render_board_svg
+from src.game.engine import create_initial_game_state, render_board_svg
 from tests.test_firestore_store import _RecordingFirestoreClient
 
 ZERO = {'spot_on': 0, 'too_sunny': 0, 'too_heavy': 0}

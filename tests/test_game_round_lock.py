@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 import pytest
 
 from scripts import process_visitor_event as visitor, validate_release_links as release
-from src.game_engine import render_readme_game_section
+from src.game.engine import render_readme_game_section
 from src.state_store import get_state_store
 from tests.test_canonical_runtime_factory import fixtures
 from tests.test_canonical_game_continuity import BASE
@@ -46,7 +46,7 @@ def test_current_round_and_negative_locks_have_distinct_issue_identities(tmp_pat
 
 
 def test_three_tuple_parser_and_manual_unlocked_commands_stay_compatible():
-    from src.game_engine import parse_move_issue_title
+    from src.game.engine import parse_move_issue_title
     assert parse_move_issue_title('game:move:connect4:col:1:turn=2:round=8') == ('connect4','col:1',2)
     assert parse_move_issue_title('game:mode:connect4:new_pvp:turn=1:round=8') == ('connect4','mode:new_pvp',1)
     assert parse_move_issue_title('game:move:connect4:col:1:turn=2') == ('connect4','col:1',2)

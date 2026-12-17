@@ -212,7 +212,7 @@ def dead_patches(mods, tests):
 def test_patches_reach_code():
     mods = read_tree("src", "scripts")
     tests = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8")
-             for d in ("tests", "src/leaderboard/tests") for p in sorted((ROOT / d).glob("test_*.py"))}
+             for d in ("tests",) for p in sorted((ROOT / d).glob("test_*.py"))}
     dead = dead_patches(mods, tests)
     new = {f"{m}.{n}: {', '.join(w)}" for (m, n), w in dead.items() if (m, n) not in KNOWN_DEAD}
     gone = {f"{m}.{n}" for (m, n) in KNOWN_DEAD if (m, n) not in dead}
