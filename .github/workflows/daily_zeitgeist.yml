@@ -213,6 +213,7 @@ jobs:
           ZEITGEIST_PRIVATE_ORBIT: ${{ vars.ZEITGEIST_PRIVATE_ORBIT || '0' }}
           ZEITGEIST_ANNOUNCEMENT_YIELDS: ${{ vars.ZEITGEIST_ANNOUNCEMENT_YIELDS || '0' }}
           ZEITGEIST_WHY: ${{ vars.ZEITGEIST_WHY || '0' }}
+          ZEITGEIST_SPEND_SHADOW: ${{ vars.ZEITGEIST_SPEND_SHADOW || '0' }}
           ZEITGEIST_NOTICE: ${{ vars.ZEITGEIST_NOTICE || '0' }}
           ZEITGEIST_NOTICE_PHOTOS: ${{ vars.ZEITGEIST_NOTICE_PHOTOS || '0' }}
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}

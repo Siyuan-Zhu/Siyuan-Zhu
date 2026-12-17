@@ -897,3 +897,11 @@ def test_a_clock_in_another_zone_is_booked_by_its_utc_time():
     hold = guard.book(neon())
     assert hold.month == "2027-01"
     assert doc(guard, "2027-01")["holds"][hold.id]["created_at"].startswith("2027-01-01T01:00:00")
+
+
+def test_a_named_hold_is_booked_once_however_often_it_is_asked_for():
+    guard, _ = make()
+    name = "2026-12-named"
+    first, again = guard.book(neon(text=10000, output=1000), name), guard.book(neon(text=10000, output=1000), name)
+    assert first == again and first.id == name and first.amount == D("0.045")
+    assert list(doc(guard)["holds"]) == [name] and spent(guard) == D("0.045")

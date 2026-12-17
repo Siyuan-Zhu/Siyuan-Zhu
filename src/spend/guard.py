@@ -81,8 +81,12 @@ class Guard:
     def __init__(self, store, clock, limits_text, catalogue=CATALOGUE):
         self.store, self.clock, self.limits_text, self.catalogue = store, clock, limits_text, catalogue
 
-    def book(self, call: Call) -> Hold | Refusal:
-        """Put the highest possible cost of the call on the ledger. Call the provider only if a Hold comes back."""
+    def book(self, call: Call, hold_id: str | None = None) -> Hold | Refusal:
+        """Put the highest possible cost of the call on the ledger. Call the provider only if a Hold comes back.
+
+        A caller that may repeat itself names the hold: it must start with the clock's month, and a hold already on
+        the ledger under that name is returned as it is and not booked again.
+        """
         try:
             limits, alerts = read_limits(self.limits_text)
         except LimitsError as error:
@@ -100,9 +104,12 @@ class Guard:
             created = now.astimezone(timezone.utc).isoformat()
         except Exception as error:
             return Refusal("ledger_unreadable", f"The clock cannot be read: {error}")
-        hold_id, used = f"{month}-{uuid.uuid4().hex[:16]}", fingerprint(call.key)
+        hold_id, used = hold_id or f"{month}-{uuid.uuid4().hex[:16]}", fingerprint(call.key)
 
         def change(data):
+            booked = data["holds"].get(hold_id)
+            if booked is not None:
+                return Hold(hold_id, month, Decimal(booked["hold"]), tuple(booked["alerts"])), False
             reason = decide(holds=data["holds"], today=today, limits=limits, operation=call.operation, kind=kind,
                             amount=plan.amount)
             if reason:

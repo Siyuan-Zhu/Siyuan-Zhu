@@ -69,6 +69,7 @@ from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
 from . import intake, notice, own_group, run_record, second_publisher, why
+from src.spend import ledger as spend_ledger, shadow as spend_shadow
 from . import reflector, source_health
 from .embedding_migration import EmbeddingRun
 from .model_choice import GEMINI_4, RunModels, activate, model_choice_line, resolve_run_models
@@ -858,6 +859,8 @@ class ZeitgeistADKOrchestrator:
             # The entry as committed (with its publication id), else the one generated.
             committed = state.get("published_pulse") if isinstance(state, dict) else None
             _archive_evidence(store, archive_inputs, committed if isinstance(committed, dict) else generated_entry)
+        # Very last, and only with its switch on: the night's own holds replayed through the new spend guard.
+        _spend_shadow(store)
         return result
 
     def _run_staged(
@@ -1814,6 +1817,40 @@ def _archive_meta_fields() -> Dict[str, Any]:
         "commit": os.environ.get("GITHUB_SHA") or None,
         "switches": {name: os.environ.get(name) for name in run_record.SWITCH_NAMES},
     }
+
+
+def _spend_shadow(store: Any) -> None:
+    """Replay this run's holds through the new spend guard; prints one line of counts and reasons.
+
+    Its own thread, held to one budget for the read and every write; past it the thread is shut out of the ledger and
+    left behind. Whatever goes wrong is named by its class only, and an interrupt or an exit is raised again.
+    """
+    if not intake.switch_on(spend_shadow.SWITCH):
+        return
+    try:
+        outcome: Dict[str, str] = {}
+        ledger = spend_shadow.Closable()
+
+        def work() -> None:
+            try:
+                if not hasattr(store, "_get_client"):
+                    outcome["line"] = "spend_shadow=skipped reason=no_firestore"
+                    return
+                client = store._get_client()
+                ledger.store = spend_ledger.FirestoreStore(client)
+                outcome["line"] = spend_shadow.run(client, ledger, os.environ, datetime.now(timezone.utc))
+            except BaseException as exc:
+                outcome["line"] = f"spend_shadow=failed error_class={type(exc).__name__}"
+
+        if own_group.run_with_budget(work, spend_shadow.BUDGET_SECONDS, name="spend-shadow"):
+            print(outcome["line"])
+        else:
+            ledger.close()
+            print("spend_shadow=failed error_class=TimeoutError")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:
+        pass
 
 
 def _archive_evidence(store: Any, inputs: Dict[str, Any], published_entry: Any) -> None:
