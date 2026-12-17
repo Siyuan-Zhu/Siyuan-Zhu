@@ -7,9 +7,13 @@ configured Gemini 4 Director model, through the spend guard. It stores one priva
 and prints only numbers. A stored night and arm is never asked again.
 
 page OUT_DIR --seed S runs on the owner's machine only. It reads the stored records and writes, readable by the
-owner only: editions.json (each night as two unlabelled editions, word and gloss only), posts.json (the titles
-each edition rests on, to be shown after the editions), key.json (which letter is which arm) and searches.json
-(each arm's photo searches).
+owner only: first/editions.json (each night as two unlabelled editions, word and gloss only), second/posts.json
+(the titles each edition rests on, given to readers after the editions), and, never given to readers,
+key/key.json (which letter is which arm) and key/searches.json (each arm's photo searches).
+
+score OUT_DIR VOTES_JSON prints the result. VOTES_JSON is
+{"2026-12-01": {"reader 1": {"pick": "A", "unsupported": ["B"]}, ...}}, with three readers for every night, a pick of
+A, B or neither, and the letters of the editions whose word the posts do not support.
 """
 from __future__ import annotations
 
@@ -23,11 +27,12 @@ import re
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from types import SimpleNamespace
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -37,20 +42,27 @@ from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import evidence_archive, notice, run_record
 from src.zeitgeist.model_choice import GEMINI_4, resolve_run_models
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
+from src.zeitgeist.understanding import echo_violation
 
 KIND = "notice_compare"
 TODAY, NOTICE = "today", "notice"
 MAX_USD = Decimal("5")
 RECORD_LIMIT = 5000
 TEMPERATURE = 0.3
+READERS = 3
+# The reason of a call that left no reply: nothing is known about the instructions, so the night is left out.
+NO_REPLY = "no_reply:"
+PAGE_FILES = {"editions": "first/editions.json", "posts": "second/posts.json", "key": "key/key.json",
+              "searches": "key/searches.json"}
 RETRY_MARK = "PREVIOUS ATTEMPT REJECTED"
 HISTORY_RE = re.compile(r"^Forbidden 30-day history words: \[(.*)\](?:\n|\Z)", re.MULTILINE)
 
-COUNTS_LINE = "[compare_notice] nights=%d calls=%d skipped=%d stored=%d stopped=%d"
+COUNTS_LINE = "[compare_notice] nights=%d calls=%d skipped=%d stopped=%d"
 REFUSED_LINE = "[compare_notice] refused=%d"
 FAILED_LINE = "[compare_notice] failed=1"
-PAGE_LINE = "[compare_notice] nights=%d"
-REFUSE_CAP, REFUSE_MODEL, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT = 1, 2, 3, 4, 5
+PAGE_LINE = "[compare_notice] nights=%d left_out=%d"
+SCORE_LINE = "[compare_notice] nights=%d won=%d needed=%s passed=%d changed=%d unsupported=%d"
+REFUSE_CAP, REFUSE_MODEL, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS = 1, 2, 3, 4, 5, 6
 # Why a run stopped early: the cap, the spend guard, or a record that could not be stored.
 STOP_CAP, STOP_BLOCKED, STOP_UNSTORED = 1, 2, 3
 
@@ -81,6 +93,8 @@ class Budget:
         self.spent = spent
         self.calls = 0
         self.last: Optional[Decimal] = None
+        # Runs once a call is admitted and before it is made.
+        self.before_call: Callable[[], None] = lambda: None
         self._counted: Mapping[str, Any] = {}
 
     def admit(self, counted: Mapping[str, Any]) -> None:
@@ -120,6 +134,7 @@ class CappedGuard:
     def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any) -> Dict[str, Any]:
         counted = self._guard.counted_genai_admission(operation, bounded, count_tokens)
         self._budget.admit(counted)
+        self._budget.before_call()
         return counted
 
     def __getattr__(self, name: str) -> Any:
@@ -209,7 +224,12 @@ def _invalid(reason: str) -> Dict[str, Any]:
 
 
 def read_reply(raw: Any, arm: str, night: Night) -> Dict[str, Any]:
-    """The stored fields of one reply, read and checked as the Director loop reads and checks it. Never raises."""
+    """The stored fields of one reply, both arms read and checked by the same rules. Never raises.
+
+    The echo check is stricter than the live one: the archive does not say which titles are personal, so a run of
+    words taken from any title counts. A chosen id that was not shown is mapped to the top group, as the live loop
+    does, and flagged.
+    """
     reasons = None
     try:
         if arm == NOTICE:
@@ -217,56 +237,66 @@ def read_reply(raw: Any, arm: str, night: Night) -> Dict[str, Any]:
         commission = pipeline._coerce_director_commission(pipeline._take_candidate_slate(raw)[0])
     except Exception as error:
         # A JSON array, for one, reaches the commission as an AttributeError.
-        fields = _invalid("unreadable:" + type(error).__name__)
-        if reasons is not None:
-            fields["notice"] = reasons
-        return fields
-    fields = _invalid("")
-    chosen = str(commission.selected_cluster_id).strip()
+        return {**_invalid("unreadable:" + type(error).__name__), **({} if reasons is None else {"notice": reasons})}
     valid, reason = pipeline.validate_director_commission(commission, night.history)
-    if valid and chosen not in night.shown:
-        valid, reason = False, "candidate_not_shown"
-    fields.update(word=commission.word, gloss=commission.gloss, thesis=commission.commissioned_thesis,
-                  chosen_cluster_id=chosen, titles=night.titles.get(chosen, []),
-                  searches=list(commission.unsplash_queries), valid=valid, reason=reason)
+    if valid:
+        titles = [{"title": title, "bucket": "ORBIT"} for shown in night.titles.values() for title in shown]
+        echo = echo_violation(
+            [commission.word, commission.gloss, commission.commissioned_thesis, commission.visual_anchor,
+             *commission.unsplash_queries, commission.imagen_commission_prompt], [SimpleNamespace(items=titles)])
+        valid, reason = echo is None, echo or reason
+    chosen = str(commission.selected_cluster_id).strip()
+    mapped = chosen not in night.titles
+    if mapped:
+        chosen = next(iter(night.titles))
+    fields = {"word": commission.word, "gloss": commission.gloss, "thesis": commission.commissioned_thesis,
+              "chosen_cluster_id": chosen, "chosen_mapped": mapped, "titles": night.titles[chosen],
+              "searches": list(commission.unsplash_queries), "valid": valid, "reason": reason}
     if reasons is not None:
-        fields["notice"] = notice.judge_support(reasons, commission.word, chosen, night.shown)
+        fields["notice"] = notice.judge_support(reasons, commission.word, "" if mapped else chosen, night.shown)
     return fields
 
 
-def ask(client: Any, budget: Budget, night: Night, arm: str, model: str) -> Tuple[Dict[str, Any], Optional[SpendBlocked]]:
-    """One call, no retry: the record it leaves, and the SpendBlocked to stop on after storing it.
+def ask(client: Any, budget: Budget, store: Any, night: Night, arm: str, model: str) -> None:
+    """Make one call, with no retry, and store its record.
 
-    Raises CapReached, and a SpendBlocked from before the call was made.
+    The record is stored before the call too, at its full reserved cost, so a run that dies between the paid reply
+    and its record never pays for that call again. Raises what stops the run: CapReached, RecordNotStored or
+    SpendBlocked.
     """
+    def save(fields: Mapping[str, Any]) -> None:
+        record = {"record_schema": 1, "kind": KIND, "date": night.day, "arm": arm, "model": model,
+                  "written_at": datetime.now(timezone.utc).isoformat(), "cost_usd": str(budget.last), **fields}
+        if not run_record.write_run_record(store, run_id(night.day, arm), record):
+            raise RecordNotStored("record not stored")
+
     budget.last = None
-    blocked = None
+    budget.before_call = lambda: save(_invalid(NO_REPLY + "interrupted"))
     try:
         reply = client.models.generate_content(model=model, contents=night.prompts[arm],
                                                config=pipeline._director_config(model, TEMPERATURE))
-    except SpendBlocked as error:
-        if budget.last is None or refused_before_dispatch(error):
-            budget.release()
-            raise
-        # The call was made and its hold stands: stored like any failed call, then the run stops.
-        blocked = error
-        fields = _invalid("no_reply:SpendBlocked")
+    except RecordNotStored:
+        budget.release()
+        raise
     except Exception as error:
         if budget.last is None:
             raise
-        # No reply, but the call may be paid for: stored so it is never made again.
-        fields = _invalid("no_reply:" + type(error).__name__)
+        if refused_before_dispatch(error):
+            budget.release()
+            store.delete_run_record(run_id(night.day, arm))
+            raise
+        # The call may be paid for, so its cost stands and it is never made again.
+        save(_invalid(NO_REPLY + type(error).__name__))
+        if isinstance(error, SpendBlocked):
+            raise
     else:
         budget.settle(reply)
-        fields = read_reply(reply, arm, night)
-    return {"record_schema": 1, "kind": KIND, "date": night.day, "arm": arm, "model": model,
-            "written_at": datetime.now(timezone.utc).isoformat(), "cost_usd": str(budget.last),
-            **fields}, blocked
+        save(read_reply(reply, arm, night))
 
 
 def run_comparison(store: Any, raw_client: Any, guard: Any, *, model: str, max_usd: Decimal) -> Dict[str, int]:
     """Ask both arms on every archived night not yet stored, within max_usd. Counts only."""
-    counts = {"nights": 0, "calls": 0, "skipped": 0, "stored": 0, "stopped": 0}
+    counts = {"nights": 0, "calls": 0, "skipped": 0, "stopped": 0}
     stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     budget = Budget(max_usd, sum((_money(record.get("cost_usd")) for record in stored), Decimal("0")))
     client = guard_genai_client(raw_client, CappedGuard(guard, budget))
@@ -282,12 +312,7 @@ def run_comparison(store: Any, raw_client: Any, guard: Any, *, model: str, max_u
                 counts["skipped"] += 1
                 continue
             for arm in pending:
-                record, blocked = ask(client, budget, night, arm, model)
-                if not run_record.write_run_record(store, run_id(day, arm), record):
-                    raise RecordNotStored("record not stored")
-                counts["stored"] += 1
-                if blocked is not None:
-                    raise blocked
+                ask(client, budget, store, night, arm, model)
     except CapReached:
         counts["stopped"] = STOP_CAP
     except SpendBlocked:
@@ -298,31 +323,35 @@ def run_comparison(store: Any, raw_client: Any, guard: Any, *, model: str, max_u
     return counts
 
 
-def build_page(records: Sequence[Mapping[str, Any]], *, seed: Any) -> Dict[str, Dict[str, Any]]:
-    """The four page files for every night with both arms stored. Pure; the letters are fixed by seed and date."""
+def build_page(records: Sequence[Mapping[str, Any]], *, seed: Any) -> Tuple[Dict[str, Dict[str, Any]], int]:
+    """The four page files, and how many nights are left out because a call left no reply or was never made.
+
+    Pure; the letters are fixed by seed and date.
+    """
     by_night: Dict[str, Dict[str, Mapping[str, Any]]] = {}
     for record in records:
         by_night.setdefault(str(record.get("date")), {})[str(record.get("arm"))] = record
-    editions, posts, key, searches = {}, {}, {}, {}
-    for day in sorted(by_night):
-        arms = by_night[day]
-        if set(arms) != {TODAY, NOTICE}:
+    page: Dict[str, Dict[str, Any]] = {name: {} for name in PAGE_FILES}
+    left_out = 0
+    for day, arms in sorted(by_night.items()):
+        if set(arms) != {TODAY, NOTICE} or any(str(r.get("reason")).startswith(NO_REPLY) for r in arms.values()):
+            left_out += 1
             continue
         order = [TODAY, NOTICE]
         random.Random(f"{seed}:{day}").shuffle(order)
         letters = dict(zip("AB", order))
-        editions[day] = {letter: {"word": arms[arm].get("word"), "gloss": arms[arm].get("gloss")}
-                         for letter, arm in letters.items()}
-        posts[day] = {letter: list(arms[arm].get("titles") or []) for letter, arm in letters.items()}
+        page["editions"][day] = {letter: {"word": arms[arm].get("word"), "gloss": arms[arm].get("gloss")}
+                                 for letter, arm in letters.items()}
+        page["posts"][day] = {letter: list(arms[arm].get("titles") or []) for letter, arm in letters.items()}
         chosen = {arm: arms[arm].get("chosen_cluster_id") for arm in (TODAY, NOTICE)}
         invalid = {arm: arms[arm].get("reason") for arm in (TODAY, NOTICE) if arms[arm].get("valid") is not True}
-        key[day] = {
-            **letters, "chosen": chosen,
-            "changed": None if None in chosen.values() else chosen[TODAY] != chosen[NOTICE],
+        page["key"][day] = {
+            **letters, "chosen": chosen, "changed": None not in chosen.values() and chosen[TODAY] != chosen[NOTICE],
             "invalid": invalid, "lost_by": NOTICE if NOTICE in invalid else None,
+            "supported": (arms[NOTICE].get("notice") or {}).get("supported"),
         }
-        searches[day] = {arm: list(arms[arm].get("searches") or []) for arm in (TODAY, NOTICE)}
-    return {"editions.json": editions, "posts.json": posts, "key.json": key, "searches.json": searches}
+        page["searches"][day] = {arm: list(arms[arm].get("searches") or []) for arm in (TODAY, NOTICE)}
+    return page, left_out
 
 
 def needed_wins(units: int) -> Optional[int]:
@@ -333,15 +362,27 @@ def needed_wins(units: int) -> Optional[int]:
     return None
 
 
-def _night_won(entry: Mapping[str, Any], readers: Optional[Mapping[str, Any]]) -> bool:
+def check_votes(votes: Mapping[str, Any], nights_: Sequence[str]) -> None:
+    """Refuse votes that are incomplete or misspelled, which would otherwise be counted as something else."""
+    for night in nights_:
+        readers = votes.get(night) or {}
+        if len(readers) != READERS:
+            raise ValueError(f"each night needs {READERS} readers")
+        for vote in readers.values():
+            if vote.get("pick") not in ("A", "B", "neither"):
+                raise ValueError("a pick is A, B or neither")
+            unsupported = vote.get("unsupported")
+            if not isinstance(unsupported, list) or not set(unsupported) <= {"A", "B"}:
+                raise ValueError("unsupported is a list of A and B")
+
+
+def _night_won(entry: Mapping[str, Any], readers: Mapping[str, Any]) -> bool:
     if entry.get("lost_by") == NOTICE:
         return False
-    if not readers or len(readers) % 2 == 0:
-        raise ValueError("each night needs an odd number of readers")
     letter = next(letter for letter in "AB" if entry.get(letter) == NOTICE)
-    picks = sum(vote.get("pick") == letter for vote in readers.values())
-    unsupported = sum(letter in (vote.get("unsupported") or ()) for vote in readers.values())
-    return 2 * picks > len(readers) and 2 * unsupported < len(readers)
+    picks = sum(vote["pick"] == letter for vote in readers.values())
+    unsupported = sum(letter in vote["unsupported"] for vote in readers.values())
+    return 2 * picks > READERS and 2 * unsupported < READERS
 
 
 def _counted(entry: Mapping[str, Any]) -> bool:
@@ -349,34 +390,33 @@ def _counted(entry: Mapping[str, Any]) -> bool:
     return entry.get("lost_by") == NOTICE or TODAY not in (entry.get("invalid") or {})
 
 
-def _units(key: Mapping[str, Any], posts_shared: Sequence[Sequence[str]]) -> List[List[str]]:
-    """Each counted night alone, except a run of nights whose chosen posts overlap, which is one unit."""
-    counted = {night for night, entry in key.items() if _counted(entry)}
-    units, seen = [], set()
-    for run in posts_shared:
-        unit = [night for night in run if night in counted]
-        if seen & set(unit):
-            raise ValueError("a night is in two runs")
-        seen |= set(unit)
-        if unit:
-            units.append(unit)
-    return units + [[night] for night in sorted(counted) if night not in seen]
+def units(days: Sequence[str], posts: Mapping[str, Mapping[str, Sequence[str]]]) -> List[List[str]]:
+    """The nights in runs: a night joins the one before it when their editions rest on a title in common.
+
+    One long story can fill several nights, and it should not count several times.
+    """
+    runs: List[List[str]] = []
+    for day in sorted(days):
+        titles = {title for shown in posts[day].values() for title in shown}
+        before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        if runs and runs[-1][-1] == before and titles & {t for shown in posts[before].values() for t in shown}:
+            runs[-1].append(day)
+        else:
+            runs.append([day])
+    return runs
 
 
 def score(votes: Mapping[str, Mapping[str, Any]], key: Mapping[str, Mapping[str, Any]],
-          posts_shared: Sequence[Sequence[str]]) -> Dict[str, Any]:
-    """Whether "notice" beat "today" on the readers' votes. Pure.
-
-    A unit (a night, or a run of nights whose posts overlap) is won when most of its nights are won.
-    """
-    units = _units(key, posts_shared)
-    won = 0
-    for unit in units:
-        results = [_night_won(key[night], votes.get(night)) for night in unit]
-        won += 2 * sum(results) > len(results)
-    needed = needed_wins(len(units))
-    return {"nights": len(units), "won": won, "needed": needed, "passed": needed is not None and won >= needed,
-            "changed": sum(entry.get("changed") is True for entry in key.values()), "changed_of": len(key)}
+          posts: Mapping[str, Mapping[str, Sequence[str]]]) -> Dict[str, Any]:
+    """Whether "notice" beat "today" on the readers' votes. Pure. A run is won when most of its nights are won."""
+    days = [day for day, entry in key.items() if _counted(entry)]
+    check_votes(votes, days)
+    runs = units(days, posts)
+    won = sum(2 * sum(_night_won(key[day], votes[day]) for day in run) > len(run) for run in runs)
+    needed = needed_wins(len(runs))
+    return {"nights": len(runs), "won": won, "needed": needed, "passed": needed is not None and won >= needed,
+            "changed": sum(key[day].get("changed") is True for day in days),
+            "unsupported": sum(key[day].get("supported") is False for day in days)}
 
 
 def _store() -> Any:
@@ -417,25 +457,32 @@ def _run_main(max_usd: str) -> Tuple[List[str], int]:
     if client is None:
         return [REFUSED_LINE % REFUSE_CLIENT], 2
     counts = run_comparison(store, client, guard, model=model, max_usd=cap)
-    line = COUNTS_LINE % tuple(counts[name] for name in ("nights", "calls", "skipped", "stored", "stopped"))
+    line = COUNTS_LINE % tuple(counts[name] for name in ("nights", "calls", "skipped", "stopped"))
     return [line], 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED) else 0
 
 
 def _page_main(out_dir: str, seed: str) -> int:
-    if os.environ.get("GITHUB_ACTIONS"):
-        print(REFUSED_LINE % REFUSE_ACTIONS)
-        return 2
     out = Path(out_dir).expanduser().resolve()
     if _inside_git_checkout(out):
         print(REFUSED_LINE % REFUSE_CHECKOUT)
         return 2
-    page = build_page(_store().load_run_records(kind=KIND, limit=RECORD_LIMIT), seed=seed)
-    out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # mkdir leaves an existing directory's mode as it was.
-    os.chmod(out, 0o700)
+    if out.exists():
+        print(REFUSED_LINE % REFUSE_EXISTS)
+        return 2
+    page, left_out = build_page(_store().load_run_records(kind=KIND, limit=RECORD_LIMIT), seed=seed)
+    for folder in sorted({name.split("/")[0] for name in PAGE_FILES.values()}):
+        (out / folder).mkdir(mode=0o700, parents=True)
     for name, content in page.items():
-        _write_private(out / name, json.dumps(content, indent=2, sort_keys=True) + "\n")
-    print(PAGE_LINE % len(page["key.json"]))
+        _write_private(out / PAGE_FILES[name], json.dumps(content, indent=2, sort_keys=True) + "\n")
+    print(PAGE_LINE % (len(page["key"]), left_out))
+    return 0
+
+
+def _score_main(out_dir: str, votes_file: str) -> int:
+    out = Path(out_dir).expanduser()
+    key, posts = (json.loads((out / PAGE_FILES[name]).read_text(encoding="utf-8")) for name in ("key", "posts"))
+    result = score(json.loads(Path(votes_file).expanduser().read_text(encoding="utf-8")), key, posts)
+    print(SCORE_LINE % tuple(result[name] for name in ("nights", "won", "needed", "passed", "changed", "unsupported")))
     return 0
 
 
@@ -446,9 +493,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     page = modes.add_parser("page")
     page.add_argument("out_dir")
     page.add_argument("--seed", required=True)
+    count = modes.add_parser("score")
+    count.add_argument("out_dir")
+    count.add_argument("votes_json")
     args = parser.parse_args(argv)
-    if args.mode == "page":
-        return _page_main(args.out_dir, args.seed)
+    if args.mode != "run":
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(REFUSED_LINE % REFUSE_ACTIONS)
+            return 2
+        return (_page_main(args.out_dir, args.seed) if args.mode == "page"
+                else _score_main(args.out_dir, args.votes_json))
     # Library prints and log records can carry private text; none of it leaves this process.
     hidden = StringIO()
     logging.disable(logging.CRITICAL)
