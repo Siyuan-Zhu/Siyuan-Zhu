@@ -6,6 +6,9 @@ valid_until, the Apify, BFL and Gemini price_valid_until, and the Hydrogen and N
 price, cap, ceiling, pin and reservation stays byte-identical. The install moves the month ledger's policy pointer
 and its Gemini limits, and records a durable receipt, in ONE conditional commit; --rollback moves them back to
 0aaa97f5 the same way. A repeated or uncertain dispatch reconciles by reading back, never by replaying.
+
+Apply it before 2026-12-31T23:50:00Z. After that the installed policy no longer validates, so this script cannot
+replace it and every paid call is refused.
 """
 import argparse
 import copy
@@ -94,7 +97,7 @@ def _ready_ledger(store, month, policy_sha, policy, now, what):
         raise RuntimeError(f'Ledger changed or frozen; {what} must be replanned')
     window = _request_window_seconds(policy)
     if (now + timedelta(seconds=window)).strftime('%Y-%m') != month:
-        raise RuntimeError(f'Too close to the month boundary to {what}; retry in the new month')
+        raise RuntimeError(f'Too close to the month boundary to {what}; this script cannot {what} after it')
     assert_no_hold_in_flight(ledger, now=now, duration_seconds=window)
     return snapshot, ledger
 

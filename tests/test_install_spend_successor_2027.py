@@ -4,14 +4,17 @@ The Firestore wire is the offline fake. Nothing is fetched.
 """
 import copy
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from functools import partial
 
 import pytest
 
 from scripts import install_spend_successor_2027 as module
 from src.zeitgeist import automatic_spend as auto
 from src.zeitgeist import automatic_spend_runtime as runtime
-from src.zeitgeist.spend_guard import GEMINI_4, HYDROGEN_OPERATION, NEON_OPERATION, SpendBlocked
+from src.zeitgeist.automatic_guard import AutomaticBudgetGuard
+from src.zeitgeist.spend_guard import (
+    GEMINI_4, HYDROGEN_MODEL, HYDROGEN_OPERATION, NEON_MODEL, NEON_OPERATION, MemoryLedger, SpendBlocked)
 from src.zeitgeist.spend_successor import (
     build_apify_newest_safe_successor, build_last_good_successor, build_neon_successor, build_successor,
     successor_ledger)
@@ -28,13 +31,6 @@ SIX = ['providers.apify.price_valid_until', 'providers.bfl.price_valid_until',
        'providers.gemini.price_valid_until', 'valid_until']
 LEDGER_LIMITS = ['providers.gemini.request_limits.generate_content:gemini-4-hydrogen.pricing_valid_until',
                  'providers.gemini.request_limits.generate_content:gemini-4-neon.pricing_valid_until']
-
-
-@pytest.fixture(autouse=True)
-def guard_admits_2027(monkeypatch):
-    """The guard change that prices Hydrogen and Neon through 2027 lands before this install is applied."""
-    monkeypatch.setattr(module, 'GEMINI_4', {model: terms._replace(pricing_announced_until=UNTIL)
-                                             for model, terms in GEMINI_4.items()})
 
 
 def paths(diff):
@@ -317,6 +313,76 @@ def test_rollback_outside_the_install_month_is_refused(monkeypatch):
     assert len(wire.posts) == 1
 
 
+# ---- the turn of the year, with the guard's own price dates ------------------------------------------------------
+
+DECEMBER = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
+LAST_MINUTES = datetime(2026, 12, 31, 23, 56, tzinfo=timezone.utc)
+NEW_YEAR = datetime(2027, 1, 1, 0, 30, tzinfo=timezone.utc)
+
+
+def installed_in_december(monkeypatch):
+    """The live shape on 20 December: the policy and Gemini dates are in 2027, the other four end with 2026."""
+    ledger, policy = base()
+    policy['valid_until'] = policy['providers']['gemini']['price_valid_until'] = UNTIL
+    limits = policy['providers']['gemini']['account']['request_limits']
+    for dated, key in ((policy['providers']['apify'], 'price_valid_until'),
+                       (policy['providers']['bfl'], 'price_valid_until'),
+                       (limits[HYDROGEN_OPERATION], 'pricing_valid_until'),
+                       (limits[NEON_OPERATION], 'pricing_valid_until')):
+        dated[key] = '2026-12-31T23:59:59Z'
+    old_sha = auto.digest(policy)
+    ledger = dict(successor_ledger(ledger, policy, old_sha), month='2026-12')
+    wire = PrivateWire(monkeypatch, {'policy_' + old_sha: policy, '2026-12': ledger})
+    new_sha = module.install(wire.store, old_sha=old_sha, now=DECEMBER)['new_policy_sha256']
+    module.install(wire.store, old_sha=old_sha, now=DECEMBER, apply=True, expected_new_sha=new_sha)
+    return wire, old_sha, new_sha
+
+
+@pytest.mark.parametrize('when', [LAST_MINUTES, NEW_YEAR])
+def test_every_provider_stays_valid_into_2027_only_under_the_new_policy(monkeypatch, when):
+    wire, old_sha, new_sha = installed_in_december(monkeypatch)
+    assert auto.validate_policy(wire.docs['policy_' + new_sha], new_sha, when)
+    with pytest.raises(SpendBlocked, match='expires before request completion'):
+        auto.validate_policy(wire.docs['policy_' + old_sha], old_sha, when)
+
+
+@pytest.mark.parametrize('model, operation', [(HYDROGEN_MODEL, HYDROGEN_OPERATION), (NEON_MODEL, NEON_OPERATION)])
+def test_the_guard_prices_gemini_4_on_new_years_day_only_under_the_new_policy(monkeypatch, model, operation):
+    wire, old_sha, new_sha = installed_in_december(monkeypatch)
+    for sha, admitted in ((new_sha, True), (old_sha, False)):
+        policy = wire.docs['policy_' + sha]
+        account = policy['providers']['gemini']['account']
+        guard = AutomaticBudgetGuard(MemoryLedger(copy.deepcopy(wire.docs['2026-12'])), policy, sha, lambda: DECEMBER)
+        guard.now = lambda: NEW_YEAR
+        check = partial(guard._validate_gemini4_policy, model, account['request_limits'][operation],
+                        account['max_request_duration_seconds'], account)
+        if admitted:
+            check()
+        else:
+            with pytest.raises(SpendBlocked, match='expires before bounded request completion'):
+                check()
+
+
+def test_the_january_handoff_accepts_only_the_new_policy(monkeypatch):
+    class Reached(Exception):
+        pass
+
+    def observer(policy, now):
+        raise Reached
+    wire, old_sha, new_sha = installed_in_december(monkeypatch)
+    with pytest.raises(Reached):
+        runtime.maintain_spend_control(wire.store, expected_policy_sha=new_sha, observer=observer, now=NEW_YEAR)
+    with pytest.raises(SpendBlocked, match='expires before request completion'):
+        runtime.maintain_spend_control(wire.store, expected_policy_sha=old_sha, observer=observer, now=NEW_YEAR)
+
+
+def test_a_write_too_close_to_the_month_end_says_there_is_no_second_chance(monkeypatch):
+    wire, old_sha, ledger, policy = setup(monkeypatch)
+    with pytest.raises(RuntimeError, match='cannot install after it'):
+        module.install(wire.store, old_sha=old_sha, now=datetime(2026, 10, 31, 23, 58, tzinfo=timezone.utc))
+    assert wire.posts == []
+
+
 # ---- command line ------------------------------------------------------------------------------------------------
 
 def _main(monkeypatch, capsys, wire, old_sha, env, argv):
@@ -369,7 +435,9 @@ def test_main_refuses_a_policy_other_than_the_base(monkeypatch, capsys, argv):
 def test_the_receipts_extend_the_policy_chain():
     assert runtime.SUCCESSOR_2027_RECEIPT_ID == 'spend_successor_2027'
     assert runtime.SUCCESSOR_2027_ROLLBACK_RECEIPT_ID == 'spend_rollback_2027'
-    assert runtime.POLICY_REPAIR_RECEIPTS[-2:] == ('spend_successor_2027', 'spend_rollback_2027')
+    at = runtime.POLICY_REPAIR_RECEIPTS.index('spend_successor_2027')
+    assert runtime.POLICY_REPAIR_RECEIPTS[at - 2:at + 2] == (
+        'spend_successor_20261210', 'spend_rollback_20261210', 'spend_successor_2027', 'spend_rollback_2027')
 
 
 @pytest.mark.parametrize('document_id', ['spend_successor_2027', 'spend_rollback_2027'])
