@@ -134,6 +134,7 @@ def _account(row: Mapping[str, Any]) -> str:
 def log_night(
     store: Any, date: str, *, chosen: Sequence[str], asked: Iterable[str], posts: Sequence[Mapping[str, Any]],
     failed: Set[str], rows: Iterable[Mapping[str, Any]], health: Mapping[str, Any], reason: Optional[str], source: str,
+    feeds: Optional[Mapping[str, Any]] = None,
 ) -> None:
     """Add the night to the private log. Never raises; a failure is named by its type only."""
     try:
@@ -157,8 +158,9 @@ def log_night(
             "silent": [name for name in chosen if name not in stored and seen[name] >= SILENT_NIGHTS],
             "orbit": sides["ORBIT"], "world": sides["MACRO"],
             "groups": dict(Counter(str(row.get("tier") or row.get("source_tier") or "unknown") for row in rows)),
+            **(feeds or {}),
         }
         kept = dict(sorted(nights.items())[-LOG_NIGHTS:])
-        store.save_calibration(LOG_DOCUMENT, {"schema_version": 1, "nights": kept})
+        store.save_calibration(LOG_DOCUMENT, {**document, "schema_version": 1, "nights": kept})
     except Exception as exc:
         logger.warning("Intake log not written: %s", type(exc).__name__)

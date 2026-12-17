@@ -531,8 +531,12 @@ def _fetch_single_feed(
     feed_cfg: dict[str, Any],
     timeout_s: float,
     now_utc: datetime,
+    answers_out: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch and parse a single feed configuration into normalized item dicts capped per day."""
+    """Fetch and parse a single feed configuration into normalized item dicts capped per day.
+
+    `answers_out` is given the reason, by feed id, when the address cannot be read.
+    """
     url = str(feed_cfg.get("url") or feed_cfg.get("uri") or "").strip()
     if not url:
         return []
@@ -552,6 +556,9 @@ def _fetch_single_feed(
             last_exc = exc
     if last_exc is not None or response is None:
         logger.warning("Failed to fetch curated feed %s (%s): %s", feed_id, url, last_exc)
+        if answers_out is not None:
+            status = getattr(getattr(last_exc, "response", None), "status_code", None)
+            answers_out[feed_id] = f"refused {status}" if status else f"no answer ({type(last_exc).__name__})"
         return []
 
     text = response.text or ""
@@ -660,8 +667,13 @@ def fetch_all_curated_feeds(
     max_workers: int = 10,
     *,
     curated_o3_cursor: int | None = None,
+    answers_out: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Concurrently fetch curated feeds in `sources_config`, normalize URLs, and cap at 3/source/day."""
+    """Concurrently fetch curated feeds in `sources_config`, normalize URLs, and cap at 3/source/day.
+
+    `answers_out` is given, by feed id, the posts each feed sent before repeats of another feed's links are
+    removed, or the reason it could not be read.
+    """
     feeds = _extract_feeds_from_config(sources_config)
     if not feeds:
         return []
@@ -678,21 +690,28 @@ def fetch_all_curated_feeds(
         "User-Agent": "SiyuanZhu-Portfolio-OrbitCollector/2.0 (+https://github.com/Siyuan-Zhu)"
     }
     worker_count = max(1, min(int(max_workers), len(feeds)))
+    # Passed on only when asked for, so tonight's call is otherwise the one it has always been.
+    report = {} if answers_out is None else {"answers_out": answers_out}
 
     with httpx.Client(headers=headers, follow_redirects=True, timeout=timeout_s) as client:
         with ThreadPoolExecutor(max_workers=worker_count) as pool:
-            futures = [
-                pool.submit(_fetch_single_feed, client, feed_cfg, timeout_s, now_utc)
+            futures = {
+                pool.submit(_fetch_single_feed, client, feed_cfg, timeout_s, now_utc, **report): feed_cfg
                 for feed_cfg in feeds
                 if isinstance(feed_cfg, dict)
-            ]
+            }
             for fut in as_completed(futures):
+                feed_id = str(futures[fut].get("id") or futures[fut].get("url"))
                 try:
                     items = fut.result()
+                    if answers_out is not None:
+                        answers_out.setdefault(feed_id, items)
                     if items:
                         collected.extend(items)
                 except Exception as exc:
                     logger.warning("Feed worker future raised exception: %s", exc)
+                    if answers_out is not None:
+                        answers_out[feed_id] = f"unreadable ({type(exc).__name__})"
                     continue
 
     return _enforce_daily_source_cap(collected, max_per_day=MAX_ITEMS_PER_SOURCE_PER_DAY)

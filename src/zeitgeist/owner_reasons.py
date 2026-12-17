@@ -167,6 +167,9 @@ REASONS = {
     'heartbeat': _r('heartbeat', 'The failure alert is working',
         'This is a routine test that the alert path reaches you. No edition is affected.',
         'Nothing to do.'),
+    'sources-failing': _r('owner-act', 'A source has failed seven nights in a row',
+        'The edition is not held up.',
+        'Run scripts/source_health.py on your Mac to see which one. Then give it a new address or replace it.'),
     'recovered': _r('recovered', 'The edition recovered and published',
         'Today\'s edition is out. The earlier problem no longer needs action.',
         'Nothing to do.'),
@@ -366,7 +369,7 @@ def all_reasons():
 
 def resolve(*, stage, code=None, failure_category=None, error_type=None, message=None, sub_cause=None):
     """Return (public_code, Reason). Unknown input fails toward telling David."""
-    if code in ('heartbeat', 'recovered'):
+    if code in ('heartbeat', 'recovered', 'sources-failing'):
         return code, REASONS[code]
     if stage == 'spend_maintenance':
         known = isinstance(code, str) and code in _SPEND_CODES

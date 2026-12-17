@@ -69,7 +69,7 @@ from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
 from . import intake, notice, own_group, run_record, second_publisher, why
-from . import reflector
+from . import reflector, source_health
 from .embedding_migration import EmbeddingRun
 from .model_choice import GEMINI_4, RunModels, activate, model_choice_line, resolve_run_models
 from .orbit_roster import advance_roster_after_batch, apply_winning_cluster_bonus, select_instagram_batch
@@ -402,7 +402,7 @@ def collect_96h_signals(
 
         # V3 collects every configured non-social source each day. Instagram's
         # separate eight-of-twelve rotation must not filter the O3 RSS tier.
-        curated_items = fetch_all_curated_feeds(sources_config)
+        curated_items, feed_health = source_health.read_feeds(sources_config, now_utc, fetch_all_curated_feeds)
         health["curated_item_count"] = len(curated_items or [])
         hold(list(existing_cache_map.values()) + list(curated_items or []))
 
@@ -530,11 +530,13 @@ def collect_96h_signals(
         hold({**existing_cache_map, **active_rows}.values())
         # Coverage depends on source metadata, not embeddings. Reject an
         # unusable corpus before model calls or cache writes; recheck afterward.
-        if ig_reason or intake.switch_on(intake.LOG):
-            intake.log_night(active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles,
-                             posts=ig_items, failed=ig_failed, rows=intake.as_world(active_rows.values()), health=health,
-                             reason=ig_reason, source="private" if private_list is not None
-                             else "public-after-failure" if private_wanted else "public")
+        if ig_reason or intake.switch_on(intake.LOG) or feed_health is not None:
+            intake.log_night(
+                active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles, posts=ig_items,
+                failed=ig_failed, rows=intake.as_world(active_rows.values()), health=health, reason=ig_reason,
+                source="private" if private_list is not None else "public-after-failure" if private_wanted else "public",
+                feeds=feed_health)
+            source_health.tell_owner(active_store)
         require_live_coverage(active_rows.values())
         if embedding_run is not None:
             embedding_run.date_str = date_str
