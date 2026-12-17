@@ -1,21 +1,8 @@
-r"""Deep Module for the Dual-Mode Connect 4 Community Game & Anti-Abuse Guard.
+"""Connect 4 community game: game state, move rules, the SVG board and the README game section.
 
-Implements `src/game_engine.py` following `/codebase-design`:
-  - Small, deep interface:
-    - `MoveRequest` & `MoveResult` (immutable `@dataclass(frozen=True)`)
-    - `create_initial_game_state(game_key, round_id)`
-    - `build_midgame_showcase_state(game_key, round_id)`
-    - `process_move(state, request, repo_slug)`
-    - `render_board_svg(state)`
-    - `render_readme_game_section(state, repo_slug)`
-  - Dedicated Dual-Mode Connect 4 (`VALID_GAMES = ("connect4",)`).
-  - Five deterministic Anti-Abuse Guardrails inside `process_move`:
-    1. `invalid_login`: GitHub handle regex validation (`\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z`)
-    2. `wrong_game`: Active game key verification
-    3. `stale_turn`: Optimistic concurrency turn lock (`expected_turn == state["turn"]`)
-    4. `cooldown_active` / `rate_limited`: 300s same-player consecutive-move cooldown
-       (0s wait for a different visitor) + 6 moves/hour per-user rolling cap
-    5. `invalid_move`: Strict move whitelist (zero free-text injection possible)
+process_move accepts a move only with a valid GitHub login, for the active game and the current
+turn, and from a fixed list of moves. Each player waits 300 seconds between moves in a row and
+gets at most 6 moves an hour.
 """
 
 from __future__ import annotations
@@ -1280,7 +1267,7 @@ def build_midgame_showcase_state(
 
 
 def render_board_svg(state: dict[str, Any], *, elo_ledger: dict[str, Any] | None = None) -> str:
-    """Render and XML-verify the editorial GitHub-native 580x410 SVG board."""
+    """Render and XML-verify the editorial GitHub-native 580x360 SVG board."""
     normalized = normalize_game_state(state)
     active_key = normalized["active_game"]
     return _GAME_MECHANICS[active_key].render_svg(normalized, elo_ledger=elo_ledger)
