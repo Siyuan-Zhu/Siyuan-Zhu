@@ -1201,6 +1201,7 @@ def cluster_and_score(
     exclude_captionless: bool = False,
     use_loosest_cutoff: bool = False,
     undated_as_background: Optional[bool] = None,
+    new_sources: Iterable[str] = (),
 ) -> List[ScoredCluster]:
     """Cluster items via pure-numpy average linkage and rank by Disjoint Surge Velocity & Orbit Resonance.
 
@@ -1209,7 +1210,11 @@ def cluster_and_score(
 
     With undated_as_background (default: the ZEITGEIST_UNDATED_AS_BACKGROUND switch), an item whose feed
     gave no date is never counted as recent; it counts as base, still a source of its group.
+
+    A post from new_sources counts as a source of its group, but as neither recent nor base: there is too little
+    history to call it a rise or a fall.
     """
+    new_sources = frozenset(new_sources)
     if undated_as_background is None:
         undated_as_background = undated_as_background_enabled()
     if cohesion_mode not in COHESION_MODES:
@@ -1325,6 +1330,8 @@ def cluster_and_score(
                 orbit_sources.add(src)
             else:
                 macro_sources.add(src)
+            if src in new_sources:
+                continue
 
             if not undated and age_h <= 24.0 + 1e-9:
                 sources_0_24h.add(src)
@@ -1425,6 +1432,7 @@ def score_and_cluster_signals(
     exclude_captionless: bool = False,
     use_loosest_cutoff: bool = False,
     undated_as_background: Optional[bool] = None,
+    new_sources: Iterable[str] = (),
 ) -> List[ScoredCluster]:
     """Run Stage 1-2 stratified windowing (14d Orbit / 4d Macro) followed by average-linkage clustering."""
     cutoffs = _validated_cutoffs(cutoffs)
@@ -1443,6 +1451,7 @@ def score_and_cluster_signals(
         exclude_captionless=exclude_captionless,
         use_loosest_cutoff=use_loosest_cutoff,
         undated_as_background=undated_as_background,
+        new_sources=new_sources,
     )
 
 
