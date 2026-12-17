@@ -347,7 +347,7 @@ def collect_96h_signals(
     health.update(mode="cache", instagram="not_requested", apify_batch_succeeded=False,
                   live_item_count=0, cache_item_count=len(existing_cache_map))
     def require_live_coverage(candidate_rows, *, final=False):
-        rows = [r for r in candidate_rows if r.get("origin") != "offline_demo"]
+        rows = [r for r in intake.as_world(candidate_rows) if r.get("origin") != "offline_demo"]
         orbit=[r for r in rows if str(r.get("bucket","")).upper()=="ORBIT" and fresh(r,336)]
         macro=[r for r in rows if str(r.get("bucket","")).upper()=="MACRO" and fresh(r,96)]
         instagram=[r for r in orbit if "_ig_" in str(r.get("source_id","")) and fresh(r,72,fetch=True)]
@@ -369,8 +369,14 @@ def collect_96h_signals(
         macro_tiers = {str(r.get("tier") or r.get("source_tier")) for r in nonsocial_macro}
         health.update(nonsocial_orbit_source_count=len(orbit_sources), nonsocial_macro_source_count=len(macro_sources),
                       required_coverage=requirements, reference_time=now_utc.isoformat())
+        min_macro_sources = requirements["min_macro_sources"]
+        if intake.switch_on(intake.FEEDS_AS_WORLD):
+            # The same two numbers: that many accounts make the orbit, and the feeds that moved add to the world's.
+            orbit_sources = {str(r.get("source_id")) for r in orbit}
+            orbit_tiers = set(requirements["required_orbit_tiers"])
+            min_macro_sources += requirements["min_orbit_sources"]
         if (not instagram or len(orbit_sources) < requirements["min_orbit_sources"]
-                or len(macro_sources) < requirements["min_macro_sources"]
+                or len(macro_sources) < min_macro_sources
                 or not set(requirements["required_orbit_tiers"]).issubset(orbit_tiers)
                 or not set(requirements["required_macro_tiers"]).issubset(macro_tiers)):
             health["publishable"]=False
@@ -526,7 +532,7 @@ def collect_96h_signals(
         # unusable corpus before model calls or cache writes; recheck afterward.
         if ig_reason or intake.switch_on(intake.LOG):
             intake.log_night(active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles,
-                             posts=ig_items, failed=ig_failed, rows=active_rows.values(), health=health,
+                             posts=ig_items, failed=ig_failed, rows=intake.as_world(active_rows.values()), health=health,
                              reason=ig_reason, source="private" if private_list is not None
                              else "public-after-failure" if private_wanted else "public")
         require_live_coverage(active_rows.values())
@@ -592,7 +598,7 @@ def collect_96h_signals(
             existing_cache_map = {}
 
     items: List[CachedItem] = []
-    for idx, row in enumerate(existing_cache_map.values()):
+    for idx, row in enumerate(intake.as_world(existing_cache_map.values())):
         coerced = _row_to_cached_item(row, idx, ref_dt_str)
         if coerced is not None:
             items.append(coerced)

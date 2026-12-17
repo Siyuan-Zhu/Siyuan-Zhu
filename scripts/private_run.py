@@ -191,8 +191,7 @@ def run_private(store: Any, *, genai_client: Any, now: datetime, run_models: Run
         with activate(run_models):
             cached = store.load_ingestion_cache(now)
             rows = list(cached.values()) if isinstance(cached, dict) else list(cached or ())
-            items = [item for item in (pipeline._row_to_cached_item(row, index, now.isoformat())
-                                       for index, row in enumerate(rows)) if item is not None]
+            items = _items(rows, now)
             grouping = _cluster_stored(store, rows, items, now)
             clusters = grouping.clusters
             history = store.load_pulse_feed_history(days=30)
@@ -499,7 +498,7 @@ class ArmNotReady(RuntimeError):
 
 def _items(rows: List[Any], now: datetime) -> List[Any]:
     return [item for item in (pipeline._row_to_cached_item(row, index, now.isoformat())
-                              for index, row in enumerate(rows)) if item is not None]
+                              for index, row in enumerate(pipeline.intake.as_world(rows))) if item is not None]
 
 
 def _calibrated_grouping(store: ArmStore, rows: List[Any], now: datetime) -> Grouping:
