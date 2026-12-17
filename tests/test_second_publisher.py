@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import copy
+import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -112,17 +115,113 @@ def test_a_missing_document_and_a_failing_store_are_recorded_too():
     assert rule.trial([PAIR], SimpleNamespace(load_calibration=down))["reason"] == "TimeoutError"
 
 
-def _night(tmp_path, monkeypatch, capsys, value, groups=GROUPS):
+def test_a_theme_counts_its_publishers_without_link_sites():
+    passed_on = _theme("interview", "m1_techmeme", "o2_maker")
+    block = rule.trial([passed_on, ALONE], _store(GROUPS))
+    assert (block["rule"]["publishers"], block["rule"]["publishers_without_link_sites"]) == (2, 1)
+    assert block["why"] == "same_theme"
+
+
+def test_the_link_sites_are_sources_the_engine_reads():
+    root = Path(__file__).resolve().parents[1]
+    feeds = {feed["id"] for feed in json.loads((root / "config/orbit_sources.json").read_text())["feeds"]}
+    scouts = (root / "src/zeitgeist/collectors.py").read_text()
+    assert all(site in feeds or f'"{site}"' in scouts for site in rule.LINK_SITES)
+
+
+def _record(date, *hashes, **other):
+    lead = {"item_hashes": list(hashes[:1]), "instagram_item_hashes": list(hashes[1:])}
+    return {"kind": "daily_run", "date": date, "written_at": f"{date}T09:00:00+00:00",
+            "tests": {rule.ONCE: {"status": "ok", "lead": lead}}, **other}
+
+
+def _with_records(*records):
+    store = _store(GROUPS)
+    for number, record in enumerate(records):
+        store.save_run_record(f"daily_run:{record['date']}:{number}:1", record)
+    return store
+
+
+OTHER = _theme("other", "o3_ig_three", "m1_four", recent=1)
+
+
+def test_a_used_post_is_no_longer_a_voice():
+    used = frozenset({"pair0"})
+    assert rule.measure(PAIR, {}, used)["publishers"] == 1
+    assert [theme.cluster_id for theme in rule.order([PAIR, OTHER], {}, used)] == ["other", "pair"]
+
+
+def test_when_every_post_is_used_the_rule_still_decides():
+    assert [t.cluster_id for t in rule.order([ALONE, PAIR], {"@pub_b": "@pub_a"}, frozenset({"pair0", "pair1"}))] == [
+        "pair", "alone"]
+
+
+def test_a_theme_comes_back_when_two_publishers_bring_new_posts():
+    back = _theme("back", "o3_ig_one", "m1_two", "o3_ig_five", "m1_six")
+    assert rule.measure(back, {}, frozenset({"back0", "back1"}))["publishers"] == 2
+
+
+def test_the_second_line_passes_over_last_nights_lead():
+    block = rule.once([PAIR, OTHER], _with_records(_record("2026-12-20", "pair0", "pair1")), "2026-12-21")
+    assert (block["status"], block["changed"], block["why"]) == ("ok", True, "used_before")
+    assert block["lead"]["cluster_id"] == "other" and block["earlier_nights"] == 1
+
+
+def test_posts_from_both_lists_of_an_earlier_lead_are_used():
+    theme = _theme("theme", "o3_ig_one", "m1_two", "m2_three", "o3_ig_four")
+    store = _with_records(_record("2026-12-07", "theme1", "theme0"))
+    assert rule.once([theme], store, "2026-12-21")["lead"]["publishers"] == 2
+
+
+def test_many_runs_on_one_night_do_not_hide_an_earlier_lead():
+    records = [_record("2026-12-20", "else0")] * 70 + [_record("2026-12-19", "pair0", "pair1")]
+    assert rule.once([PAIR, OTHER], _with_records(*records), "2026-12-21")["lead"]["cluster_id"] == "other"
+
+
+@pytest.mark.parametrize("record", [
+    _record("2026-12-06", "pair0", "pair1"),
+    _record("2026-12-21", "pair0", "pair1"),
+    _record("2026-12-20", "pair0", "pair1", kind="private_run"),
+    {"kind": "daily_run", "date": "2026-12-20", "written_at": "2026-12-20T09:00:00+00:00", "tests": {}}],
+    ids=["older than 14 days", "the same day", "a private run", "a night without this line"])
+def test_only_this_lines_own_leads_of_the_last_14_days_are_used(record):
+    block = rule.once([PAIR, OTHER], _with_records(record), "2026-12-21")
+    assert (block["why"], block["lead"]["cluster_id"], block["earlier_nights"]) == ("same_theme", "pair", 0)
+
+
+def test_of_two_runs_on_one_night_the_last_one_counts():
+    first = _record("2026-12-20", "pair0", "pair1", written_at="2026-12-20T08:00:00+00:00")
+    block = rule.once([PAIR, OTHER], _with_records(first, _record("2026-12-20", "else0", "else1")), "2026-12-21")
+    assert block["lead"]["cluster_id"] == "pair" and block["earlier_nights"] == 1
+
+
+def test_when_no_theme_qualifies_the_second_publisher_rule_decides():
+    block = rule.once([ALONE, PAIR], _with_records(_record("2026-12-20", "pair0", "pair1")), "2026-12-21")
+    assert (block["why"], block["lead"]["cluster_id"]) == ("no_new_second_publisher", "pair")
+
+
+def test_a_failure_of_the_second_line_is_recorded():
+    store = _store(GROUPS)
+    store.load_run_records = lambda **_: (_ for _ in ()).throw(TimeoutError("synthetic"))
+    block = rule.once([PAIR], store, "2026-12-21")
+    assert (block["status"], block["reason"], block["lead"]) == ("failed", "TimeoutError", None)
+
+
+def _night(tmp_path, monkeypatch, capsys, value, groups=GROUPS, history=None):
     tmp_path.mkdir()
     _, events = _edition_setup(tmp_path, monkeypatch, switch="1")
     monkeypatch.setenv(rule.TRIAL, value)
     store = _ArchiveStore(tmp_path, events)
     store.save_calibration("orbit_accounts", {"handles": ["pub_a"], rule.GROUPS: groups})
     _seed_exact(store)
+    store.load_run_record = lambda run_id: copy.deepcopy(dict(store.records)[run_id])
     loaded, real = [], store.load_calibration
+    if history is not None:
+        store.load_run_records = history
     store.load_calibration = lambda name: loaded.append((name, list(events))) or real(name)
     pipeline.ZeitgeistADKOrchestrator(tmp_path, state_store=store).run("2026-11-21", "blueprint", offline_demo=True)
-    [(_, record)] = store.records
+    assert len(store.records) == 1 or value == "1"
+    record = store.records[-1][1]
     edition = _platform_stable(_untimed(store.load_pulse_state()["published_pulse"]))
     return edition, record, capsys.readouterr().out, [seen for name, seen in loaded if name == "orbit_accounts"]
 
@@ -135,8 +234,19 @@ def test_the_edition_is_the_same_and_only_the_record_gains_the_trial(tmp_path, m
     assert "second_publisher" not in off_record
     assert on_record["second_publisher"]["status"] == ("ok" if groups else "failed")
     changed = {key for key in on_record if on_record[key] != off_record.get(key)}
-    assert changed - {"written_at"} == {"second_publisher", "switches"}
-    assert off_reads == [] and len(on_reads) == 1 and "publish_bundle:returned" in on_reads[0]
+    assert changed - {"written_at"} == {"second_publisher", "switches", "tests"}
+    assert off_record["tests"] == {} and set(on_record["tests"]) == {rule.ONCE}
+    assert on_record["tests"][rule.ONCE]["status"] == ("ok" if groups else "failed")
+    assert off_reads == [] and len(on_reads) == 2 and all("publish_bundle:returned" in seen for seen in on_reads)
+    assert "save_run_record" not in on_reads[0] and "save_run_record" in on_reads[1]
+
+
+def test_a_stalled_read_of_earlier_records_holds_up_nothing(tmp_path, monkeypatch, capsys):
+    released = threading.Event()
+    monkeypatch.setattr(pipeline.own_group, "BUDGET_SECONDS", 0.3)
+    _, record, _, _ = _night(tmp_path / "night", monkeypatch, capsys, "1", history=lambda **_: released.wait(30) and [])
+    released.set()
+    assert record["second_publisher"]["status"] == "ok" and record["tests"] == {}
 
 
 def test_the_trial_starts_from_the_first_theme_of_the_edition(tmp_path, monkeypatch, capsys):

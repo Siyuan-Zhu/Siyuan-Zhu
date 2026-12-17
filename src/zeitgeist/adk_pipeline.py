@@ -830,7 +830,9 @@ class ZeitgeistADKOrchestrator:
             own_group_inputs = staged._own_group_inputs
             # The reflector's inputs go only on a record this run wrote.
             reflector_inputs = staged._reflector_inputs if written else None
-            if own_group_inputs is not None or reflector_inputs is not None:
+            # The trial's second line goes on that record too, last, so that it takes no time from the others.
+            trial_inputs = staged._run_record_inputs if written and intake.switch_on(second_publisher.TRIAL) else None
+            if own_group_inputs is not None or reflector_inputs is not None or trial_inputs is not None:
                 checked = own_group.ClosableStore(store)
 
                 def after_publication() -> None:
@@ -841,6 +843,11 @@ class ZeitgeistADKOrchestrator:
                             pass  # Its own thread: a failed check still leaves the reflector's inputs.
                     if reflector_inputs is not None:
                         _daily_reflector_inputs(checked, **reflector_inputs)
+                    if trial_inputs is not None:
+                        night = trial_inputs["date_iso"]
+                        run_record.add_test_numbers(
+                            checked, run_record.make_run_id("daily_run", night), second_publisher.ONCE,
+                            second_publisher.once(trial_inputs["clusters"], checked, night))
 
                 if not own_group.run_with_budget(after_publication, own_group.BUDGET_SECONDS):
                     # The abandoned steps may still finish; they store nothing.
