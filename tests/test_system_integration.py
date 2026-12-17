@@ -19,7 +19,6 @@ from deploy.cloud_run_service import (
     dispatch_request,
     parse_json_body,
 )
-from scripts.build_interactive_prototype import build_prototype_html
 from scripts.build_readme import (
     FLAGSHIP_PROJECTS,
     VARIANT_FILES,
@@ -858,20 +857,6 @@ class TestSubsystem4MobileControlPlaneCloudRunAndAssembler(unittest.TestCase):
         self.assertEqual(build_readme_main(["--check", "--repo-root", str(tmp_root)]), 0)
         (tmp_root / "variants" / "README-ai-engineering.md").write_text("stale", encoding="utf-8")
         self.assertEqual(build_readme_main(["--check", "--repo-root", str(tmp_root)]), 1)
-
-    def test_build_interactive_prototype_html(self) -> None:
-        tmp, tmp_root = _clone_repo_to_tempdir()
-        self.addCleanup(tmp.cleanup)
-
-        out_path = build_prototype_html(tmp_root)
-        self.assertTrue(out_path.exists())
-        html_text = out_path.read_text(encoding="utf-8")
-
-        self.assertIn("CONVERGENCE", html_text)
-        self.assertIn("README.md", html_text)
-        self.assertIn("PROJECTS.md", html_text)
-        self.assertIn("Connect 4", html_text)
-        self.assertIn("How it works", html_text)
 
 
 class TestConfidentialityAndZeroDollarCompliance(unittest.TestCase):

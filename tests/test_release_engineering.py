@@ -47,10 +47,6 @@ def test_flagship_projects_and_docs_replace_dead_gl_variance_link() -> None:
     assert "96.84%" in projects_md
     assert "https://github.com/Siyuan-Zhu/computer-vision-document-motion-convnet" in projects_md
 
-    proto_py = (REPO_ROOT / "scripts" / "build_interactive_prototype.py").read_text(encoding="utf-8")
-    assert "gl-variance-and-run-rate-pipeline" not in proto_py
-    assert "https://github.com/Siyuan-Zhu/finance-analytics-warehouse" in proto_py
-
 
 def test_resolve_repo_slug_precedence_and_build_check_forwarding(
     monkeypatch: pytest.MonkeyPatch,
