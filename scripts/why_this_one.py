@@ -58,9 +58,9 @@ def _word_block(record: Dict[str, Any]) -> Dict[str, Any]:
             "fit": _fit_from_candidates(record, first)}
 
 
-def _asked(word: Dict[str, Any]) -> bool:
-    """True when the Director was asked what the word says, with numbered posts, and its reply was read."""
-    return (word.get("notice") or {}).get("status") == "ok"
+def _notice_status(word: Dict[str, Any]) -> Optional[str]:
+    """"ok" when the Director was asked what the word says; "failed" when it was and its answer was unreadable."""
+    return (word.get("notice") or {}).get("status")
 
 
 def _claim_lines(word: Dict[str, Any]) -> List[str]:
@@ -68,11 +68,11 @@ def _claim_lines(word: Dict[str, Any]) -> List[str]:
     runner = _say(None if not runner_up else f"{runner_up.get('word')} (fit: {_say(runner_up.get('fit'))})")
     supported = word.get("supported")
     beyond = word.get("says_beyond")
-    asked = _asked(word)
+    answered = _notice_status(word) == "ok"
     return [
         f"Fit: {_say(word.get('fit'))}",
         "What it says beyond its subject: "
-        + ("nothing; the engine says it only names the subject" if asked and not beyond else _say(beyond)),
+        + ("nothing; the engine says it only names the subject" if answered and not beyond else _say(beyond)),
         f"The objection: {_say(word.get('objection'))}",
         f"The runner-up: {runner}",
         "Points to a post in its own group: " + (MISSING if supported is None else "yes" if supported else "no"),
@@ -101,7 +101,8 @@ def render(record: Dict[str, Any]) -> str:
     word = _word_block(record)
     lines = [f"Word: {_say(record.get('word'))}", f"Gloss: {_say(record.get('gloss'))}",
              f"Meaning: {_say(record.get('thesis'))}", "", "The posts"]
-    posts = parse_posts(record.get("evidence_text"), record.get("chosen_cluster_id"), numbered=_asked(word))
+    posts = parse_posts(record.get("evidence_text"), record.get("chosen_cluster_id"),
+                        numbered=_notice_status(word) in ("ok", "failed"))
     lines += [f"{number}. {title}" for number, title in enumerate(posts, 1)] if posts else [MISSING]
     lines += ["", "The engine's own claim"]
     if not word.get("applies", True):

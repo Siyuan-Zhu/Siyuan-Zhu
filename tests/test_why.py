@@ -33,7 +33,8 @@ def _photo(photo_id, composite, semantic=0.5, **extra):
 
 def _build(**over):
     args = dict(published_word="Lantern", first_word="Lantern", candidate_words=CANDIDATES, notice=NOTICE,
-                photo_rows=[_photo("p1", 70, chosen=True)], visual_medium="PHOTOGRAPHY")
+                photo_rows=[_photo("p1", 70, chosen=True)], render_calls=1,
+                visual_medium="PHOTOGRAPHY")
     args.update(over)
     return why.build_why(**args)
 
@@ -103,7 +104,9 @@ def test_published_photo_inside_top_three_is_not_repeated():
 def test_photos_judged_in_an_earlier_render_are_left_out():
     """Photo recovery renders again, often for another word, so the earlier scores do not compare."""
     rows = [_photo("old", 95), _photo("new", 80, render_call=2, chosen=True)]
-    assert [p["photo_id"] for p in _build(photo_rows=rows)["photos"]] == ["new"]
+    assert [p["photo_id"] for p in _build(photo_rows=rows, render_calls=2)["photos"]] == ["new"]
+    # A third render that made an image judged no photo, so there is none to show.
+    assert _build(photo_rows=rows, render_calls=3)["photos"] == []
 
 
 def test_result_is_plain_json_even_when_rows_carry_bytes():
@@ -282,3 +285,10 @@ def test_a_skipped_notice_leaves_the_block_ok_and_says_so():
     block = _build(notice={"status": "skipped", "reason": "reply_refused"})
     assert block["status"] == "ok"
     assert block["word"]["notice"] == {"status": "skipped", "reason": "reply_refused"}
+
+
+def test_numbers_are_taken_off_the_titles_when_the_reply_could_not_be_read():
+    record = _record(why=_build(notice={"status": "failed", "reason": "JSONDecodeError"}))
+    text = _load_script().render(record)
+    assert "1. Lamp in the window" in text
+    assert "only names the subject" not in text

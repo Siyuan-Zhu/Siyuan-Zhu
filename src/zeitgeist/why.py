@@ -63,26 +63,27 @@ def _rank_key(row: Mapping[str, Any]):
     return (-number("composite_score"), -number("semantic_alignment"))
 
 
-def _photo_block(photo_rows: Optional[Sequence[Mapping[str, Any]]]) -> List[Dict[str, Any]]:
+def _photo_block(photo_rows: Optional[Sequence[Mapping[str, Any]]], render_calls: int) -> List[Dict[str, Any]]:
     """The highest-scoring photos of the render that published, and the published one if it is not among them.
 
-    An earlier render judged its photos for another word or another search, so its scores do not compare.
+    An earlier render judged its photos for another word or another search, so its scores do not compare. The last
+    render may have judged none, when it made an image.
     """
-    last = max((row["render_call"] for row in photo_rows or ()), default=None)
-    rows = sorted((row for row in photo_rows or () if row["render_call"] == last), key=_rank_key)
+    rows = sorted((row for row in photo_rows or () if row["render_call"] == render_calls), key=_rank_key)
     shown = rows[:TOP_PHOTOS] + [row for row in rows[TOP_PHOTOS:] if row.get("chosen")]
     return [{**{name: _plain_value(row.get(name)) for name in PHOTO_FIELDS},
              "link": _plain_value(row.get("unsplash_url")), "published": bool(row.get("chosen"))} for row in shown]
 
 
-def build_why(*, published_word, first_word, candidate_words, notice, photo_rows, visual_medium) -> Dict[str, Any]:
-    """`photo_rows` are the edition's scored photos, each with its `render_call` and whether it was `chosen`."""
+def build_why(*, published_word, first_word, candidate_words, notice, photo_rows, render_calls,
+              visual_medium) -> Dict[str, Any]:
+    """`photo_rows` are the edition's scored photos, each with its `render_call`, of `render_calls`, and `chosen`."""
     try:
         return {
             "status": "ok",
             "reason": None,
             "word": _word_block(published_word, first_word, candidate_words, notice),
-            "photos": _photo_block(photo_rows),
+            "photos": _photo_block(photo_rows, render_calls),
             "visual_medium": _plain_value(visual_medium),
         }
     except Exception as exc:

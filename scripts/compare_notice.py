@@ -61,7 +61,7 @@ COUNTS_LINE = "[compare_notice] nights=%d calls=%d skipped=%d stopped=%d"
 REFUSED_LINE = "[compare_notice] refused=%d"
 FAILED_LINE = "[compare_notice] failed=1"
 PAGE_LINE = "[compare_notice] nights=%d left_out=%d"
-SCORE_LINE = "[compare_notice] nights=%d won=%d needed=%s passed=%d changed=%d unsupported=%d"
+SCORE_LINE = "[compare_notice] stories=%d won=%d needed=%s passed=%d nights=%d changed=%d unsupported=%d"
 REFUSE_CAP, REFUSE_MODEL, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS = 1, 2, 3, 4, 5, 6
 # Why a run stopped early: the cap, the spend guard, or a record that could not be stored.
 STOP_CAP, STOP_BLOCKED, STOP_UNSTORED = 1, 2, 3
@@ -408,13 +408,18 @@ def units(days: Sequence[str], posts: Mapping[str, Mapping[str, Sequence[str]]])
 
 def score(votes: Mapping[str, Mapping[str, Any]], key: Mapping[str, Mapping[str, Any]],
           posts: Mapping[str, Mapping[str, Sequence[str]]]) -> Dict[str, Any]:
-    """Whether "notice" beat "today" on the readers' votes. Pure. A run is won when most of its nights are won."""
+    """Whether "notice" beat "today" on the readers' votes. Pure.
+
+    `won` counts stories, the runs of nights from `units`; a story is won when most of its nights are won.
+    `changed` and `unsupported` count single nights.
+    """
     days = [day for day, entry in key.items() if _counted(entry)]
     check_votes(votes, days)
     runs = units(days, posts)
     won = sum(2 * sum(_night_won(key[day], votes[day]) for day in run) > len(run) for run in runs)
     needed = needed_wins(len(runs))
-    return {"nights": len(runs), "won": won, "needed": needed, "passed": needed is not None and won >= needed,
+    return {"stories": len(runs), "won": won, "needed": needed, "passed": needed is not None and won >= needed,
+            "nights": len(days),
             "changed": sum(key[day].get("changed") is True for day in days),
             "unsupported": sum(key[day].get("supported") is False for day in days)}
 
@@ -482,7 +487,7 @@ def _score_main(out_dir: str, votes_file: str) -> int:
     out = Path(out_dir).expanduser()
     key, posts = (json.loads((out / PAGE_FILES[name]).read_text(encoding="utf-8")) for name in ("key", "posts"))
     result = score(json.loads(Path(votes_file).expanduser().read_text(encoding="utf-8")), key, posts)
-    print(SCORE_LINE % tuple(result[name] for name in ("nights", "won", "needed", "passed", "changed", "unsupported")))
+    print(SCORE_LINE % tuple(result[name] for name in ("stories", "won", "needed", "passed", "nights", "changed", "unsupported")))
     return 0
 
 

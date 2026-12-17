@@ -1700,7 +1700,7 @@ def _write_daily_run_record(
         reasons = None if photo_phases is None and "notice" not in evidence else why.build_why(
             published_word=commission.word, first_word=main_commission.word,
             candidate_words=evidence["candidate_words"], notice=evidence.get("notice"),
-            photo_rows=_photo_candidate_entries(photo_phases, published),
+            photo_rows=_photo_candidate_entries(photo_phases, published), render_calls=len(photo_phases or ()),
             visual_medium=getattr(published, "visual_medium", None),
         )
         record = run_record.build_run_record(

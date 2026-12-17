@@ -467,7 +467,8 @@ def test_page_writes_private_files_with_the_key_apart_and_score_reads_them(monke
     assert cn.main(["score", str(out), str(tmp_path / "votes.json")]) == 0
     # The three nights rest on the same titles, so they are one story and count once.
     assert capsys.readouterr().out == ("[compare_notice] nights=3 left_out=0\n"
-                                       "[compare_notice] nights=1 won=1 needed=None passed=0 changed=0 unsupported=0\n")
+                                       "[compare_notice] stories=1 won=1 needed=None passed=0 nights=3 "
+                                       "changed=0 unsupported=0\n")
 
 
 # The score
@@ -500,7 +501,7 @@ def test_needed_comes_from_the_binomial_tail(count, needed):
     days = _days(count)
     votes = {day: _votes("AAA" if i < needed else "BBB") for i, day in enumerate(days)}
     result = _score(votes, _key(days))
-    assert (result["nights"], result["needed"], result["won"], result["passed"]) == (count, needed, needed, True)
+    assert (result["stories"], result["needed"], result["won"], result["passed"]) == (count, needed, needed, True)
     votes[days[0]] = _votes("BBB")
     assert _score(votes, _key(days))["passed"] is False
 
@@ -524,21 +525,21 @@ def test_a_night_lost_by_notice_is_not_won_whatever_the_votes():
 def test_a_night_with_an_invalid_today_reply_is_left_out():
     key = {**_key(["2026-12-01"]), **_key(["2026-12-02"], invalid={"today": "unreadable:JSONDecodeError"})}
     result = _score({"2026-12-01": _votes("AAA")}, key)
-    assert result["nights"] == 1 and result["won"] == 1
+    assert result["stories"] == 1 and result["won"] == 1
 
 
 def test_nights_in_a_row_on_the_same_post_count_once_by_majority():
     days = _days(4)
     votes = {day: _votes(picks) for day, picks in zip(days, ("AAA", "AAA", "BBB", "BBB"))}
     result = _score(votes, _key(days), shared=days[:3])
-    assert (result["nights"], result["won"]) == (2, 1)
+    assert (result["stories"], result["won"]) == (2, 1)
     tied = _score(votes, _key(days), shared=days[1:3])
-    assert (tied["nights"], tied["won"]) == (3, 1)
+    assert (tied["stories"], tied["won"]) == (3, 1)
 
 
 def test_nights_apart_are_never_joined():
     days = ["2026-12-01", "2026-12-03"]
-    assert _score({day: _votes("AAA") for day in days}, _key(days), shared=days)["nights"] == 2
+    assert _score({day: _votes("AAA") for day in days}, _key(days), shared=days)["stories"] == 2
 
 
 @pytest.mark.parametrize("bad", [
