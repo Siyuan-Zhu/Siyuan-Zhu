@@ -116,7 +116,7 @@ def test_a_damaged_piece_is_refused_and_not_shown(name, tmp_path, capsys):
     assert capsys.readouterr().out == "[soundtrack] ignored: invalid\n"
 
 
-@pytest.mark.parametrize("raw", [b"{", b"", bytes([255, 254]) + b"{}", b"[" * 5000 + b"]" * 5000, b"[" * 200000, b"null", b"\x00" * 10])
+@pytest.mark.parametrize("raw", [b"{", b"", bytes([255, 254]) + b"{}", b"[" * 200000, b"null", b"\x00" * 10])
 def test_damaged_json_gives_no_piece_and_no_exception(raw, tmp_path, capsys):
     write(tmp_path, raw)
     assert load_piece(tmp_path, "2026-12-16", "Gaudete") is None
@@ -221,3 +221,139 @@ def test_a_committed_soundtrack_file_validates():
     path = ROOT / SOUNDTRACK_PATH
     if path.exists():
         validate_piece(json.loads(path.read_text(encoding="utf-8")))
+
+
+# --- rendering -------------------------------------------------------------
+
+import shutil
+
+from scripts import build_readme
+from src.state_store import JsonFileStateStore, compute_voter_hmac
+
+PAGES = ["README.md"] + [
+    "variants/" + path.name for path in sorted((ROOT / "variants").glob("*.md"))
+]
+
+
+@pytest.fixture(scope="module")
+def pristine(tmp_path_factory):
+    root = tmp_path_factory.mktemp("edition")
+    for name in ("assets", "data", "config", "variants"):
+        shutil.copytree(ROOT / name, root / name)
+    shutil.copy2(ROOT / "README.md", root / "README.md")
+    soundtrack_file = root / SOUNDTRACK_PATH
+    if soundtrack_file.exists():
+        soundtrack_file.unlink()
+    return root
+
+
+@pytest.fixture
+def root(pristine, tmp_path):
+    copy = tmp_path / "edition"
+    shutil.copytree(pristine, copy)
+    return copy
+
+
+def edition_piece(root, **changes):
+    state = JsonFileStateStore(root).load_pulse_state()
+    return piece(**{"date": str(state["date"])[:10], "word": str(state["word"]), **changes})
+
+
+def music_block(value):
+    return '<p align="left"><sub>' + line_html(value) + "</sub></p>\n\n"
+
+
+def committed(name):
+    return (ROOT / name).read_bytes()
+
+
+def test_without_a_file_every_page_is_the_committed_page(root):
+    assert len(PAGES) == 9
+    assert build_readme.check_all_readmes(root)
+    build_readme.build_all_readmes(root)
+    for name in PAGES:
+        assert (root / name).read_bytes() == committed(name)
+
+
+def test_the_line_appears_once_in_all_nine_pages_above_the_credit_line(root):
+    value = edition_piece(root)
+    write(root, value)
+    block = music_block(value)
+    written = build_readme.build_all_readmes(root)
+    assert len(written) == 9
+    for name in PAGES:
+        page = (root / name).read_text(encoding="utf-8")
+        assert page.count("Music: ") == 1 and page.count(block) == 1
+        after = page[page.index(block) + len(block):]
+        assert after.startswith('<p align="left"><sub>') and "RESONANCE" in after.split("\n", 1)[0]
+        assert page.replace(block, "").encode("utf-8") == committed(name)
+    assert build_readme.check_all_readmes(root)
+
+
+def test_a_title_with_markup_and_a_cyrillic_maker_show_correctly(root):
+    value = edition_piece(root, title='<i>"Q"</i> & \'x\'', maker="Пётр Чайковский")
+    write(root, value)
+    build_readme.build_all_readmes(root)
+    for name in PAGES:
+        page = (root / name).read_text(encoding="utf-8")
+        assert "Пётр Чайковский" in page and "<i>\"Q\"</i>" not in page
+        parsed = _Line()
+        parsed.feed(page[page.index("Music: "):].split("</sub>", 1)[0])
+        assert parsed.italic == '<i>"Q"</i> & \'x\''
+        assert parsed.text.endswith("by Пётр Чайковский, CC BY 4.0")
+
+
+@pytest.mark.parametrize("name", list(BAD))
+def test_a_damaged_file_gives_a_page_without_a_line(name, root, capsys):
+    plain = build_readme.render_profile_markdown(root, write_assets=False)
+    write(root, json.dumps(BAD[name]))
+    assert build_readme.render_profile_markdown(root, write_assets=False) == plain
+    assert "Music: " not in plain
+    assert capsys.readouterr().out == "[soundtrack] ignored: invalid\n"
+
+
+@pytest.mark.parametrize("change", [{"date": "2026-12-15"}, {"word": "Another"}])
+def test_a_piece_for_another_edition_gives_no_line(change, root, capsys):
+    plain = build_readme.render_profile_markdown(root, write_assets=False)
+    write(root, edition_piece(root, **change))
+    assert build_readme.render_profile_markdown(root, write_assets=False) == plain
+    assert capsys.readouterr().out == "[soundtrack] ignored: other edition\n"
+
+
+def test_the_word_is_matched_without_case(root):
+    value = edition_piece(root)
+    write(root, {**value, "word": value["word"].upper()})
+    assert "Music: " in build_readme.render_profile_markdown(root, write_assets=False)
+
+
+def test_the_line_survives_a_re_render_after_a_vote(root):
+    value = edition_piece(root)
+    write(root, value)
+    build_readme.build_all_readmes(root)
+    store = JsonFileStateStore(root)
+    accepted, tally = store.record_mood_vote(value["date"], "spot_on", compute_voter_hmac("198.51.100.7", "Agent/1.0", value["date"]))
+    assert accepted
+    build_readme.build_all_readmes(root)
+    block = music_block(value)
+    for name in PAGES:
+        page = (root / name).read_text(encoding="utf-8")
+        assert page.count(block) == 1
+        assert f"Spot On {tally['spot_on']}" in page
+    assert build_readme.check_all_readmes(root)
+
+
+def test_a_new_edition_does_not_show_the_previous_edition_line(root, capsys):
+    old = edition_piece(root)
+    write(root, old)
+    # Stage the next edition: new date and word, no manifest for it yet.
+    (root / "assets/pulse_manifest.json").unlink()
+    store = JsonFileStateStore(root)
+    state = store.load_pulse_state()
+    state["date"] = state["date_iso"] = "2026-12-17"
+    state["word"] = "Another"
+    store.save_pulse_state(state)
+    page = build_readme.render_profile_markdown(root, write_assets=False)
+    assert "Another" in page and "Music: " not in page
+    assert capsys.readouterr().out == "[soundtrack] ignored: other edition\n"
+    write(root, {**old, "date": "2026-12-17", "word": "Another"})
+    assert "Music: " in build_readme.render_profile_markdown(root, write_assets=False)

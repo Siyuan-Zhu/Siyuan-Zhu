@@ -32,6 +32,7 @@ from src.game_engine import (
 )
 from src.editorial_typography import OPENING_NAME, OPENING_PERSPECTIVE, OPENING_GAME, picture, write_typography
 from src.state_store import get_state_store
+from src.zeitgeist.soundtrack import line_html, load_piece
 
 
 FLAGSHIP_PROJECTS = [
@@ -314,6 +315,8 @@ def render_profile_markdown(
     ):
         raise ValueError("README state does not match the generated publication; regenerate before publishing")
     publication_id = publication["publication_id"] if publication else ""
+    piece = load_piece(repo_root, pulse_date, word)
+    music_html = f'<p align="left"><sub>{line_html(piece)}</sub></p>\n\n' if piece else ""
     pulse_sha8 = hashlib.sha256(f"{pulse_date}:{word}:{phrase}:{tally}:{publication_id}".encode("utf-8")).hexdigest()[:8]
     pulse_v = f"{pulse_date}-{pulse_sha8}"
 
@@ -339,7 +342,7 @@ def render_profile_markdown(
 
 </div>
 
-<p align="left"><sub>{credit_html} · <a href="{("../" if asset_prefix.startswith("../") else "./")}docs/resonance.md">RESONANCE</a>: <a href="{vote_base}?title=pulse:vote:spot_on&amp;{vote_body}">Spot On {spot_on_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_sunny&amp;{vote_body}">Too Sunny {too_sunny_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_heavy&amp;{vote_body}">Too Heavy {too_heavy_cnt}</a></sub></p>
+{music_html}<p align="left"><sub>{credit_html} · <a href="{("../" if asset_prefix.startswith("../") else "./")}docs/resonance.md">RESONANCE</a>: <a href="{vote_base}?title=pulse:vote:spot_on&amp;{vote_body}">Spot On {spot_on_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_sunny&amp;{vote_body}">Too Sunny {too_sunny_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_heavy&amp;{vote_body}">Too Heavy {too_heavy_cnt}</a></sub></p>
 
 ---
 
