@@ -152,9 +152,17 @@ def test_actual_export_is_closed_history_free_complete_and_deterministic(
         export.source_inventory(export.ROOT, accepted[2])
     )
     assert export.STATIC_FILES | export.WORKFLOWS <= one["export_files"].keys()
+    # The soundtrack file is exported only when the pinned commit holds one.
+    pinned_piece = (
+        subprocess.run(
+            ["git", "-C", str(export.ROOT), "cat-file", "-e", accepted[2] + ":data/soundtrack.json"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
     assert {
         str(path.relative_to(first)) for path in (first / "data").iterdir()
-    } == export.PUBLIC_JSON
+    } == export.PUBLIC_JSON | ({"data/soundtrack.json"} if pinned_piece else set())
     assert len(list((first / "variants").glob("*.md"))) == 8
     assert "Siyuan-Zhu/Siyuan-Zhu/issues/new" in (first / "README.md").read_text()
     assert "readme-live-sandbox/issues/new" not in (first / "README.md").read_text()

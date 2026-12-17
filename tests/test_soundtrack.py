@@ -417,6 +417,7 @@ def test_a_valid_piece_is_exported_and_shown_in_the_public_pages(accepted, tmp_p
     export_pinned = pin_piece(accepted, tmp_path, monkeypatch, value)
     report = export_pinned(tmp_path / "out")
     assert json.loads((tmp_path / "out" / SOUNDTRACK_PATH).read_text(encoding="utf-8")) == value
+    assert {"data/" + p.name for p in (tmp_path / "out/data").iterdir()} == export.PUBLIC_JSON | {SOUNDTRACK_PATH}
     assert SOUNDTRACK_PATH in report["export_files"] and SOUNDTRACK_PATH in report["source_files"]
     block = music_block(value)
     names = ["README.md"] + ["variants/" + p.name for p in sorted((tmp_path / "out/variants").glob("*.md"))]
@@ -444,6 +445,7 @@ def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, m
     report = pin_piece(accepted, tmp_path, monkeypatch, None)(tmp_path / "out")
     assert SOUNDTRACK_PATH not in report["export_files"]
     assert not (tmp_path / "out" / SOUNDTRACK_PATH).exists()
+    assert {"data/" + p.name for p in (tmp_path / "out/data").iterdir()} == export.PUBLIC_JSON
     assert "Music: " not in (tmp_path / "out/README.md").read_text(encoding="utf-8")
 
 
