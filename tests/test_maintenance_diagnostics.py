@@ -145,14 +145,13 @@ def test_private_metadata_job_runs_plan_only_and_retains_private_evidence():
     upload=job.split('      - name: Retain private maintenance planning evidence\n',1)[1].split('      - name:',1)[0]
     assert 'retention-days: 7' in upload and 'always()' in upload
     assert "inputs.preflight_only == true" in job
-    assert 'default: false' in workflow.split('      bfl_contract_probe:\n',1)[1].split('      live_collect:',1)[0]
 
 
 def test_maintenance_dispatch_is_exclusive_private_and_has_no_generation():
     path=Path(__file__).resolve().parents[1]/'.github/workflows/staging_zeitgeist_dryrun.yml'
     workflow=path.read_text()
-    assert 'default: false' in workflow.split('      maintenance_only:\n',1)[1].split('      legacy_apify_audit:',1)[0]
-    job=workflow.split('  accounting-maintenance:\n',1)[1].split('  bfl-contract-probe:',1)[0]
+    assert 'default: false' in workflow.split('      maintenance_only:\n',1)[1].split('      live_collect:',1)[0]
+    job=workflow.split('  accounting-maintenance:\n',1)[1].split('  isolated-staging-dryrun:',1)[0]
     assert "github.event.repository.private == true" in job
     assert "github.repository == 'Siyuan-Zhu/readme-live-sandbox'" in job
     assert 'inputs.maintenance_only == true' in job
@@ -161,7 +160,7 @@ def test_maintenance_dispatch_is_exclusive_private_and_has_no_generation():
     assert 'retention-days: 7' in job and 'if: always()' in job
     for entry in ('run_daily_zeitgeist','rehearse_staging_application','probe_bfl_contract','--live'):
         assert entry not in job
-    for name in ('provider-metadata','bfl-contract-probe','isolated-staging-dryrun'):
+    for name in ('provider-metadata','isolated-staging-dryrun'):
         condition=workflow.split('  '+name+':\n',1)[1].split('\n',1)[0]
         assert 'inputs.maintenance_only != true' in condition
 

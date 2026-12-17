@@ -23,16 +23,6 @@ on:
         required: false
         default: false
         type: boolean
-      legacy_apify_audit:
-        description: "During metadata preflight only, collect private legacy run evidence without settlement or generation"
-        required: false
-        default: false
-        type: boolean
-      bfl_contract_probe:
-        description: "Private BFL routing probe: creates ONE image with an approved bounded charge; no full pipeline"
-        required: false
-        default: false
-        type: boolean
       live_collect:
         description: "Enable live RSS/Orbit feed ingestion during staging run"
         required: false
@@ -110,25 +100,6 @@ jobs:
           path: /tmp/private-spend-maintenance/evidence.json
           if-no-files-found: error
           retention-days: 7
-      - name: Read private legacy Apify evidence without settlement
-        if: inputs.legacy_apify_audit == true
-        env:
-          GITHUB_REPOSITORY_VISIBILITY: private
-          GCP_PROJECT_ID: git-readme-features
-          FIRESTORE_DATABASE_ID: "(default)"
-          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
-        run: >-
-          python scripts/release_audit/collect_legacy_apify.py
-          --output-json /tmp/private-legacy-apify/evidence.json
-      - name: Retain private legacy evidence
-        if: always() && inputs.legacy_apify_audit == true
-        uses: actions/upload-artifact@v4
-        with:
-          name: private-legacy-apify-evidence
-          path: /tmp/private-legacy-apify/evidence.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Probe unbilled Director token admission without a reservation
         if: always()
         env:
@@ -150,7 +121,7 @@ jobs:
             /tmp/director-admission.json
           if-no-files-found: error
   accounting-maintenance:
-    if: github.repository == 'Siyuan-Zhu/readme-live-sandbox' && github.event.repository.private == true && inputs.maintenance_only == true && inputs.preflight_only != true && inputs.bfl_contract_probe != true
+    if: github.repository == 'Siyuan-Zhu/readme-live-sandbox' && github.event.repository.private == true && inputs.maintenance_only == true && inputs.preflight_only != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -181,36 +152,8 @@ jobs:
           path: /tmp/private-spend-maintenance/evidence.json
           if-no-files-found: error
           retention-days: 7
-  bfl-contract-probe:
-    if: github.repository == 'Siyuan-Zhu/readme-live-sandbox' && github.event.repository.private == true && inputs.bfl_contract_probe == true && inputs.preflight_only != true && inputs.maintenance_only != true
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: python -m pip install -r requirements.txt
-      - name: Run exactly one guarded BFL image contract probe
-        env:
-          GITHUB_REPOSITORY_VISIBILITY: private
-          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
-          GCP_PROJECT_ID: git-readme-features
-          FIRESTORE_DATABASE_ID: "(default)"
-          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
-          SPEND_POLICY_SHA256: ${{ vars.SPEND_POLICY_SHA256 }}
-        run: >-
-          python scripts/release_audit/probe_bfl_contract.py
-          --output-json /tmp/private-bfl-contract-probe/evidence.json
-      - name: Retain private BFL contract evidence even when the adapter rejects it
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: private-bfl-contract-probe
-          path: /tmp/private-bfl-contract-probe/evidence.json
-          if-no-files-found: error
-          retention-days: 7
   isolated-staging-dryrun:
-    if: github.repository == 'Siyuan-Zhu/readme-live-sandbox' && github.event.repository.private == true && inputs.preflight_only != true && inputs.bfl_contract_probe != true && inputs.maintenance_only != true
+    if: github.repository == 'Siyuan-Zhu/readme-live-sandbox' && github.event.repository.private == true && inputs.preflight_only != true && inputs.maintenance_only != true
     runs-on: ubuntu-latest
     env:
       ZEITGEIST_STATE_DIR: /tmp/zeitgeist-staging-state
