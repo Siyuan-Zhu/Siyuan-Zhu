@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Replay the music choice on past nights, through the same choose() code as the night's entry, publishing nothing.
+
+run --max-usd N DATE... runs the given nights (or those in SOUND_REPLAY_DATES, comma separated) in date order. N is a
+hard total in dollars over all starts: every call's full hold counts against it, and a night that could not finish
+inside what is left is not started. It stores one private run record per night (soundtrack_replay:<date>) with each
+call's output tokens, thinking tokens and finish reason, so a cut reply shows, and prints numbers only. A stored night
+is never asked again. No file is written in the repository and nothing is pushed.
+
+export OUT_FILE writes the stored nights, readable by the owner only, and only outside a git checkout. forget deletes
+them. Both refuse to run in GitHub Actions.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from io import StringIO
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts import choose_music as night
+from scripts.compare_arms_local import _inside_git_checkout, _write_private
+from src.sound import catalogue, choice, limits
+from src.zeitgeist import run_record
+from src.zeitgeist.spend_guard import guard_genai_client
+
+KIND = "soundtrack_replay"
+MAX_USD = Decimal("1.25")
+MAX_NIGHTS = 11
+RECORD_LIMIT = 500
+DATES_ENV = "SOUND_REPLAY_DATES"
+COUNTS_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d"
+REFUSED_LINE = "[replay_music_choice] refused=%d"
+FAILED_LINE = "[replay_music_choice] failed=1"
+EXPORT_LINE = "[replay_music_choice] nights=%d"
+FORGET_LINE = "[replay_music_choice] forgotten=%d"
+REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS = range(1, 7)
+# Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly.
+STOP_CAP, STOP_UNSTORED, STOP_HOLD = 1, 2, 3
+FIELDS = ("date", "reason", "title", "unsaid", "post_numbers", "titles_named", "refusals", "track_id", "maker_id",
+          "carries_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
+          "catalogue", "error_class", "written_at")
+
+
+def replay_id(day: str) -> str:
+    return f"{KIND}:{day}"
+
+
+def _held(record: Dict[str, Any]) -> Decimal:
+    return sum((Decimal(str(hold)) for hold in record.get("held_usd") or ()), Decimal("0"))
+
+
+def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal) -> Dict[str, Any]:
+    """One night through choose(), its record stored as it goes. Returns the record."""
+    record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": []}
+
+    def save(fields: Any) -> None:
+        record.update(fields)
+        record["written_at"] = datetime.now(timezone.utc).isoformat()
+        if not run_record.write_run_record(store, replay_id(day), record):
+            raise OSError("record not stored")
+
+    try:
+        edition = night.read_edition(store, day)
+    except choice.Stop as stop:
+        save({"reason": stop.reason})
+        return record
+    save({"catalogue": f"{made.model} {made.revision}"})
+    guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room)
+    client = guard_genai_client(deps.raw_client, guard, request_timeout_seconds=night.REQUEST_SECONDS)
+    seen = night.Remembering(deps.jamendo)
+    outcome = choice.choose(
+        edition.posts, edition.word, edition.phrase, client=client,
+        nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
+        check_track=lambda track: night.checks.judge_track(track, seen, set(), set()),
+        clock=deps.clock, write_record=save)
+    clean = not guard.digests or limits.holds_clean(deps.base_guard, guard.digests, sent=len(guard.digests))
+    save({"title": outcome.title, "clean": clean, **({"error_class": outcome.detail} if outcome.detail else {})})
+    return record
+
+
+def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, today: date) -> Dict[str, int]:
+    """Replay each date not yet stored, within max_usd over all starts. Counts only."""
+    counts = {"nights": 0, "calls": 0, "stopped": 0}
+    stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
+    spent = sum((_held(record) for record in stored), Decimal("0"))
+    made = catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision)
+    for day in sorted(dates):
+        if store.load_run_record(replay_id(day)) is not None:
+            continue
+        room = max_usd - spent
+        if room < sum(limits.CALL_USD, Decimal("0")):
+            counts["stopped"] = STOP_CAP
+            break
+        try:
+            record = replay_night(store, deps, made, day, room)
+        except OSError:
+            counts["stopped"] = STOP_UNSTORED
+            break
+        spent += _held(record)
+        counts["nights"] += 1
+        counts["calls"] += len(record["held_usd"])
+        if record.get("clean") is False:
+            counts["stopped"] = STOP_HOLD
+            break
+    return counts
+
+
+def export_rows(store: Any) -> List[Dict[str, Any]]:
+    records = sorted(store.load_run_records(kind=KIND, limit=RECORD_LIMIT), key=lambda r: str(r.get("date")))
+    return [{name: record.get(name) for name in FIELDS} for record in records]
+
+
+def forget(store: Any) -> int:
+    """Delete every stored replay record, never another kind. The number deleted."""
+    keys = [r["run_id"] for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
+            if str(r.get("run_id", "")).startswith(KIND + ":")]
+    for key in keys:
+        store.delete_run_record(key)
+    return len(keys)
+
+
+def _cap(text: str) -> Optional[Decimal]:
+    try:
+        cap = Decimal(text)
+    except InvalidOperation:
+        return None
+    return cap if cap.is_finite() and Decimal("0") < cap <= MAX_USD else None
+
+
+def _dates(given: Sequence[str]) -> Optional[List[str]]:
+    names = list(given) or [item for item in os.environ.get(DATES_ENV, "").split(",") if item.strip()]
+    try:
+        days = sorted({date.fromisoformat(name.strip()).isoformat() for name in names})
+    except ValueError:
+        return None
+    return days if 1 <= len(days) <= MAX_NIGHTS else None
+
+
+def _store() -> Any:
+    from src.state_store import get_state_store
+
+    return get_state_store(repo_root=ROOT)
+
+
+def _run_main(max_usd: str, given: Sequence[str]) -> Tuple[List[str], int]:
+    cap, days = _cap(max_usd), _dates(given)
+    if cap is None:
+        return [REFUSED_LINE % REFUSE_CAP], 2
+    if days is None:
+        return [REFUSED_LINE % REFUSE_DATES], 2
+    try:
+        deps = night.real_deps()
+    except Exception:
+        return [REFUSED_LINE % REFUSE_CLIENT], 2
+    today = datetime.now(night.NEW_YORK).date()
+    counts = run_replay(_store(), deps, days, max_usd=cap, today=today)
+    return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"])], \
+        3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD) else 0
+
+
+def _export_main(out_file: str) -> int:
+    out = Path(out_file).expanduser().resolve()
+    if _inside_git_checkout(out.parent):
+        print(REFUSED_LINE % REFUSE_CHECKOUT)
+        return 2
+    if out.exists():
+        print(REFUSED_LINE % REFUSE_EXISTS)
+        return 2
+    rows = export_rows(_store())
+    _write_private(out, json.dumps(rows, indent=2, sort_keys=True) + "\n")
+    print(EXPORT_LINE % len(rows))
+    return 0
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    runner = modes.add_parser("run")
+    runner.add_argument("--max-usd", required=True)
+    runner.add_argument("dates", nargs="*")
+    modes.add_parser("export").add_argument("out_file")
+    modes.add_parser("forget")
+    args = parser.parse_args(argv)
+    if args.mode != "run":
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(REFUSED_LINE % REFUSE_ACTIONS)
+            return 2
+        if args.mode == "forget":
+            print(FORGET_LINE % forget(_store()))
+            return 0
+        return _export_main(args.out_file)
+    # Library prints and log records can carry private text; none of it leaves this process.
+    logging.disable(logging.CRITICAL)
+    try:
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            try:
+                lines, code = _run_main(args.max_usd, args.dates)
+            except BaseException:
+                lines, code = [FAILED_LINE], 3
+    finally:
+        logging.disable(logging.NOTSET)
+    for line in lines:
+        print(line)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
