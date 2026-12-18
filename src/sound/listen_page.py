@@ -164,7 +164,7 @@ def _figure(night: Night, dark_plate: bool) -> str:
 
 
 def _phrase_html(night: Night) -> str:
-    text = "<br>".join(escape(line.text) for line in night.phrase_lines)
+    text = " <br>".join(escape(line.text) for line in night.phrase_lines)
     return text[:-1] + '<span class="stop">.</span>' if text.endswith(".") else text
 
 

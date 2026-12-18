@@ -223,7 +223,7 @@ footer a:hover{color:var(--ink)}
 @supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}.pdate,.pcredit{line-height:.563;position:relative;top:-.101em}}
 /* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
 [data-photo="plate"] figure img{aspect-ratio:auto}
-[data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The reader's own player takes the bar's place when the script does not run: at once where scripts are off, after three seconds where the file is missing. */
 .ready .plain{display:none}
 .plain{width:min(100%,22em,calc(var(--u)*470));min-width:220px;height:0;visibility:hidden;animation:plain 0s 3s forwards}
