@@ -123,7 +123,7 @@ def test_two_replays_at_once_stay_inside_one_total(tmp_path):
     results = []
 
     def start():
-        results.append(rp.run_replay(store, made, [day1, day2], max_usd=D("0.15"), today=datetime.date(2026, 12, 19)))
+        results.append(rp.run_replay(store, made, [day1, day2], max_usd=D("0.15"), today=TODAY))
 
     threads = [threading.Thread(target=start) for _ in range(2)]
     for thread in threads:
@@ -144,7 +144,7 @@ def test_a_replay_leaves_no_lock_behind_so_a_later_start_can_go_on():
 
 
 DAYS = ["2026-12-05", "2026-12-06", "2026-12-07"]
-TODAY = datetime.date(2026, 12, 19)
+TODAY = datetime.date(2026, 10, 19)
 
 
 def test_a_guard_refusal_stops_the_replay_and_does_not_use_up_the_nights():
@@ -492,3 +492,79 @@ def test_a_replay_reads_the_sum_again_before_each_day_so_another_start_s_holds_c
     made = real_deps(jamendo=BetweenDays(another_start_holds_money))
     counts = rp.run_replay(store, made, DAYS[:2], max_usd=D("1.25"), today=TODAY)
     assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_CAP} and len(made.raw_client.sent) == 3
+
+
+class MonthFigure:
+    """The real guard, but with the month's figure the shared ledger reports set by the test: the real ledger refuses
+    to run at all with cash on it, so a figure that high cannot be put there."""
+
+    def __init__(self, guard, figure, month="2026-10"):
+        self._guard, self.figure, self.month = guard, figure, month
+
+    def snapshot(self):
+        return {**self._guard.snapshot(), "cash_exposure_usd": str(self.figure), "month": self.month}
+
+    def __getattr__(self, name):
+        return getattr(self._guard, name)
+
+
+def month_replay(guard, cap="0.15", days=1, jamendo=None, figures=None):
+    store = InMemoryStateStore()
+    for day in DAYS[:days]:
+        seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+    made = real_deps(guard=guard, jamendo=jamendo)
+    counts = rp.run_replay(store, made, DAYS[:days], max_usd=D(cap), today=TODAY, figures=figures)
+    return counts, made
+
+
+def test_the_month_figure_is_read_from_the_real_guard_and_a_replay_runs_when_it_is_low():
+    figures = []
+    counts, made = month_replay(real_guard(), figures=figures)
+    assert counts == {"nights": 1, "calls": 3, "stopped": 0} and figures == [D("0")]
+
+
+def test_a_replay_may_bring_the_month_to_exactly_22_usd():
+    figures = []
+    counts, made = month_replay(MonthFigure(real_guard(), "21.85"), figures=figures)
+    assert counts == {"nights": 1, "calls": 3, "stopped": 0} and figures == [D("21.85")]
+
+
+def test_a_replay_that_would_bring_the_month_one_cent_above_22_usd_does_not_start():
+    figures = []
+    counts, made = month_replay(MonthFigure(real_guard(), "21.86"), figures=figures)
+    assert counts == {"nights": 0, "calls": 0, "stopped": rp.STOP_MONTH} and made.raw_client.sent == []
+    assert figures == [D("21.86")]
+
+
+class UnreadableLedger:
+    def __init__(self, guard):
+        self._guard = guard
+
+    def snapshot(self):
+        raise OSError("ledger down")
+
+    def __getattr__(self, name):
+        return getattr(self._guard, name)
+
+
+def test_a_ledger_that_cannot_be_read_stops_the_replay_before_any_call():
+    figures = []
+    counts, made = month_replay(UnreadableLedger(real_guard()), figures=figures)
+    assert counts == {"nights": 0, "calls": 0, "stopped": rp.STOP_MONTH} and made.raw_client.sent == [] and figures == [None]
+
+
+def test_a_ledger_of_another_month_stops_the_replay_before_any_call():
+    counts, made = month_replay(MonthFigure(real_guard(), "1.00", month="2026-09"))
+    assert counts == {"nights": 0, "calls": 0, "stopped": rp.STOP_MONTH} and made.raw_client.sent == []
+
+
+def test_a_figure_that_rises_between_two_days_because_an_edition_ran_stops_the_replay_before_the_second():
+    guard = MonthFigure(real_guard(), "20.00")
+
+    def an_edition_ran():
+        guard.figure = "22.50"
+
+    figures = []
+    counts, made = month_replay(guard, cap="1.00", days=2, jamendo=BetweenDays(an_edition_ran), figures=figures)
+    assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_MONTH} and len(made.raw_client.sent) == 3
+    assert figures == [D("20.00"), D("22.50")]

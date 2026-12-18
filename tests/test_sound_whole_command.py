@@ -55,6 +55,14 @@ class FakeJamendo:
         return True
 
 
+class October(datetime.datetime):
+    """The clock of the fake ledger, which stands in October 2026."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 10, 19, 12, 0, tzinfo=tz)
+
+
 def test_the_whole_command_runs_14_dates_and_the_invented_days_in_60_calls_and_exits_0(monkeypatch, capsys):
     from google import genai
 
@@ -81,6 +89,7 @@ def test_the_whole_command_runs_14_dates_and_the_invented_days_in_60_calls_and_e
     monkeypatch.setattr(spend_guard, "get_spend_guard", lambda credential_keys=None: guard)
     monkeypatch.setattr(cm.jamendo_api, "client_from_environment", lambda: FakeJamendo())
     monkeypatch.setattr(rp, "_store", lambda: store)
+    monkeypatch.setattr(rp, "datetime", October)
     code = rp.main(["run", "--max-usd", "2.95", "--invented", *days])
     lines = capsys.readouterr().out.splitlines()
     held = sum((D(hold) for record in store.load_run_records(kind=rp.KIND, limit=99) for hold in record["held_usd"]), D(0))

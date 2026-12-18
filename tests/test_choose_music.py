@@ -107,6 +107,9 @@ class LedgerGuard(FakeGuard):
         self.ledger = FakeLedger({"reservations": {}})
         self.clean, self.open = clean, None
 
+    def snapshot(self):
+        return {"cash_exposure_usd": "0", "month": "2026-12"}
+
     def counted_genai_admission(self, operation, bounded, count_tokens, **audio):
         counted = super().counted_genai_admission(operation, bounded, count_tokens, **audio)
         digest = request_digest({"operation": operation, "request": bounded})

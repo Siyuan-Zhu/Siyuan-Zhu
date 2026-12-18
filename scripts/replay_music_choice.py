@@ -45,6 +45,7 @@ DATES_ENV = "SOUND_REPLAY_DATES"
 COUNTS_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d"
 INVENTED_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d invented=%d"
 PAIRS_LINE = "[replay_music_choice] pairs=%d same_choice=%d named_ground=%d"
+MONTH_LINE = "[replay_music_choice] month_usd=%s"
 ASKED_LINE = "[replay_music_choice] asked=%d pieces=%d silent=%d"
 SILENT_LINE = "[replay_music_choice] silent_by_reason %s"
 REFUSED_LINE = "[replay_music_choice] refused=%d"
@@ -54,8 +55,10 @@ FORGET_LINE = "[replay_music_choice] forgotten=%d"
 UNLOCK_LINE = "[replay_music_choice] unlocked=%d"
 REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED, REFUSE_STORE = range(1, 9)
 # Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running,
-# a guard refusal, a reply cut off by its output cap, two nights in a row whose call failed.
-STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FAILED = 1, 2, 3, 4, 5, 6, 7
+# a guard refusal, a reply cut off by its output cap, two nights in a row whose call failed, the month's ceiling.
+STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FAILED, STOP_MONTH = 1, 2, 3, 4, 5, 6, 7, 8
+# The month's figure in the shared ledger (settled plus held) plus what the replay may still hold may not pass this.
+MONTH_CEILING = Decimal("22.00")
 # Nights in a row that ended in a failed call before the replay stops.
 FAILED_IN_A_ROW = 2
 # One record that exists only while a replay runs, so two starts cannot each spend the whole total.
@@ -139,6 +142,19 @@ def _held(record: Dict[str, Any]) -> Decimal:
     return sum((Decimal(str(hold)) for hold in record.get("held_usd") or ()), Decimal("0"))
 
 
+def month_figure(guard: Any, today: date) -> Optional[Decimal]:
+    """The shared ledger's figure for this month, settled plus held, as the guard reports it; None when it cannot be
+    read or is another month's. Reads only: nothing is written to the ledger.
+    """
+    try:
+        snapshot = guard.snapshot()
+        figure = Decimal(str(snapshot["cash_exposure_usd"]))
+        month_ok = snapshot.get("month") == today.strftime("%Y-%m")
+    except Exception:
+        return None
+    return figure if month_ok and figure.is_finite() and figure >= 0 else None
+
+
 def _unsent(record: Dict[str, Any]) -> bool:
     """A night the guard refused before any reply came, with its holds settled cleanly: nothing was spent, so it may
     run again. Its old hold is dropped; a night that was answered, or whose holds did not settle, is never run again.
@@ -188,7 +204,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
 
 
 def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, today: date,
-               invented: Sequence[Dict[str, Any]] = ()) -> Dict[str, int]:
+               invented: Sequence[Dict[str, Any]] = (), figures: Optional[List[Optional[Decimal]]] = None) -> Dict[str, int]:
     """Replay each date not yet stored, then each invented day, within max_usd over all starts. Counts only."""
     counts = {"nights": 0, "calls": 0, "stopped": 0}
     if invented:
@@ -200,7 +216,8 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
         counts["stopped"] = STOP_UNSTORED if taken is None else STOP_LOCKED
         return counts
     try:
-        return _replay_nights(store, deps, dates, max_usd, today, counts, invented, token)
+        return _replay_nights(store, deps, dates, max_usd, today, counts, invented, token,
+                              [] if figures is None else figures)
     finally:
         held = store.load_run_record(LOCK_ID)
         if held is not None and held.get("token") == token:
@@ -208,7 +225,8 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 
 
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, today: date,
-                   counts: Dict[str, int], invented: Sequence[Dict[str, Any]], token: str) -> Dict[str, int]:
+                   counts: Dict[str, int], invented: Sequence[Dict[str, Any]], token: str,
+                   figures: List[Optional[Decimal]]) -> Dict[str, int]:
     made = catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision)
     nights = [(day, None) for day in sorted(dates)] + [(item["id"], item) for item in invented]
     failed_in_a_row = 0
@@ -225,6 +243,11 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
         spent = sum((_held(record) for record in stored), Decimal("0")) - _held(done or {})
         room = max_usd - spent
+        figure = month_figure(deps.base_guard, today)
+        figures.append(figure)
+        if figure is None or figure + room > MONTH_CEILING:
+            counts["stopped"] = STOP_MONTH
+            break
         if room < sum(limits.CALL_USD, Decimal("0")):
             counts["stopped"] = STOP_CAP
             break
@@ -374,13 +397,16 @@ def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -
     except Exception:
         return [REFUSED_LINE % REFUSE_CLIENT], 2
     today = datetime.now(night.NEW_YORK).date()
-    counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else ())
+    figures: List[Optional[Decimal]] = []
+    counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else (),
+                        figures=figures)
+    month = MONTH_LINE % (figures[-1] if figures and figures[-1] is not None else "unread")
     code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 1 if counts["stopped"] else 0
     asked = [*days, *(item["id"] for item in INVENTED_DAYS if with_invented)]
     if not with_invented:
-        return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"]), *report_lines(store, asked)], code
+        return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"]), *report_lines(store, asked), month], code
     return [INVENTED_LINE % (counts["nights"], counts["calls"], counts["stopped"], counts["invented"]),
-            PAIRS_LINE % tuple(compare_pairs(store).values()), *report_lines(store, asked)], code
+            PAIRS_LINE % tuple(compare_pairs(store).values()), *report_lines(store, asked), month], code
 
 
 def _export_main(out_file: str) -> int:

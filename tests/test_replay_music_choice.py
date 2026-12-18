@@ -176,7 +176,8 @@ def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_
         "[replay_music_choice] nights=6 calls=18 stopped=0 invented=6",
         "[replay_music_choice] pairs=3 same_choice=3 named_ground=0",
         "[replay_music_choice] asked=6 pieces=6 silent=0",
-        "[replay_music_choice] silent_by_reason none"]
+        "[replay_music_choice] silent_by_reason none",
+        "[replay_music_choice] month_usd=0"]
 
 
 def test_with_no_date_and_no_invented_flag_the_run_is_refused(monkeypatch, capsys):
