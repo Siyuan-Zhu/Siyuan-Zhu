@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import threading
 import time
 from pathlib import Path
@@ -45,6 +46,7 @@ def test_a_theme_with_nothing_new_gives_way_to_the_next():
     assert (block["status"], block["changed"], block["why"]) == ("ok", True, "nothing_new")
     assert (block["lead"]["cluster_id"], block["lead"]["rank"]) == ("new", 2)
     assert block["shares"] == {"2026-12-20": 2} and block["earlier_nights"] == ["2026-12-20"]
+    assert block["records"] == 2 and block["read_seconds"] >= 0  # tonight's record and the one before
 
 
 def test_one_new_post_is_enough_to_lead_again():
@@ -171,7 +173,9 @@ def test_the_edition_is_the_same_and_only_the_record_and_one_line_are_new(tmp_pa
     block = on_record["tests"][rule.RECORD]
     count = len(block["published_posts"])
     assert block["status"] == "ok" and block["shares"] == {"2026-11-20": count}
-    assert [line for line in on_out.splitlines() if line not in off_out.splitlines()] == [rule.line(block)]
+    new = [line for line in on_out.splitlines() if line not in off_out.splitlines()]
+    assert new[0] == rule.line(block) and len(new) == 2
+    assert re.fullmatch(r"returning_read seconds=\d+\.\d records=1", new[1])  # numbers only: the one earlier record
     changed = {key for key in on_record if on_record[key] != off_record.get(key)}
     assert changed - {"written_at"} == {"switches", "tests"}
 
@@ -200,6 +204,7 @@ def test_a_stalled_read_holds_up_nothing_and_is_named(tmp_path, monkeypatch, cap
             thread.join(5)
     assert len(saves) == 1 and record["tests"] == {}
     assert "returning_lead=failed error_class=TimeoutError" in out.splitlines()
+    assert "returning_read seconds=0.3 records=none" in out.splitlines()
 
 
 def test_the_line_does_not_report_what_was_not_stored(tmp_path, monkeypatch, capsys):

@@ -7,6 +7,7 @@ published and change nothing in it. The log gets one line with a number of posts
 
 from __future__ import annotations
 
+import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -42,15 +43,24 @@ def _posts(theme: Any) -> Set[str]:
     return {str(item.url_hash) for item in theme.items}
 
 
-def _earlier_leads(store: Any, date_iso: str) -> Dict[str, Optional[Set[str]]]:
+def _earlier_leads(store: Any, date_iso: str, stats: Optional[Dict[str, Any]] = None) -> Dict[str, Optional[Set[str]]]:
     """The posts behind the published word of each of the last seven nights, or None where they cannot be told.
 
-    Of several runs on a night, only the last counts.
+    Of several runs on a night, only the last counts. `stats` gets the seconds the store's read took and the
+    number of records it gave.
     """
+    stats = {} if stats is None else stats
+    stats.update(seconds=0.0, records=None)
     night = date.fromisoformat(date_iso[:10])
     days = {(night - timedelta(days=back)).isoformat() for back in range(1, NIGHTS + 1)}
     last: Dict[str, Mapping[str, Any]] = {}
-    for record in store.load_run_records(kind="daily_run", limit=run_record.PRUNE_LOAD_LIMIT):  # newest first
+    started = time.monotonic()
+    try:
+        records = list(store.load_run_records(kind="daily_run", limit=run_record.PRUNE_LOAD_LIMIT))  # newest first
+    finally:
+        stats["seconds"] = time.monotonic() - started
+    stats["records"] = len(records)
+    for record in records:
         if record.get("date") in days:
             last.setdefault(record["date"], record)
     return {day: _published_posts(record) for day, record in last.items()}
@@ -62,12 +72,13 @@ def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str) -> Dict
     The rule leads with the first theme, in today's order, that has a post no earlier lead had. When there is none,
     today's first theme stays. `leads` names each rule's theme, with None for a rule whose own trial gave no lead.
     """
+    stats: Dict[str, Any] = {}
     try:
         tonight = store.load_run_record(run_id)
         published = _published_posts(tonight, themes)
         if published is None:
             raise LookupError("The record does not say which theme was published")
-        found = _earlier_leads(store, date_iso)
+        found = _earlier_leads(store, date_iso, stats)
         earlier = {day: posts for day, posts in found.items() if posts}
         used = set().union(*earlier.values())
         new = next((theme for theme in themes if not _posts(theme) <= used), None)
@@ -77,6 +88,7 @@ def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str) -> Dict
         once = (tonight["tests"].get(second_publisher.ONCE) or {}).get("lead") or {}
         return {
             "status": "ok", "reason": None, "changed": lead is not themes[0],
+            "read_seconds": stats["seconds"], "records": stats["records"],
             "why": "no_new_theme" if new is None else "same_theme" if new is themes[0] else "nothing_new",
             "earlier_nights": sorted(earlier), "unresolved_nights": sorted(set(found) - set(earlier)),
             "published_posts": sorted(published), "shares": {day: count for day, count in shared.items() if count},
@@ -87,7 +99,8 @@ def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str) -> Dict
         }
     except Exception as exc:
         return {"status": "failed", "reason": type(exc).__name__, "changed": None, "why": None, "earlier_nights": None,
-                "unresolved_nights": None, "published_posts": None, "shares": None, "lead": None, "leads": None}
+                "unresolved_nights": None, "published_posts": None, "shares": None, "lead": None, "leads": None,
+                "read_seconds": stats.get("seconds"), "records": stats.get("records")}
 
 
 def line(block: Mapping[str, Any]) -> str:
@@ -100,18 +113,34 @@ def line(block: Mapping[str, Any]) -> str:
     return f"This lead shares {count} post{'' if count == 1 else 's'} with the lead of {day}."
 
 
-def read(store: Any, date_iso: str, seconds: Optional[float] = None) -> Dict[str, Optional[Set[str]]]:
-    """The posts behind each earlier lead, read within a time limit. Raises TimeoutError, or what the store raised."""
+def read_line(block: Mapping[str, Any]) -> str:
+    """How long the read of earlier nights took and how many records it gave: numbers only, in the public log."""
+    seconds, records = block.get("read_seconds"), block.get("records")
+    return f"returning_read seconds={float(seconds or 0.0):.1f} records={'none' if records is None else records}"
+
+
+def read(store: Any, date_iso: str, seconds: Optional[float] = None,
+         stats: Optional[Dict[str, Any]] = None) -> Dict[str, Optional[Set[str]]]:
+    """The posts behind each earlier lead, read within a time limit. Raises TimeoutError, or what the store raised.
+
+    `stats` gets the seconds the read took, to its end or to the limit, and the records it gave (None when it failed).
+    """
     box: Dict[str, Any] = {}
+    stats = {} if stats is None else stats
+    stats.update(seconds=0.0, records=None)
+    started = time.monotonic()
 
     def look() -> None:
         try:
-            box["found"] = _earlier_leads(store, date_iso)
+            box["found"] = _earlier_leads(store, date_iso, box)
         except Exception as exc:
             box["error"] = exc
 
-    if not own_group.run_with_budget(look, READ_SECONDS if seconds is None else seconds, name=READ_THREAD):
+    finished = own_group.run_with_budget(look, READ_SECONDS if seconds is None else seconds, name=READ_THREAD)
+    stats["seconds"] = time.monotonic() - started
+    if not finished:
         raise TimeoutError("The earlier nights were not read in time")
+    stats["records"] = box["records"]
     if "error" in box:
         raise box["error"]
     return box["found"]

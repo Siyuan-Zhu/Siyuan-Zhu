@@ -876,7 +876,10 @@ class ZeitgeistADKOrchestrator:
                     # The abandoned steps may still finish; they store nothing.
                     checked.close()
                 if returning_inputs is not None:
-                    print(returning_lead.line(returning[0] if returning else {"status": "failed", "reason": "TimeoutError"}))
+                    done = returning[0] if returning else {"status": "failed", "reason": "TimeoutError",
+                                                           "read_seconds": own_group.BUDGET_SECONDS, "records": None}
+                    print(returning_lead.line(done))
+                    print(returning_lead.read_line(done))
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException:
@@ -1001,13 +1004,16 @@ class ZeitgeistADKOrchestrator:
         # sees. Records of the trials and the archive keep all_clusters, today's order.
         all_clusters, returning_found, returning_block = scored_clusters, None, None
         if intake.switch_on(returning_lead.LIVE):
+            read_stats: Dict[str, Any] = {}
             try:
-                found = returning_lead.read(store, date_iso)
+                found = returning_lead.read(store, date_iso, stats=read_stats)
                 scored_clusters, returning_block = returning_lead.apply(all_clusters, found)
                 returning_found = found if returning_block["status"] == "ok" else None
             except Exception as exc:
                 returning_block = returning_lead.failed(exc)
+            returning_block = {**returning_block, "read_seconds": read_stats.get("seconds"), "records": read_stats.get("records")}
             print(returning_lead.live_line(returning_block))
+            print(returning_lead.read_line(returning_block))
 
         # Extract 30-day word & visual medium history from pulse_feed.json
         feed_entries: List[Dict[str, Any]] = []

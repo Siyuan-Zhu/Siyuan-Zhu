@@ -129,6 +129,34 @@ def test_p10_the_read_gives_the_posts_of_the_last_seven_nights_only():
     assert rule.read(store, NIGHT) == {"2026-11-20": {"a"}, "2026-11-14": {"b"}}
 
 
+def test_p10_the_read_says_how_long_it_took_and_how_many_records_it_found():
+    stats = {}
+    store = SimpleNamespace(load_run_records=lambda **_: [_lead("2026-11-20", "a"), _lead("2026-11-14", "b"), _lead("2026-11-13", "c")])
+    rule.read(store, NIGHT, stats=stats)
+    assert stats["records"] == 3 and 0 <= stats["seconds"] < 5
+
+
+def test_p10_a_read_that_failed_or_ran_out_of_time_has_no_record_count():
+    released = threading.Event()
+
+    def broken(**_):
+        raise ConnectionError("synthetic")
+
+    def stalled(**_):
+        released.wait(30)
+        return []
+
+    failed, late = {}, {}
+    try:
+        with pytest.raises(ConnectionError):
+            rule.read(SimpleNamespace(load_run_records=broken), NIGHT, stats=failed)
+        with pytest.raises(TimeoutError):
+            rule.read(SimpleNamespace(load_run_records=stalled), NIGHT, seconds=0.2, stats=late)
+    finally:
+        released.set()
+    assert failed["records"] is None and late["records"] is None and 0.2 <= late["seconds"] < 5
+
+
 def test_p10_a_failing_read_raises_what_the_store_raised():
     def broken(**_):
         raise ConnectionError("synthetic")
@@ -438,6 +466,7 @@ def test_p10_a_failing_read_leaves_todays_edition_and_names_the_error(tmp_path, 
     assert night.prompt == today.prompt and night.edition == today.edition
     assert (_block(night)["status"], _block(night)["reason"]) == ("failed", "ConnectionError")
     assert "returning_live=failed error_class=ConnectionError" in night.out.splitlines()
+    assert any(re.fullmatch(r"returning_read seconds=\d+\.\d records=none", line) for line in night.out.splitlines())
 
 
 def test_p10_a_stalled_read_holds_up_nothing_and_is_named(tmp_path, monkeypatch, capsys):
@@ -454,6 +483,7 @@ def test_p10_a_stalled_read_holds_up_nothing_and_is_named(tmp_path, monkeypatch,
         assert night.seconds < 20 and night.prompt == today.prompt and night.edition == today.edition
         assert (_block(night)["status"], _block(night)["reason"]) == ("failed", "TimeoutError")
         assert "returning_live=failed error_class=TimeoutError" in night.out.splitlines()
+        assert "returning_read seconds=0.3 records=none" in night.out.splitlines()
     finally:
         released.set()
         for thread in threading.enumerate():
@@ -530,7 +560,8 @@ def test_p12_the_log_has_one_new_line_with_how_many_themes_were_taken_out(tmp_pa
     off = _edition(tmp_path / "off", monkeypatch, capsys, live=None)
     on = _edition(tmp_path / "on", monkeypatch, capsys, live="1", history=_led("seed0"))
     new = [line for line in on.out.splitlines() if line not in off.out.splitlines()]
-    assert new == ["returning_live taken_out=1"]
+    assert new[0] == "returning_live taken_out=1" and len(new) == 2
+    assert re.fullmatch(r"returning_read seconds=\d+\.\d records=1", new[1])  # numbers only, no text, name or id
 
 
 # 1 and 10, the workflows: the switch is passed once, default off. The daily workflow is left to the main session.
