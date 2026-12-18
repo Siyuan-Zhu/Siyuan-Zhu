@@ -305,15 +305,18 @@ class Refused(Exception):
         self.code = code
 
 
-def forget(store: Any) -> int:
-    """Delete every stored night, never another kind, but keep one record with the sum they held. The number deleted.
+def forget(store: Any, days: Optional[Sequence[str]] = None) -> int:
+    """Delete the stored nights (only the given days when days is given), never another kind, but keep one record
+    with the sum they held, added to the sum kept before. The number deleted.
 
     Raises Refused while a lock exists, and OSError, with nothing deleted, when the sum could not be kept.
     """
     if store.load_run_record(LOCK_ID) is not None:
         raise Refused(REFUSE_LOCKED)
+    wanted = None if days is None else {replay_id(day) for day in days}
     records = [r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
                if str(r.get("run_id", "")).startswith(KIND + ":")]
+    records = [r for r in records if r["run_id"] == KEPT_ID or wanted is None or r["run_id"] in wanted]
     total = sum((_held(record) for record in records), Decimal("0"))
     # The sum is saved before any night is deleted: a stop in between can only count a night twice.
     if not run_record.write_run_record(store, KEPT_ID, {
@@ -402,7 +405,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     runner.add_argument("--invented", action="store_true")
     runner.add_argument("dates", nargs="*")
     modes.add_parser("export").add_argument("out_file")
-    modes.add_parser("forget")
+    modes.add_parser("forget").add_argument("dates", nargs="*")
     modes.add_parser("unlock")
     args = parser.parse_args(argv)
     if args.mode != "run":
@@ -413,8 +416,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(UNLOCK_LINE % unlock(_store()))
             return 0
         if args.mode == "forget":
+            days = _dates(args.dates, allow_none=True) if args.dates else None
+            if args.dates and days is None:
+                print(REFUSED_LINE % REFUSE_DATES)
+                return 2
             try:
-                print(FORGET_LINE % forget(_store()))
+                print(FORGET_LINE % forget(_store(), days))
             except Refused as refused:
                 print(REFUSED_LINE % refused.code)
                 return 2

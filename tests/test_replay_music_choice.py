@@ -421,3 +421,23 @@ def test_run_refuses_every_store_but_firestore_before_it_builds_anything(monkeyp
         monkeypatch.setattr(rp, "_store", lambda plain=plain: plain)
         assert rp.main(["run", "--max-usd", "1", D1]) == 2
     assert capsys.readouterr().out.splitlines() == [rp.REFUSED_LINE % rp.REFUSE_STORE] and built == []
+
+
+def test_forget_with_dates_deletes_only_those_days_and_keeps_their_sum():
+    store = fresh(D1, D2)
+    replay(store, deps(good() + good(), prices=("0.03",) * 6), [D1, D2])
+    assert rp.forget(store, [D1]) == 1
+    assert stored_nights(store) == sorted([rp.KEPT_ID, rp.replay_id(D2)])
+    assert [r["held_usd"] for r in store.load_run_records(kind=rp.KIND, limit=9) if r["run_id"] == rp.KEPT_ID] == [["0.09"]]
+    assert rp.forget(store, [D1]) == 0 and rp.forget(store, [D2]) == 1
+    assert [r["held_usd"] for r in store.load_run_records(kind=rp.KIND, limit=9) if r["run_id"] == rp.KEPT_ID] == [["0.15"]]
+
+
+def test_forget_with_dates_through_the_command_and_a_bad_date_is_refused(monkeypatch, capsys):
+    store = fresh(D1, D2)
+    replay(store, deps(good() + good(), prices=("0.03",) * 6), [D1, D2])
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    assert rp.main(["forget", "not-a-date"]) == 2
+    assert rp.main(["forget", D2]) == 0 and rp.replay_id(D1) in stored_nights(store)
+    assert capsys.readouterr().out.split() == ["[replay_music_choice]", f"refused={rp.REFUSE_DATES}",
+                                               "[replay_music_choice]", "forgotten=1"]
