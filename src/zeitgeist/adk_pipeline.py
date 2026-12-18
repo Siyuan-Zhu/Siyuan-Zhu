@@ -864,11 +864,11 @@ class ZeitgeistADKOrchestrator:
                         night = trial_inputs["date_iso"]
                         run_record.add_test_numbers(
                             checked, run_record.make_run_id("daily_run", night), second_publisher.ONCE,
-                            second_publisher.once(trial_inputs["clusters"], checked, night))
+                            second_publisher.once(trial_inputs["all_clusters"], checked, night))
                     if returning_inputs is not None:
                         night = returning_inputs["date_iso"]
                         run_id = run_record.make_run_id("daily_run", night)
-                        block = returning_lead.check(returning_inputs["clusters"], checked, night, run_id)
+                        block = returning_lead.check(returning_inputs["all_clusters"], checked, night, run_id)
                         stored = run_record.add_test_numbers(checked, run_id, returning_lead.RECORD, block)
                         returning.append(block if stored else {"status": "failed", "reason": "NotStored"})
 
@@ -997,6 +997,17 @@ class ZeitgeistADKOrchestrator:
         if interim_grouping:
             print(GROUPING_LINE % sum(1 for item in raw_signals if is_captionless(item)))
         _reach(capture, "director", clusters=scored_clusters)
+        # With its switch on, the themes that led within seven nights and have no new post leave what the Director
+        # sees. Records of the trials and the archive keep all_clusters, today's order.
+        all_clusters, returning_found, returning_block = scored_clusters, None, None
+        if intake.switch_on(returning_lead.LIVE):
+            try:
+                found = returning_lead.read(store, date_iso)
+                scored_clusters, returning_block = returning_lead.apply(all_clusters, found)
+                returning_found = found if returning_block["status"] == "ok" else None
+            except Exception as exc:
+                returning_block = returning_lead.failed(exc)
+            print(returning_lead.live_line(returning_block))
 
         # Extract 30-day word & visual medium history from pulse_feed.json
         feed_entries: List[Dict[str, Any]] = []
@@ -1061,7 +1072,7 @@ class ZeitgeistADKOrchestrator:
         night_links: Optional[List[Any]] = None
         realm_map: Any = None
         if links_enabled():
-            night_links, realm_map = _night_links(store, config, scored_clusters)
+            night_links, realm_map = _night_links(store, config, all_clusters, returning_found)
             commission_kwargs["links"] = night_links
         # The group the reflector pointed to, offered as one more candidate on the packet path. With its switch or
         # the keyword repair off nothing is read and no thread starts. The lookup is held to its own budget, and
@@ -1071,6 +1082,8 @@ class ZeitgeistADKOrchestrator:
         if understanding_v1 and reflector.candidate_enabled():
             reflector_candidate = _reflector_candidate(store, scored_clusters)
             extra_group = reflector_candidate.get("group")
+            if returning_found is not None and extra_group is not None and not returning_lead.is_new(extra_group, returning_found):
+                extra_group, reflector_candidate = None, {**reflector_candidate, "offered": False}
             if extra_group is not None:
                 commission_kwargs["extra_group"] = extra_group
         if capture is not None:
@@ -1310,12 +1323,13 @@ class ZeitgeistADKOrchestrator:
                 "links_on": night_links is not None,
                 "reflector_candidate": reflector.candidate_record(reflector_candidate,
                                                                  shown=extra_group_shown(original_commission)),
+                "all_clusters": all_clusters, "returning_live": returning_block,
             }
             if why_on:
                 self._run_record_inputs.update(photo_phases=photo_phases, published=published)
         if archive_on:
             self._evidence_archive_inputs = {
-                "date_iso": date_iso, "rows": loaded_rows, "items": raw_signals, "clusters": scored_clusters,
+                "date_iso": date_iso, "rows": loaded_rows, "items": raw_signals, "clusters": all_clusters,
                 "main_commission": original_commission, "commission": commission, "revisions": photo_revisions,
                 "photo_phases": photo_phases, "published": published,
                 "recovery_trace": getattr(self, "last_photo_recovery", None),
@@ -1749,6 +1763,7 @@ def _write_daily_run_record(
     links: Optional[Sequence[Any]] = None, realm_counts: Optional[Dict[str, Any]] = None, links_on: bool = False,
     reflector_candidate: Optional[Dict[str, Any]] = None,
     photo_phases: Optional[Sequence[Sequence[Dict[str, Any]]]] = None, published: Any = None,
+    all_clusters: Optional[Sequence[Any]] = None, returning_live: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """The edition's private run record, after its state is saved; True when written. Never raises, prints or logs.
 
@@ -1772,7 +1787,8 @@ def _write_daily_run_record(
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
             reflector_candidate=reflector_candidate, why=reasons,
-            second_publisher=(second_publisher.trial(clusters, store) if intake.switch_on(second_publisher.TRIAL)
+            extra=None if returning_live is None else {returning_lead.LIVE_RECORD: returning_live},
+            second_publisher=(second_publisher.trial(all_clusters or clusters, store) if intake.switch_on(second_publisher.TRIAL)
                               else None),
         )
         return run_record.write_run_record(store, run_record.make_run_id("daily_run", date_iso), record)
@@ -2063,8 +2079,10 @@ def _reflector_candidate(store: Any, clusters: Sequence[Any]) -> Dict[str, Any]:
     return reflector._no_candidate(reflector.LOOKUP_FAILED)
 
 
-def _night_links(store: Any, config: Any, clusters: Sequence[Any]) -> Tuple[List[Any], Any]:
+def _night_links(store: Any, config: Any, clusters: Sequence[Any], found: Any = None) -> Tuple[List[Any], Any]:
     """The night's links and its realm map, from the feeds, the private realm map and the roster.
+
+    With `found` (the posts behind earlier leads), only links with a post no earlier lead had are kept.
 
     No private map, an unreadable one or a failing read: the defaults. Never raises, prints or logs.
     """
@@ -2083,6 +2101,8 @@ def _night_links(store: Any, config: Any, clusters: Sequence[Any]) -> Tuple[List
         return [], None
     try:
         links = link_candidates(clusters, realm_map)
+        if found is not None:
+            links = [link for link in links if returning_lead.is_new(link, found)]
     except Exception:
         links = []
     return links, realm_map
