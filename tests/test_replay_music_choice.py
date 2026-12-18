@@ -515,3 +515,36 @@ def test_a_month_over_its_limit_is_said_as_over_limit_without_the_figure(monkeyp
     assert rp.main(["run", "--max-usd", "1", D1]) == 1
     out = capsys.readouterr().out
     assert out.splitlines()[-1] == "[replay_music_choice] month=over_limit" and "22" not in out
+
+
+def timed(ticks, days):
+    store = fresh(*days)
+    made = deps(good() * len(days))
+    counts = rp.run_replay(store, made, days, max_usd=Decimal("1.25"), today=TODAY, max_minutes=Decimal("75"),
+                           clock=iter(ticks).__next__)
+    return counts, made
+
+
+def test_the_replay_stops_by_itself_before_a_new_day_when_75_minutes_have_passed():
+    counts, made = timed([0, 10, 4500], [D1, D2])
+    assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_TIME} and len(made.raw_client.prompts) == 3
+
+
+def test_the_replay_goes_on_one_second_before_75_minutes():
+    counts, made = timed([0, 10, 4499], [D1, D2])
+    assert counts["nights"] == 2 and counts["stopped"] == 0
+
+
+def test_max_minutes_is_75_by_default_and_a_bad_value_is_refused(monkeypatch, capsys):
+    store = firestore()
+    seed(store, D1)
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(deps(good())))
+    seen = []
+    real = rp.run_replay
+    monkeypatch.setattr(rp, "run_replay", lambda *a, **k: seen.append(k["max_minutes"]) or real(*a, **k))
+    assert rp.main(["run", "--max-usd", "1", D1]) == 0 and seen == [Decimal("75")]
+    capsys.readouterr()
+    for bad in ("0", "-5", "abc", "nan", "86"):
+        assert rp.main(["run", "--max-usd", "1", "--max-minutes", bad, D1]) == 2
+    assert capsys.readouterr().out.splitlines() == [rp.REFUSED_LINE % rp.REFUSE_MINUTES] * 5

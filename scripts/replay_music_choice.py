@@ -21,6 +21,7 @@ import os
 import secrets
 import statistics
 import sys
+import time
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -56,10 +57,13 @@ FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
 FORGET_LINE = "[replay_music_choice] forgotten=%d"
 UNLOCK_LINE = "[replay_music_choice] unlocked=%d"
-REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED, REFUSE_STORE, REFUSE_MODEL = range(1, 10)
+REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED, REFUSE_STORE, REFUSE_MODEL, REFUSE_MINUTES = range(1, 11)
 # Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running,
-# a guard refusal, a reply cut off by its output cap, two nights in a row whose call failed, the month's ceiling.
-STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FAILED, STOP_MONTH = 1, 2, 3, 4, 5, 6, 7, 8
+# a guard refusal, a reply cut off by its output cap, two nights in a row whose call failed, the month's ceiling, the time limit.
+STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FAILED, STOP_MONTH, STOP_TIME = 1, 2, 3, 4, 5, 6, 7, 8, 9
+# The runner is stopped for good at minute 90; the replay stops itself before a new day once this many minutes have
+# passed since its start, so that the hard stop never meets a paid call.
+DEFAULT_MINUTES, MAX_MINUTES = Decimal("75"), Decimal("85")
 # The month's figure in the shared ledger (settled plus held) plus what the replay may still hold may not pass this.
 MONTH_CEILING = Decimal("22.00")
 # Nights in a row that ended in a failed call before the replay stops.
@@ -237,7 +241,8 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
 
 
 def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, today: date,
-               invented: Sequence[Dict[str, Any]] = (), figures: Optional[List[Optional[Decimal]]] = None) -> Dict[str, int]:
+               invented: Sequence[Dict[str, Any]] = (), figures: Optional[List[Optional[Decimal]]] = None,
+               max_minutes: Decimal = DEFAULT_MINUTES, clock: Callable[[], float] = time.monotonic) -> Dict[str, int]:
     """Replay each date not yet stored, then each invented day, within max_usd over all starts. Counts only."""
     counts = {"nights": 0, "calls": 0, "stopped": 0}
     if invented:
@@ -250,7 +255,7 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
         return counts
     try:
         return _replay_nights(store, deps, dates, max_usd, today, counts, invented, token,
-                              [] if figures is None else figures)
+                              [] if figures is None else figures, max_minutes, clock)
     finally:
         held = store.load_run_record(LOCK_ID)
         if held is not None and held.get("token") == token:
@@ -259,7 +264,8 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, today: date,
                    counts: Dict[str, int], invented: Sequence[Dict[str, Any]], token: str,
-                   figures: List[Optional[Decimal]]) -> Dict[str, int]:
+                   figures: List[Optional[Decimal]], max_minutes: Decimal, clock: Callable[[], float]) -> Dict[str, int]:
+    started = clock()
     made = catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision)
     nights = [(day, None) for day in sorted(dates)] + [(item["id"], item) for item in invented]
     failed_in_a_row = 0
@@ -267,6 +273,9 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         done = store.load_run_record(replay_id(day))
         if done is not None and _held(done) > 0 and not _unsent(done):
             continue
+        if Decimal(str(clock() - started)) >= max_minutes * 60:
+            counts["stopped"] = STOP_TIME
+            break
         # Before each day: the lock must still be this run's, and the sum is read again, because another start may
         # have held money since the last day.
         lock = store.load_run_record(LOCK_ID)
@@ -433,8 +442,19 @@ def _store() -> Any:
     return get_state_store(repo_root=ROOT)
 
 
-def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -> Tuple[List[str], int]:
-    cap, days = _cap(max_usd), _dates(given, with_invented)
+def _minutes(text: str) -> Optional[Decimal]:
+    try:
+        minutes = Decimal(text)
+    except InvalidOperation:
+        return None
+    return minutes if minutes.is_finite() and Decimal("0") < minutes <= MAX_MINUTES else None
+
+
+def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False,
+              max_minutes: str = str(DEFAULT_MINUTES)) -> Tuple[List[str], int]:
+    cap, days, minutes = _cap(max_usd), _dates(given, with_invented), _minutes(max_minutes)
+    if minutes is None:
+        return [REFUSED_LINE % REFUSE_MINUTES], 2
     if cap is None:
         return [REFUSED_LINE % REFUSE_CAP], 2
     if days is None:
@@ -452,7 +472,7 @@ def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -
     today = datetime.now(night.NEW_YORK).date()
     figures: List[Optional[Decimal]] = []
     counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else (),
-                        figures=figures)
+                        figures=figures, max_minutes=minutes)
     # Only whether the month is under its limit leaves; the figure stays in each night's private record.
     month = MONTH_LINE % ("over_limit" if counts["stopped"] == STOP_MONTH else "under_limit")
     code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 1 if counts["stopped"] else 0
@@ -483,6 +503,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     runner = modes.add_parser("run")
     runner.add_argument("--max-usd", required=True)
     runner.add_argument("--invented", action="store_true")
+    runner.add_argument("--max-minutes", default=str(DEFAULT_MINUTES))
     runner.add_argument("dates", nargs="*")
     modes.add_parser("export").add_argument("out_file")
     modes.add_parser("forget").add_argument("dates", nargs="*")
@@ -515,7 +536,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             try:
-                lines, code = _run_main(args.max_usd, args.dates, args.invented)
+                lines, code = _run_main(args.max_usd, args.dates, args.invented, args.max_minutes)
             except BaseException:
                 lines, code = [FAILED_LINE], 3
     finally:
