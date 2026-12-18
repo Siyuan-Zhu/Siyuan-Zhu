@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from src.sound.edition import read_night
-from src.sound.listen_page import SITE, build_site, main, night_css, night_html
+from src.sound.listen_page import ASSETS, SITE, build_site, main, night_css, night_html
 from tests.listen_records import TEMPLATES, night
 
 ALLOWED_HOSTS = {"", "readmeproject.app", "github.com", "images.unsplash.com", "unsplash.com", "www.jamendo.com",
@@ -382,3 +382,44 @@ def test_the_site_sells_nothing_offers_nothing_and_counts_nobody(tmp_path, plate
         text = path.read_text("utf-8")
         assert not re.search(OFFERS, text, re.I), path
         assert {urlsplit(address).netloc for address in re.findall(r"https?://[^\s\"'<>)]+", text)} <= OUTSIDE, path
+
+
+def test_without_text_box_the_phrase_of_an_entry_keeps_its_hanging_indent():
+    # A block before the first line takes the line's text-indent away, and the phrase then runs over the word.
+    entry = night_css(read_night(night("S1_ENTRY")))
+    fallback = entry.split("@supports not (text-box:trim-both cap alphabetic){")[1]
+    assert re.search(r"\.phrase\{margin:-[\d.]+em 0 -[\d.]+em\}", fallback) and ".phrase::" not in fallback
+    assert ".phrase::before{margin-bottom:-" in night_css(read_night(night("S1_SLEEVE")))
+    page_css = (ASSETS / "page.css").read_text("utf-8")
+    assert '[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}' in page_css
+
+
+@pytest.mark.parametrize("music", [True, False])
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_every_page_shows_its_date_once_where_a_reader_sees_it(template, music):
+    # An older night must never look like today's.
+    record = night(template) if music else silent(template)
+    html = night_html(read_night(record), Files(), False)
+    body = re.sub(r"<template.*?</template>", "", html.split("<main>")[1], flags=re.S)
+    assert re.sub(r"<[^>]+>", " ", body).count("3 February 2030") == 1
+    assert "readmeproject.app/2030-02" not in body and not re.search(r"yesterday|earlier|previous|archive", body, re.I)
+
+
+def test_the_front_page_is_the_newest_night_also_without_music(tmp_path, plates):
+    build_site([night(), silent("S1_FRAME", "2030-02-04")], plates, tmp_path / "site")
+    front = (tmp_path / "site/index.html").read_text("utf-8")
+    assert "4 February 2030" in front and "3 February 2030" not in front and "<audio" not in front
+    assert "3 February 2030" in (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
+
+
+def test_before_the_new_night_is_up_the_front_page_is_the_whole_night_before(tmp_path, plates):
+    # The picture on the profile leads to the front page, so a press never ends on an error page.
+    build_site([night()], plates, tmp_path / "site")
+    front = (tmp_path / "site/index.html").read_text("utf-8")
+    assert "3 February 2030" in front and "<main>" in front
+
+
+def test_the_not_found_page_leads_to_the_latest_edition_and_promises_no_music(tmp_path, plates):
+    build_site([silent()], plates, tmp_path / "site")
+    missing = (tmp_path / "site/404.html").read_text("utf-8")
+    assert '<a href="/">Go to the latest edition</a>' in missing and "music" not in missing

@@ -146,6 +146,7 @@ footer a:hover{color:var(--ink)}
    On a narrow screen the label goes under the photograph. Spare room divides 1 to 1.618 above and below. */
 [data-layout="wall"] body{--plw:min(var(--cw),calc((100dvh - 230px)*var(--par)),1296px)}
 [data-layout="wall"] .sound{grid-area:sound;margin-top:calc(var(--phrase)*1.618)}
+[data-layout="wall"] .bar{min-width:min(var(--cw),15em)}
 @media (min-width:861px){
   [data-layout="wall"] body{grid-template:". . ." 1fr ". plate ." auto ". credits ." auto ". . ." 1.618fr/minmax(0,1fr) auto minmax(0,1fr)}
   [data-layout="wall"] .plate{width:auto}
@@ -227,12 +228,12 @@ footer a:hover{color:var(--ink)}
 [data-bar="1"] .title{text-align:left}
 .mark,.title{position:relative;z-index:1}
 /* Browsers without text-box: night.css gives these two their heights as negative margins, from the night's own faces. */
-@supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}.pdate,.pcredit{position:relative;top:-.101em}.pdate{line-height:.563}.pcredit{margin-bottom:-.5185em}.pcredit::before{content:"";display:block;margin-bottom:-.5185em}}
+@supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}.pdate,.pcredit{position:relative;top:-.101em}.pdate{line-height:.563}.pcredit{margin-bottom:-.5185em}.pcredit::before{content:"";display:block;margin-bottom:-.5185em}}
 /* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
 [data-photo="plate"] figure img{aspect-ratio:auto}
 [data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* A reader who comes to the photographer's link by keyboard must see it. */
-[data-photo="plate"] .pcredit:focus{width:auto;height:auto;overflow:visible;clip-path:none;z-index:2;background:var(--bg)}
+[data-photo="plate"] .pcredit:focus{width:auto;max-width:min(100%,var(--cw));height:auto;overflow:visible;clip-path:none;white-space:normal;z-index:2;background:var(--bg)}
 /* The reader's own player takes the bar's place when the script does not run: at once where scripts are off, after three seconds where the file is missing. */
 .ready .plain{display:none}
 .plain{width:min(100%,22em,calc(var(--u)*470));min-width:220px;height:0;visibility:hidden;animation:plain 0s 3s forwards}
