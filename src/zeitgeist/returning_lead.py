@@ -1,8 +1,10 @@
 """A theme that led within the last seven nights leads again only when it has a new post.
 
-Only the trial uses the rule: with its switch on, the private run record says how many posts the published lead
-shares with earlier leads and which theme the rule would have led with. Both are worked out after the edition is
-published and change nothing in it. The log gets one line with a number of posts and a date.
+Two switches use the rule. The trial (ZEITGEIST_RETURNING_LEAD_TRIAL) changes nothing in the edition: after it is
+published, the run record says how many posts the published lead shares with earlier leads and which theme the rule
+would have led with, and the log gets one line with a number of posts and a date. The live rule (ZEITGEIST_RETURNING_LEAD)
+takes the themes with nothing new out of what the Director is shown, in the edition and in the private run.
+Both log one numbers-only line with the seconds and records of the read of earlier nights.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ LIVE_RECORD = "returning_live"
 READ_SECONDS = 10.0
 READ_THREAD = "returning-live-read"
 THIN_CHARACTERS = 100
-_LINK, _HASHTAG, _MENTION = (re.compile(pattern) for pattern in (r"https?://\S+|www\.\S+", r"#\w+", r"@[A-Za-z0-9._]+"))
+_LINK, _HASHTAG, _MENTION = (re.compile(pattern) for pattern in (r"https?://[!-~]+|www\.[!-~]+", r"#\w+", r"@[A-Za-z0-9._]+"))
 
 
 def _published_posts(record: Mapping[str, Any], themes: Sequence[Any] = ()) -> Optional[Set[str]]:
@@ -57,7 +59,7 @@ def _earlier_leads(store: Any, date_iso: str, stats: Optional[Dict[str, Any]] = 
     number of records it gave.
     """
     stats = {} if stats is None else stats
-    stats.update(seconds=0.0, records=None)
+    stats.update(seconds=0.0, records=None, started_at=time.monotonic())
     night = date.fromisoformat(date_iso[:10])
     days = {(night - timedelta(days=back)).isoformat() for back in range(1, NIGHTS + 1)}
     last: Dict[str, Mapping[str, Any]] = {}
@@ -68,7 +70,7 @@ def _earlier_leads(store: Any, date_iso: str, stats: Optional[Dict[str, Any]] = 
         stats["seconds"] = time.monotonic() - started
     stats["records"] = len(records)
     for record in records:
-        if isinstance(record, Mapping) and record.get("date") in days:
+        if isinstance(record, Mapping) and isinstance(record.get("date"), str) and record["date"] in days:
             last.setdefault(record["date"], record)
     return {day: _lead_or_none(record) for day, record in last.items()}
 
@@ -81,13 +83,14 @@ def _lead_or_none(record: Mapping[str, Any]) -> Optional[Set[str]]:
         return None
 
 
-def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str) -> Dict[str, Any]:
+def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str,
+          stats: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What the published lead shares with earlier leads, and the rule's lead. Never raises; a failure is named by its type.
 
     The rule leads with the first theme, in today's order, that has a post no earlier lead had. When there is none,
     today's first theme stays. `leads` names each rule's theme, with None for a rule whose own trial gave no lead.
     """
-    stats: Dict[str, Any] = {}
+    stats = {} if stats is None else stats
     try:
         tonight = store.load_run_record(run_id)
         published = _published_posts(tonight, themes)
@@ -173,12 +176,14 @@ def characters(theme: Any) -> int:
     A post's text is its title and summary, once when the summary holds the title. Links, account names and
     hashtags are not counted, and a text that another post of the theme already holds, or is part of, counts once.
     """
-    seen: List[str] = []
+    texts: List[str] = []
     for item in theme.items:
         title, summary = (str(getattr(item, key, "") or "").strip() for key in ("title", "summary"))
         text = summary if title.rstrip(".… ") in summary else f"{title}. {summary}".strip(". ")
-        text = " ".join(_MENTION.sub("", _HASHTAG.sub("", _LINK.sub("", text))).split())
-        if text and not any(text in other or other in text for other in seen):
+        texts.append(" ".join(_MENTION.sub("", _HASHTAG.sub("", _LINK.sub("", text))).split()))
+    seen: List[str] = []
+    for text in sorted(texts, key=len, reverse=True):  # longest first, so that the order of the posts does not matter
+        if text and not any(text in other for other in seen):
             seen.append(text)
     return sum(len(text) for text in seen)
 

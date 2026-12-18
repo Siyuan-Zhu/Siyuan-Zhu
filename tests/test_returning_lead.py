@@ -204,7 +204,8 @@ def test_a_stalled_read_holds_up_nothing_and_is_named(tmp_path, monkeypatch, cap
             thread.join(5)
     assert len(saves) == 1 and record["tests"] == {}
     assert "returning_lead=failed error_class=TimeoutError" in out.splitlines()
-    assert "returning_read seconds=0.3 records=none" in out.splitlines()
+    [read_line] = [line for line in out.splitlines() if line.startswith("returning_read")]
+    assert re.fullmatch(r"returning_read seconds=0\.[0-3] records=none", read_line)  # the time the read had run, not the budget
 
 
 def test_the_line_does_not_report_what_was_not_stored(tmp_path, monkeypatch, capsys):
@@ -220,6 +221,22 @@ def test_the_line_does_not_report_what_was_not_stored(tmp_path, monkeypatch, cap
 
     _, record, out = _night(tmp_path / "night", monkeypatch, capsys, "1", save=only_once)
     assert record["tests"] == {} and "returning_lead=failed error_class=NotStored" in out.splitlines()
+    # The read itself happened and is told as it was: its seconds and its one record.
+    assert any(re.fullmatch(r"returning_read seconds=\d+\.\d records=0", line) for line in out.splitlines())  # the history was empty
+
+
+def test_no_read_line_is_printed_when_the_read_never_started(tmp_path, monkeypatch, capsys):
+    released = threading.Event()
+    monkeypatch.setattr(pipeline.own_group, "BUDGET_SECONDS", 0.3)
+    monkeypatch.setenv("ZEITGEIST_OWN_GROUP", "1")
+    monkeypatch.setattr(pipeline, "_daily_own_group_check", lambda *a, **k: released.wait(30))
+    before = [{"kind": "daily_run", "date": "2026-11-20", "groups": []}]
+    try:
+        _, record, out = _night(tmp_path / "night", monkeypatch, capsys, "1", lambda **_: before)
+    finally:
+        released.set()
+    assert "returning_lead=failed error_class=TimeoutError" in out.splitlines()
+    assert not [line for line in out.splitlines() if line.startswith("returning_read")]
 
 
 @pytest.mark.parametrize("name", ["daily_zeitgeist.yml", "private_run.yml", "comparison_run.yml"])

@@ -195,9 +195,10 @@ def run_private(store: Any, *, genai_client: Any, now: datetime, run_models: Run
             items = _items(rows, now)
             grouping = _cluster_stored(store, rows, items, now)
             # The same switch and the same function as the edition's: the Director is shown what the edition's would be.
-            returning = None
+            returning, every = None, None
             if pipeline.intake.switch_on(returning_lead.LIVE):
-                shown, returning = returning_lead.live(store, grouping.clusters, date_iso)
+                every = grouping.clusters
+                shown, returning = returning_lead.live(store, every, date_iso)
                 grouping = replace(grouping, clusters=shown)
                 lines += [returning_lead.live_line(returning), returning_lead.read_line(returning)]
             clusters = grouping.clusters
@@ -208,7 +209,7 @@ def run_private(store: Any, *, genai_client: Any, now: datetime, run_models: Run
             # The same switch the edition reads decides whether the Stage 0 packet is sent.
             packet = {"evidence_packet": True, "now_utc": now} if understanding_v1_enabled() else {}
             # And the same links switch whether the night's links are shown with it.
-            links = _links_for(links_enabled(), store, _orbit_config, rows, clusters)
+            links = _links_for(links_enabled(), store, _orbit_config, rows, clusters, every)
             if links.links is not None:
                 packet["links"] = links.links
             # And the same candidate switch whether the reflector's pointed group is offered.
@@ -293,11 +294,15 @@ def _orbit_config() -> Dict[str, Any]:
         return {}
 
 
-def _links_for(enabled: bool, store: Any, config: Any, rows: Sequence[Any], clusters: Sequence[Any]) -> NightLinks:
+def _links_for(enabled: bool, store: Any, config: Any, rows: Sequence[Any], clusters: Sequence[Any],
+               every: Optional[Sequence[Any]] = None) -> NightLinks:
     """The night's links exactly as the edition builds them; nothing is read when they are off. Never raises."""
     if not enabled:
         return NightLinks()
-    links, realm_map = pipeline._night_links(store, config() if callable(config) else config, clusters)
+    # As the edition does: the links come from every theme, and then only those whose themes are all shown stay.
+    config = config() if callable(config) else config
+    links, realm_map = (pipeline._night_links(store, config, clusters) if every is None
+                        else pipeline._night_links(store, config, every, clusters))
     return NightLinks(links, realm_map, rows, clusters)
 
 

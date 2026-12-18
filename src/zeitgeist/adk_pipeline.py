@@ -11,6 +11,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 import unicodedata
 
@@ -851,6 +852,7 @@ class ZeitgeistADKOrchestrator:
             if any(inputs is not None for inputs in (own_group_inputs, reflector_inputs, trial_inputs, returning_inputs)):
                 checked = own_group.ClosableStore(store)
                 returning: List[Dict[str, Any]] = []
+                read_stats: Dict[str, Any] = {}  # what the read of earlier nights has done, if it was started
 
                 def after_publication() -> None:
                     if own_group_inputs is not None:
@@ -868,18 +870,24 @@ class ZeitgeistADKOrchestrator:
                     if returning_inputs is not None:
                         night = returning_inputs["date_iso"]
                         run_id = run_record.make_run_id("daily_run", night)
-                        block = returning_lead.check(returning_inputs["all_clusters"], checked, night, run_id)
+                        block = returning_lead.check(returning_inputs["all_clusters"], checked, night, run_id, read_stats)
                         stored = run_record.add_test_numbers(checked, run_id, returning_lead.RECORD, block)
-                        returning.append(block if stored else {"status": "failed", "reason": "NotStored"})
+                        returning.append(block if stored else {
+                            "status": "failed", "reason": "NotStored",
+                            "read_seconds": block.get("read_seconds"), "records": block.get("records")})
 
                 if not own_group.run_with_budget(after_publication, own_group.BUDGET_SECONDS):
                     # The abandoned steps may still finish; they store nothing.
                     checked.close()
                 if returning_inputs is not None:
-                    done = returning[0] if returning else {"status": "failed", "reason": "TimeoutError",
-                                                           "read_seconds": own_group.BUDGET_SECONDS, "records": None}
+                    # A step that did not finish: its read, if one was started, has run until now. No read, no line.
+                    started = read_stats.get("started_at")
+                    done = returning[0] if returning else {
+                        "status": "failed", "reason": "TimeoutError", "records": None,
+                        "read_seconds": None if started is None else time.monotonic() - started}
                     print(returning_lead.line(done))
-                    print(returning_lead.read_line(done))
+                    if done.get("read_seconds") is not None:
+                        print(returning_lead.read_line(done))
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException:

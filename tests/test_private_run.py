@@ -14,6 +14,7 @@ import pytest
 from PIL import Image
 
 from scripts import private_run
+from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import model_choice as mc
 from src.zeitgeist import visual_router as vr
 from src.zeitgeist.collectors import pack_f16_base64
@@ -2026,3 +2027,19 @@ def test_guard_with_the_switch_off_the_private_run_reads_no_earlier_nights_and_h
     result, _ = _private(monkeypatch, store, live=False)
     [(_, record)] = store.records
     assert "returning_live" not in record["tests"] and result.exit_code == 0
+
+
+def test_the_private_run_builds_links_from_every_theme_and_then_keeps_those_whose_themes_are_shown(monkeypatch):
+    off = _History(rows=_long_rows())
+    _private(monkeypatch, off, live=False)
+    old_posts = off.records[0][1]["groups"][0]["item_hashes"]
+    old_id = off.records[0][1]["groups"][0]["cluster_id"]
+    monkeypatch.setenv("ZEITGEIST_LINKS", "1")
+    seen = []
+    real = pipeline._night_links
+    monkeypatch.setattr(pipeline, "_night_links", lambda store, config, clusters, shown=None: (
+        seen.append(([c.cluster_id for c in clusters], None if shown is None else [c.cluster_id for c in shown])),
+        real(store, config, clusters, shown))[1])
+    _private(monkeypatch, _History(rows=_long_rows(), history=[_lead_of(*old_posts)]), live=True)
+    [(everyone, shown)] = seen
+    assert old_id in everyone and shown is not None and old_id not in shown

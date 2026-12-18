@@ -175,6 +175,22 @@ def test_p4b_different_texts_add_up():
     assert rule.characters(_voiced("t", "a" * 30, "b" * 40)) == 70
 
 
+@pytest.mark.parametrize("order", [("Sunday", "LONG"), ("LONG", "Sunday")])
+def test_p4b_a_short_text_that_a_longer_one_holds_counts_once_in_either_order(order):
+    long = "Sunday " + "market stalls in the square " * 11
+    texts = [long if name == "LONG" else name for name in order]
+    assert rule.characters(_voiced("t", *texts)) == len(long.strip())
+
+
+def test_p4b_a_link_followed_by_text_in_another_script_takes_only_the_link():
+    other = "".join(chr(code) for code in (0x3053, 0x3093, 0x306B, 0x3061, 0x306F))
+    assert rule.characters(_voiced("t", "read https://example.invalid/a/b" + other + " end")) == len("read " + other + " end")
+
+
+def test_p4b_a_hashtag_still_goes_with_its_word():
+    assert rule.characters(_voiced("t", "plain #tag" + chr(0xE9) + " text")) == len("plain text")
+
+
 def test_p4b_the_threshold_is_a_hundred_characters():
     assert rule.THIN_CHARACTERS == 100
     assert rule.apply([_voiced("old", "o"), _voiced("n99", "x" * 99), _voiced("n100", "y" * 100)], {DAY: {"old0"}})[0][0].cluster_id == "n100"
@@ -222,6 +238,12 @@ def test_p10_the_read_gives_the_posts_of_the_last_seven_nights_only():
     records = [_lead("2026-11-20", "a"), _lead("2026-11-14", "b"), _lead("2026-11-13", "c")]
     store = SimpleNamespace(load_run_records=lambda **_: records)
     assert rule.read(store, NIGHT) == {"2026-11-20": {"a"}, "2026-11-14": {"b"}}
+
+
+def test_p10_a_record_whose_date_is_a_list_is_skipped_and_the_others_are_read():
+    odd = {**_lead("2026-11-20", "x"), "date": ["2026-11-20"]}
+    store = SimpleNamespace(load_run_records=lambda **_: [odd, _lead("2026-11-19", "a")])
+    assert rule.read(store, NIGHT) == {"2026-11-19": {"a"}}
 
 
 def test_p10_the_read_says_how_long_it_took_and_how_many_records_it_found():
