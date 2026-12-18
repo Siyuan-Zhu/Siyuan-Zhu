@@ -1,12 +1,14 @@
 """The join of the listening page: the edition's private half, the piece and the recording become the public record.
 
-The nightly choice calls join(date) after it has written the piece and the recording. The answer is the list of
-public files to push, or one short reason why there are none.
+The nightly choice calls join(date) after it has written the piece and the recording, or after it has stored that the
+night has no music. The answer is the list of public files that changed or went, or one short reason why there is no
+record, with the files that went.
 """
 
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,13 +17,19 @@ from typing import Any, Mapping
 
 from src.sound.edition import FONTS, LAYOUTS, NotPlayable, Night, audio, read_night
 from src.zeitgeist.soundtrack import (
-    FIELDS, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, read_piece, read_recording,
+    FIELDS, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, load_json, public_json, read_piece, read_recording,
 )
 
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_PUBLICATION = re.compile(r"[0-9a-f]{20}")
 ROOT = Path(__file__).resolve().parents[2]
 FOLDER = "data/listen"
 FEED_PATH = "data/pulse_feed.json"
+MANIFEST_PATH = "assets/pulse_manifest.json"
+# Every reason the edition's half can give; anything else is printed as "other".
+HALF_REASONS = frozenset({"no_photograph", "no_address", "no_credit", "no_template", "no_text", "unknown_font",
+                          "too_many_lines", "failed"})
+# The stored choice of a night ends with one reason. Each of them means a night without music, but for these.
+NOT_WITHOUT_MUSIC = frozenset({"started", "chosen", "publish_failed", "withdrawn"})
 # The edition's finished plates and the name each gets here; the page builder reads these names.
 PLATES = (("assets/daily_pulse_light.webp", ""), ("assets/daily_pulse_dark.webp", "-dark"))
 KEEP_DAYS = 365
@@ -43,6 +51,17 @@ class Refused(ValueError):
         self.reason = reason
 
 
+class Stopped(str):
+    """The reason why a night has no record; removed holds the paths of the old files that went."""
+
+    removed: list[str]
+
+    def __new__(cls, reason: str, removed: list[str] | None = None) -> Stopped:
+        stopped = super().__new__(cls, reason)
+        stopped.removed = removed or []
+        return stopped
+
+
 def _exact(value: object, names: set[str] | frozenset[str], where: str) -> Mapping:
     if not isinstance(value, dict) or set(value) != set(names):
         raise ValueError(f"{where} must hold exactly the expected keys")
@@ -52,6 +71,8 @@ def _exact(value: object, names: set[str] | frozenset[str], where: str) -> Mappi
 def check_record(record: object) -> Night:
     """The page's reader, after a check that no level holds a key it does not know. Raises ValueError."""
     top = _exact(record, RECORD_KEYS, "the record")
+    if not isinstance(top["publication_id"], str) or not _PUBLICATION.fullmatch(top["publication_id"]):
+        raise ValueError("publication_id must be 20 hexadecimal characters")
     lines = _exact(top["lines"], {"word", "phrase"}, "lines")
     phrase = lines["phrase"]
     if not isinstance(phrase, list):
@@ -69,8 +90,9 @@ def check_record(record: object) -> Night:
     for theme in _exact(top["colours"], {"light", "dark"}, "colours").values():
         _exact(theme, COLOUR_KEYS, "a colour set")
     _exact(top["photo"], {"src", "name", "profile", "page"}, "photo")
-    _exact(top["piece"], {"schema_version", *FIELDS}, "piece")
-    _exact(top["recording"], {"address", "seconds", "shape"}, "recording")
+    if top["piece"] is not None or top["recording"] is not None:
+        _exact(top["piece"], {"schema_version", *FIELDS}, "piece")
+        _exact(top["recording"], {"address", "seconds", "shape"}, "recording")
     return read_night(record)
 
 
@@ -85,6 +107,21 @@ def _remove(root: Path, day: str) -> None:
             (root / path).unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _clean(root: Path) -> None:
+    """Delete the temporary files that a crash left; they were never in the repository."""
+    for path in (root / FOLDER).glob("*.tmp"):
+        if listen_night(path.name.removesuffix(".tmp")):
+            try:
+                path.unlink()
+            except OSError:
+                continue
+
+
+def _present(root: Path) -> set[str]:
+    """The paths of all listening files that are there."""
+    return {f"{FOLDER}/{path.name}" for path in (root / FOLDER).glob("*") if listen_night(path.name)}
 
 
 def _prune(root: Path, today: datetime.date) -> None:
@@ -109,9 +146,19 @@ def _feed(root: Path) -> dict[str, Any]:
         return {}
 
 
-def _build(root: Path, day: str, half: Mapping, publication_id: str) -> dict:
-    """The record, or a Refused naming the reason."""
+def _without_music(saved: Any, day: str) -> bool:
+    """Whether the night's stored choice has ended and says that there is no music."""
+    if not isinstance(saved, dict) or saved.get("kind") != "soundtrack" or saved.get("date") != day:
+        return False
+    reason = saved.get("reason")
+    return isinstance(reason, str) and reason != "" and reason not in NOT_WITHOUT_MUSIC
+
+
+def _build(root: Path, day: str, half: Mapping, publication_id: str, without_music: bool = False) -> dict:
+    """The record, or a Refused naming the reason. A night without music has neither piece nor recording."""
     _exact(half, RECORD_KEYS - {"piece", "recording", "publication_id"}, "the half")
+    if without_music:
+        return {**half, "piece": None, "recording": None, "publication_id": publication_id}
     try:
         piece = read_piece(root / SOUNDTRACK_PATH)
     except (OSError, ValueError, RecursionError):
@@ -134,14 +181,22 @@ def _build(root: Path, day: str, half: Mapping, publication_id: str) -> dict:
             "recording": {"address": recording["stream_url"], "seconds": recording["seconds"], "shape": shape}}
 
 
-def _plates(root: Path) -> list[bytes]:
+def _plates(root: Path, day: str, publication_id: str) -> list[bytes]:
+    """The two finished plates, if the edition's manifest says that they are this night's."""
+    try:
+        manifest = load_json((root / MANIFEST_PATH).read_bytes())
+        digests = [manifest["files"][source] for source, _ in PLATES]
+        if (manifest["date"], manifest["publication_id"]) != (day, publication_id):
+            raise Refused("no_plate")
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        raise Refused("no_plate") from None
     plates = []
-    for source, _ in PLATES:
+    for (source, _), digest in zip(PLATES, digests):
         path = root / source
         if path.is_symlink() or not path.is_file():
             raise Refused("no_plate")
         raw = path.read_bytes()
-        if not is_webp(raw):
+        if not is_webp(raw) or hashlib.sha256(raw).hexdigest() != digest:
             raise Refused("no_plate")
         plates.append(raw)
     return plates
@@ -162,11 +217,11 @@ def _write(root: Path, day: str, record: dict, plates: list[bytes]) -> list[str]
     _remove(root, day)
     for path, raw in zip(paths[1:], plates):
         _put(root / path, raw)
-    _put(root / paths[0], (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _put(root / paths[0], public_json(record))
     return paths
 
 
-def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any]) -> list[str] | str:
+def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_music: bool = False) -> list[str] | str:
     if not isinstance(saved, dict) or saved.get("kind") != "listen_half":
         return "no_half"
     publication_id = saved.get("publication_id")
@@ -175,11 +230,13 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any]) -> list[
     half = saved.get("half")
     if not isinstance(half, dict):
         reason = saved.get("reason")
-        return reason if isinstance(reason, str) and reason else "no_half"
+        if not reason:
+            return "no_half"
+        return reason if isinstance(reason, str) and reason in HALF_REASONS else "other"
     try:
-        record = _build(root, day, half, publication_id)
+        record = _build(root, day, half, publication_id, without_music)
         check_record(record)
-        plates = _plates(root)
+        plates = _plates(root, day, publication_id)
     except Refused as stop:
         return stop.reason
     except Exception:
@@ -187,33 +244,37 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any]) -> list[
     return _write(root, day, record, plates)
 
 
-def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
-    """Write the public record and copy the plates for the night; the paths written, or the reason there are none.
+def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | Stopped:
+    """Write the public record and copy the plates for the night; the paths that changed or went, or a Stopped reason.
 
-    A night that is not the newest in the feed is left alone. For the newest night, every refusal deletes its
-    old files, so that a record never outlives the edition or the piece it was made for. Never raises.
+    With no readable feed, or for a night that is not the newest in it, nothing is touched. For the newest night, every
+    refusal deletes its old files, so that a record never outlives the edition or the piece it was made for. Never raises.
     """
-    root = Path(root)
-    if not _DATE.fullmatch(day):
-        return "bad_date"
     try:
-        today = datetime.date.fromisoformat(day)
-    except ValueError:
-        return "bad_date"
-    feed = _feed(root)
-    if feed and day < max(feed):
-        return "not_the_newest"
-    if (root / FOLDER).is_symlink():
-        return "not_written"
-    try:
-        answer = _attempt(day, store.load_run_record(f"listen:{day}"), root, feed)
-    except OSError:
-        answer = "not_written"
-    if isinstance(answer, str):
-        _remove(root, day)
-        return answer
-    try:
-        _prune(root, today)
-    except OSError:
-        pass
-    return answer
+        root = Path(root)
+        if not isinstance(day, str) or not listen_night(f"{day}.json"):
+            return Stopped("bad_date")
+        feed = _feed(root)
+        if not feed:
+            return Stopped("no_feed")
+        if day != max(feed):
+            return Stopped("not_the_newest")
+        if (root / FOLDER).is_symlink():
+            return Stopped("not_written")
+        before = _present(root)
+        _clean(root)
+        try:
+            without_music = _without_music(store.load_run_record(f"soundtrack:{day}"), day)
+            answer = _attempt(day, store.load_run_record(f"listen:{day}"), root, feed, without_music)
+        except Exception:
+            answer = "not_written"
+        if isinstance(answer, str):
+            _remove(root, day)
+            return Stopped(answer, sorted(before - _present(root)))
+        try:
+            _prune(root, datetime.date.fromisoformat(day))
+        except Exception:
+            pass
+        return [*answer, *sorted(before - _present(root))]
+    except Exception:
+        return Stopped("not_written")

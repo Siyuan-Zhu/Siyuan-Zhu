@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the public listening record for one night by hand: the same join that the nightly music choice runs.
 
-Prints the files written, one on each line, or the reason there are none. Exits 0 only when files were written.
+Prints the files that changed or went, one on each line, or the reason there is no record. Exits 0 only when a record
+was written.
 """
 from __future__ import annotations
 

@@ -1,7 +1,9 @@
 """The join of the listening page: the recording file, the half, the checks and the public files."""
+import hashlib
 import io
 import json
 import os
+import re
 from datetime import date, timedelta
 
 from PIL import Image
@@ -11,6 +13,8 @@ import pytest
 from scripts import write_listen_record
 from src.sound import handover
 from src.sound.edition import read_night
+from src.zeitgeist import listen_handover
+from src.zeitgeist.plate import edition_lines
 from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, read_recording, validate_recording
 from tests import listen_records
 
@@ -86,12 +90,21 @@ def document(half, reason=None, kind="listen_half"):
             "half": half, "reason": reason}
 
 
+def bind_plates(root, **changes):
+    """The edition's manifest for the two plates as they are now."""
+    files = {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+             for name in ("assets/daily_pulse_light.webp", "assets/daily_pulse_dark.webp")}
+    manifest = {"version": 1, "date": DAY, "publication_id": PUBLICATION, "files": files, **changes}
+    (root / "assets/pulse_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
 def make_root(tmp_path, template="S1_PLATE", loudness="shape"):
     night = listen_records.night(template, DAY)
     (tmp_path / "data").mkdir()
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/daily_pulse_light.webp").write_bytes(LIGHT)
     (tmp_path / "assets/daily_pulse_dark.webp").write_bytes(DARK)
+    bind_plates(tmp_path)
     (tmp_path / "data/pulse_feed.json").write_text(json.dumps({"entries": [
         {"date": "2030-02-02", "publication_id": "f" * 20}, {"date": DAY, "publication_id": PUBLICATION}]}), encoding="utf-8")
     (tmp_path / SOUNDTRACK_PATH).write_text(json.dumps(night["piece"]), encoding="utf-8")
@@ -157,10 +170,9 @@ def test_a_night_without_a_half_gives_the_reason_and_no_file(store, reason, tmp_
     assert_refused(make_root(tmp_path), reason, store)
 
 
-@pytest.mark.parametrize("entries", [[{"date": DAY, "publication_id": "f" * 20}], [], "{"])
-def test_another_or_unknown_publication_is_stale_and_its_record_and_plates_go(entries, tmp_path):
+def test_another_publication_is_stale_and_its_record_and_plates_go(tmp_path):
     root = make_root(tmp_path)
-    (root / "data/pulse_feed.json").write_text(entries if isinstance(entries, str) else json.dumps({"entries": entries}), encoding="utf-8")
+    feed_with(root, (DAY, "f" * 20))
     folder = root / "data/listen"
     folder.mkdir()
     for name in (f"{DAY}.json", f"{DAY}.webp", f"{DAY}-dark.webp", "2030-02-02.json"):
@@ -274,6 +286,7 @@ def test_the_same_night_again_replaces_its_files(tmp_path):
     root = make_root(tmp_path)
     handover.join(DAY, store_with(), root)
     (root / "assets/daily_pulse_light.webp").write_bytes(webp("#336699"))
+    bind_plates(root)
     handover.join(DAY, store_with(), root)
     assert (root / f"data/listen/{DAY}.webp").read_bytes() == webp("#336699")
     assert len(listen_files(root)) == 3
@@ -462,6 +475,7 @@ def test_a_crash_before_the_record_leaves_no_record_and_no_old_one(tmp_path, mon
 def test_a_plate_that_is_not_a_whole_webp_is_refused(plate, tmp_path):
     root = make_root(tmp_path)
     (root / "assets/daily_pulse_light.webp").write_bytes(plate)
+    bind_plates(root)
     assert_refused(root, "no_plate")
 
 
@@ -469,3 +483,191 @@ def test_a_deeply_nested_file_is_refused_not_raised(tmp_path):
     root = make_root(tmp_path)
     (root / SOUNDTRACK_PATH).write_text("[" * 20000, encoding="utf-8")
     assert_refused(root, "no_piece")
+
+
+@pytest.mark.parametrize("content", ["{", None, '{"entries": []}', '{"entries": 5}', '{"entries": [{"date": 5}]}'])
+def test_without_a_readable_feed_nothing_is_touched(content, tmp_path):
+    root = make_root(tmp_path)
+    old_files(root)
+    (root / "data/pulse_feed.json").unlink()
+    if content is not None:
+        (root / "data/pulse_feed.json").write_text(content, encoding="utf-8")
+    (root / f"data/listen/{DAY}.webp.tmp").write_text("half", encoding="utf-8")
+    answer = handover.join(DAY, store_with(), root)
+    assert answer == "no_feed" and answer.removed == []
+    assert [(root / f"data/listen/{DAY}{suffix}").read_text() for suffix in (".json", ".webp", "-dark.webp")] == ["old"] * 3
+    assert len(listen_files(root)) == 4
+
+
+def test_a_night_that_the_feed_does_not_hold_yet_touches_nothing(tmp_path):
+    root = make_root(tmp_path)
+    feed_with(root, ("2030-02-02", PUBLICATION))
+    old_files(root)
+    assert handover.join(DAY, store_with(), root) == "not_the_newest"
+    assert len(listen_files(root)) == 3
+
+
+def with_choice(reason, **changes):
+    store = store_with()
+    store.records[f"soundtrack:{DAY}"] = {"kind": "soundtrack", "date": DAY, "reason": reason, **changes}
+    return store
+
+
+@pytest.mark.parametrize("template", listen_records.TEMPLATES)
+@pytest.mark.parametrize("reason", ["no_title_fits", "timeout"])
+def test_a_night_whose_choice_ended_without_a_piece_is_written_without_music(reason, template, tmp_path):
+    root = make_root(tmp_path, template)
+    (root / SOUNDTRACK_PATH).unlink()
+    store = with_choice(reason)
+    store.records[f"listen:{DAY}"] = document(half_of(template))
+    answer = handover.join(DAY, store, root)
+    assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
+    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
+    assert record["piece"] is None and record["recording"] is None and record["publication_id"] == PUBLICATION
+    assert read_night(record).piece is None
+
+
+@pytest.mark.parametrize("store", [
+    store_with(), with_choice("started"), with_choice("chosen"), with_choice("publish_failed"), with_choice("withdrawn"),
+    with_choice(None), with_choice(""), with_choice("no_title_fits", date="2030-02-02"), with_choice("no_title_fits", kind="other"),
+])
+def test_a_missing_piece_is_never_taken_for_a_night_without_music(store, tmp_path):
+    root = make_root(tmp_path)
+    (root / SOUNDTRACK_PATH).unlink()
+    assert_refused(root, "no_piece", store)
+
+
+def complete_record(**changes):
+    return {**listen_records.night("S1_PLATE", DAY), "publication_id": PUBLICATION, **changes}
+
+
+def test_a_record_has_the_piece_and_the_recording_or_neither():
+    assert handover.check_record(complete_record(piece=None, recording=None)).piece is None
+    for name in ("piece", "recording"):
+        with pytest.raises(ValueError):
+            handover.check_record(complete_record(**{name: None}))
+
+
+@pytest.mark.parametrize("value", ["A whole post could stand here.", PUBLICATION[:-1], PUBLICATION + "0", PUBLICATION.upper(),
+                                   PUBLICATION + "\n", "g" * 20, "", None, 5, [PUBLICATION]])
+def test_a_publication_id_is_twenty_hexadecimal_characters(value):
+    handover.check_record(complete_record())
+    with pytest.raises(ValueError):
+        handover.check_record(complete_record(publication_id=value))
+
+
+@pytest.mark.parametrize("change", [
+    {"date": "2030-02-02"}, {"publication_id": "f" * 20},
+    {"files": {"assets/daily_pulse_light.webp": "0" * 64, "assets/daily_pulse_dark.webp": hashlib.sha256(DARK).hexdigest()}},
+    {"files": {"assets/daily_pulse_light.webp": hashlib.sha256(LIGHT).hexdigest(), "assets/daily_pulse_dark.webp": "0" * 64}},
+    {"files": {}}, {"files": None},
+])
+def test_plates_of_another_night_are_refused(change, tmp_path):
+    root = make_root(tmp_path)
+    bind_plates(root, **change)
+    assert_refused(root, "no_plate")
+
+
+@pytest.mark.parametrize("content", [None, "{", "[]", "[" * 20000])
+def test_plates_without_a_readable_manifest_are_refused(content, tmp_path):
+    root = make_root(tmp_path)
+    (root / "assets/pulse_manifest.json").unlink()
+    if content is not None:
+        (root / "assets/pulse_manifest.json").write_text(content, encoding="utf-8")
+    assert_refused(root, "no_plate")
+
+
+def test_a_plate_that_is_a_link_is_refused(tmp_path):
+    root = make_root(tmp_path)
+    plate = root / "assets/daily_pulse_light.webp"
+    plate.rename(root / "elsewhere.webp")
+    plate.symlink_to(root / "elsewhere.webp")
+    assert_refused(root, "no_plate")
+
+
+class BrokenStore:
+    def load_run_record(self, run_id):
+        raise RuntimeError("private text")
+
+
+def test_any_error_of_the_store_gives_one_fixed_reason(tmp_path):
+    root = make_root(tmp_path)
+    old_files(root)
+    answer = handover.join(DAY, BrokenStore(), root)
+    assert answer == "not_written" and listen_files(root) == []
+
+
+@pytest.mark.parametrize("name", ["_feed", "_clean", "_remove"])
+def test_an_error_in_any_step_gives_the_same_reason(name, tmp_path, monkeypatch):
+    def fail(*_):
+        raise RuntimeError("private text")
+    monkeypatch.setattr(handover, name, fail)
+    assert handover.join(DAY, BrokenStore(), make_root(tmp_path)) == "not_written"
+
+
+@pytest.mark.parametrize("day", [None, 5, ["2030-02-03"]])
+def test_a_date_that_is_not_text_is_a_bad_date(day, tmp_path):
+    assert handover.join(day, store_with(), make_root(tmp_path)) == "bad_date"
+
+
+def test_a_file_where_the_folder_should_be_is_not_written(tmp_path):
+    root = make_root(tmp_path)
+    (root / "data/listen").write_text("x", encoding="utf-8")
+    assert handover.join(DAY, store_with(), root) == "not_written"
+
+
+def test_only_known_reasons_of_the_half_are_passed_on(tmp_path):
+    root = make_root(tmp_path)
+    source = "".join(open(module.__file__, encoding="utf-8").read() for module in (listen_handover, edition_lines))
+    known = {*re.findall(r'(?:NoHalf|Unmeasurable)\("([a-z_]+)"\)', source), "failed"}
+    assert len(known) > 5
+    for reason in known:
+        assert_refused(root, reason, FakeStore({f"listen:{DAY}": document(None, reason=reason)}))
+    for reason in ("The text of a post", "no_photograph\n", "NO_TEXT"):
+        assert_refused(root, "other", FakeStore({f"listen:{DAY}": document(None, reason=reason)}))
+
+
+@pytest.mark.parametrize("store", [store_with(), FakeStore({})])
+def test_the_next_join_removes_what_a_crash_left(store, tmp_path):
+    root = make_root(tmp_path)
+    folder = root / "data/listen"
+    folder.mkdir()
+    for name in (f"{DAY}.webp.tmp", "2030-02-02-dark.webp.tmp", "2030-02-02.json.tmp", "notes.tmp"):
+        (folder / name).write_text("half", encoding="utf-8")
+    answer = handover.join(DAY, store, root)
+    assert [name for name in listen_files(root) if name.endswith(".tmp")] == ["notes.tmp"]
+    # A temporary file was never in the repository, so nobody has to push its removal.
+    assert not [path for path in (answer if isinstance(answer, list) else answer.removed) if path.endswith(".tmp")]
+
+
+def test_a_crash_between_the_files_never_leaves_a_record_without_its_plates(tmp_path, monkeypatch):
+    root = make_root(tmp_path)
+    real, done = os.replace, []
+
+    def replace(source, target, *args):
+        if done:
+            raise KeyboardInterrupt
+        done.append(target)
+        return real(source, target, *args)
+    monkeypatch.setattr(handover.os, "replace", replace)
+    with pytest.raises(KeyboardInterrupt):
+        handover.join(DAY, store_with(), root)
+    assert done and f"{DAY}.json" not in listen_files(root)
+
+
+def test_the_answer_names_the_old_nights_that_went(tmp_path):
+    root = make_root(tmp_path)
+    old_files(root, "2020-01-01")
+    old_files(root)
+    answer = handover.join(DAY, store_with(), root)
+    assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp",
+                      "data/listen/2020-01-01-dark.webp", "data/listen/2020-01-01.json", "data/listen/2020-01-01.webp"]
+
+
+def test_a_refusal_names_the_files_it_removed(tmp_path):
+    root = make_root(tmp_path)
+    old_files(root)
+    (root / f"data/listen/{DAY}-dark.webp").unlink()
+    answer = handover.join(DAY, FakeStore({}), root)
+    assert answer == "no_half" and answer.removed == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp"]
+    assert handover.join(DAY, FakeStore({}), root).removed == []
