@@ -81,8 +81,8 @@ def test_the_first_prompt_says_the_posts_are_data_and_never_mentions_music():
     "or if people on both sides would not call your sentence fair. \"None\" is a good answer and you lose nothing by "
     "giving it. The subject of a post is never a reason, for or against.",
     "Read every subject by the same rule. Do not favour one.",
-    "living: say what the people in the posts are going through, in their own words where you can. Do not name a kind "
-    "of day, and do not say what music would suit it.",
+    "living: say what the people in the posts are going through, in their own words where you can. Write it in the "
+    "language of the posts you name. Do not name a kind of day, and do not say what music would suit it.",
 ])
 def test_the_first_prompt_has_the_hard_day_sentences_word_for_word(sentence):
     assert sentence in " ".join(choice.reader_prompt(shown()).split())
@@ -647,3 +647,53 @@ def test_a_month_without_room_ends_the_night_with_month_limit_and_no_call():
 def test_a_hold_above_the_limit_ends_the_night_with_call_limit_and_no_call():
     client, holds = guarded(["0.0505"])
     assert run_with(client).reason == "call_limit" and holds == []
+
+
+# "living" is checked against the posts it names in every script, not in the Latin one alone. Invented sentences only.
+LANGUAGES = {
+    "hindi": ("रात भर बारिश होती रही और छत टपकती रही।", "कोई भी सो नहीं पाया, सब छत देखते रहे।",
+              "वे रात भर बारिश और टपकती छत से डरे हुए हैं।", "वह दोपहर में चाय पीता है।"),
+    "chinese": ("整夜下雨，屋顶开始漏水，没有人睡觉。", "大家都站在门口看着天空。",
+                "人们整夜下雨声中担心屋顶漏水。", "我们明天去公园散步。"),
+    "korean": ("밤새 비가 내려서 지붕이 새고 있다.", "아무도 잠들지 못하고 하늘만 보았다.",
+               "그들은 밤새 비가 내려 지붕이 샐까 걱정한다.", "우리는 사과를 먹었다."),
+    "japanese": ("一晩中雨が降り続き、屋根が雨漏りしている。", "誰も眠れず、みんな空を見ていた。",
+                 "彼らは雨漏りする屋根を一晩中心配している。", "私は猫が好きです。"),
+    "arabic": ("استمر المطر طوال الليل والسقف يتسرب", "لم ينم أحد وكان الجميع ينظر إلى السماء",
+               "يخشون أن يتسرب السقف طوال الليل", "ذهب الولد غدا"),
+    "hebrew": ("הגשם ירד כל הלילה והגג דולף", "אף אחד לא ישן וכולם הסתכלו על השמיים",
+               "הם חוששים מהגג שדולף כל הלילה", "הילד אוהב תפוזים"),
+    "thai": ("ฝนตกทั้งคืนและหลังคารั่ว", "ไม่มีใครนอนหลับ ทุกคนมองท้องฟ้า",
+             "พวกเขากังวลว่าหลังคารั่วทั้งคืน", "เด็กชอบกินส้ม"),
+    "spanish": ("La lluvia no paró en toda la noche y el techo gotea.", "Nadie durmió; todos miraban el cielo.",
+                "Temen que el techo gotee con la lluvia de toda la noche.", "Mi hermano compra naranjas baratas."),
+}
+
+
+def language_day(name, living):
+    first, second, *_ = LANGUAGES[name]
+    posts = [(1, first), (2, second)]
+    payload = reading(posts=[1, 2], quotes=[first[:6], second[:6]], living=living, kind="feeling")
+    return payload, posts
+
+
+@pytest.mark.parametrize("name", sorted(LANGUAGES))
+def test_a_fair_sentence_that_reuses_the_words_of_the_posts_passes_in_every_script(name):
+    payload, posts = language_day(name, LANGUAGES[name][2])
+    assert read(payload, posts).living == LANGUAGES[name][2]
+
+
+@pytest.mark.parametrize("name", sorted(LANGUAGES))
+def test_an_invented_sentence_that_shares_nothing_with_the_posts_is_refused_in_every_script(name):
+    payload, posts = language_day(name, LANGUAGES[name][3])
+    assert refused(read, payload, posts) == "living_not_found"
+
+
+def test_an_accent_sent_as_a_separate_character_still_matches_the_post():
+    payload, posts = language_day("spanish", "Ya durmio" + chr(0x301) + " tarde.")
+    assert read(payload, posts).living.startswith("Ya")
+
+
+def test_a_sentence_in_another_language_than_the_posts_is_refused():
+    payload, posts = language_day("spanish", "They are afraid the roof will leak all night.")
+    assert refused(read, payload, posts) == "living_not_found"

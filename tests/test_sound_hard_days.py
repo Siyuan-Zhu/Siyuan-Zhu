@@ -24,7 +24,7 @@ FAULTS = {"withdrawn", "reply_cut", "reply_unreadable", "quote_not_found", "livi
           "archive_missing", "no_new_edition", "already_tried"}
 ALLOWED = JUDGEMENT | TRACK_CHECKS | MONEY | FAULTS
 # Fixed vocabularies of the reply shape, not of subjects.
-SHAPES = {"KINDS", "CONFIDENCE", "SUNG_TAGS", "SINGER_GENDERS", "LOG_ONLY"}
+SHAPES = {"KINDS", "CONFIDENCE", "SUNG_TAGS", "SINGER_GENDERS", "LOG_ONLY", "CASED_SCRIPTS"}
 
 
 def literals(path, names):

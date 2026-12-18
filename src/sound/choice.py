@@ -28,7 +28,10 @@ KINDS = ("tension", "feeling", "none")
 CONFIDENCE = ("low", "medium", "high")
 UNSAID_CHARS = 300
 LIVING_CHARS = 200
-LIVING_WORD = re.compile(r"[^\W\d_]{5,}")
+# A word of this many letters, in a script with cased letters and spaces, or this many in a row in any other script.
+LIVING_CASED_LETTERS = 5
+LIVING_OTHER_LETTERS = 3
+CASED_SCRIPTS = ("LATIN", "GREEK", "CYRILLIC")
 QUOTE_CHARS = (3, 200)
 QUOTES_MAX = 6
 
@@ -115,7 +118,7 @@ Read every post. Then ask one question, the same on every day: what are people h
 
 Answer "none" if the posts carry nothing that people are going through; if it takes outside knowledge to see it; or if people on both sides would not call your sentence fair. "None" is a good answer and you lose nothing by giving it. The subject of a post is never a reason, for or against.
 
-living: say what the people in the posts are going through, in their own words where you can. Do not name a kind of day, and do not say what music would suit it.
+living: say what the people in the posts are going through, in their own words where you can. Write it in the language of the posts you name. Do not name a kind of day, and do not say what music would suit it.
 
 {SAME_RULE}
 
@@ -181,6 +184,42 @@ def _line(value: Any, limit: int) -> str:
     return value.strip()
 
 
+def _words(text: str) -> List[str]:
+    """The runs of letters and the marks that belong to them, in NFC and lower case."""
+    words: List[str] = []
+    run = ""
+    for char in unicodedata.normalize("NFC", text).casefold():
+        if unicodedata.category(char)[0] in "LM":
+            run += char
+        elif run:
+            words.append(run)
+            run = ""
+    return words + ([run] if run else [])
+
+
+def _cased(word: str) -> bool:
+    """Whether every letter of the word is Latin, Greek or Cyrillic."""
+    letters = [char for char in word if unicodedata.category(char)[0] == "L"]
+    return bool(letters) and all(unicodedata.name(char, "").split(" ")[0] in CASED_SCRIPTS for char in letters)
+
+
+def _living_in_posts(living: str, posts: Sequence[str]) -> bool:
+    """Whether the sentence shares words with the posts it names, by one rule for every script.
+
+    In Latin, Greek and Cyrillic: one whole word of five letters or more. In any other script, where words are not
+    set apart by spaces and vowel signs are marks: three letters in a row, marks included.
+    """
+    shared = {word for post in posts for word in _words(post)}
+    joined = unicodedata.normalize("NFC", " ".join(posts)).casefold()
+    for word in _words(living):
+        if _cased(word):
+            if len(word) >= LIVING_CASED_LETTERS and word in shared:
+                return True
+        elif any(word[i:i + LIVING_OTHER_LETTERS] in joined for i in range(len(word) - LIVING_OTHER_LETTERS + 1)):
+            return True
+    return False
+
+
 def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     """Check call 1's reply: its shape, its post numbers and that each quote is in one of the posts named."""
     data = _json_reply(reply, ("kind", "unsaid", "posts", "quotes", "confidence", "living"))
@@ -205,8 +244,7 @@ def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     if not all(homes) or (kind == "tension" and not any(len(a | b) >= 2 for i, a in enumerate(homes)
                                                          for b in homes[i + 1:])):
         raise Stop("quote_not_found")
-    words = {word for n in posts for word in re.findall(r"[^\W\d_]+", text[n].casefold())}
-    if not any(word in words for word in LIVING_WORD.findall(living.casefold())):
+    if not _living_in_posts(living, [text[n] for n in posts]):
         raise Stop("living_not_found")
     return Reading(kind, unsaid, list(posts), data["confidence"], living)
 
