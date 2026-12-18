@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,8 +16,10 @@ from src.zeitgeist import notice, people, run_record
 from src.zeitgeist import model_choice as mc
 from src.zeitgeist.adk_pipeline import commission_daily_zeitgeist
 from src.zeitgeist.understanding import LinkCandidate
+from tests import test_returning_live as returning
 from tests.test_notice_wiring import _Client, _noticed, _record, _run, _words
 from tests.test_run_record_wiring import SLATE, _edition_setup, _RecordingStore
+from tests.test_source_check import Night as CopyNight
 from tests.test_understanding_pipeline import ECHO_TEXT, HISTORY, _clusters, _EDITION_NOON, _FakeStore, _reply
 
 NOW = "2026-11-21T12:00:00Z"
@@ -25,8 +27,9 @@ SAYS = "Synthetic sentence on what the people are going through."
 GIVEN = {"people": SAYS, "people_posts": ["Loom study"]}
 KINDS = {"instagram": 1, "feeds": 0, "world": 2}
 OK = {"status": "ok", "reason": None, "says": SAYS, "posts": ["Loom study"], "found": 1, "kinds": KINDS,
-      "dropped_at": None}
+      "published_reply": True, "repeats": False}
 CUT = '{"people": "They wa'
+LONG_LINE = "a line that is far too long to print under the word of the day"
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +39,11 @@ def switches(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
     return monkeypatch
+
+
+def _kept(commission, main=None):
+    """The people block that the night's record gets."""
+    return pipeline.people_extra(commission, main)["people"]
 
 
 def _today(packet=True, slate=True):
@@ -59,7 +67,7 @@ def test_with_the_switch_on_one_paragraph_is_added_and_no_second_call_is_made(sw
     switches.setenv(people.SWITCH_ENV, "1")
     commission, client = _run([_reply(candidate_words=_words(), **GIVEN)])
     assert client.prompts == [people.add(_today())]
-    assert pipeline.director_evidence(commission)["people"] == OK
+    assert _kept(commission) == OK
     assert commission.attempts_used == 1
 
 
@@ -72,7 +80,7 @@ def test_with_the_notice_switch_on_too_the_prompt_still_ends_with_the_list_line(
     assert prompt.index(people.PARAGRAPH) < prompt.index("Return JSON with keys")
     assert prompt.count(people.PARAGRAPH) == 1
     evidence = pipeline.director_evidence(commission)
-    assert evidence["people"] == OK
+    assert _kept(commission) == OK
     assert evidence["notice"]["status"] == "ok" and evidence["notice"]["objection"] == "Too neat."
 
 
@@ -81,7 +89,7 @@ def test_with_numbered_titles_an_opening_is_found_with_or_without_its_number(swi
     switches.setenv(people.SWITCH_ENV, "1")
     switches.setenv(notice.SWITCH_ENV, "1")
     commission, _ = _run([_noticed(people=SAYS, people_posts=[opening])])
-    assert pipeline.director_evidence(commission)["people"]["found"] == 1
+    assert _kept(commission)["found"] == 1
 
 
 @pytest.mark.parametrize("model, packet", [(mc.FLASH, True), (mc.HYDROGEN, False)])
@@ -90,18 +98,7 @@ def test_the_other_prompt_paths_get_the_paragraph_too(switches, model, packet):
     switches.setenv(people.SWITCH_ENV, "1")
     commission, client = _run([_reply(**GIVEN)], model, packet)
     assert client.prompts == [people.add(off[0])]
-    assert pipeline.director_evidence(commission)["people"] == OK
-
-
-def test_a_photo_revision_asks_the_same_question(switches):
-    switches.setenv(people.SWITCH_ENV, "1")
-    client = _Client([_reply(candidate_words=_words(), **GIVEN)])
-    revised = commission_daily_zeitgeist(
-        _clusters()[:1], HISTORY, genai_client=client, model_name=mc.HYDROGEN,
-        run_models=mc.RunModels(mc.HYDROGEN, mc.HYDROGEN, mc.EMBED_001), max_retries=0, check_shown_ids=False,
-        evidence_packet=True, now_utc=NOW)
-    assert people.PARAGRAPH in client.prompts[0]
-    assert pipeline.director_evidence(revised)["people"]["says"] == SAYS
+    assert _kept(commission) == OK
 
 
 @pytest.mark.parametrize("notice_on", [False, True])
@@ -135,7 +132,7 @@ def test_the_published_fields_do_not_depend_on_the_answer_and_it_is_not_public(s
 def test_every_kind_of_answer_is_recorded_and_costs_no_attempt(switches, given, status, reason, says):
     switches.setenv(people.SWITCH_ENV, "1")
     commission, client = _run([_reply(candidate_words=_words(), **given)])
-    kept = pipeline.director_evidence(commission)["people"]
+    kept = _kept(commission)
     assert (kept["status"], kept["reason"], kept["says"]) == (status, reason, says)
     assert kept["kinds"] == KINDS
     assert len(client.prompts) == 1 and commission.attempts_used == 1 and not commission.fallback_used
@@ -146,89 +143,129 @@ def test_a_prompt_that_cannot_take_the_paragraph_is_sent_as_today_and_recorded(s
     switches.setattr(people, "add", lambda prompt: (_ for _ in ()).throw(ValueError("synthetic")))
     commission, client = _run([_reply(candidate_words=_words(), **GIVEN)])
     assert client.prompts == [_today()]
-    kept = pipeline.director_evidence(commission)["people"]
+    kept = _kept(commission)
     assert (kept["status"], kept["reason"], kept["says"]) == ("not_answered", "not_asked", None)
 
 
-# One reply that cannot be read costs the question, not the edition
+# The question is asked once a night, in the first request of the main pass: it costs no call and no edition
 
 
-def _cut_when_asked(reply, cut=CUT):
-    """The model that cuts its reply whenever the paragraph is in the request."""
-    client = _Client([reply])
+def _commissioned(client, model=mc.HYDROGEN, packet=True, **kwargs):
+    return commission_daily_zeitgeist(_clusters(), HISTORY, genai_client=client, model_name=model,
+                                      run_models=mc.RunModels(model, model, mc.EMBED_001), evidence_packet=packet,
+                                      now_utc=NOW, **kwargs)
+
+
+@pytest.mark.parametrize("bad", [CUT, _reply(gloss=LONG_LINE), _reply(word=HISTORY[0])])
+def test_a_model_that_answers_badly_whenever_it_is_asked_publishes_on_the_second_call(switches, bad):
+    switches.setenv(people.SWITCH_ENV, "1")
+    client = _Client([_reply(candidate_words=_words())])
     real = client.generate_content
 
     def generate_content(**kwargs):
         answer = real(**kwargs)
-        return SimpleNamespace(text=cut) if people.PARAGRAPH in kwargs["contents"] else answer
+        return SimpleNamespace(text=bad) if people.PARAGRAPH in kwargs["contents"] else answer
 
     client.generate_content = generate_content
-    return client
+    commission = _commissioned(client)
+    assert _asked(client.prompts) == [True, False]
+    assert not commission.fallback_used and commission.attempts_used == 2
 
 
-def _commissioned(client, model=mc.HYDROGEN, packet=True, **kwargs):
-    run_models = mc.RunModels(model, model, mc.EMBED_001)
-    return commission_daily_zeitgeist(_clusters(), HISTORY, genai_client=client, model_name=model,
-                                      run_models=run_models, evidence_packet=packet, now_utc=NOW, **kwargs), run_models
+COPIED = {"commissioned_thesis": "They wrote " + ECHO_TEXT}
 
 
-@pytest.mark.parametrize("cut", [CUT, None, "[1, 2]"])
 @pytest.mark.parametrize("model, packet", [(mc.HYDROGEN, True), (mc.FLASH, True), (mc.HYDROGEN, False)])
-def test_a_model_that_cuts_whenever_it_is_asked_still_publishes_on_the_second_call(switches, model, packet, cut):
+@pytest.mark.parametrize("bad", [CUT, "", _reply(gloss=LONG_LINE, **GIVEN), _reply(word=HISTORY[0], **GIVEN),
+                                 _reply(**COPIED, **GIVEN)], ids=["cut", "empty", "long line", "old word", "copied"])
+@pytest.mark.parametrize("times", [1, 2, 3, 5, 99])
+def test_a_night_makes_as_many_calls_as_with_the_switch_off(switches, model, packet, bad, times):
+    def night():
+        client = _Client([bad] * times + [_reply(candidate_words=_words())])
+        try:
+            return asdict(_commissioned(client, model, packet)), client.prompts
+        except ValueError as stopped:  # A line refused to the last attempt keeps yesterday's page.
+            return str(stopped), client.prompts
+
+    off, off_prompts = night()
     switches.setenv(people.SWITCH_ENV, "1")
-    client = _cut_when_asked(_reply(candidate_words=_words()), cut)
-    commission, run_models = _commissioned(client, model, packet)
-    assert [people.PARAGRAPH in prompt for prompt in client.prompts] == [True, False]
-    assert not commission.fallback_used and commission.attempts_used == 2 and not run_models.fallback_fired
-    kept = pipeline.director_evidence(commission)["people"]
-    assert (kept["status"], kept["reason"], kept["dropped_at"]) == ("not_answered", "reply_refused", 1)
+    on, on_prompts = night()
+    assert on == off and len(on_prompts) == len(off_prompts)
+    assert on_prompts == [people.add(off_prompts[0])] + off_prompts[1:]
+
+
+def test_when_the_first_model_fails_the_second_one_is_sent_todays_request(switches):
+    def night():
+        client, sent, attempts = _Client([_reply(candidate_words=_words())]), [], []
+        real = client.generate_content
+
+        def generate_content(**kwargs):
+            sent.append(kwargs["contents"])
+            if len(sent) == 1:
+                raise ConnectionError("synthetic")
+            return real(**kwargs)
+
+        client.generate_content = generate_content
+        return _commissioned(client, attempts_out=attempts), sent, attempts
+
+    _, off, off_attempts = night()
+    switches.setenv(people.SWITCH_ENV, "1")
+    commission, on, attempts = night()
+    assert on == [people.add(off[0]), off[1]]
+    assert attempts == off_attempts  # The archive holds the request that was answered.
+    kept = _kept(commission)
+    assert (kept["status"], kept["reason"], kept["published_reply"]) == ("not_answered", "no_director_reply", False)
+
+
+def test_when_the_packet_cannot_be_built_the_older_form_is_the_first_request(switches):
+    switches.setenv(people.SWITCH_ENV, "1")
+    real = pipeline._director_prompt_and_block
+
+    def build(*args, evidence_packet=False, **kwargs):
+        if evidence_packet:
+            raise RuntimeError("synthetic")
+        return real(*args, **kwargs)
+
+    switches.setattr(pipeline, "_director_prompt_and_block", build)
+    commission, client = _run([_reply(**GIVEN)])
+    assert _asked(client.prompts) == [True] and _kept(commission) == OK
 
 
 @pytest.mark.parametrize("refused", [
-    {"word": HISTORY[0]}, {"gloss": "far too long a gloss " * 9}, {"commissioned_thesis": "They wrote " + ECHO_TEXT}])
-def test_a_complete_reply_refused_for_another_reason_keeps_the_question(switches, refused):
+    {"word": HISTORY[0]}, {"gloss": LONG_LINE}, COPIED, {"selected_cluster_id": "c_two", "word": HISTORY[0]}])
+def test_the_answer_of_a_refused_first_reply_is_kept_and_the_record_says_the_word_is_not_from_it(switches, refused):
     switches.setenv(people.SWITCH_ENV, "1")
-    commission, client = _run([_reply(candidate_words=_words(), people="First.", **refused),
-                               _reply(candidate_words=_words(), people="Second.")])
-    assert [people.PARAGRAPH in prompt for prompt in client.prompts] == [True, True]
-    kept = pipeline.director_evidence(commission)["people"]
-    assert (kept["status"], kept["says"], kept["dropped_at"]) == ("ok", "Second.", None)
+    commission, _ = _run([_reply(candidate_words=_words(), **GIVEN, **refused), _reply(people="Never asked.")])
+    about = {"instagram": 0, "feeds": 0, "world": 1} if "selected_cluster_id" in refused else KINDS
+    assert _kept(commission) == {**OK, "kinds": about, "published_reply": False}
 
 
-def test_an_answer_of_a_refused_reply_is_not_kept_after_a_later_cut(switches):
+# A new field is never a reason to refuse an answer that was good without it
+
+ODD = [{"people": ""}, {"people": None}, {"people": ["a", {"b": 1}]}, {"people": {"word": "Other"}}, {"people": 7.5},
+       {"people": True}, {"people": "They wait. " * 4000}, {"people": "They wrote " + ECHO_TEXT},
+       {"people": "one line\nthe next " + chr(0) + chr(0x1F600)},
+       {"people": SAYS, "people_posts": ["In no post at all"] * 50},
+       {"people": SAYS, "people_posts": {"a": 1}}, {"people": SAYS, "people_posts": [None, 3, ["x"], "y" * 9000]},
+       {"people_posts": [ECHO_TEXT]}]
+GOOD = {
+    "short": {"word": "Ox", "gloss": "Ox.", "commissioned_thesis": "Ox."},
+    "long": {"word": "Interdependencies Counterbalanced", "gloss": "x" * 24 + " " + "y" * 25,
+             "commissioned_thesis": "Quiet craft converges on durable edges. " * 60},
+    "plain": {},
+}
+
+
+@pytest.mark.parametrize("model, packet", [(mc.HYDROGEN, True), (mc.FLASH, True), (mc.HYDROGEN, False)])
+@pytest.mark.parametrize("good", GOOD.values(), ids=GOOD)
+def test_no_people_field_makes_a_good_reply_refused_or_changes_what_is_published(switches, model, packet, good):
+    without, client = _run([_reply(candidate_words=_words(), **good)], model, packet)
+    assert len(client.prompts) == 1 and not without.fallback_used
     switches.setenv(people.SWITCH_ENV, "1")
-    commission, client = _run([_reply(people="Of another word.", word=HISTORY[0]), CUT, _reply()])
-    assert [people.PARAGRAPH in prompt for prompt in client.prompts] == [True, True, False]
-    kept = pipeline.director_evidence(commission)["people"]
-    assert (kept["reason"], kept["says"], kept["dropped_at"]) == ("reply_refused", None, 2)
-
-
-def test_the_second_models_round_is_not_asked_and_the_question_costs_no_attempt(switches):
-    off = _run(["not json"] * 5 + [_reply()])[1].prompts
-    switches.setenv(people.SWITCH_ENV, "1")
-    commission, client = _run([CUT] + ["not json"] * 5 + [_reply()])
-    assert [people.PARAGRAPH in prompt for prompt in client.prompts] == [True] + [False] * 6
-    assert len(off) == 6 and client.prompts[-1] == off[-1] and not commission.fallback_used
-
-
-def test_a_rewrite_whose_reply_is_cut_is_asked_again_without_the_question(switches):
-    switches.setenv(people.SWITCH_ENV, "1")
-    client = _cut_when_asked(_reply())
-    revised, run_models = _commissioned(client, packet=False, max_retries=0, check_shown_ids=False,
-                                        owner_override={"enabled": True, "personal_note": "Keep the same story."})
-    assert [people.PARAGRAPH in prompt for prompt in client.prompts] == [True, False]
-    assert all("OWNER EDITORIAL CONSTRAINTS" in prompt for prompt in client.prompts)
-    assert not revised.fallback_used and not run_models.fallback_fired
-    assert pipeline.director_evidence(revised)["people"]["reason"] == "reply_refused"
-
-
-def test_a_rewrite_refused_for_another_reason_gets_no_extra_call(switches):
-    switches.setenv(people.SWITCH_ENV, "1")
-    client = _Client([_reply(word=HISTORY[0])])
-    with pytest.raises(ValueError, match="retain last publication"):
-        _commissioned(client, mc.FLASH, packet=False, max_retries=0, check_shown_ids=False,
-                      owner_override={"enabled": True, "personal_note": "Keep the same story."})
-    assert len(client.prompts) == 1
+    for odd in [{}, *ODD]:
+        commission, client = _run([_reply(candidate_words=_words(), **good, **odd)], model, packet)
+        assert len(client.prompts) == 1 and asdict(commission) == asdict(without), odd
+        assert _kept(commission)["published_reply"] is True
 
 
 # The whole night: the real photo rewrite, and the record
@@ -290,53 +327,94 @@ def _asked(prompts):
     return [people.PARAGRAPH in prompt for prompt in prompts]
 
 
-def test_after_a_cut_in_the_main_pass_the_photo_rewrites_are_not_asked(tmp_path, switches):
+@pytest.mark.parametrize("bad", [CUT, _story(gloss=LONG_LINE)])
+def test_a_rewrite_answered_badly_whenever_it_is_asked_does_not_lose_the_edition(tmp_path, switches, bad):
     switches.setenv(people.SWITCH_ENV, "1")
-    words = {4: "Plumbline"}
-
-    def answer(prompt, call):
-        return CUT if people.PARAGRAPH in prompt else _story(word=words.get(call, "Selvedge"))
-
-    staged, prompts, record, _ = _live_night(tmp_path, switches, answer, no_photo=2)
-    assert _asked(prompts) == [True, False, False, False]
-    assert record["word"] == staged.last_commission.word == "Plumbline"
-    kept = record["tests"]["people"]
-    assert (kept["status"], kept["reason"], kept["says"], kept["dropped_at"]) == ("not_answered", "reply_refused", None, 1)
-
-
-def test_a_first_cut_in_a_rewrite_never_loses_the_edition_and_the_main_answer_is_kept(tmp_path, switches):
-    switches.setenv(people.SWITCH_ENV, "1")
-    words = {4: "Plumbline"}
 
     def answer(prompt, call):
         if call == 1:
             return _story(people="Main.")
-        return CUT if people.PARAGRAPH in prompt else _story(word=words.get(call, "Selvedge"))
+        return bad if people.PARAGRAPH in prompt else _story(word="Plumbline" if call == 3 else "Selvedge")
 
     staged, prompts, record, _ = _live_night(tmp_path, switches, answer, no_photo=2)
-    assert _asked(prompts) == [True, True, False, False]
-    assert record["word"] == "Plumbline" and record["models"]["fallback_fired"] is False
-    # The rewrites keep the main pass's theme, so its answer is still the one about the published theme.
+    assert _asked(prompts) == [True, False, False]
+    assert record["word"] == staged.last_commission.word == "Plumbline"
+    assert record["tests"]["people"]["says"] == "Main." and record["models"]["fallback_fired"] is False
+
+
+@pytest.mark.parametrize("no_photo, word, from_first", [
+    (0, "Selvedge", True), (1, "Selvedge", True), (2, "Plumbline", False)])
+def test_the_record_says_if_the_published_word_is_from_the_asked_reply(tmp_path, switches, no_photo, word, from_first):
+    # The first rewrite keeps the word and looks for another picture; the second one takes a new word.
+    switches.setenv(people.SWITCH_ENV, "1")
+    _, _, record, _ = _live_night(
+        tmp_path, switches, lambda prompt, call: _story(people="Main.", word="Plumbline" if call == 3 else "Selvedge"),
+        no_photo=no_photo)
     kept = record["tests"]["people"]
-    assert (kept["status"], kept["says"], kept["dropped_at"]) == ("ok", "Main.", 2)
+    assert record["word"] == word and (kept["says"], kept["published_reply"]) == ("Main.", from_first)
 
 
-@pytest.mark.parametrize("cut_rewrite", [False, True])
-def test_an_answer_about_a_theme_that_was_not_shown_has_no_kinds_and_is_not_kept_for_a_rewrite(switches, cut_rewrite):
+@pytest.mark.parametrize("given, repeats", [
+    ("The people here say Quiet, craft converges on durable things.", True),  # Five words of the thesis in a row.
+    ("The people here say quiet craft converges on.", False), ("", False), (None, False)])
+def test_the_record_says_if_five_words_of_the_sentence_stand_in_a_public_field(switches, given, repeats):
+    switches.setenv(people.SWITCH_ENV, "1")
+    commission, _ = _run([_reply(people=given)])
+    assert _kept(commission)["repeats"] is repeats and not commission.fallback_used
+
+
+def test_repeats_is_about_the_published_text_also_after_a_rewrite(switches):
+    switches.setenv(people.SWITCH_ENV, "1")
+    main, _ = _run([_reply(people="They keep one more lamp lit tonight.")])
+    published = replace(main, visual_anchor="One more lamp lit tonight in a window")
+    assert _kept(main)["repeats"] is False and _kept(published, main)["repeats"] is True
+
+
+@pytest.mark.parametrize("main, rewrites, photo_fails", [
+    ([], ["echo", "clean"], 1),
+    ([], ["echo", "echo", "clean"], 1),
+    (["echo"], ["echo", "clean"], 1),
+    (["echo"] * 7, ["echo", "clean", "echo", "clean"], 2),  # Twelve calls: eight in the main pass, four in rewrites.
+])
+def test_a_copied_rewrite_is_asked_once_more_as_today_and_never_with_the_question(
+        tmp_path, switches, main, rewrites, photo_fails):
+    def night(name):
+        with switches.context() as patch:
+            patch.setenv("ZEITGEIST_UNDERSTANDING_V1", "1")
+            if name == "on":
+                patch.setenv(people.SWITCH_ENV, "1")
+            night = CopyNight(tmp_path / name, patch, main=main, rewrites=rewrites, photo_fails=photo_fails,
+                              hydrogen=True)
+            staged = night.run()
+            return (asdict(staged.last_commission), night.calls, night.rewrite_prompts,
+                    [step["status"] for step in staged.last_photo_recovery])
+
+    off, on = night("off"), night("on")
+    assert on == off and on[1] == {"main": len(main) + 1, "rewrite": len(rewrites)}
+    assert not any(_asked(on[2]))
+
+
+def test_the_question_rests_on_the_themes_that_were_shown_with_the_returning_rule_on(tmp_path, switches, capsys):
+    def night(name, chosen):
+        switches.setattr(returning, "_reply", lambda **kw: _reply(**{**kw, "selected_cluster_id": chosen, **GIVEN}))
+        return returning._edition(tmp_path / name, switches, capsys, live="1", history=returning._led("seed0"),
+                                  env={people.SWITCH_ENV: "1"})
+
+    shown = night("shown", "cluster_1")
+    assert _asked(shown.prompts) == [True] and "cluster_0" not in dict(returning._asked(shown.prompt))
+    tests = shown.record["tests"]
+    assert [row["cluster_id"] for row in tests["returning_live"]["taken_out"]] == ["cluster_0"]
+    assert tests["people"]["kinds"] == _count(shown.seen["all"][1].items) and tests["people"]["published_reply"] is True
+    # The answer is about the theme that was taken out: it was not shown, so nothing is counted for it.
+    assert night("taken", "cluster_0").record["tests"]["people"]["kinds"] is None
+
+
+def test_an_answer_about_a_theme_that_was_not_shown_has_no_kinds(switches):
     switches.setenv(people.SWITCH_ENV, "1")
     switches.setenv("ZEITGEIST_CHOSEN_GROUP_FIELDS", "1")
-    night = people.Night()
-    main, _ = _commissioned(_Client([_reply(candidate_words=_words(), selected_cluster_id="c_never_shown", **GIVEN)]),
-                            people_night=night)
+    main, _ = _run([_reply(candidate_words=_words(), selected_cluster_id="c_never_shown", **GIVEN)])
     assert pipeline.chosen_id_mapped(main) is True and main.selected_cluster_id == "c_one"
-    kept = pipeline.director_evidence(main)["people"]
-    assert (kept["status"], kept["says"], kept["kinds"]) == ("ok", SAYS, None)
-    if cut_rewrite:
-        revised, _ = _commissioned(_cut_when_asked(_reply()), packet=False, max_retries=0, check_shown_ids=False,
-                                   people_night=night,
-                                   owner_override={"enabled": True, "personal_note": "Keep the same story."})
-        kept = pipeline.director_evidence(revised)["people"]
-        assert (kept["reason"], kept["says"], kept["dropped_at"]) == ("reply_refused", None, 2)
+    assert _kept(main) == {**OK, "kinds": None}
 
 
 def _count(items):
@@ -346,19 +424,16 @@ def _count(items):
     return {name: kinds.count(name) for name in ("instagram", "feeds", "world")}
 
 
-@pytest.mark.parametrize("cut_rewrite", [False, True])
 @pytest.mark.parametrize("no_photo", [0, 1, 2])
-def test_the_kinds_of_a_chosen_link_count_all_its_posts_also_after_a_rewrite(tmp_path, switches, no_photo, cut_rewrite):
+def test_the_kinds_of_a_chosen_link_count_all_its_posts_also_after_a_rewrite(tmp_path, switches, no_photo):
     switches.setenv(people.SWITCH_ENV, "1")
     members, shown = [], []
 
     def answer(prompt, call):
         if call == 1:
             return _story(selected_cluster_id="link_1", people="Main.")
-        if cut_rewrite and people.PARAGRAPH in prompt:
-            return CUT
-        word = "Plumbline" if "Choose a subtler word" in prompt else "Selvedge"
-        return _story(selected_cluster_id=shown[0], word=word, people="Rewritten.")
+        return _story(selected_cluster_id=shown[0],
+                      word="Plumbline" if "Choose a subtler word" in prompt else "Selvedge")
 
     def links_for(clusters):
         for number, item in enumerate(item for cluster in clusters for item in cluster.items):
@@ -369,13 +444,12 @@ def test_the_kinds_of_a_chosen_link_count_all_its_posts_also_after_a_rewrite(tmp
                               tuple(members))]
 
     staged, prompts, record, _ = _live_night(tmp_path, switches, answer, no_photo=no_photo, links_for=links_for)
-    assert len(prompts) == 1 + no_photo + (1 if cut_rewrite and no_photo else 0)
+    assert len(prompts) == 1 + no_photo
     assert staged.last_commission.selected_cluster_id == "link_1"
     every = _count([item for member in members for item in member.items])
     assert every != _count(members[0].items)
     kept = record["tests"]["people"]
-    assert kept["kinds"] == every and kept["status"] == "ok"
-    assert kept["says"] == ("Main." if no_photo == 0 or cut_rewrite else "Rewritten.")
+    assert (kept["kinds"], kept["status"], kept["says"]) == (every, "ok", "Main.")
 
 
 def test_the_kinds_of_the_chosen_extra_group_count_all_its_posts(switches):
@@ -387,21 +461,7 @@ def test_the_kinds_of_the_chosen_extra_group_count_all_its_posts(switches):
         run_models=mc.RunModels(mc.HYDROGEN, mc.HYDROGEN, mc.EMBED_001), evidence_packet=True, now_utc=NOW,
         extra_group=extra)
     assert "c_two" in client.prompts[0] and people.PARAGRAPH in client.prompts[0]
-    assert pipeline.director_evidence(commission)["people"]["kinds"] == {"instagram": 0, "feeds": 0, "world": 1}
-
-
-def test_a_real_photo_rewrite_asks_the_question_beside_the_owner_constraints(tmp_path, switches):
-    switches.setenv(people.SWITCH_ENV, "1")
-    staged, prompts, record, _ = _live_night(
-        tmp_path, switches, lambda prompt, call: _story(people="Main." if call == 1 else "Rewritten."), no_photo=1)
-    assert _asked(prompts) == [True, True]
-    rewrite = prompts[1]
-    assert rewrite.index(people.PARAGRAPH) < rewrite.index("Return JSON with keys") < rewrite.index(
-        "OWNER EDITORIAL CONSTRAINTS")
-    assert '"override_word": "selvedge"' in rewrite.casefold()
-    kept = record["tests"]["people"]
-    assert (kept["status"], kept["says"], kept["dropped_at"]) == ("ok", "Rewritten.", None)
-    assert staged.last_commission.word == "Selvedge"
+    assert _kept(commission)["kinds"] == {"instagram": 0, "feeds": 0, "world": 1}
 
 
 @pytest.mark.parametrize("live", [False, True])
@@ -419,17 +479,6 @@ def test_no_log_line_holds_text_when_every_reply_is_refused(tmp_path, switches, 
     assert "Zqsaid" not in out.out + out.err + caplog.text and "Zqopening" not in out.out + out.err + caplog.text
 
 
-def test_the_record_of_text_that_stays_says_that_a_later_rewrite_dropped_the_question(switches):
-    switches.setenv(people.SWITCH_ENV, "1")
-    night = people.Night()
-    main, _ = _commissioned(_Client([_reply(candidate_words=_words(), people="Main.")]), people_night=night)
-    with pytest.raises(ValueError):
-        _commissioned(_Client([CUT]), mc.FLASH, packet=False, max_retries=0, people_night=night,
-                      owner_override={"enabled": True, "personal_note": "Keep the same story."})
-    kept = _record(main)["tests"]["people"]
-    assert (kept["status"], kept["says"], kept["dropped_at"]) == ("ok", "Main.", 2)
-
-
 # The record
 
 
@@ -440,25 +489,18 @@ def test_the_record_holds_the_answer_in_tests(switches):
     assert record["switches"][people.SWITCH_ENV] == "1"
 
 
-def test_replies_that_were_all_refused_are_told_from_no_reply(switches):
+def test_the_record_of_a_night_without_an_accepted_reply_says_what_became_of_the_question(switches):
     switches.setenv(people.SWITCH_ENV, "1")
-    cut = commission_daily_zeitgeist(_clusters(), HISTORY, llm_callable=lambda prompt: "not json")
-    repeated = commission_daily_zeitgeist(_clusters(), HISTORY, llm_callable=lambda prompt: _reply(word=HISTORY[0]))
-    none = commission_daily_zeitgeist(_clusters(), HISTORY)
-    assert cut.fallback_used and repeated.fallback_used and none.fallback_used
-    assert _record(cut)["tests"] == {"people": {**people.not_answered("replies_refused"), "dropped_at": 1}}
-    assert _record(repeated)["tests"] == {"people": people.not_answered("replies_refused")}
-    assert _record(none)["tests"] == {"people": people.not_answered("no_director_reply")}
 
+    def block(llm):
+        commission = commission_daily_zeitgeist(_clusters(), HISTORY, llm_callable=llm)
+        assert commission.fallback_used
+        return _record(commission)["tests"]["people"]
 
-def test_the_record_holds_the_answer_of_the_commission_that_was_published(switches):
-    switches.setenv(people.SWITCH_ENV, "1")
-    main, _ = _run([_reply(candidate_words=_words(), people="Main.")])
-    revised, _ = _run([_reply(candidate_words=_words(), people="Revised.")])
-    revised.word = "Otherword"
-    record = _record(main, revised)
-    assert record["revised_by_photo_recovery"] is True
-    assert record["tests"]["people"]["says"] == "Revised."
+    last = {"published_reply": False, "repeats": False}
+    assert block(lambda prompt: "not json") == {**people.not_answered("unreadable_reply"), **last}
+    assert block(None) == {**people.not_answered("no_director_reply"), **last}
+    assert block(lambda prompt: _reply(word=HISTORY[0], **GIVEN))["says"] == SAYS
 
 
 def test_no_public_file_or_log_line_holds_the_answer(tmp_path, monkeypatch, capsys):

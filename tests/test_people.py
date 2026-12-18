@@ -7,8 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import people
+from src.zeitgeist.methodology import CachedItem
 
+NOW = "2026-11-21T12:00:00Z"
 PROMPT = "Intro line.\nTop Candidate Clusters:\n- Cluster c_one: sample_titles=['a']\nReturn JSON with keys: word, gloss."
 SHOWN = ("- Cluster c_one: commission_score=1.50, keywords=['x'], sample_titles=['Loom study', 'Weft study']\n"
          "- Cluster c_two: commission_score=0.75, keywords=['y'], sample_titles=['3.5 million lost at the loom']")
@@ -84,7 +87,7 @@ def test_a_very_long_answer_is_cut_and_a_posts_value_of_another_kind_is_dropped(
 
 def test_the_openings_are_capped_in_number_and_length_and_must_be_text():
     block = _take({"people": "a", "people_posts": ["Loom study"] + [7, None, "y" * 999] + ["z"] * 30})[1]
-    assert len(block["posts"]) == people.MAX_OPENINGS
+    assert len(block["posts"]) == 5  # As many as the paragraph asks for.
     assert all(isinstance(p, str) and len(p) <= people.MAX_OPENING_CHARS for p in block["posts"])
 
 
@@ -104,7 +107,7 @@ def test_a_fenced_reply_and_a_reply_object_are_read():
     assert people.take_answer(text, SHOWN)[1]["says"] == "They wait."
     assert people.take_answer(SimpleNamespace(text=text), SHOWN)[1]["says"] == "They wait."
     assert people.take_answer({"people": "They wait.", "word": "w"}, SHOWN) == ({"word": "w"}, {
-        "status": "ok", "reason": None, "says": "They wait.", "posts": [], "found": 0, "kinds": None, "dropped_at": None})
+        "status": "ok", "reason": None, "says": "They wait.", "posts": [], "found": 0, "kinds": None})
 
 
 @pytest.mark.parametrize("openings, expected", [
@@ -143,38 +146,58 @@ def test_found_counts_a_title_shown_by_two_candidates_once_and_two_titles_with_o
     assert _take({"people": "a", "people_posts": ["Loom study", "Loom study, part one"]}, alike)[1]["found"] == 2
 
 
+@pytest.mark.parametrize("codes", [
+    (0x7E54, 0x673A, 0x65C1, 0x7684, 0x4EBA, 0x4EEC, 0x7B49, 0x5F85),  # Eight Chinese characters.
+    (0xC9C1, 0xC870, 0xD558, 0xB294, 0xC0AC, 0xB78C, 0xB4E4, 0xC758)])  # Eight Korean ones.
+def test_an_opening_of_eight_characters_in_a_script_with_short_words_is_found(codes):
+    opening = "".join(map(chr, codes))
+    cluster = SimpleNamespace(cluster_id="c_one", cluster_keywords=[], commission_score=1.5, velocity=1.0,
+                              orbit_resonance=0.5, breakout_surge=0.5, silhouette_score=0.5, w_recent=1.0,
+                              items=[CachedItem(url_hash="a", source_id="m1_feed", bucket="MACRO", summary="s",
+                                                title=opening + chr(0x3001) + opening, published_at=NOW)])
+    for packet in (True, False):
+        shown = pipeline._director_prompt_and_block([cluster], [], evidence_packet=packet, now_utc=NOW)[1]
+        assert opening in shown
+        assert _take({"people": "a", "people_posts": [opening]}, shown)[1]["found"] == 1
+        assert _take({"people": "a", "people_posts": [opening[:3]]}, shown)[1]["found"] == 0  # Nine bytes.
+
+
 def _item(source, bucket, url="u"):
     return SimpleNamespace(source_id=source, bucket=bucket, url_hash=url)
 
 
 MIXED = [_item("o1_ig_demo", "ORBIT", "a"), _item("o2_feed", "ORBIT", "b"), _item("m1_feed", "MACRO", "c"),
          _item("m2_feed", "MACRO", "d")]
-BLOCK = {"status": "ok", "reason": None, "says": "a", "posts": [], "found": 0, "kinds": None}
+
+
+def _kinds(chosen, *offered):
+    return people.take_answer({"people": "a", "selected_cluster_id": chosen}, SHOWN, *offered)[1]["kinds"]
 
 
 def test_kinds_count_the_chosen_themes_posts_by_kind_of_source():
     clusters = [SimpleNamespace(cluster_id="c_one", items=MIXED), SimpleNamespace(cluster_id="c_two", items=[MIXED[2]])]
-    assert people.finish(BLOCK, "c_one", clusters)["kinds"] == {"instagram": 1, "feeds": 1, "world": 2}
-    assert people.finish(BLOCK, " c_two ", clusters)["kinds"] == {"instagram": 0, "feeds": 0, "world": 1}
+    assert _kinds("c_one", clusters) == {"instagram": 1, "feeds": 1, "world": 2}
+    assert _kinds(" c_two ", clusters) == {"instagram": 0, "feeds": 0, "world": 1}
 
 
 def test_kinds_of_a_chosen_link_count_its_member_themes_once():
     one = SimpleNamespace(cluster_id="c_one", items=MIXED[:2])
     two = SimpleNamespace(cluster_id="c_two", items=MIXED[1:])
     link = SimpleNamespace(link_id="link_1", members=(one, two))
-    assert people.finish(BLOCK, "link_1", [one, two], [link])["kinds"] == {"instagram": 1, "feeds": 1, "world": 2}
+    assert _kinds("link_1", [one, two], [link]) == {"instagram": 1, "feeds": 1, "world": 2}
 
 
 def test_the_extra_group_can_be_the_chosen_one():
     extra = SimpleNamespace(cluster_id="c_extra", items=[MIXED[3]])
-    assert people.finish(BLOCK, "c_extra", [], None, extra)["kinds"] == {"instagram": 0, "feeds": 0, "world": 1}
+    assert _kinds("c_extra", [], None, extra) == {"instagram": 0, "feeds": 0, "world": 1}
 
 
 def test_a_choice_that_cannot_be_found_leaves_kinds_empty_and_nothing_raises():
-    assert people.finish(BLOCK, "c_none", [])["kinds"] is None
-    assert people.finish(BLOCK, "c_one", None)["kinds"] is None
+    assert _kinds("c_none", []) is None
+    assert _kinds("c_one", None) is None
+    assert _kinds(["c_one"], [SimpleNamespace(cluster_id="c_one", items=None)]) is None
 
 
 def test_not_answered_names_its_reason():
     assert people.not_answered("x") == {"status": "not_answered", "reason": "x", "says": None, "posts": [],
-                                        "found": 0, "kinds": None, "dropped_at": None}
+                                        "found": 0, "kinds": None}

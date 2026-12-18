@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import notice
@@ -20,10 +19,12 @@ SWITCH_ENV = "ZEITGEIST_PEOPLE"
 RECORD = "people"
 # The answer is one or two sentences; a longer one is cut, so a runaway reply cannot make the record too large.
 MAX_SAYS_CHARS = 400
-MAX_OPENINGS = 10
+MAX_OPENINGS = 5
 MAX_OPENING_CHARS = 200
-# A shorter opening can begin a title by chance.
-MIN_FOUND_CHARS = 10
+# A shorter opening can begin a title by chance. In bytes, so that a script with short words is not undercounted.
+MIN_FOUND_BYTES = 10
+# As many words in a row as the check for copies from posts looks at.
+REPEATED_WORDS = 5
 RETURN_LINE = "\nReturn JSON with keys"
 
 # Approved word for word; a test holds it to the character.
@@ -45,22 +46,39 @@ def enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
 
 
 def not_answered(reason: str) -> Dict[str, Any]:
-    return {"status": "not_answered", "reason": reason, "says": None, "posts": [], "found": 0, "kinds": None,
-            "dropped_at": None}
+    return {"status": "not_answered", "reason": reason, "says": None, "posts": [], "found": 0, "kinds": None}
 
 
-@dataclass
-class Night:
-    """What the Director requests of one night share: the main pass, the second model's round and the photo rewrites."""
+class Question:
+    """The people question of one main pass. It goes into the first request and into no other, so a reply that is
+    refused, for whatever reason, is asked again with today's request and the night makes no more calls than today.
+    """
 
-    attempts: int = 0
-    # The request, counted over the whole night, whose reply could not be read; no later request is asked.
-    dropped_at: Optional[int] = None
-    # The answer of the last accepted reply that gave one. A rewrite keeps the theme, so it holds for later ones.
-    answer: Optional[Dict[str, Any]] = None
+    def __init__(self, on: bool) -> None:
+        self.on = self._open = on
+        # Whether the last request sent was the one with the question.
+        self._asked = False
+        self._answer = not_answered("no_director_reply")
 
-    def drop(self) -> None:
-        self.dropped_at = self.attempts
+    def put(self, request: str) -> str:
+        """The request as it is sent. Never raises: a request that cannot take the paragraph goes out as it is."""
+        self._asked, self._open = self._open, False
+        if self._asked:
+            try:
+                return add(request)
+            except Exception:
+                self._asked, self._answer = False, not_answered("not_asked")
+        return request
+
+    def take(self, raw: Any, *shown: Any) -> Any:
+        """The reply without the answer, which is kept also when the reply is refused later."""
+        if self._asked:
+            raw, self._answer = take_answer(raw, *shown)
+        return raw
+
+    def answer(self, accepted: bool) -> Dict[str, Any]:
+        """The record's block; `accepted` says that the last reply became the commission."""
+        return {**self._answer, "published_reply": accepted and self._asked}
 
 
 def add(prompt: str) -> str:
@@ -111,7 +129,7 @@ def _found(openings: Sequence[str], shown_text: str) -> int:
     found = 0
     # The longest first: it fits the fewest titles, so a shorter one cannot take the only title it has.
     for opening in sorted(set(map(_plain, openings)), key=len, reverse=True):
-        title = next((title for form in _forms(opening) if len(form) >= MIN_FOUND_CHARS
+        title = next((title for form in _forms(opening) if len(form.encode("utf-8", "replace")) >= MIN_FOUND_BYTES
                       for title, shown in titles.items() if any(text.startswith(form) for text in shown)), None)
         if title is not None:
             del titles[title]
@@ -119,10 +137,14 @@ def _found(openings: Sequence[str], shown_text: str) -> int:
     return found
 
 
-def take_answer(raw: Any, shown_text: str) -> Tuple[Any, Dict[str, Any]]:
+def take_answer(
+    raw: Any, shown_text: str, clusters: Optional[Sequence[Any]] = (), links: Optional[Sequence[Any]] = None,
+    extra_group: Any = None,
+) -> Tuple[Any, Dict[str, Any]]:
     """Split the answer from a Director reply: (the reply without the two keys, the record's block). Never raises.
 
-    `shown_text` is the candidate block of the attempt, which `found` is checked against. An unreadable reply is
+    `shown_text` is the candidate block of the request, which `found` is checked against; the groups are what it
+    showed, and `kinds` counts the posts of the one this reply chose, published or not. An unreadable reply is
     handed back untouched, for the loop's own handling of a malformed reply; JSON that is not an object is handed
     back parsed, so that the loop refuses it as malformed.
     """
@@ -138,14 +160,13 @@ def take_answer(raw: Any, shown_text: str) -> Tuple[Any, Dict[str, Any]]:
         if not isinstance(data, dict):
             return data, not_answered("unreadable_reply")
         given, listed = data.pop("people", None), data.pop("people_posts", None)
-        if given is None:
-            return data, not_answered("no_answer")
+        kinds = _kinds(data.get("selected_cluster_id", "cluster_0"), clusters, links, extra_group)
         if not isinstance(given, str):
-            return data, not_answered("unreadable_answer")
+            return data, {**not_answered("no_answer" if given is None else "unreadable_answer"), "kinds": kinds}
         openings = [opening.strip()[:MAX_OPENING_CHARS] for opening in listed if isinstance(opening, str)
                     ][:MAX_OPENINGS] if isinstance(listed, list) else []
         return data, {"status": "ok", "reason": None, "says": given.strip()[:MAX_SAYS_CHARS], "posts": openings,
-                      "found": _found(openings, shown_text), "kinds": None, "dropped_at": None}
+                      "found": _found(openings, shown_text), "kinds": kinds}
     except Exception:
         return raw, not_answered("unreadable_reply")
 
@@ -167,21 +188,28 @@ def _kind(item: Any) -> str:
     return "feeds" if getattr(item, "bucket", None) == "ORBIT" else "world"
 
 
-def finish(
-    block: Dict[str, Any], chosen_id: Any, clusters: Optional[Sequence[Any]], links: Optional[Sequence[Any]] = None,
-    extra_group: Any = None,
-) -> Dict[str, Any]:
-    """The block with `kinds`: how many posts of the chosen theme are Instagram, from his feeds or from the world.
+def _kinds(chosen_id: Any, clusters: Any, links: Optional[Sequence[Any]], extra_group: Any) -> Optional[Dict[str, int]]:
+    """How many posts of the chosen theme are Instagram, from his feeds or from the world; None when it was not shown.
 
-    A link counts the posts of its member themes, each once. Never raises; kinds stay None when the theme is not found.
+    A link counts the posts of its member themes, each once. Never raises.
     """
     try:
         seen, kinds = set(), {"instagram": 0, "feeds": 0, "world": 0}
-        for item in _chosen_items(chosen_id, list(clusters), links, extra_group):
+        for item in _chosen_items(chosen_id, clusters, links, extra_group):
             key = getattr(item, "url_hash", None) or id(item)
             if key not in seen:
                 seen.add(key)
                 kinds[_kind(item)] += 1
-        return {**block, "kinds": kinds}
+        return kinds
     except Exception:
-        return {**block, "kinds": None}
+        return None
+
+
+def repeats(block: Mapping[str, Any], fields: Sequence[str]) -> bool:
+    """Whether five words in a row of the sentence stand in one of the public fields. It is noted, never a refusal."""
+    def runs(text: Any) -> set:
+        words = re.findall(r"[\w']+", str(text or "").casefold().replace(chr(0x2019), "'"))
+        return {tuple(words[at:at + REPEATED_WORDS]) for at in range(len(words) - REPEATED_WORDS + 1)}
+
+    said = runs(block.get("says"))
+    return any(said & runs(field) for field in fields)

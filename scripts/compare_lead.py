@@ -421,8 +421,7 @@ def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, o
                           "commission": {field.name: getattr(commission, field.name)
                                          for field in dataclasses.fields(commission)},
                           # Only with its switch on, so that the stored answer is today's otherwise.
-                          **({people.RECORD: pipeline.director_evidence(commission)[people.RECORD]}
-                             if people.enabled() and people.RECORD in pipeline.director_evidence(commission) else {})}
+                          **(pipeline.people_extra(commission) or {})}
             if capped.stopped is None and not answer["fallback"]:
                 with judge_under_cap(capped):
                     found = _photo_fields(*(photo or find_photo)(_commission(answer), night.day, models["judge"], history))
