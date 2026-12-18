@@ -46,7 +46,7 @@ DATES_ENV = "SOUND_REPLAY_DATES"
 COUNTS_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d"
 INVENTED_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d invented=%d"
 PAIRS_LINE = "[replay_music_choice] pairs=%d same_choice=%d named_ground=%d"
-MONTH_LINE = "[replay_music_choice] month_usd=%s"
+MONTH_LINE = "[replay_music_choice] month=%s"
 ASKED_LINE = "[replay_music_choice] asked=%d pieces=%d silent=%d"
 TOKENS_LINE = "[replay_music_choice] reply_tokens call1 max=%d mid=%d call2 max=%d mid=%d call3 max=%d mid=%d"
 UNCHECKED_LINE = "[replay_music_choice] living_unchecked=%d"
@@ -189,7 +189,8 @@ def _unsent(record: Dict[str, Any]) -> bool:
 
 
 def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
-                 earlier: Sequence[Dict[str, Any]] = (), invented: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 earlier: Sequence[Dict[str, Any]] = (), invented: Optional[Dict[str, Any]] = None,
+                 month_usd: Optional[Decimal] = None) -> Dict[str, Any]:
     """One night through choose(), its record stored as it goes. Returns the record.
 
     earlier holds the replay records of the nights before, which bar the tracks and makers used lately. An invented
@@ -215,7 +216,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
     except choice.Stop as stop:
         save({"reason": stop.reason})
         return record
-    save({"catalogue": f"{made.model} {made.revision}"})
+    save({"catalogue": f"{made.model} {made.revision}", "month_usd": str(month_usd)})
     guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room)
 
     def mark_sent() -> None:
@@ -284,7 +285,7 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
             counts["stopped"] = STOP_CAP
             break
         try:
-            record = replay_night(store, deps, made, day, room, stored, item)
+            record = replay_night(store, deps, made, day, room, stored, item, month_usd=figure)
         except OSError:
             counts["stopped"] = STOP_UNSTORED
             break
@@ -452,7 +453,8 @@ def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -
     figures: List[Optional[Decimal]] = []
     counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else (),
                         figures=figures)
-    month = MONTH_LINE % (figures[-1] if figures and figures[-1] is not None else "unread")
+    # Only whether the month is under its limit leaves; the figure stays in each night's private record.
+    month = MONTH_LINE % ("over_limit" if counts["stopped"] == STOP_MONTH else "under_limit")
     code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 1 if counts["stopped"] else 0
     asked = [*days, *(item["id"] for item in INVENTED_DAYS if with_invented)]
     if not with_invented:

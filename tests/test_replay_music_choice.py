@@ -185,7 +185,7 @@ def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_
         "[replay_music_choice] silent_by_reason none",
         "[replay_music_choice] living_unchecked=0",
         "[replay_music_choice] reply_tokens call1 max=60 mid=60 call2 max=60 mid=60 call3 max=60 mid=60",
-        "[replay_music_choice] month_usd=0"]
+        "[replay_music_choice] month=under_limit"]
 
 
 def test_with_no_date_and_no_invented_flag_the_run_is_refused(monkeypatch, capsys):
@@ -490,3 +490,28 @@ def test_while_all_jamendo_is_withdrawn_a_replayed_night_ends_as_source_withdraw
     made = deps(good())
     replay(store, made, [D1])
     assert store.load_run_record(rp.replay_id(D1))["reason"] == "source_withdrawn" and made.raw_client.prompts == []
+
+
+def test_the_public_line_says_only_whether_the_month_is_under_its_limit_and_the_figure_stays_in_the_private_record(monkeypatch, capsys):
+    store = firestore()
+    seed(store, D1)
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(deps(good())))
+    assert rp.main(["run", "--max-usd", "1", D1]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "[replay_music_choice] month=under_limit" and not any("month_usd" in line for line in lines)
+    assert store.load_run_record(rp.replay_id(D1))["month_usd"] == "0"
+
+
+def test_a_month_over_its_limit_is_said_as_over_limit_without_the_figure(monkeypatch, capsys):
+    store = firestore()
+    seed(store, D1)
+    made = deps(good())
+    made.base_guard.snapshot = lambda: {"cash_exposure_usd": "22.01", "month": TODAY.strftime("%Y-%m")}
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(made))
+    monkeypatch.setattr(rp, "datetime", type("Now", (datetime.datetime,), {"now": classmethod(
+        lambda cls, tz=None: datetime.datetime(2026, 12, 19, 12, tzinfo=tz))}))
+    assert rp.main(["run", "--max-usd", "1", D1]) == 1
+    out = capsys.readouterr().out
+    assert out.splitlines()[-1] == "[replay_music_choice] month=over_limit" and "22" not in out
