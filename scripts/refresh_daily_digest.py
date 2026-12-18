@@ -159,7 +159,8 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
         return True
     except BaseException as error:
         try:
-            record_failure(root, receipt, outcome, error, store=store)
+            saved = record_failure(root, receipt, outcome, error, store=store)
+            outcome['failure_category'] = saved.get('failure_category')  # the notice names the saved receipt's reason
             if execution is not None:
                 observed_now=datetime.now(timezone.utc)
                 retry_at=retryable_maintenance_failure(error,now=observed_now) if outcome['stage']=='spend_maintenance' else None

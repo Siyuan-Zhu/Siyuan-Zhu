@@ -170,6 +170,22 @@ def test_five_phrase_lines_have_no_half() -> None:
     assert H.half_document(_pulse(drawn), "a" * 20)["reason"] == "too_many_lines"
 
 
+def _document_for(**changes) -> dict:
+    drawn = _drawn_night()
+    drawn.update(changes)
+    return H.half_document(_pulse(drawn), "a" * 20)
+
+
+@pytest.mark.parametrize("field, value", [
+    ("gloss", GLOSS + " "), ("gloss", " " + GLOSS), ("word", " " + WORD), ("word", WORD + " "),
+    ("word", WORD[:3] + chr(0x200B) + WORD[3:]), ("gloss", GLOSS[:7] + chr(0x2028) + GLOSS[7:]),
+    ("word", "L" * 61), ("gloss", "A light " + "kept " * 40), ("gloss", "A light  kept for whoever comes late."),
+])
+def test_a_word_or_phrase_the_page_would_refuse_gives_no_half(field, value) -> None:
+    document = _document_for(**{field: value})
+    assert (document["half"], document["reason"]) == (None, "no_text")
+
+
 def test_an_address_that_cannot_be_used_has_no_half() -> None:
     attribution = {**ATTRIBUTION, "raw_crop_url": "https://example.com/a?w=1"}
     assert H.half_document(_pulse(_drawn_night(), attribution=attribution), "a" * 20)["reason"] == "no_address"
@@ -180,7 +196,26 @@ def test_an_error_while_building_is_a_reason_not_a_failure(monkeypatch) -> None:
         raise RuntimeError("synthetic")
 
     monkeypatch.setattr("src.zeitgeist.plate.page_colours.page_colours", fail)
-    assert H.half_document(_pulse(_drawn_night()), "a" * 20)["reason"] == "error"
+    assert H.half_document(_pulse(_drawn_night()), "a" * 20)["reason"] == "failed"
+
+
+def test_a_reason_is_read_only_from_the_half_s_own_stops(monkeypatch) -> None:
+    class Foreign(Exception):
+        reason = "text from another library"
+
+    def fail(*args, **kwargs):
+        raise Foreign()
+
+    monkeypatch.setattr("src.zeitgeist.plate.page_colours.page_colours", fail)
+    assert H.half_document(_pulse(_drawn_night()), "a" * 20)["reason"] == "failed"
+
+
+def test_a_fault_outside_the_half_is_named_failed(monkeypatch) -> None:
+    def fail(*args, **kwargs):
+        raise RuntimeError("synthetic")
+
+    monkeypatch.setattr(H.own_group, "run_with_budget", fail)
+    assert H.run_half(_Store(), _pulse(_drawn_night()), "a" * 20) == "listen_page=failed"
 
 
 # Saving it
@@ -208,6 +243,23 @@ def test_a_night_without_a_half_saves_its_reason() -> None:
     assert H.run_half(store, _pulse({}), "a" * 20) == "listen_page=no_template"
     [(_, document)] = store.records
     assert (document["half"], document["reason"]) == (None, "no_template")
+
+
+def test_a_save_that_began_before_the_limit_may_end_after_it() -> None:
+    release, begun = threading.Event(), threading.Event()
+
+    class Slow(_Store):
+        def save_run_record(self, run_id, document):
+            begun.set()
+            release.wait(5)
+            super().save_run_record(run_id, document)
+
+    store = Slow()
+    assert H.run_half(store, _pulse(_drawn_night()), "a" * 20, seconds=1.0) == "listen_page=timeout"
+    assert begun.is_set() and store.records == []
+    release.set()
+    time.sleep(0.3)
+    assert [run_id for run_id, _ in store.records] == ["listen:" + DATE]
 
 
 def test_a_store_that_fails_is_named_and_raises_nothing() -> None:

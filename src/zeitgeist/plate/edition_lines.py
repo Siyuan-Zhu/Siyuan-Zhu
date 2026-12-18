@@ -1,6 +1,6 @@
 """Where the edition put its lines of type: the part of a listening record that comes from the plate.
 
-measure() reads the plan that drew (never a fresh plan) and gives the template, the photograph's box,
+measure_with_colour() reads the plan that drew (never a fresh plan) and gives the template, the photograph's box,
 the lines and, for lettering set on the photograph, the three inks, in the shape the page reads.
 """
 
@@ -34,13 +34,9 @@ def _line(text: str, st: L.Style, align: str, x: float, base: float) -> dict:
             "lh": round(st.line_height, 2), "asc": round(asc, 2), "desc": round(desc, 2), "cap": round(L._cap(st), 2)}
 
 
-def measure(plan: L.NightPlan, photo, word: str, gloss: str, date_iso: str, credit: str) -> dict:
-    """The edition part of a record for the plan that drew: raises Unmeasurable when the page cannot show it."""
-    return measure_with_colour(plan, photo, word, gloss, date_iso, credit)[0]
-
-
 def measure_with_colour(plan: L.NightPlan, photo, word: str, gloss: str, date_iso: str, credit: str):
-    """measure, and the photograph's colour when the plate coloured the word with it (else None)."""
+    """The edition part of a record for the plan that drew, and the photograph's colour when the plate coloured
+    the word with it (else None). Raises Unmeasurable when the page cannot show the plate."""
     if plan.template not in L.TEMPLATES:
         raise Unmeasurable("no_template")
     facts = L.analyse_photo(photo)
