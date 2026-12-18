@@ -198,6 +198,11 @@ class Jamendo:
                 "gender": str(info.get("gender") or ""),
                 "vocalinstrumental": str(info.get("vocalinstrumental") or ""),
                 "lyrics": bool(str(raw.get("lyrics") or "").strip()),
+                "facts": {
+                    "speed": str(info.get("speed") or ""), "acoustic": str(info.get("acousticelectric") or ""),
+                    "genres": _words(tags.get("genres")), "instruments": _words(tags.get("instruments")),
+                    "moods": _words(tags.get("vartags")),
+                },
                 "loudness": loudness(raw.get("waveform")),
             }
         return None
@@ -212,6 +217,11 @@ class Jamendo:
         except JamendoError:
             return False
         return status == 206 and headers.get("content-type", "").split(";")[0].strip().lower() == "audio/mpeg"
+
+
+def _words(value: object) -> list[str]:
+    """The text items of a list the source gave, or an empty list."""
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
 
 
 def _basic(raw: object) -> dict | None:

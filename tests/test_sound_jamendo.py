@@ -155,6 +155,19 @@ def test_live_track_sees_lyrics_and_a_singer():
     assert track["lyrics"] is True and track["lang"] == "en" and track["gender"] == "female" and track["tags"] == set()
 
 
+def test_live_track_keeps_what_the_source_says_about_the_sound_as_separate_facts():
+    info = {"lang": "", "gender": "", "vocalinstrumental": "instrumental", "speed": "low", "acousticelectric": "acoustic",
+            "tags": {"genres": ["ambient"], "instruments": ["piano", "cello"], "vartags": ["calm", "slow"]}}
+    made, _, _ = client(reply([live(musicinfo=info)]))
+    assert made.live_track("7")["facts"] == {"speed": "low", "acoustic": "acoustic", "genres": ["ambient"],
+                                              "instruments": ["piano", "cello"], "moods": ["calm", "slow"]}
+
+
+def test_live_track_facts_are_empty_when_the_source_gives_none():
+    made, _, _ = client(reply([live(musicinfo={"tags": "odd"})]))
+    assert made.live_track("7")["facts"] == {"speed": "", "acoustic": "", "genres": [], "instruments": [], "moods": []}
+
+
 def test_live_track_is_none_when_the_track_is_gone_and_refuses_a_bad_id():
     made, transport, _ = client(reply([]))
     assert made.live_track("7") is None
