@@ -298,14 +298,14 @@ def test_with_the_switch_off_the_private_list_is_not_even_read(monkeypatch, tmp_
                                       {"handles": "chosen_1"}, {"handles": ["fine"], "blocklist": "x"}])
 def test_a_missing_or_damaged_list_uses_the_public_one_and_still_publishes_no_name(monkeypatch, tmp_path, caplog, document):
     monkeypatch.setenv(intake.PRIVATE_ORBIT, "1")
-    calls, store = [], _store(handles=None)
+    calls, store = [], _store(handles=None, found=["found_1"])
     store.load_calibration = lambda name: document
     posted = {"url": "https://www.instagram.com/p/z1", "title": "t", "source_id": "o3_ig_demo", "bucket": "ORBIT",
               "tier": "O3", "origin": "curated_O1_O3", "mentioned_handles": ["chosen_5"],
               "published_at": "2026-10-29T17:00:00Z", "fetched_at": "2026-10-29T17:00:00Z"}
     _collect(monkeypatch, tmp_path, _recorder(calls, lambda handles: [posted]), store)
-    assert calls[0][0] == ["demo"] and "newer_than" not in calls[0][1]
-    assert set(store.load_orbit_roster()["handles"]) == {"chosen_5"}
+    assert calls[0][0] == ["demo", "found_1"] and "newer_than" not in calls[0][1]
+    assert set(store.load_orbit_roster()["handles"]) == {"found_1"}  # chosen_5 is not taken for a found account
     assert public_orbit_roster(store.load_orbit_roster())["handles"] == {}
     assert "fine" not in caplog.text
 
@@ -339,6 +339,30 @@ def test_without_a_clean_night_in_the_log_the_public_list_is_used(monkeypatch, t
     _logged(monkeypatch, tmp_path, _recorder(calls), store)
     assert calls[0][0][0] == "demo"
     assert store.load_calibration("intake_log")["nights"]["2026-10-29"]["list"] == "public-after-failure"
+
+
+@pytest.mark.parametrize("handles, log, recorded", [
+    (["kept_a"], {}, {"found_1", "friend"}),
+    (["kept_a", "not a name!"], {"2026-10-28": {"list": "private", "accounts": {"kept_a": "read"}}}, {"found_1"}),
+    (["kept_a", "not a name!"], {}, {"found_1"})])
+def test_no_found_account_is_recorded_while_the_private_block_list_is_unknown(
+        monkeypatch, tmp_path, handles, log, recorded):
+    """Nobody can tell then whether the owner blocked a mentioned account."""
+    store, calls = _store(handles, blocklist=["secretly_blocked"], found=["found_1"]), []
+    store.save_calibration("intake_log", {"schema_version": 1, "nights": log})
+    names = ["friend", "secretly_blocked"]
+    post = {"url": "https://www.instagram.com/p/z1", "title": "A walk with " + " and ".join(f"@{name}" for name in names),
+            "summary": "", "mentioned_handles": names, "source_id": "o3_ig_kept_a", "bucket": "ORBIT", "tier": "O3",
+            "origin": "curated_O1_O3", "published_at": "2026-10-29T17:00:00Z", "fetched_at": "2026-10-29T17:00:00Z"}
+
+    def fetch(asked, health, **_):
+        calls.append(asked)
+        health["apify_batch_succeeded"] = True
+        return [post]
+
+    _logged(monkeypatch, tmp_path, fetch, store)
+    assert set(store.load_orbit_roster()["handles"]) == recorded
+    assert ("found_1" in calls[0]) is (not log)  # on a copy night none is asked either
 
 
 def test_found_names_stay_private_after_the_switch_goes_off_again(monkeypatch, tmp_path):

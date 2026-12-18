@@ -424,10 +424,12 @@ def collect_96h_signals(
         list_source = "private" if private_list is not None else "public-after-failure" if private_wanted else "public"
         if list_source == "public-after-failure" and (last_good := intake.last_good_accounts(active_store)):
             list_source, private_list = f"copy of {last_good[0]}", (last_good[1], blocklist_set)
+        # While the private list is unreadable, nobody can tell which found accounts the owner has blocked.
+        blocks_known = list_source in ("private", "public")
         if private_list is not None:
             curated_ig_handles, blocklist_set = private_list
             select_options = {"chosen_limit": intake.ACCOUNTS_A_NIGHT,
-                              "found_limit": max(0, intake.ACCOUNTS_A_NIGHT - len(curated_ig_handles))}
+                              "found_limit": max(0, intake.ACCOUNTS_A_NIGHT - len(curated_ig_handles)) if blocks_known else 0}
             fetch_options = {"max_posts_per_handle": intake.POSTS_PER_ACCOUNT, "newer_than": intake.NEWER_THAN,
                              "keep_tagged_names": False}
         combined_ig_handles = select_instagram_batch(
@@ -494,7 +496,7 @@ def collect_96h_signals(
             blocklist=blocklist_set,
             instagram_only=True,
             require_curated_origin=True,
-        )
+        ) if blocks_known else {}
         updated_roster = advance_roster_after_batch(orbit_roster, mentions, now_utc=now_utc,
             apify_batch_succeeded=health["apify_batch_succeeded"], curated_handles=curated_ig_handles)
         if private_wanted:
