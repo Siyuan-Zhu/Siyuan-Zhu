@@ -12,7 +12,7 @@ import pytest
 from scripts import compare_lead as cl
 from src.state_store import InMemoryStateStore
 from src.zeitgeist import adk_pipeline as pipeline
-from src.zeitgeist import evidence_archive, spend_guard
+from src.zeitgeist import evidence_archive, people, spend_guard
 from src.zeitgeist import visual_router as vr
 from src.zeitgeist.spend_guard import SpendBlocked
 
@@ -665,3 +665,22 @@ def test_nothing_of_the_answer_is_printed(monkeypatch, capsys):
     assert re.fullmatch(r"\[compare_lead\] orders=1 asked=1 stored=1 skipped=0 stopped=0 calls=3 model=gemini-[a-z0-9.-]+\n",
                         out.out) and out.err == ""
     assert PEOPLE_SAYS not in out.out + out.err
+
+
+def _archived_request():
+    return cl.load_night(_store(), DAY, dict(cl.nights(_store()))[DAY]).request
+
+
+def test_a_night_that_was_asked_the_people_question_is_still_faithful():
+    store = _store(request=people.add(_archived_request()))
+    night = cl.load_night(store, DAY, dict(cl.nights(store))[DAY])
+    assert people.PARAGRAPH in night.request and cl.faithful(night) is True
+    assert _run(store)["stored"] == 2
+
+
+def test_only_the_known_paragraph_at_its_own_place_is_taken_out():
+    plain = _archived_request()
+    for request in (people.add(plain).replace("people", "persons", 1), people.PARAGRAPH + plain,
+                    people.add(people.add(plain))):
+        store = _store(request=request)
+        assert cl.faithful(cl.load_night(store, DAY, dict(cl.nights(store))[DAY])) is False

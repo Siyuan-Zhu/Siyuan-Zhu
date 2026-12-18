@@ -188,12 +188,16 @@ def themes(night: Night, order: Order, scores: Sequence[int] = ()) -> List[Any]:
 
 
 def faithful(night: Night) -> bool:
-    """True when the night as it was gives the archived request back, byte for byte, in the form a Gemini 4 is sent."""
+    """True when the night as it was gives the archived request back, byte for byte, in the form a Gemini 4 is sent.
+
+    The night may have been asked the people question too, so its known paragraph is not a difference.
+    """
     try:
         shown = themes(night, night.shown)
     except Exception:
         return False
-    return pipeline._build_packet_director_prompt(shown, night.history, None, night.now, slate=True) == night.request
+    request = pipeline._build_packet_director_prompt(shown, night.history, None, night.now, slate=True)
+    return night.request in (request, people.add(request))
 
 
 class Capped:
