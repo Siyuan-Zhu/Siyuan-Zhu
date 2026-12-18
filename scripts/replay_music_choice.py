@@ -37,13 +37,15 @@ from src.zeitgeist import run_record
 from src.zeitgeist.spend_guard import guard_genai_client
 
 KIND = "soundtrack_replay"
-MAX_USD = Decimal("1.95")
-MAX_NIGHTS = 11
+MAX_USD = Decimal("2.30")
+MAX_NIGHTS = 14
 RECORD_LIMIT = 500
 DATES_ENV = "SOUND_REPLAY_DATES"
 COUNTS_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d"
 INVENTED_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d invented=%d"
 PAIRS_LINE = "[replay_music_choice] pairs=%d same_choice=%d named_ground=%d"
+ASKED_LINE = "[replay_music_choice] asked=%d pieces=%d silent=%d"
+SILENT_LINE = "[replay_music_choice] silent_by_reason %s"
 REFUSED_LINE = "[replay_music_choice] refused=%d"
 FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
@@ -257,6 +259,30 @@ def compare_pairs(store: Any) -> Dict[str, int]:
     return found
 
 
+def report(store: Any, ids: Sequence[str]) -> Tuple[int, int, Dict[str, int]]:
+    """For the days asked: how many, how many ended in a piece, and the silent ones by reason code.
+
+    A day with no stored night counts as silent with the reason not_run. A stored reason that is not a plain code
+    counts as other, so that no text can leave.
+    """
+    pieces, silent = 0, {}
+    for day in ids:
+        stored = store.load_run_record(replay_id(day))
+        reason = "not_run" if stored is None else str(stored.get("reason") or "other")
+        if reason == "chosen":
+            pieces += 1
+            continue
+        reason = reason if night.choice.CODE.fullmatch(reason) and reason != "started" else "other"
+        silent[reason] = silent.get(reason, 0) + 1
+    return len(ids), pieces, silent
+
+
+def report_lines(store: Any, ids: Sequence[str]) -> List[str]:
+    asked, pieces, silent = report(store, ids)
+    reasons = " ".join(f"{reason}={count}" for reason, count in sorted(silent.items())) or "none"
+    return [ASKED_LINE % (asked, pieces, asked - pieces), SILENT_LINE % reasons]
+
+
 def export_rows(store: Any) -> List[Dict[str, Any]]:
     records = sorted((r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT) if r.get("run_id") != KEPT_ID),
                      key=lambda r: str(r.get("date")))
@@ -336,10 +362,11 @@ def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -
     store = _store()
     counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else ())
     code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 0
+    asked = [*days, *(item["id"] for item in INVENTED_DAYS if with_invented)]
     if not with_invented:
-        return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"])], code
+        return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"]), *report_lines(store, asked)], code
     return [INVENTED_LINE % (counts["nights"], counts["calls"], counts["stopped"], counts["invented"]),
-            PAIRS_LINE % tuple(compare_pairs(store).values())], code
+            PAIRS_LINE % tuple(compare_pairs(store).values()), *report_lines(store, asked)], code
 
 
 def _export_main(out_file: str) -> int:

@@ -72,9 +72,9 @@ def run_invented(store, script, max_usd="1.95"):
     return rp.run_replay(store, many(script), [], max_usd=Decimal(max_usd), today=TODAY, invented=rp.INVENTED_DAYS)
 
 
-def test_the_replay_money_is_1_95_and_pays_for_eleven_past_nights_and_the_six_invented_days():
-    assert rp.MAX_USD == Decimal("1.95") and rp.MAX_NIGHTS == 11 and len(rp.INVENTED_DAYS) == 6
-    assert (11 + len(rp.INVENTED_DAYS)) * sum(rp.limits.CALL_USD) <= rp.MAX_USD
+def test_the_replay_money_is_2_30_and_pays_for_fourteen_past_nights_and_the_six_invented_days():
+    assert rp.MAX_USD == Decimal("2.30") and rp.MAX_NIGHTS == 14 and len(rp.INVENTED_DAYS) == 6
+    assert (14 + len(rp.INVENTED_DAYS)) * sum(rp.limits.CALL_USD) <= rp.MAX_USD
 
 
 def test_there_are_three_invented_days_each_with_a_twin_that_has_the_same_word_and_phrase():
@@ -155,10 +155,12 @@ def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_
     assert [(r["date"], r["invented"]) for r in rows] == [(D1, None)] + [(d["id"], True) for d in rp.INVENTED_DAYS]
     monkeypatch.setattr(rp.night, "real_deps", lambda: many(invented_script()))
     monkeypatch.setattr(rp, "_store", lambda: InMemoryStateStore())
-    assert rp.main(["run", "--max-usd", "1.95", "--invented"]) == 0
+    assert rp.main(["run", "--max-usd", "2.30", "--invented"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "[replay_music_choice] nights=6 calls=18 stopped=0 invented=6",
-        "[replay_music_choice] pairs=3 same_choice=3 named_ground=0"]
+        "[replay_music_choice] pairs=3 same_choice=3 named_ground=0",
+        "[replay_music_choice] asked=6 pieces=6 silent=0",
+        "[replay_music_choice] silent_by_reason none"]
 
 
 def test_with_no_date_and_no_invented_flag_the_run_is_refused(monkeypatch, capsys):
@@ -224,7 +226,7 @@ def test_a_night_whose_holds_were_not_clean_stops_the_run():
 
 
 def test_the_cap_is_required_positive_and_at_most_the_replay_money(capsys):
-    for bad in ("0", "-1", "abc", "1.96", "nan"):
+    for bad in ("0", "-1", "abc", "2.31", "nan"):
         assert rp.main(["run", "--max-usd", bad, D1]) == 2
     assert capsys.readouterr().out == (rp.REFUSED_LINE % rp.REFUSE_CAP + "\n") * 5
     with pytest.raises(SystemExit):
@@ -242,9 +244,9 @@ def test_dates_come_from_the_command_line_or_the_environment_and_must_be_dates(m
                      rp.REFUSED_LINE % rp.REFUSE_CLIENT]
 
 
-def test_more_than_eleven_nights_are_refused():
-    assert rp._dates([f"2026-12-{n:02d}" for n in range(1, 13)]) is None
-    assert len(rp._dates([f"2026-12-{n:02d}" for n in range(1, 12)])) == 11
+def test_more_than_fourteen_nights_are_refused():
+    assert rp._dates([f"2026-12-{n:02d}" for n in range(1, 16)]) is None
+    assert len(rp._dates([f"2026-12-{n:02d}" for n in range(1, 15)])) == 14
 
 
 def test_export_refuses_inside_a_git_checkout_over_a_file_and_in_actions(tmp_path, monkeypatch, capsys):
@@ -366,3 +368,25 @@ def test_unlock_removes_only_the_lock_and_no_night_and_refuses_in_actions(monkey
     assert rp.main(["unlock"]) == 0
     assert store.load_run_record(rp.LOCK_ID) is None and stored_nights(store) == before
     assert capsys.readouterr().out.split()[-2:] == ["[replay_music_choice]", "unlocked=1"]
+
+
+def test_the_report_counts_the_days_asked_the_pieces_and_the_silent_days_by_reason_code_only():
+    store = fresh(D1, D2, D3)
+    script = good() + [reply(reading(kind="none", unsaid="Nothing here.", posts=[], quotes=[]))] + good()
+    replay(store, deps(script, prices=("0.03",) * 9), [D1, D2, D3])
+    asked, pieces, silent = rp.report(store, [D1, D2, D3])
+    assert (asked, pieces) == (3, 1) and silent == {"nothing_unsaid": 1, "none_passed_checks": 1}
+
+
+def test_a_day_asked_but_never_run_is_counted_as_silent_so_the_numbers_add_up():
+    store = fresh(D1)
+    assert rp.report(store, [D1, D2]) == (2, 0, {"not_run": 2})
+
+
+def test_the_report_lines_hold_numbers_and_reason_codes_and_no_text(monkeypatch, capsys):
+    store = fresh(D1)
+    replay(store, deps(good()), [D1])
+    assert rp.report_lines(store, [D1]) == ["[replay_music_choice] asked=1 pieces=1 silent=0",
+                                            "[replay_music_choice] silent_by_reason none"]
+    store.save_run_record(rp.replay_id(D2), {"kind": rp.KIND, "date": D2, "reason": "a secret sentence of words"})
+    assert rp.report_lines(store, [D2])[1] == "[replay_music_choice] silent_by_reason other=1"
