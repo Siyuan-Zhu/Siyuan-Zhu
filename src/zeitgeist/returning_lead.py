@@ -183,6 +183,12 @@ def characters(theme: Any) -> int:
     return sum(len(text) for text in seen)
 
 
+def _offered(shown: Sequence[Any], themes: Sequence[Any]) -> List[Dict[str, Any]]:
+    """The themes the Director is offered, each with its rank in today's order."""
+    rank = {id(theme): number for number, theme in enumerate(themes, 1)}
+    return [{"cluster_id": str(theme.cluster_id), "rank": rank[id(theme)]} for theme in shown[:run_record.MAX_GROUPS]]
+
+
 def apply(themes: Sequence[Any], found: Mapping[str, Optional[Set[str]]]) -> Tuple[List[Any], Dict[str, Any]]:
     """The themes to show, in today's order, and the record's block. When none is new, today's list stays.
 
@@ -199,7 +205,7 @@ def apply(themes: Sequence[Any], found: Mapping[str, Optional[Set[str]]]) -> Tup
         "unresolved_nights": sorted(day for day, posts in found.items() if not posts),
     }
     if not new:
-        return list(themes), {**block, "status": "no_new_theme"}
+        return list(themes), {**block, "status": "no_new_theme", "shown": _offered(themes, themes)}
     shown, thin = list(new), {}
     if shown[0] is not themes[0]:
         while shown and characters(shown[0]) < THIN_CHARACTERS:
@@ -208,13 +214,14 @@ def apply(themes: Sequence[Any], found: Mapping[str, Optional[Set[str]]]) -> Tup
     rows = [{"cluster_id": str(theme.cluster_id), "rank": rank, "commission_score": float(theme.commission_score)}
             for rank, theme in enumerate(themes, 1)]
     if not shown:
-        return list(themes), {**block, "status": "all_thin", "thin": [
+        return list(themes), {**block, "status": "all_thin", "shown": _offered(themes, themes), "thin": [
             {**row, "characters": thin[id(theme)]} for row, theme in zip(rows, themes) if id(theme) in thin]}
     for row, theme in zip(rows, themes):
         if id(theme) in thin:
             block["taken_out"].append({**row, "reason": "thin", "characters": thin[id(theme)]})
         elif not any(theme is kept for kept in shown):
             block["taken_out"].append({**row, "reason": "old"})
+    block["shown"] = _offered(shown, themes)
     return shown, block
 
 
@@ -239,8 +246,8 @@ def remember(block: Dict[str, Any], record: Mapping[str, Any], themes: Sequence[
 
 def failed(exc: BaseException) -> Dict[str, Any]:
     """The block for a read that failed: today's themes stay, and the type of the error is named."""
-    return {"status": "failed", "reason": type(exc).__name__, "taken_out": [], "earlier_nights": None,
-            "unresolved_nights": None}
+    return {"status": "failed", "reason": type(exc).__name__, "taken_out": [], "shown": None,
+            "earlier_nights": None, "unresolved_nights": None}
 
 
 def live_line(block: Mapping[str, Any]) -> str:

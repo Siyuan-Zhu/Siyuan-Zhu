@@ -66,6 +66,22 @@ def test_p2_a_first_theme_with_nothing_new_is_taken_out():
     assert block["taken_out"] == [{"cluster_id": "old", "rank": 1, "commission_score": 9.0, "reason": "old"}]
 
 
+def test_p14_the_block_names_each_theme_on_offer_with_its_rank_in_todays_order():
+    _, block = rule.apply([OLD, NEXT, LAST], FOUND)
+    assert block["shown"] == [{"cluster_id": "next", "rank": 2}, {"cluster_id": "last", "rank": 3}]
+
+
+def test_p14_only_the_five_on_offer_are_named():
+    themes = [OLD, *(_theme(f"t{n}", f"m1_s{n}") for n in range(7))]
+    _, block = rule.apply(themes, FOUND)
+    assert [row["rank"] for row in block["shown"]] == [2, 3, 4, 5, 6]
+
+
+def test_p14_when_nothing_changes_the_ranks_are_todays():
+    _, block = rule.apply([NEXT, LAST], FOUND)
+    assert block["shown"] == [{"cluster_id": "next", "rank": 1}, {"cluster_id": "last", "rank": 2}]
+
+
 def test_p2_one_new_post_keeps_a_theme():
     grown = _theme("old", "m1_one", "m1_two", "m1_five")
     shown, block = rule.apply([grown, NEXT], FOUND)
@@ -583,6 +599,12 @@ def test_p13_the_next_night_reads_them_without_the_trial(tmp_path, monkeypatch, 
     again = {**first.record, "date": "2026-11-20"}
     found = rule.read(SimpleNamespace(load_run_records=lambda **_: [again]), NIGHT)
     assert found == {"2026-11-20": {"seed1"}}
+
+
+def test_p14_the_record_shows_each_theme_on_offer_with_its_rank_in_todays_order(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
+    assert [(row["cluster_id"], row["rank"]) for row in _block(night)["shown"]] == [
+        (f"cluster_{n}", n + 1) for n in range(1, 6)]
 
 
 def test_p8_a_night_that_could_not_be_told_is_named(tmp_path, monkeypatch, capsys):
