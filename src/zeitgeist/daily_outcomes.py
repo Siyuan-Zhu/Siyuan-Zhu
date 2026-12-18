@@ -212,6 +212,7 @@ def record_failure(root, path, outcome, error, *, store=None):
     if outcome['stage']=='spend_maintenance':
         outcome.update(failure_category='spend_control',recovery_action='inspect_spend_control')
     save_outcome(path, outcome)
+    return outcome
 
 
 def record_generation_failure(root, error, env):
