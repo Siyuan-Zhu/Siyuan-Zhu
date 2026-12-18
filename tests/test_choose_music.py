@@ -70,7 +70,8 @@ def catalogue_store(day=DAY):
 def live(track_id="1", **changes):
     base = {"id": track_id, "title": "Quiet Harbour 0", "maker_id": "101", "seconds": 200, "licence_url": BY4,
             "maker": "A Maker", "url": f"https://www.jamendo.com/track/{track_id}", "tags": {"ambient"}, "lang": "",
-            "gender": "", "lyrics": False, "loudness": [10] * 120}
+            "gender": "", "lyrics": False, "vocalinstrumental": "instrumental",
+            "loudness": [10] * 120}
     return {**base, **changes}
 
 

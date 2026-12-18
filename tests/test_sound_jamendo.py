@@ -139,7 +139,7 @@ def test_a_failed_answer_raises_without_the_client_id():
 def live(**over):
     base = listed(
         shareurl="https://www.jamendo.com/track/7", lyrics="", waveform=json.dumps({"peaks": [50] * 960}),
-        musicinfo={"lang": "", "gender": "", "tags": {"genres": ["ambient"], "instruments": ["piano"], "vartags": []}},
+        musicinfo={"lang": "", "gender": "", "vocalinstrumental": "instrumental", "tags": {"genres": ["ambient"], "instruments": ["piano"], "vartags": []}},
     )
     return {**base, **over}
 
@@ -187,3 +187,10 @@ def test_client_id_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("JAMENDO_CLIENT_ID", "  " + SECRET + " ")
     assert isinstance(jamendo.client_from_environment(), jamendo.Jamendo)
     assert SECRET not in repr(jamendo.client_from_environment())
+
+
+def test_live_track_keeps_what_jamendo_now_says_about_voices():
+    made, _, _ = client(reply([live(musicinfo={"lang": "", "gender": "", "vocalinstrumental": "vocal", "tags": {}})]))
+    assert made.live_track("7")["vocalinstrumental"] == "vocal"
+    made, _, _ = client(reply([live(musicinfo={"lang": "", "gender": "", "tags": {}})]))
+    assert made.live_track("7")["vocalinstrumental"] == ""

@@ -55,7 +55,8 @@ def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str],
         shown = shown_title(live)
         if shown is None or title_key(shown) != title_key(listed["title"]):
             return "title_changed"
-        if (live["tags"] & SUNG_TAGS or live["lang"] or live["gender"] in SINGER_GENDERS or live["lyrics"]):
+        if (live["tags"] & SUNG_TAGS or live["lang"] or live["gender"] in SINGER_GENDERS or live["lyrics"]
+                or live.get("vocalinstrumental") != "instrumental"):
             return "may_be_sung"
         if not live["loudness"]:
             return "no_loudness"

@@ -162,6 +162,7 @@ class Jamendo:
                 "tags": {str(tag) for group in tags.values() if isinstance(group, list) for tag in group},
                 "lang": str(info.get("lang") or ""),
                 "gender": str(info.get("gender") or ""),
+                "vocalinstrumental": str(info.get("vocalinstrumental") or ""),
                 "lyrics": bool(str(raw.get("lyrics") or "").strip()),
                 "loudness": loudness(raw.get("waveform")),
             }
