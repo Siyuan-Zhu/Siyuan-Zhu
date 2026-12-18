@@ -93,7 +93,8 @@ def listed(**over):
 
 def test_list_page_asks_for_instrumental_attribution_tracks_and_returns_plain_records():
     made, transport, _ = client(reply([listed()]))
-    tracks = made.list_page(2015, 400)
+    tracks, more = made.list_page(2015, 400)
+    assert more is False
     assert tracks == [{
         "id": "7", "title": "Tide \x26 Stone", "maker_id": "9", "seconds": 200,
         "licence_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -107,7 +108,15 @@ def test_list_page_asks_for_instrumental_attribution_tracks_and_returns_plain_re
 
 def test_list_page_skips_a_record_without_the_facts_it_needs():
     made, _, _ = client(reply([listed(id="x"), listed(duration=None), listed(name=5), listed(id="8")]))
-    assert [t["id"] for t in made.list_page(2015, 0)] == ["8"]
+    tracks, more = made.list_page(2015, 0)
+    assert [t["id"] for t in tracks] == ["8"] and more is False
+
+
+def test_list_page_says_more_follows_only_when_the_page_was_full():
+    made, _, _ = client(reply([listed(id=str(n)) for n in range(1, 201)]), reply([listed(id="x")] * 200))
+    assert made.list_page(2015, 0)[1] is True
+    tracks, more = made.list_page(2015, 200)
+    assert tracks == [] and more is True
 
 
 def test_requests_are_at_least_a_second_apart():

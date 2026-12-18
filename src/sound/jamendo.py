@@ -131,22 +131,19 @@ class Jamendo:
             raise JamendoError(f"Jamendo refused the request (code {code})")
         return results
 
-    def list_page(self, year: int, offset: int) -> list[dict]:
+    def list_page(self, year: int, offset: int) -> tuple[list[dict], bool]:
         """Up to 200 instrumental tracks released in a year whose licence needs no share-alike.
 
-        Records that lack an id, a title, a maker or a length are left out.
+        Records that lack an id, a title, a maker or a length are left out. The flag says whether
+        another page may follow: the page was full before the unusable records were dropped.
         """
         query = {
             "vocalinstrumental": "instrumental", "ccnc": "false", "ccnd": "false", "ccsa": "false",
             "limit": str(PAGE_SIZE), "offset": str(offset), "order": "id", "type": "single albumtrack",
             "datebetween": f"{year}-01-01_{year}-12-31",
         }
-        tracks = []
-        for raw in self._results(query, PAGE_BYTES):
-            track = _basic(raw)
-            if track:
-                tracks.append(track)
-        return tracks
+        raws = self._results(query, PAGE_BYTES)
+        return [track for track in map(_basic, raws) if track], len(raws) >= PAGE_SIZE
 
     def live_track(self, track_id: str) -> dict | None:
         """The track as Jamendo shows it now, or None if it is gone."""
