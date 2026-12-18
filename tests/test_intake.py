@@ -298,16 +298,71 @@ def test_with_the_switch_off_the_private_list_is_not_even_read(monkeypatch, tmp_
                                       {"handles": "chosen_1"}, {"handles": ["fine"], "blocklist": "x"}])
 def test_a_missing_or_damaged_list_uses_the_public_one_and_still_publishes_no_name(monkeypatch, tmp_path, caplog, document):
     monkeypatch.setenv(intake.PRIVATE_ORBIT, "1")
-    calls, store = [], _store(handles=None)
+    calls, store = [], _store(handles=None, found=["found_1"])
     store.load_calibration = lambda name: document
     posted = {"url": "https://www.instagram.com/p/z1", "title": "t", "source_id": "o3_ig_demo", "bucket": "ORBIT",
               "tier": "O3", "origin": "curated_O1_O3", "mentioned_handles": ["chosen_5"],
               "published_at": "2026-10-29T17:00:00Z", "fetched_at": "2026-10-29T17:00:00Z"}
     _collect(monkeypatch, tmp_path, _recorder(calls, lambda handles: [posted]), store)
-    assert calls[0][0] == ["demo"] and "newer_than" not in calls[0][1]
-    assert set(store.load_orbit_roster()["handles"]) == {"chosen_5"}
+    assert calls[0][0] == ["demo", "found_1"] and "newer_than" not in calls[0][1]
+    assert set(store.load_orbit_roster()["handles"]) == {"found_1"}  # chosen_5 is not taken for a found account
     assert public_orbit_roster(store.load_orbit_roster())["handles"] == {}
     assert "fine" not in caplog.text
+
+
+def _damaged(nights):
+    """A store whose account list holds a typing mistake, and whose private log holds these nights."""
+    store = _store(handles=["fine", "not a name!"], found=["found_1"])
+    store.save_calibration("intake_log", {"schema_version": 1, "nights": nights})
+    return store
+
+
+def test_a_damaged_list_is_replaced_by_the_one_of_the_last_clean_night(monkeypatch, tmp_path, caplog):
+    clean = lambda *names: {"list": "private", "accounts": {name: "read" for name in names}}
+    store, calls = _damaged({"2026-10-25": clean("older"), "2026-10-26": clean("kept_a", "kept_b"),
+                             "2026-10-27": {**clean("demo"), "list": "public-after-failure"},
+                             "2026-10-28": {**clean("older"), "list": "copy of 2026-10-25"}}), []
+    _logged(monkeypatch, tmp_path, _recorder(calls), store)
+    (handles, options), = calls
+    assert handles[:2] == ["kept_a", "kept_b"] and not {"older", "demo", "fine"} & set(handles)
+    assert (options["max_posts_per_handle"], options["newer_than"]) == (3, "3 days")
+    night = store.load_calibration("intake_log")["nights"]["2026-10-29"]
+    assert night["list"] == "copy of 2026-10-26" and set(night["accounts"]) == {"kept_a", "kept_b"}
+    assert "kept_a" not in caplog.text
+
+
+@pytest.mark.parametrize("nights", [{}, {"2026-10-28": {"list": "copy of 2026-10-20", "accounts": {"kept_a": "read"}}},
+                                    {"2026-10-28": {"list": "private", "accounts": {}}},
+                                    {"2026-10-28": {"list": "private", "accounts": {"not a name!": "read"}}}])
+def test_without_a_clean_night_in_the_log_the_public_list_is_used(monkeypatch, tmp_path, nights):
+    store, calls = _damaged(nights), []
+    _logged(monkeypatch, tmp_path, _recorder(calls), store)
+    assert calls[0][0][0] == "demo"
+    assert store.load_calibration("intake_log")["nights"]["2026-10-29"]["list"] == "public-after-failure"
+
+
+@pytest.mark.parametrize("handles, log, recorded", [
+    (["kept_a"], {}, {"found_1", "friend"}),
+    (["kept_a", "not a name!"], {"2026-10-28": {"list": "private", "accounts": {"kept_a": "read"}}}, {"found_1"}),
+    (["kept_a", "not a name!"], {}, {"found_1"})])
+def test_no_found_account_is_recorded_while_the_private_block_list_is_unknown(
+        monkeypatch, tmp_path, handles, log, recorded):
+    """Nobody can tell then whether the owner blocked a mentioned account."""
+    store, calls = _store(handles, blocklist=["secretly_blocked"], found=["found_1"]), []
+    store.save_calibration("intake_log", {"schema_version": 1, "nights": log})
+    names = ["friend", "secretly_blocked"]
+    post = {"url": "https://www.instagram.com/p/z1", "title": "A walk with " + " and ".join(f"@{name}" for name in names),
+            "summary": "", "mentioned_handles": names, "source_id": "o3_ig_kept_a", "bucket": "ORBIT", "tier": "O3",
+            "origin": "curated_O1_O3", "published_at": "2026-10-29T17:00:00Z", "fetched_at": "2026-10-29T17:00:00Z"}
+
+    def fetch(asked, health, **_):
+        calls.append(asked)
+        health["apify_batch_succeeded"] = True
+        return [post]
+
+    _logged(monkeypatch, tmp_path, fetch, store)
+    assert set(store.load_orbit_roster()["handles"]) == recorded
+    assert ("found_1" in calls[0]) is (not log)  # on a copy night none is asked either
 
 
 def test_found_names_stay_private_after_the_switch_goes_off_again(monkeypatch, tmp_path):
@@ -433,6 +488,16 @@ def test_the_log_keeps_sixty_nights(monkeypatch, tmp_path):
     _logged(monkeypatch, tmp_path, _recorder([]), store)
     kept = store.load_calibration("intake_log")["nights"]
     assert len(kept) == 60 and max(kept) == "2026-10-29" and "2026-07-01" not in kept
+
+
+def test_the_last_clean_list_outlives_the_sixty_nights(monkeypatch, tmp_path):
+    copies = {f"2026-{month:02d}-{day:02d}": {"list": "copy of 2026-06-30"} for month in (7, 8, 9) for day in range(1, 29)}
+    store = _damaged({"2026-06-29": {"list": "private", "accounts": {"older": "read"}},
+                      "2026-06-30": {"list": "private", "accounts": {"kept_a": "read"}}, **copies})
+    _logged(monkeypatch, tmp_path, _recorder([]), store)
+    kept = store.load_calibration("intake_log")["nights"]
+    assert len(kept) == 61 and min(kept) == "2026-06-30"
+    assert intake.last_good_accounts(store) == ("2026-06-30", ["kept_a"])
 
 
 def test_a_log_that_cannot_be_written_never_stops_the_edition(monkeypatch, tmp_path, caplog):

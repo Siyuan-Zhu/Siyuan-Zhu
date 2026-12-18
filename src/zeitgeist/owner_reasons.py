@@ -111,6 +111,12 @@ REASONS = {
     'cat_embedding_provider': _r('owner-act', 'The text-analysis provider failed',
         'The edition did not finish. Later runs today are refused until the earlier run is cleared by hand.',
         'Check the provider account and key before tomorrow\'s run.'),
+    'cat_source_copy': _r('owner-act', 'The privacy check held back the edition text',
+        'The edition did not publish and the last page stays up. Nothing from a private source went out. Later runs today are refused until the earlier run is cleared by hand.',
+        'Open the run log for the stage. Tomorrow\'s run starts fresh. If it happens again, ask for a review in a build session.'),
+    'cat_source_check': _r('owner-approve', 'The privacy check on the edition text could not run',
+        'The edition did not publish and the last page stays up. Nothing unchecked went out. Later runs today are refused until the earlier run is cleared by hand.',
+        'Open the run log for the error. Ask for a reviewed fix in a build session before tomorrow\'s run.'),
     'cat_photo_provider': _r('owner-act', 'The photo provider failed or was briefly unavailable',
         'The edition did not finish. Later runs today are refused until the earlier run is cleared by hand.',
         'Check the provider status page. Tomorrow\'s run starts fresh.'),
@@ -173,6 +179,9 @@ REASONS = {
     'sources-failing': _r('owner-act', 'A source has failed seven nights in a row',
         'The edition is not held up.',
         'Run scripts/source_health.py on your Mac to see which one. Then give it a new address or replace it.'),
+    'account-list-unreadable': _r('owner-act', 'The private list of accounts could not be read',
+        'The edition is not held up. It uses the list of the last night on which it could be read, if there is one.',
+        'Look in the private list for a typing mistake, correct it and write it again.'),
     'recovered': _r('recovered', 'The edition recovered and published',
         'Today\'s edition is out. The earlier problem no longer needs action.',
         'Nothing to do.'),
@@ -215,6 +224,7 @@ _FRESH_KEY = {
 
 _CATEGORY_KEY = {c: 'cat_' + c for c in (
     'permission', 'source_collection', 'photo_quality', 'embedding_provider', 'photo_provider',
+    'source_copy', 'source_check',
     'spend_control', 'readiness', 'publication', 'unknown', 'startup')}
 _CATEGORY_STAGES = frozenset({'generation', 'readme_build', 'publication', 'startup'})
 
@@ -377,7 +387,7 @@ def all_reasons():
 
 def resolve(*, stage, code=None, failure_category=None, error_type=None, message=None, sub_cause=None):
     """Return (public_code, Reason). Unknown input fails toward telling David."""
-    if code in ('heartbeat', 'recovered', 'sources-failing'):
+    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable'):
         return code, REASONS[code]
     if stage == 'spend_maintenance':
         known = isinstance(code, str) and code in _SPEND_CODES
