@@ -39,7 +39,7 @@ LICENCES = {
 # Titles that name a kind of piece, not a piece.
 _DULL = re.compile(
     r"^(main |end |opening )?(titles?|credits?|theme|intro(duction)?|outro|prologue|epilogue|finale|overture"
-    r"|suite|untitled|track|part|piece|song|improvisation|composition|instrumental|demo|test)\W*\w{0,4}$",
+    r"|suite|untitled|track|part|piece|song|improvisation|composition|instrumental|demo|test)\W*\w{0,4}\Z",
     re.I,
 )
 # Words and shapes of a working title: mixes, loops, catalogue numbers.
