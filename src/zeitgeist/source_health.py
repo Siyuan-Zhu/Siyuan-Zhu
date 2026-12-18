@@ -149,7 +149,9 @@ def tell_owner(store: Any, notify: Callable[..., bool] = owner_alert.notify) -> 
                    for part in ("feeds", "accounts") for name in newest.get(part) or ()}
         unread = newest.get("list") not in (None, "private", "public")
         told = [name for name in document.get("told") or () if failing.get(name) or (unread and name == LIST)]
-        due = [name for name, count in failing.items() if count >= ALERT_NIGHTS and name not in told]
+        paused = newest.get("instagram") == "not_requested"  # no account was asked, so none failed this night
+        due = [name for name, count in failing.items() if count >= ALERT_NIGHTS and name not in told
+               and not (paused and name.startswith("accounts:"))]
         sent = bool(due) and notify(stage="sources", code="sources-failing")
         kept = told + due if sent else told
         if unread and LIST not in told and notify(stage="sources", code="account-list-unreadable"):

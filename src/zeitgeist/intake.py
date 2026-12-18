@@ -179,8 +179,9 @@ def log_night(
             return "read" if name in heard else "failed" if name in failed else "empty"
 
         stored = {_account(row) for row in rows}
-        seen = Counter(name for night in nights.values()
-                       if night.get("instagram") != "not_requested" for name in night.get("accounts") or ())
+        # Stored posts run out during a pause in reading Instagram, so silence is counted anew after one.
+        paused = max((night for night in nights if nights[night].get("instagram") == "not_requested"), default="")
+        seen = Counter(name for night in nights if night > paused for name in nights[night].get("accounts") or ())
         sides = Counter(str(row.get("bucket") or "").upper() for row in rows)
         nights[date] = {
             "instagram": result, "reason": reason, "list": source,

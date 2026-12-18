@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from scripts import private_run
@@ -17,6 +19,7 @@ from tests.test_firestore_store import _RecordingFirestoreClient
 from tests.test_intake import _collect, _store
 
 SWITCH = "ZEITGEIST_WITHOUT_INSTAGRAM"
+ROOT = Path(__file__).resolve().parents[1]
 MARK = "feeds only, no Instagram this night"
 
 
@@ -114,6 +117,82 @@ def test_the_private_log_marks_the_night_and_counts_it_for_nobodys_silence(monke
     assert newest()["accounts"] == {"chosen_a": "empty"} and newest()["silent"] == []
 
 
+def _logged(store, nights, told=()):
+    store.save_calibration(intake.LOG_DOCUMENT, {"nights": nights, "told": list(told)})
+
+
+def test_after_a_pause_an_account_is_silent_only_once_it_was_read_for_two_weeks_again(monkeypatch, tmp_path):
+    for name in (intake.PRIVATE_ORBIT, intake.LOG):
+        monkeypatch.setenv(name, "1")
+    read = lambda first, last: {f"2026-{first[:2]}-{day:02d}": {"instagram": "read", "accounts": {"chosen_a": "empty"}}
+                                for day in range(int(first[3:]), last + 1)}
+    paused = {f"2026-10-{day:02d}": {"instagram": "not_requested", "accounts": {"chosen_a": "not-read"}} for day in (13, 14)}
+    store, silent = _store(handles=["chosen_a"]), []
+    for number, (switch, nights) in enumerate([("1", read("10-01", 28)), ("0", {**read("10-01", 28), **paused}),
+                                               ("0", read("10-01", 28))]):
+        monkeypatch.setenv(SWITCH, switch)
+        _logged(store, nights)
+        (tmp_path / str(number)).mkdir()
+        _collect(monkeypatch, tmp_path / str(number), _never if switch == "1" else None, store)
+        silent.append(store.load_calibration(intake.LOG_DOCUMENT)["nights"]["2026-10-29"]["silent"])
+    assert silent == [[], ["chosen_a"], ["chosen_a"]]
+    _logged(store, {**read("10-01", 28), **{f"2026-10-{day}": paused["2026-10-13"] for day in (20, 21)}})
+    (tmp_path / "short").mkdir()
+    _collect(monkeypatch, tmp_path / "short", None, store)
+    assert store.load_calibration(intake.LOG_DOCUMENT)["nights"]["2026-10-29"]["silent"] == []
+
+
+def test_a_night_without_instagram_sends_no_email_about_accounts_and_forgets_nothing(monkeypatch):
+    monkeypatch.setenv(source_health.HEALTH, "1")
+    sent, store = [], _store()
+    notify = lambda **kind: sent.append(kind["code"]) or True
+    failed = {f"2026-10-{day:02d}": {"instagram": "read", "list": "private", "accounts": {"a": "failed", "b": "failed"},
+                                     "feeds": {"writer": "refused 403"}} for day in range(1, 8)}
+    dark = {"instagram": "not_requested", "list": "private", "accounts": {"a": "not-read", "b": "not-read"}, "feeds": {"writer": "ok"}}
+    told = lambda: store.load_calibration(intake.LOG_DOCUMENT)["told"]
+    _logged(store, {**failed, "2026-10-08": dark}, ["accounts:b"])
+    assert source_health.tell_owner(store, notify) is False and sent == [] and told() == ["accounts:b"]
+    _logged(store, {**failed, "2026-10-08": {**dark, "feeds": {"writer": "refused 403"}}})
+    assert source_health.tell_owner(store, notify) is True and told() == ["feeds:writer"]
+    _logged(store, {**failed, "2026-10-08": dark, "2026-10-09": failed["2026-10-07"]}, ["accounts:b", "feeds:writer"])
+    assert source_health.tell_owner(store, notify) is True and "accounts:a" in told()
+
+
+def test_a_second_run_on_the_same_date_keeps_the_stored_instagram_posts(tmp_path):
+    store = FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="t",
+                                fallback_store=JsonFileStateStore(repo_root=tmp_path))
+    rows = {"a": {**_row("o3_ig_account", "O3"), "url_hash": "a"}, "f": {**_row("o1_feed"), "url_hash": "f"}}
+    store.save_ingestion_cache_day("2026-10-29", rows)
+    store.save_ingestion_cache_day("2026-10-29", {"f": rows["f"]})
+    assert set(store.load_ingestion_cache(NOW)) == {"a", "f"}
+
+
+# Every step that can make an edition or group stored posts
+STEPS = {"daily_zeitgeist.yml": ["refresh_daily_digest.py"], "mobile_interject.yml": ["scripts/orbit.py"],
+         "community_game_move.yml": ["process_visitor_event.py", "recover_visitor_issue.py"],
+         "staging_zeitgeist_dryrun.yml": ["run_daily_zeitgeist.py"],
+         "private_run.yml": ["scripts/private_run.py"], "comparison_run.yml": ["scripts/private_run.py"]}
+
+
+@pytest.mark.parametrize("name, script", [(name, script) for name, scripts in STEPS.items() for script in scripts])
+def test_every_step_that_makes_an_edition_gets_the_switch(name, script):
+    text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+    steps = [step for step in text.split("\n      - ") if script in step and "env:" in step]
+    assert steps
+    for step in steps:
+        assert f"{SWITCH}: " + chr(36) + "{{ vars." + SWITCH + " || '0' }}" in step
+
+
+def test_the_comparison_run_reads_the_same_rows_as_the_night(monkeypatch):
+    from types import SimpleNamespace
+    read = []
+    monkeypatch.setattr(private_run, "intake_hash", lambda rows: read.append([row["source_id"] for row in rows]) or 1 / 0)
+    stored = [{**_row("o1_feed"), "url_hash": "f"}, {**_row("o3_ig_account", "O3"), "url_hash": "a"}]
+    store = SimpleNamespace(load_ingestion_cache=lambda now: stored)
+    private_run.run_arms(store, genai_client=None, now=NOW, names=[], repeats=1)
+    assert read == [["o1_feed"]]
+
+
 def test_the_record_says_that_only_feeds_were_read(monkeypatch):
     def record(environ):
         return run_record.build_run_record(
@@ -157,10 +236,13 @@ def test_no_public_text_claims_that_the_circle_was_read(monkeypatch, tmp_path, s
         assert "  " not in text.splitlines()[0]
 
 
-def test_a_whole_edition_makes_no_such_claim_in_any_file_it_writes(tmp_path, monkeypatch, capsys):
-    store, _ = full_night._published(tmp_path, monkeypatch, archive="0")
+@pytest.mark.parametrize("switch, claims", [("1", False), ("0", True)])
+def test_a_whole_edition_makes_no_such_claim_in_any_file_it_writes(tmp_path, monkeypatch, capsys, switch, claims):
+    monkeypatch.setenv(SWITCH, switch)
+    store, _ = full_night._published(tmp_path, monkeypatch, archive="0", replies=["not json"] * 9)
     written = [path for path in tmp_path.rglob("*") if path.suffix in {".svg", ".md", ".json", ".html", ".xml"}
                and "config" not in path.parts]
     assert written
-    for text in [*(path.read_text() for path in written), repr(store.load_pulse_state()["published_pulse"])]:
-        assert "personal orbit" not in text.lower() and "instagram" not in text.lower()
+    texts = [*(path.read_text() for path in written), repr(store.load_pulse_state()["published_pulse"])]
+    assert any("personal orbit" in text.lower() for text in texts) is claims
+    assert not any("instagram" in text.lower() for text in texts)
