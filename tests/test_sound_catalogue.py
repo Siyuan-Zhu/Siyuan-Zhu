@@ -245,3 +245,27 @@ def test_a_work_number_still_marks_a_working_title(title):
 
 def test_a_title_with_a_dollar_sign_is_not_offered_because_the_public_files_may_not_hold_one():
     assert catalogue.shown_title(track("Rich" + chr(36) + " Tide")) is None
+
+
+def heavy_catalogue(titles=80, tracks_each=400):
+    rng = np.random.default_rng(2)
+    tracks = [track(f"Quiet Harbour {chr(97 + t % 26)}{chr(97 + t // 26)}", id=str(t * 1000 + n + 1), maker_id=str(n + 1))
+              for t in range(titles) for n in range(tracks_each)]
+    return catalogue.build(tracks, lambda texts: rng.normal(size=(len(texts), 384)), model="small-model", revision="r1")
+
+
+def test_a_part_is_cut_by_its_measured_bytes_and_never_passes_800000():
+    made, store = heavy_catalogue(), MemoryStore()
+    assert len(made.rows) < catalogue.ROWS_PER_PART
+    catalogue.save(store, made, DAY)
+    parts = [blob for key, blob in store.data.items() if key != "header"]
+    assert len(parts) > 1 and max(len(blob) for blob in parts) <= 800_000
+    loaded = catalogue.load(store, today=DAY, model="small-model", revision="r1")
+    assert loaded.rows == made.rows and np.array_equal(loaded.vectors, made.vectors)
+
+
+def test_a_single_title_too_big_for_a_part_is_refused_before_anything_is_written():
+    made, store = heavy_catalogue(titles=1, tracks_each=20000), MemoryStore()
+    with pytest.raises(ValueError):
+        catalogue.save(store, made, DAY)
+    assert store.puts == []

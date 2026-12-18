@@ -26,6 +26,8 @@ SCHEMA_VERSION = 1
 HEADER_KEY = "header"
 # A part has to fit in one document of the store (a little under 1 MiB): 900 vectors of 384 half-floats and their text.
 ROWS_PER_PART = 900
+# A part is also cut by its measured size, so that it stays well inside one document of the store (1 MiB).
+PART_BYTES = 800_000
 MAX_AGE_DAYS = 14
 MIN_SECONDS = 90
 MAX_SECONDS = 900
@@ -145,16 +147,33 @@ def _read_part(blob: bytes, dimension: int) -> tuple[list[dict], np.ndarray]:
     return rows, vectors.reshape(len(rows), dimension)
 
 
+def _spans(made: Catalogue) -> list[tuple[int, int]]:
+    """The row ranges of the parts: at most ROWS_PER_PART rows and at most PART_BYTES measured bytes in each.
+
+    A row's size is its text as stored plus its vector. A row that cannot fit in a part by itself raises ValueError.
+    """
+    dimension = int(made.vectors.shape[1])
+    spans, start, size = [], 0, 4
+    for n, row in enumerate(made.rows):
+        cost = len(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()) + 1 + 2 * dimension
+        if 4 + 2 + cost > PART_BYTES:
+            raise ValueError("a title is too big for one part")
+        if n > start and (n - start >= ROWS_PER_PART or size + cost > PART_BYTES):
+            spans.append((start, n))
+            start, size = n, 4 + 2
+        size += cost
+    if made.rows:
+        spans.append((start, len(made.rows)))
+    return spans
+
+
 def save(store, made: Catalogue, today: datetime.date) -> None:
     """Write the whole set. The parts go first and the header last, so a set is read only when complete.
 
     store needs put(key, bytes), get(key) and delete(key). The parts of the set it replaces are
     removed after the new header is in place.
     """
-    chunks = [
-        _part(made.rows[start : start + ROWS_PER_PART], made.vectors[start : start + ROWS_PER_PART])
-        for start in range(0, len(made.rows), ROWS_PER_PART)
-    ]
+    chunks = [_part(made.rows[a:b], made.vectors[a:b]) for a, b in _spans(made)]
     digest = hashlib.sha256(b"".join(chunks)).hexdigest()
     # The digest is in the keys, so a second save on the same day never touches the parts of a set in use.
     blobs = {f"{today.isoformat()}-{digest[:12]}-{n:03d}": chunk for n, chunk in enumerate(chunks)}

@@ -162,6 +162,10 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(state, FirestoreStateStore):
         print("catalogue not built: the Firestore state store is needed", file=sys.stderr)
         return 2
+    if state.load_run_record("withdrawn:all-jamendo") is not None:
+        # The record is written by withdraw_music.py; nothing is asked of Jamendo while it stands.
+        print("catalogue not built: source_withdrawn", file=sys.stderr)
+        return 1
     today = datetime.date.today()
     try:
         embed, revision = fastembed_function()

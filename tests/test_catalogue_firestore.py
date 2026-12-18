@@ -152,3 +152,22 @@ def test_the_builder_refuses_a_store_that_is_not_firestore_before_it_lists_anyth
     monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: object())
     monkeypatch.setattr(build, "fastembed_function", lambda: pytest.fail("the model was loaded"))
     assert build.main([]) == 2
+
+
+def test_the_builder_stops_before_its_first_request_while_all_jamendo_is_withdrawn(monkeypatch, capsys):
+    from tests.test_firestore_store import _RecordingFirestoreClient
+
+    state = FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
+    state.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    asked = []
+
+    class Client:
+        def list_page(self, year, offset):
+            asked.append(year)
+            return [], False
+
+    monkeypatch.setattr(state_store, "get_state_store", lambda repo_root=None: state)
+    monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: Client())
+    monkeypatch.setattr(build, "fastembed_function", lambda: pytest.fail("the model was loaded"))
+    assert build.main([]) == 1
+    assert asked == [] and capsys.readouterr().err.strip() == "catalogue not built: source_withdrawn"
