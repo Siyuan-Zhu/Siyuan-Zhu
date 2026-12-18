@@ -11,6 +11,7 @@ import dataclasses
 import re
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -530,3 +531,11 @@ def test_p12_the_log_has_one_new_line_with_how_many_themes_were_taken_out(tmp_pa
     on = _edition(tmp_path / "on", monkeypatch, capsys, live="1", history=_led("seed0"))
     new = [line for line in on.out.splitlines() if line not in off.out.splitlines()]
     assert new == ["returning_live taken_out=1"]
+
+
+# 1 and 10, the workflows: the switch is passed once, default off. The daily workflow is left to the main session.
+@pytest.mark.parametrize("name", ["private_run.yml", "comparison_run.yml"])
+def test_the_workflows_pass_the_live_switch_once_and_default_to_off(name):
+    lines = [line.strip() for line in (Path(__file__).resolve().parents[1] / ".github/workflows" / name)
+             .read_text().splitlines()]
+    assert lines.count(LIVE + ": " + chr(36) + "{{ vars." + LIVE + " || '0' }}") == 1
