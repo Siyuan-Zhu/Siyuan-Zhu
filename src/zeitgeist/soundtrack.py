@@ -16,6 +16,7 @@ import unicodedata
 from urllib.parse import urlsplit
 
 SOUNDTRACK_PATH = "data/soundtrack.json"
+RECORDING_PATH = "data/soundtrack_recording.json"
 SCHEMA_VERSION = 1
 FIELDS = ("date", "word", "title", "credit", "maker", "licence", "licence_url", "source", "url")
 # "played by" when the performer did not write the piece.
@@ -37,16 +38,19 @@ SOURCES = {
     "freemusicarchive.org": "Free Music Archive",
     "commons.wikimedia.org": "Wikimedia Commons",
 }
+RECORDING_FIELDS = ("date", "url", "stream_url", "seconds", "loudness")
+LOUDNESS_VALUES = 120
+ADDRESS_LIMIT = 600
 # Cc covers line breaks and tabs; Cs cannot be written as UTF-8.
 _REFUSED_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
 _DIRECTION_CODES = {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
-def _check_text(name: str, value: object) -> str:
+def _check_text(name: str, value: object, limit: int | None = None) -> str:
     if not isinstance(value, str) or not value or value != value.strip():
         raise ValueError(f"{name} must be a non-empty string without outer spaces")
-    limit = SHORT_LIMIT if name in SHORT_FIELDS else LONG_LIMIT
+    limit = limit or (SHORT_LIMIT if name in SHORT_FIELDS else LONG_LIMIT)
     if len(value) > limit:
         raise ValueError(f"{name} is too long")
     for char in value:
@@ -82,12 +86,46 @@ def validate_piece(payload: object) -> dict:
     return {"schema_version": version, **piece}
 
 
-def read_piece(path: Path) -> dict:
+def _read_json(path: Path) -> object:
     with path.open("rb") as handle:
         raw = handle.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError("soundtrack file is too large")
-    return validate_piece(json.loads(raw.decode("utf-8")))
+    return json.loads(raw.decode("utf-8"))
+
+
+def read_piece(path: Path) -> dict:
+    return validate_piece(_read_json(path))
+
+
+def validate_recording(payload: object) -> dict:
+    """The facts of the recording that the listening page plays; loudness is null for a plain line."""
+    if not isinstance(payload, dict) or set(payload) != {"schema_version", *RECORDING_FIELDS}:
+        raise ValueError("recording must hold exactly the expected keys")
+    if type(payload["schema_version"]) is not int or payload["schema_version"] != SCHEMA_VERSION:
+        raise ValueError("unsupported recording schema_version")
+    date = _check_text("date", payload["date"])
+    if not _DATE.fullmatch(date):
+        raise ValueError("date must be YYYY-MM-DD")
+    datetime.date.fromisoformat(date)
+    url, stream = (_check_text(name, payload[name], ADDRESS_LIMIT) for name in ("url", "stream_url"))
+    for name, value in (("url", url), ("stream_url", stream)):
+        if urlsplit(value).scheme != "https":
+            raise ValueError(f"{name} must be an https link")
+    seconds, loudness = payload["seconds"], payload["loudness"]
+    if type(seconds) is not int or not 10 <= seconds <= 3600:
+        raise ValueError("seconds must be a whole number from 10 to 3600")
+    if loudness is not None and not (
+        isinstance(loudness, list) and len(loudness) == LOUDNESS_VALUES
+        and all(type(value) is int and 0 <= value <= 100 for value in loudness)
+    ):
+        raise ValueError("loudness must be 120 whole numbers from 0 to 100, or null")
+    return {"schema_version": SCHEMA_VERSION, "date": date, "url": url, "stream_url": stream, "seconds": seconds,
+            "loudness": loudness}
+
+
+def read_recording(path: Path) -> dict:
+    return validate_recording(_read_json(path))
 
 
 def load_piece(root: Path | str, date: str, word: str) -> dict | None:
