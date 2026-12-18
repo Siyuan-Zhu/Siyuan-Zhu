@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""The night's music choice, run after the edition is public. It exits 0 in every case and prints one line.
+
+Off unless ZEITGEIST_SOUNDTRACK is 1. It reads the edition's posts from the private evidence archive, makes three
+model calls through the spend guard and its own limits (src/sound/limits.py), checks the chosen track on Jamendo,
+and only for a piece writes data/soundtrack.json and data/soundtrack_recording.json, then pushes those files and any
+the join names. It never changes a file or a state of the edition; its only writes are its own run record, the
+public files and its own push.
+
+The private record soundtrack:<date> is saved as "started" before any call and holds every hold before its call.
+The public line is: soundtrack=<reason> calls=<n> held=<usd> seconds=<n>. It never holds text from a post or a reply.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from io import StringIO
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.sound import catalogue, checks, choice, limits
+from src.sound import jamendo as jamendo_api
+from src.zeitgeist import evidence_archive, run_record
+from src.zeitgeist.own_group import ClosableStore, run_with_budget
+from src.zeitgeist.soundtrack import SCHEMA_VERSION, validate_piece
+from src.zeitgeist.spend_guard import guard_genai_client
+
+SWITCH = "ZEITGEIST_SOUNDTRACK"
+KIND = "soundtrack"
+RECORD_LIMIT = 500
+# Steps 1 to 7 together; the push has its own limit.
+TOTAL_SECONDS = 300
+PUSH_SECONDS = 60
+REQUEST_SECONDS = 60
+PIECE_PATH = "data/soundtrack.json"
+RECORDING_PATH = "data/soundtrack_recording.json"
+MAX_JOINED_FILES = 3
+LINE = "soundtrack=%s calls=%d held=%s seconds=%d"
+# Reasons that leave no record: the night was not attempted.
+LOG_ONLY = ("no_new_edition", "already_tried")
+LICENCE_NAMES = {url: name for name, url in (("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+                                            ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"))}
+NEW_YORK = ZoneInfo("America/New_York")
+
+
+def run_id(day: str) -> str:
+    return f"{KIND}:{day}"
+
+
+# the edition and its posts
+
+
+@dataclass(frozen=True)
+class Edition:
+    word: str
+    phrase: str
+    posts: List[str]
+
+
+def _archive_parts(store: Any, meta_id: str) -> Dict[str, List[Any]]:
+    """The night's archived parts, read back from the meta document and its chunks."""
+    meta = store.load_evidence_archive_doc(meta_id)
+    documents = {meta_id: meta}
+    for chunk_id in meta["chunk_ids"]:
+        documents[chunk_id] = store.load_evidence_archive_doc(chunk_id)
+        if documents[chunk_id] is None:
+            raise ValueError("a chunk is missing")
+    return evidence_archive.assemble(documents, meta_id)
+
+
+def read_edition(store: Any, day: str) -> Edition:
+    """The day's published word, its phrase and the posts of the group it was made from.
+
+    The newest daily_run record of the date names the archive; its published part holds the word. Same reading as
+    the replay of past nights does.
+    """
+    run_ids = [r["run_id"] for r in store.load_run_records(kind="daily_run", limit=RECORD_LIMIT)
+               if str(r.get("date") or "")[:10] == day and r.get("run_id")]
+    if not run_ids:
+        raise choice.Stop("no_new_edition")
+    try:
+        parts = _archive_parts(store, f"{day}:{run_ids[0]}")
+        entry = parts["published"][0]["entry"]
+        word, phrase = entry["word"], entry["gloss"]
+        commission = next((c for c in parts["commissions"] if str(c.get("word", "")).casefold() == word.casefold()),
+                          parts["commissions"][0])
+        group = next(g for g in parts["groups"] if g["cluster_id"] == commission.get("selected_cluster_id"))
+        rows = {row["url_hash"]: row for row in parts["intake_rows"]}
+        posts = []
+        for url_hash in group["item_hashes"]:
+            row = rows.get(url_hash)
+            if row:
+                title = (row.get("title") or "").strip()
+                body = (row.get("summary_clean") or row.get("summary") or "").strip()
+                posts.append(title if body in ("", title) else f"{title}\n{body}")
+        if not isinstance(word, str) or not word.strip() or not isinstance(phrase, str):
+            raise ValueError("no word")
+    except Exception:
+        raise choice.Stop("archive_missing") from None
+    return Edition(word, phrase, posts)
+
+
+# the night
+
+
+@dataclass
+class Deps:
+    """Everything outside: built only after the night's record is saved, so a failure is recorded."""
+
+    raw_client: Any
+    base_guard: Any
+    catalogue_store: Any
+    embed: Callable[[List[str]], Any]
+    model: str
+    revision: str
+    jamendo: Any
+    join: Callable[[str], Any]
+    clock: Callable[[], float] = time.monotonic
+
+
+class Remembering:
+    """Jamendo as the check sees it, keeping each live track so the piece can be written from it."""
+
+    def __init__(self, jamendo: Any) -> None:
+        self._jamendo = jamendo
+        self.live: Dict[str, Any] = {}
+
+    def live_track(self, track_id: str) -> Any:
+        self.live[str(track_id)] = self._jamendo.live_track(track_id)
+        return self.live[str(track_id)]
+
+    def stream_ok(self, track_id: str) -> bool:
+        return self._jamendo.stream_ok(track_id)
+
+
+class Run:
+    """The night's private record: every save writes the whole record and raises if it was not kept."""
+
+    def __init__(self, day: str, store: Any) -> None:
+        self.day, self.store = day, store
+        self.record: Dict[str, Any] = {}
+        self.night: Optional[limits.NightGuard] = None
+
+    def save(self, fields: Any) -> None:
+        self.record.update(fields)
+        if not run_record.write_run_record(self.store, run_id(self.day), self.record):
+            raise OSError("record not stored")
+
+
+@dataclass
+class Decision:
+    reason: str
+    edition: Optional[Edition] = None
+    live: Any = None
+    join: Optional[Callable[[str], Any]] = None
+
+
+def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
+    """Steps 1 to 7. Raises choice.Stop for a night that ends before the three calls."""
+    day = run.day
+    edition = read_edition(run.store, day)
+    if run.store.load_run_record(run_id(day)) is not None:
+        raise choice.Stop("already_tried")
+    history = run.store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
+    try:
+        room = limits.month_room(history, day)
+    except limits.LimitRefused as error:
+        raise choice.Stop(error.reason) from None
+    if room < sum(limits.CALL_USD, Decimal("0")):
+        # Start no night that cannot finish: a call sent and then refused is money spent for nothing.
+        raise choice.Stop("month_limit")
+    run.save({"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": [],
+              "written_at": datetime.now(timezone.utc).isoformat()})
+    deps = make_deps()
+    try:
+        made = catalogue.load(deps.catalogue_store, today=date.fromisoformat(day), model=deps.model,
+                              revision=deps.revision)
+    except catalogue.CatalogueError as error:
+        raise choice.Stop(error.reason) from None
+    run.save({"catalogue": f"{made.model} {made.revision}"})
+    night = run.night = limits.NightGuard(deps.base_guard, lambda holds: run.save({"held_usd": holds}), room)
+    client = guard_genai_client(deps.raw_client, night, request_timeout_seconds=REQUEST_SECONDS)
+    used_tracks, used_makers = checks.recently_used(history, date.fromisoformat(day))
+    seen = Remembering(deps.jamendo)
+    outcome = choice.choose(
+        edition.posts, edition.word, edition.phrase, client=client,
+        nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
+        check_track=lambda track: checks.judge_track(track, seen, used_tracks, used_makers),
+        clock=deps.clock, write_record=run.save)
+    if outcome.detail:
+        run.save({"error_class": outcome.detail})
+    reason = outcome.reason
+    if night.digests and not limits.holds_clean(deps.base_guard, night.digests, sent=len(night.digests)):
+        run.save({"tell_owner": True})
+        reason = "ledger_not_clean"
+    live = seen.live.get(str(outcome.track["id"])) if reason == "chosen" else None
+    return Decision(reason, edition, live, deps.join)
+
+
+# the public files
+
+
+def build_files(day: str, edition: Edition, live: Dict[str, Any]) -> Tuple[dict, dict]:
+    """The piece and the recording facts, the piece through the checks of src/zeitgeist/soundtrack.py."""
+    piece = validate_piece({
+        "schema_version": SCHEMA_VERSION, "date": day, "word": edition.word, "title": catalogue.shown_title(live),
+        "credit": "by", "maker": live["maker"], "licence": LICENCE_NAMES[live["licence_url"]],
+        "licence_url": live["licence_url"], "source": "Jamendo", "url": live["url"]})
+    loudness = live["loudness"]
+    if not (isinstance(loudness, list) and len(loudness) == jamendo_api.LOUDNESS_VALUES
+            and all(type(value) is int and 0 <= value <= 100 for value in loudness)):
+        raise ValueError("loudness must be 120 whole numbers from 0 to 100")
+    recording = {"schema_version": 1, "date": day, "url": piece["url"],
+                 "stream_url": jamendo_api.stream_url(live["id"]), "seconds": live["seconds"], "loudness": loudness}
+    return piece, recording
+
+
+def _public_path(root: Path, path: Any) -> Optional[str]:
+    """A file the join named, if it is a plain relative path under data/ that exists."""
+    if not isinstance(path, str) or not path.startswith("data/") or ".." in Path(path).parts:
+        return None
+    return path if (root / path).is_file() else None
+
+
+def _write(root: Path, path: str, content: dict) -> None:
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def push_files(root: Path, paths: Sequence[str], message: str, *, run: Callable = subprocess.run,
+               clock: Callable[[], float] = time.monotonic, seconds: float = PUSH_SECONDS, attempts: int = 3) -> bool:
+    """Commit exactly these files and push, rebasing once more on a rejection. Not the edition's own push.
+
+    That one marks the edition's state for repair when it fails, which a music push must never do.
+    """
+    deadline = clock() + seconds
+
+    def git(*args: str) -> bool:
+        left = deadline - clock()
+        if left <= 0:
+            raise subprocess.TimeoutExpired("git", seconds)
+        return run(["git", *args], cwd=str(root), capture_output=True, timeout=left).returncode == 0
+
+    try:
+        git("config", "user.name", "github-actions[bot]")
+        git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+        if not git("add", "--", *paths):
+            return False
+        if git("diff", "--cached", "--quiet", "--", *paths):
+            return True
+        if not git("commit", "-m", message, "--", *paths):
+            return False
+        for _ in range(attempts):
+            if git("push"):
+                return True
+            if not git("pull", "--rebase", "--autostash"):
+                git("rebase", "--abort")
+                return False
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    return False
+
+
+def publish(root: Path, day: str, decision: Decision, run: Run, push: Callable[..., bool]) -> str:
+    """Write the two files for a piece, ask the join for more, push; the reason the night ends with."""
+    piece, recording = build_files(day, decision.edition, decision.live)
+    _write(root, PIECE_PATH, piece)
+    _write(root, RECORDING_PATH, recording)
+    joined: List[str] = []
+    try:
+        answer = decision.join(day)
+        if isinstance(answer, (list, tuple)):
+            joined = [p for p in (_public_path(root, item) for item in answer[:MAX_JOINED_FILES]) if p]
+            run.record["join"] = f"{len(joined)} files"
+        else:
+            run.record["join"] = str(answer)[:40] if isinstance(answer, str) else "no_files"
+    except Exception as error:
+        run.record["join"] = f"join_failed {type(error).__name__}"
+    return "chosen" if push(root, [PIECE_PATH, RECORDING_PATH, *joined], f"Add the music for {day}") else "publish_failed"
+
+
+# the whole night
+
+
+def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path = ROOT,
+              push: Callable[..., bool] = push_files, clock: Callable[[], float] = time.monotonic,
+              total_seconds: float = TOTAL_SECONDS) -> str:
+    """Run the night and return its public line. Never raises."""
+    started = clock()
+    closable = ClosableStore(store)
+    run = Run(day, closable)
+    box: Dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            box["decision"] = decide(run, make_deps)
+        except choice.Stop as stop:
+            box["reason"] = stop.reason
+        except BaseException as error:
+            box["reason"], box["error_class"] = "error", type(error).__name__
+
+    logging.disable(logging.CRITICAL)
+    try:
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            finished = run_with_budget(work, total_seconds, name="soundtrack")
+            closable.close()
+            decision = box.get("decision")
+            reason = "timeout" if not finished else decision.reason if decision else box["reason"]
+            if reason == "chosen":
+                try:
+                    reason = publish(root, day, decision, run, push)
+                except Exception as error:
+                    reason, box["error_class"] = "error", type(error).__name__
+    finally:
+        logging.disable(logging.NOTSET)
+    held = sum(run.night.held, Decimal("0")) if run.night else Decimal("0")
+    calls = len(run.night.held) if run.night else 0
+    seconds = int(clock() - started)
+    if reason not in LOG_ONLY:
+        extra = {"error_class": box["error_class"]} if "error_class" in box else {}
+        run_record.write_run_record(store, run_id(day), {
+            **run.record, "record_schema": 1, "kind": KIND, "date": day, "reason": reason, "calls": calls,
+            "seconds_total": seconds, "written_at": datetime.now(timezone.utc).isoformat(), **extra})
+    return LINE % (reason, calls, f"{held:.5f}", seconds)
+
+
+def real_deps() -> Deps:
+    """The live client, guard, catalogue store, embedding model and Jamendo client. Needs the night's secrets."""
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key or os.environ.get("ZEITGEIST_LIVE_LLM") != "1":
+        raise RuntimeError("no live client")
+    from google import genai
+
+    from scripts.build_music_catalogue import COLLECTION, MODEL, FirestoreStore, fastembed_function
+    from src.zeitgeist.spend_guard import get_spend_guard
+
+    embed, revision = fastembed_function()
+    return Deps(raw_client=genai.Client(api_key=key), base_guard=get_spend_guard(credential_keys={"gemini": key}),
+                catalogue_store=FirestoreStore(COLLECTION), embed=embed, model=MODEL, revision=revision,
+                jamendo=jamendo_api.client_from_environment(),
+                # The join that makes the listening page's record is built elsewhere; until it exists, no file.
+                join=lambda day: "no_join")
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    if os.environ.get(SWITCH) != "1":
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--date", default=None)
+    args = parser.parse_args(argv)
+    day = args.date or datetime.now(NEW_YORK).date().isoformat()
+    try:
+        from src.state_store import get_state_store
+
+        line = run_night(day, get_state_store(repo_root=ROOT), real_deps)
+    except BaseException:
+        line = LINE % ("error", 0, "0.00000", 0)
+    print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
