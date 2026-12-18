@@ -5,7 +5,8 @@ run --max-usd N DATE... runs the given nights (or those in SOUND_REPLAY_DATES, c
 hard total in dollars over all starts: every call's full hold counts against it, and a night that could not finish
 inside what is left is not started. It stores one private run record per night (soundtrack_replay:<date>) with each
 call's output tokens, thinking tokens and finish reason, so a cut reply shows, and prints numbers only. A stored night
-is never asked again. No file is written in the repository and nothing is pushed.
+is never asked again. One lock record exists while a replay runs, so two starts cannot each spend the total; forget
+clears one a dead run left behind. No file is written in the repository and nothing is pushed.
 
 export OUT_FILE writes the stored nights, readable by the owner only, and only outside a git checkout. forget deletes
 them. Both refuse to run in GitHub Actions.
@@ -44,8 +45,10 @@ FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
 FORGET_LINE = "[replay_music_choice] forgotten=%d"
 REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS = range(1, 7)
-# Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly.
-STOP_CAP, STOP_UNSTORED, STOP_HOLD = 1, 2, 3
+# Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running.
+STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED = 1, 2, 3, 4
+# One record that exists only while a replay runs, so two starts cannot each spend the whole total.
+LOCK_ID = "soundtrack_replay_lock"
 FIELDS = ("date", "reason", "title", "unsaid", "post_numbers", "titles_named", "refusals", "track_id", "maker_id",
           "carries_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
           "catalogue", "error_class", "written_at")
@@ -91,6 +94,19 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal) -> D
 def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, today: date) -> Dict[str, int]:
     """Replay each date not yet stored, within max_usd over all starts. Counts only."""
     counts = {"nights": 0, "calls": 0, "stopped": 0}
+    taken = run_record.create_run_record(store, LOCK_ID, {"record_schema": 1, "kind": LOCK_ID,
+                                                          "written_at": datetime.now(timezone.utc).isoformat()})
+    if not taken:
+        counts["stopped"] = STOP_UNSTORED if taken is None else STOP_LOCKED
+        return counts
+    try:
+        return _replay_nights(store, deps, dates, max_usd, today, counts)
+    finally:
+        store.delete_run_record(LOCK_ID)
+
+
+def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, today: date,
+                   counts: Dict[str, int]) -> Dict[str, int]:
     stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     spent = sum((_held(record) for record in stored), Decimal("0"))
     made = catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision)
@@ -126,6 +142,7 @@ def forget(store: Any) -> int:
             if str(r.get("run_id", "")).startswith(KIND + ":")]
     for key in keys:
         store.delete_run_record(key)
+    store.delete_run_record(LOCK_ID)
     return len(keys)
 
 
@@ -165,7 +182,7 @@ def _run_main(max_usd: str, given: Sequence[str]) -> Tuple[List[str], int]:
     today = datetime.now(night.NEW_YORK).date()
     counts = run_replay(_store(), deps, days, max_usd=cap, today=today)
     return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"])], \
-        3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD) else 0
+        3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 0
 
 
 def _export_main(out_file: str) -> int:

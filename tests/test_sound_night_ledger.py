@@ -1,6 +1,7 @@
 """The night's entry and the replay on the repository's real guard with a memory ledger. Fakes only."""
 from __future__ import annotations
 
+import datetime
 import threading
 from decimal import Decimal
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import choose_music as cm
+from scripts import replay_music_choice as rp
 from src.state_store import InMemoryStateStore
 from src.zeitgeist.own_group import ClosableStore
 from tests.test_choose_music import DAY, FakeJamendo, Pushed, catalogue_store, embed, record, seed
@@ -89,3 +91,49 @@ def test_an_abandoned_worker_cannot_create_the_record_after_the_store_is_closed(
     store.close()
     with pytest.raises(RuntimeError):
         store.create_run_record(cm.run_id(DAY), {"kind": "soundtrack"})
+
+
+class MeetingReplayStore(InMemoryStateStore):
+    """Holds each reader of the replay's records until both have read them."""
+
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Barrier(2)
+
+    def load_run_records(self, *, kind=None, limit=50):
+        found = super().load_run_records(kind=kind, limit=limit)
+        if kind == rp.KIND:
+            try:
+                self.gate.wait(1)
+            except threading.BrokenBarrierError:
+                pass
+        return found
+
+
+def test_two_replays_at_once_stay_inside_one_total(tmp_path):
+    day1, day2 = "2026-12-05", "2026-12-06"
+    store = MeetingReplayStore()
+    seed(store, day1)
+    seed(store, day2)
+    made = real_deps()
+    results = []
+
+    def start():
+        results.append(rp.run_replay(store, made, [day1, day2], max_usd=D("0.15"), today=datetime.date(2026, 12, 19)))
+
+    threads = [threading.Thread(target=start) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    reserved = made.base_guard.ledger.mutate(lambda document: len(document["reservations"]))
+    stored = sum((D(hold) for r in store.load_run_records(kind=rp.KIND, limit=50) for hold in r["held_usd"]), D(0))
+    assert reserved == 3 and stored <= D("0.15") and sum(r["nights"] for r in results) == 1
+
+
+def test_a_replay_leaves_no_lock_behind_so_a_later_start_can_go_on():
+    store = MeetingReplayStore()
+    store.gate.abort()
+    seed(store, "2026-12-05")
+    rp.run_replay(store, real_deps(), ["2026-12-05"], max_usd=D("0.15"), today=datetime.date(2026, 12, 19))
+    assert store.load_run_record(rp.LOCK_ID) is None
