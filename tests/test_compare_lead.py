@@ -127,7 +127,8 @@ class FakeGuard:
 
 
 class Plate:
-    attribution = {"photo_id": "invented1", "photographer_name": "An Invented Name"}
+    attribution = {"photo_id": "invented1", "photographer_name": "An Invented Name", "raw_crop_url": "https://example.test/p",
+                   "exif": {"iso": 200}, "media_provenance": {"tags": [["nested"], ["lists"]]}, "download_location": "x"}
     curatorial_archetype, text_quadrant, palette_hex = "POETIC_CINEMA", "upper_left", ["#101010"] * 5
     composite_critic_score, semantic_alignment_score = 0.8, 0.7
 
@@ -178,7 +179,10 @@ def test_each_order_shows_the_director_its_first_theme_first_and_is_stored():
     assert {order: r["chosen_position"] for order, r in stored.items()} == {AS_IT_WAS: 1, SECOND_FIRST: 2}
     record = stored[SECOND_FIRST]
     assert (record["status"], record["word"], record["kind"], record["date"]) == ("ok", "Lantern", cl.KIND, DAY)
-    assert record["photo"]["attribution"]["photo_id"] == "invented1" and record["photos_scored"] == 1
+    assert record["photo"]["photo_id"] == "invented1" and record["photos_scored"] == 1
+    assert record["photo"]["raw_crop_url"] == "https://example.test/p" and record["photo"]["archetype"] == "POETIC_CINEMA"
+    assert set(record["photo"]) == {*cl.PHOTO_KEPT, "archetype", "text_quadrant", "palette_hex", "composite_score",
+                                    "semantic_alignment"}
     assert "thumbnail" not in record["photos"][0] and Decimal(record["cost_usd"]) == Decimal("0.30")
 
 
@@ -233,6 +237,21 @@ def test_once_the_cap_is_reached_not_even_a_cheaper_call_is_made():
     assert _stored(store)[AS_IT_WAS]["status"] == "stopped"
 
 
+def test_a_model_failure_ends_the_run_and_no_other_model_answers():
+    """The pipeline would hand the Director's failed call to Flash and go on; one order may be lost, never the plan."""
+    client = FakeClient(lambda prompt, n: RuntimeError("invented outage"))
+    store = _store()
+    counts = _run(store, client=client)
+    assert (counts["stopped"], counts["asked"]) == (cl.STOP_MODEL, 1)
+    assert [call["model"] for call in client.models.calls] == ["gemini-4-neon"]
+    assert _stored(store)[AS_IT_WAS]["status"] == "stopped" and SECOND_FIRST not in _stored(store)
+
+
+def test_the_photo_path_asks_no_art_director_from_an_empty_directory(tmp_path):
+    """find_photo renders into a new temporary directory; without the look's switch file no art director is asked."""
+    assert vr.edition_look_enabled(tmp_path) is False
+
+
 def test_no_order_starts_without_room_for_all_of_it():
     client = FakeClient()
     counts = _run(_store(), client=client, max_usd="0.34")
@@ -275,10 +294,12 @@ def test_an_order_that_fails_before_any_paid_call_stores_nothing():
     assert (counts["asked"], counts["stored"], counts["calls"]) == (1, 0, 0) and _stored(store) == {}
 
 
-def test_a_night_without_a_word_asks_for_no_photo():
+def test_replies_that_cannot_be_read_end_the_run_before_any_photo():
+    """After unreadable replies the pipeline turns to Flash, which this run does not admit."""
     store, judge = _store(), FakeClient(lambda prompt, n: "{}")
-    _run(store, plan=[(DAY, AS_IT_WAS)], client=FakeClient(lambda prompt, n: "not json"), photo=_judge(judge=judge))
-    assert _stored(store)[AS_IT_WAS]["status"] == "no_word" and judge.models.calls == []
+    counts = _run(store, plan=[(DAY, AS_IT_WAS)], client=FakeClient(lambda prompt, n: "not json"), photo=_judge(judge=judge))
+    assert counts["stopped"] == cl.STOP_MODEL and judge.models.calls == []
+    assert _stored(store)[AS_IT_WAS]["status"] == "stopped" and "photo" not in _stored(store)[AS_IT_WAS]
 
 
 def test_a_record_that_cannot_be_stored_ends_the_run_before_the_call():

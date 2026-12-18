@@ -7,7 +7,8 @@ writes the plan works the orders out elsewhere, so nothing here reads a list of 
 
 Each order takes the path of a private run: the themes are rebuilt from the night's evidence archive, the
 Director's own loop names the word, and the photo path searches, judges and renders into a temporary directory
-that is removed at once. The template is the rotation's; no art director is asked. A night is asked only when
+that is removed at once. That render is thrown away and no art director is asked; the record keeps the word and
+the photo, so a plate can be drawn afterwards with any template. A night is asked only when
 its archived request can be rebuilt exactly. It publishes nothing. Its one write is a private run record per
 night and order, kind lead_compare, and a stored night and order is never asked again.
 
@@ -55,7 +56,9 @@ PHOTOS_KEPT = 5
 COUNTS_LINE = "[compare_lead] orders=%d asked=%d stored=%d skipped=%d stopped=%d calls=%d model=%s"
 REFUSED_LINE = "[compare_lead] refused=%d"
 REFUSE_CAP, REFUSE_PLAN, REFUSE_MODEL, REFUSE_CLIENT = 1, 2, 3, 4
-STOP_CAP, STOP_BLOCKED, STOP_UNSTORED = 1, 2, 3
+STOP_CAP, STOP_BLOCKED, STOP_UNSTORED, STOP_MODEL = 1, 2, 3, 4
+# What a plate needs of a photo; the rest of its attribution is not kept.
+PHOTO_KEPT = ("photo_id", "photographer_name", "photographer_url", "raw_crop_url", "unsplash_url")
 
 Order = Tuple[int, ...]
 
@@ -153,16 +156,24 @@ def faithful(night: Night) -> bool:
 
 
 class Capped:
-    """The spend guard with the run's own cap in front. Once it has stopped, it admits nothing more."""
+    """The spend guard with the run's own cap in front. Once it has stopped, it admits nothing more.
 
-    def __init__(self, guard: Any, budget: Budget) -> None:
+    It admits only the models the run started with. The pipeline hands a failed call to a cheaper model; here
+    that ends the run, so an outage cannot fill the records with answers from another model.
+    """
+
+    def __init__(self, guard: Any, budget: Budget, models: Sequence[str]) -> None:
         self._guard = guard
         self._budget = budget
+        self._models = frozenset(models)
         self.stopped: Optional[int] = None
 
     def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any) -> Dict[str, Any]:
         if self.stopped is not None:
             raise CapReached("the run has stopped")
+        if operation.partition(":")[2] not in self._models:
+            self.stopped = STOP_MODEL
+            raise CapReached("another model than the run's own")
         counted = self._guard.counted_genai_admission(operation, bounded, count_tokens)
         try:
             self._budget.admit(counted)
@@ -245,7 +256,10 @@ def _photo_fields(published: Any, scored: Sequence[Mapping[str, Any]]) -> Dict[s
     fields: Dict[str, Any] = {"photos_scored": len(scored),
                               "photos": [{name: row.get(name) for name in why.PHOTO_FIELDS} for row in best]}
     if published is not None:
-        fields["photo"] = {"attribution": published.attribution, "archetype": published.curatorial_archetype,
+        attribution = published.attribution if isinstance(published.attribution, Mapping) else {}
+        fields["photo"] = {**{name: None if attribution.get(name) is None else str(attribution[name])
+                              for name in PHOTO_KEPT},
+                           "archetype": published.curatorial_archetype,
                            "text_quadrant": published.text_quadrant, "palette_hex": list(published.palette_hex),
                            "composite_score": published.composite_critic_score,
                            "semantic_alignment": published.semantic_alignment_score}
@@ -318,7 +332,8 @@ def run_plan(store: Any, raw_client: Any, guard: Any, plan: Sequence[Tuple[str, 
     counts = {"orders": len(plan), "asked": 0, "stored": 0, "skipped": 0, "stopped": 0, "calls": 0}
     already = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     budget = Budget(max_usd, sum((_money(record.get("cost_usd")) for record in already), Decimal("0")))
-    capped = Capped(guard, budget)
+    run_models = resolve_run_models(config)
+    capped = Capped(guard, budget, (run_models.current("director"), run_models.current("judge")))
     client = Settled(guard_genai_client(raw_client, capped), budget)
     feed = store.load_pulse_feed_history(days=30) if hasattr(store, "load_pulse_feed_history") else []
     history = list(feed.get("entries", [])) if isinstance(feed, dict) else list(feed or ())
@@ -376,7 +391,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     finally:
         logging.disable(logging.NOTSET)
     print(COUNTS_LINE % (*(counts[name] for name in ("orders", "asked", "stored", "skipped", "stopped", "calls")), model))
-    return 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED) else 0
+    return 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED, STOP_MODEL) else 0
 
 
 if __name__ == "__main__":
