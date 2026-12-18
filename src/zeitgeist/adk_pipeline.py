@@ -11,6 +11,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 import unicodedata
 
@@ -26,17 +27,26 @@ from .collectors import (
     sanitize_orbit_roster_state,
 )
 from .understanding import (
+    COPY_REASONS,
+    HIT,
+    NOT_CHECKED,
+    SOURCE_CHECK_UNAVAILABLE,
+    SOURCE_STOP_CODES,
+    SourceTextRefused,
+    stop_code,
     echo_violation,
     link_candidates,
     link_keywords,
     links_enabled,
     public_keywords,
+    public_title,
     ranking_stats,
     realm_counts,
     render_evidence_packet,
     repair_enabled,
     shown_groups,
     source_realm_map,
+    source_verdict,
     understanding_v1_enabled,
 )
 from .methodology import (
@@ -68,7 +78,7 @@ from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
-from . import intake, notice, own_group, run_record, second_publisher, why
+from . import intake, notice, own_group, returning_lead, run_record, second_publisher, why
 from src.spend import ledger as spend_ledger, shadow as spend_shadow
 from . import reflector, source_health
 from .embedding_migration import EmbeddingRun
@@ -150,8 +160,7 @@ def _print_understanding_line(
         counters = original if original is not None else commission
         top_changed, rank = ranking_stats(scored_clusters)
         final_echo = echo_violation(
-            [commission.word, commission.gloss, commission.commissioned_thesis, commission.visual_anchor,
-             *commission.unsplash_queries, commission.imagen_commission_prompt],
+            _checked_text(commission),
             list(scored_clusters)[:5] + ([extra_group] if extra_group is not None else []),
         )
         print(
@@ -161,6 +170,67 @@ def _print_understanding_line(
         )
     except Exception:
         pass
+
+
+_CHECKED_ATTR = "_source_checked"
+_SOURCE_STOP_ATTR = "_source_stop_code"
+
+
+def _checked_text(commission: "DirectorCommission") -> List[str]:
+    """Every field of the commission that can be published, in one fixed order."""
+    return [commission.word, commission.gloss, commission.commissioned_thesis, commission.visual_anchor,
+            *commission.unsplash_queries, commission.imagen_commission_prompt]
+
+
+def _text_digest(fields: Sequence[Any]) -> str:
+    return hashlib.sha256("\x1f".join(str(f) for f in fields).encode("utf-8")).hexdigest()
+
+
+def _owner_typed(owner: Dict[str, Any]) -> List[str]:
+    """The words the owner typed himself; they are his own and are not checked."""
+    if not owner.get("enabled"):
+        return []
+    return [owner[k] for k in ("override_word", "override_phrase", "personal_note") if owner.get(k)]
+
+
+def _night_groups(clusters: Sequence[Any], links: Optional[Sequence[Any]], extra_group: Any) -> List[Any]:
+    """The one list of posts' groups every check of the night compares with: the five groups, the links' members
+    and the extra group. The loop, the older form, a rewrite and the last door all take it from here."""
+    return shown_groups(list(clusters)[:5], links, extra_group)
+
+
+def _check_text(fields: Sequence[str], shown: Sequence[Any], links: Optional[Sequence[Any]],
+                extra_group: Any, typed: Sequence[str]) -> Tuple[str, Optional[str]]:
+    """The one source check: the text against the night's groups. An error is NOT_CHECKED, never a pass."""
+    try:
+        return source_verdict(fields, _night_groups(shown, links, extra_group), typed)
+    except Exception as error:
+        print(f"[source_check] error={type(error).__name__}")
+        return NOT_CHECKED, SOURCE_CHECK_UNAVAILABLE
+
+
+def _published_keywords(keywords: Sequence[str], cluster: Any, word: str) -> List[str]:
+    """The keywords safe to publish; when the filter fails, none of the source's: only the word itself."""
+    try:
+        return public_keywords(list(keywords), cluster)
+    except Exception:
+        return [word]
+
+
+def _refused_theme_ids(chosen: Any, shown: Sequence[Any], links: Optional[Sequence[Any]],
+                       extra_group: Any) -> set:
+    """The group ids a refused answer was about: a link's members, the chosen group, or the top group it maps to.
+    The extra group is not one of the five, so a copy about it takes no theme away."""
+    chosen = str(chosen).strip()
+    if extra_group is not None and chosen == str(getattr(extra_group, "cluster_id", "")):
+        return set()
+    link = _shown_link(chosen, links)
+    if link is not None:
+        return {str(member.cluster_id) for member in link.members}
+    ids = {str(getattr(c, "cluster_id", "")) for c in shown}
+    if chosen in ids:
+        return {chosen}
+    return {str(getattr(shown[0], "cluster_id", ""))} if shown else set()
 
 
 _EMBEDDING_FIELDS = frozenset(
@@ -421,10 +491,15 @@ def collect_96h_signals(
         fetch_options, select_options = {}, {}
         private_wanted = intake.switch_on(intake.PRIVATE_ORBIT)
         private_list = intake.private_accounts(active_store) if private_wanted else None
+        list_source = "private" if private_list is not None else "public-after-failure" if private_wanted else "public"
+        if list_source == "public-after-failure" and (last_good := intake.last_good_accounts(active_store)):
+            list_source, private_list = f"copy of {last_good[0]}", (last_good[1], blocklist_set)
+        # While the private list is unreadable, nobody can tell which found accounts the owner has blocked.
+        blocks_known = list_source in ("private", "public")
         if private_list is not None:
             curated_ig_handles, blocklist_set = private_list
             select_options = {"chosen_limit": intake.ACCOUNTS_A_NIGHT,
-                              "found_limit": max(0, intake.ACCOUNTS_A_NIGHT - len(curated_ig_handles))}
+                              "found_limit": max(0, intake.ACCOUNTS_A_NIGHT - len(curated_ig_handles)) if blocks_known else 0}
             fetch_options = {"max_posts_per_handle": intake.POSTS_PER_ACCOUNT, "newer_than": intake.NEWER_THAN,
                              "keep_tagged_names": False}
         combined_ig_handles = select_instagram_batch(
@@ -491,7 +566,7 @@ def collect_96h_signals(
             blocklist=blocklist_set,
             instagram_only=True,
             require_curated_origin=True,
-        )
+        ) if blocks_known else {}
         updated_roster = advance_roster_after_batch(orbit_roster, mentions, now_utc=now_utc,
             apify_batch_succeeded=health["apify_batch_succeeded"], curated_handles=curated_ig_handles)
         if private_wanted:
@@ -541,8 +616,7 @@ def collect_96h_signals(
             intake.log_night(
                 active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles, posts=ig_items,
                 failed=ig_failed, rows=intake.as_world(active_rows.values()), health=health, reason=ig_reason,
-                source="private" if private_list is not None else "public-after-failure" if private_wanted else "public",
-                feeds=feed_health)
+                source=list_source, feeds=feed_health)
             source_health.tell_owner(active_store)
         require_live_coverage(active_rows.values())
         if embedding_run is not None:
@@ -846,8 +920,12 @@ class ZeitgeistADKOrchestrator:
             reflector_inputs = staged._reflector_inputs if written else None
             # The trial's second line goes on that record too, last, so that it takes no time from the others.
             trial_inputs = staged._run_record_inputs if written and intake.switch_on(second_publisher.TRIAL) else None
-            if own_group_inputs is not None or reflector_inputs is not None or trial_inputs is not None:
+            # The check for a returning lead comes after it, because it also names that line's theme.
+            returning_inputs = staged._run_record_inputs if written and intake.switch_on(returning_lead.TRIAL) else None
+            if any(inputs is not None for inputs in (own_group_inputs, reflector_inputs, trial_inputs, returning_inputs)):
                 checked = own_group.ClosableStore(store)
+                returning: List[Dict[str, Any]] = []
+                read_stats: Dict[str, Any] = {}  # what the read of earlier nights has done, if it was started
 
                 def after_publication() -> None:
                     if own_group_inputs is not None:
@@ -861,11 +939,28 @@ class ZeitgeistADKOrchestrator:
                         night = trial_inputs["date_iso"]
                         run_record.add_test_numbers(
                             checked, run_record.make_run_id("daily_run", night), second_publisher.ONCE,
-                            second_publisher.once(trial_inputs["clusters"], checked, night))
+                            second_publisher.once(trial_inputs["all_clusters"], checked, night))
+                    if returning_inputs is not None:
+                        night = returning_inputs["date_iso"]
+                        run_id = run_record.make_run_id("daily_run", night)
+                        block = returning_lead.check(returning_inputs["all_clusters"], checked, night, run_id, read_stats)
+                        stored = run_record.add_test_numbers(checked, run_id, returning_lead.RECORD, block)
+                        returning.append(block if stored else {
+                            "status": "failed", "reason": "NotStored",
+                            "read_seconds": block.get("read_seconds"), "records": block.get("records")})
 
                 if not own_group.run_with_budget(after_publication, own_group.BUDGET_SECONDS):
                     # The abandoned steps may still finish; they store nothing.
                     checked.close()
+                if returning_inputs is not None:
+                    # A step that did not finish: its read, if one was started, has run until now. No read, no line.
+                    started = read_stats.get("started_at")
+                    done = returning[0] if returning else {
+                        "status": "failed", "reason": "TimeoutError", "records": None,
+                        "read_seconds": None if started is None else time.monotonic() - started}
+                    print(returning_lead.line(done))
+                    if done.get("read_seconds") is not None:
+                        print(returning_lead.read_line(done))
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException:
@@ -986,6 +1081,13 @@ class ZeitgeistADKOrchestrator:
         if interim_grouping:
             print(GROUPING_LINE % sum(1 for item in raw_signals if is_captionless(item)))
         _reach(capture, "director", clusters=scored_clusters)
+        # With its switch on, the themes that led within seven nights and have no new post leave what the Director
+        # sees. Records of the trials and the archive keep all_clusters, today's order.
+        all_clusters, returning_block = scored_clusters, None
+        if intake.switch_on(returning_lead.LIVE):
+            scored_clusters, returning_block = returning_lead.live(store, all_clusters, date_iso)
+            print(returning_lead.live_line(returning_block))
+            print(returning_lead.read_line(returning_block))
 
         # Extract 30-day word & visual medium history from pulse_feed.json
         feed_entries: List[Dict[str, Any]] = []
@@ -1050,7 +1152,7 @@ class ZeitgeistADKOrchestrator:
         night_links: Optional[List[Any]] = None
         realm_map: Any = None
         if links_enabled():
-            night_links, realm_map = _night_links(store, config, scored_clusters)
+            night_links, realm_map = _night_links(store, config, all_clusters, scored_clusters if returning_block else None)
             commission_kwargs["links"] = night_links
         # The group the reflector pointed to, offered as one more candidate on the packet path. With its switch or
         # the keyword repair off nothing is read and no thread starts. The lookup is held to its own budget, and
@@ -1079,6 +1181,8 @@ class ZeitgeistADKOrchestrator:
             print(model_choice_line(run_models, commission.slate_count))
         if (os.environ.get("ZEITGEIST_LIVE_LLM") == "1"
                 and not _offline_demo_enabled(offline_demo) and commission.fallback_used):
+            if getattr(commission, _SOURCE_STOP_ATTR, None):
+                raise SourceTextRefused(getattr(commission, _SOURCE_STOP_ATTR))
             raise ValueError("Live Director commissioning unavailable; retain last publication")
         if (owner.get("enabled") and not _offline_demo_enabled(offline_demo)
                 and any(owner.get(k) for k in ("override_word", "override_phrase", "personal_note"))
@@ -1115,10 +1219,7 @@ class ZeitgeistADKOrchestrator:
             is_breakout = float(getattr(field_cluster, "breakout_surge", 0.0) or 0.0) > 1.0
         c_keywords = list(field_cluster.cluster_keywords) if field_cluster is not None else [commission.word]
         if understanding_v1 and field_cluster is not None:
-            try:
-                c_keywords = public_keywords(c_keywords, field_cluster)
-            except Exception:
-                pass
+            c_keywords = _published_keywords(c_keywords, field_cluster, commission.word)
         if link_words is not None:
             c_keywords = link_words
         c_sil = float(field_cluster.silhouette_score) if field_cluster is not None else 0.75
@@ -1190,7 +1291,7 @@ class ZeitgeistADKOrchestrator:
                 if not ai_exception_allowed(modes):
                     raise ValueError("Non-photo cadence does not permit this requested edition")
             if genai_client is not None and requested_medium != "blueprint":
-                from .photo_recovery import recover_visual, revision_owner_constraints
+                from .photo_recovery import RewriteRefused, recover_visual, revision_owner_constraints
                 def revise_for_photo(current, *, change_word):
                     # A chosen link's story is its highest-ranked member; the revision keeps the link's id.
                     chosen_link = _shown_link(current.selected_cluster_id, night_links)
@@ -1206,18 +1307,33 @@ class ZeitgeistADKOrchestrator:
                     if capture is not None:
                         revision_kwargs["attempts_out"] = capture.director_attempts.setdefault(
                             f"revision:{len(photo_revisions) + 1}", [])
-                    revised = commission_daily_zeitgeist(selected,
-                        history_words_30d=history_words_30d+([current.word] if change_word and not locks.get("override_word") else []),
-                        genai_client=genai_client, model_name=run_models.current("director"),
-                        run_models=run_models, max_retries=0, owner_override=locks, check_shown_ids=False,
-                        **revision_kwargs)
-                    if photo_revisions is not None:
-                        photo_revisions.append(revised)
-                    if revised.fallback_used or revised.selected_cluster_id!=story_id:
-                        raise ValueError("Same-story photo recovery did not produce a grounded commission")
-                    if chosen_link is not None:
-                        revised.selected_cluster_id = current.selected_cluster_id
-                    return revised
+                    def ask(rejection):
+                        return commission_daily_zeitgeist(selected,
+                            history_words_30d=history_words_30d+([current.word] if change_word and not locks.get("override_word") else []),
+                            genai_client=genai_client, model_name=run_models.current("director"),
+                            run_models=run_models, max_retries=0, owner_override=locks, check_shown_ids=False,
+                            first_rejection=rejection, night=(scored_clusters, night_links, extra_group),
+                            typed=_owner_typed(owner), keep_model=True, **revision_kwargs)
+                    def usable(revised):
+                        if photo_revisions is not None:
+                            photo_revisions.append(revised)
+                        if revised.fallback_used or revised.selected_cluster_id!=story_id:
+                            raise ValueError("Same-story photo recovery did not produce a grounded commission")
+                        if chosen_link is not None:
+                            revised.selected_cluster_id = current.selected_cluster_id
+                        return revised
+                    try:
+                        revised = ask(None)
+                    except SourceTextRefused as refused:
+                        # Refused for a copy or an unchecked answer: asked once more, on the same model, with the
+                        # reason. A second answer that cannot be used counts as refused; the text before stays.
+                        try:
+                            return usable(ask(refused.reason))
+                        except SpendBlocked:
+                            raise
+                        except Exception:
+                            raise RewriteRefused("Rewrite refused by the source check") from None
+                    return usable(revised)
                 from .media_provenance import publication_media_history
                 cadence_history = publication_media_history(feed_entries, replacing_date=str(date_iso))
                 commission, published, recovery_trace = recover_visual(commission,
@@ -1232,13 +1348,22 @@ class ZeitgeistADKOrchestrator:
             # A judge or revision refusal during rendering moves the run to Flash after the first line.
             if genai_client is not None and run_models.fallback_fired and not fallback_shown:
                 print(model_choice_line(run_models, commission.slate_count))
+        if understanding_v1:
+            # After photo recovery: measure the commission that will be published. Counts only, no text.
+            _print_understanding_line(scored_clusters, self.last_commission, original_commission,
+                                      extra_group=extra_group)
+        # The last door: the text that will be published is checked once more against every theme shown tonight. A copy
+        # stops the edition; so does an error, unless this very text already passed the check in the loop above.
+        door_text = _checked_text(self.last_commission)
+        verdict, _ = _check_text(door_text, scored_clusters, night_links, extra_group, _owner_typed(owner))
+        passed_before = getattr(self.last_commission, _CHECKED_ATTR, None) == _text_digest(door_text)
+        if verdict == HIT:
+            raise SourceTextRefused(SOURCE_STOP_CODES[0])
+        if verdict == NOT_CHECKED and not passed_before:
+            raise SourceTextRefused(SOURCE_STOP_CODES[1])
         self.last_published_pulse = published
         # Rendered: the edition's records, state and bundle are assembled until its entry is validated.
         _reach(capture, "assembly", published=published)
-        if understanding_v1:
-            # After photo recovery: measure the commission that will be published.
-            _print_understanding_line(scored_clusters, self.last_commission, original_commission,
-                                      extra_group=extra_group)
         # Compatibility DTOs describe the one actual publication. The primary
         # clustering/commissioning path above remains authoritative; no second renderer runs.
         lens_by_tier = {"M1": "ai_builders", "M2": "markets_finops", "M3": "global_politics"}
@@ -1299,15 +1424,17 @@ class ZeitgeistADKOrchestrator:
                 "links_on": night_links is not None,
                 "reflector_candidate": reflector.candidate_record(reflector_candidate,
                                                                  shown=extra_group_shown(original_commission)),
+                "all_clusters": all_clusters, "returning_live": returning_block,
             }
             if why_on:
                 self._run_record_inputs.update(photo_phases=photo_phases, published=published)
         if archive_on:
             self._evidence_archive_inputs = {
-                "date_iso": date_iso, "rows": loaded_rows, "items": raw_signals, "clusters": scored_clusters,
+                "date_iso": date_iso, "rows": loaded_rows, "items": raw_signals, "clusters": all_clusters,
                 "main_commission": original_commission, "commission": commission, "revisions": photo_revisions,
                 "photo_phases": photo_phases, "published": published,
                 "recovery_trace": getattr(self, "last_photo_recovery", None),
+                "shown_ranks": [row["rank"] for row in (returning_block or {}).get("shown") or ()] or None,
             }
         if run_record.run_record_enabled() and own_group.own_group_enabled():
             self._own_group_inputs = {
@@ -1738,6 +1865,7 @@ def _write_daily_run_record(
     links: Optional[Sequence[Any]] = None, realm_counts: Optional[Dict[str, Any]] = None, links_on: bool = False,
     reflector_candidate: Optional[Dict[str, Any]] = None,
     photo_phases: Optional[Sequence[Sequence[Dict[str, Any]]]] = None, published: Any = None,
+    all_clusters: Optional[Sequence[Any]] = None, returning_live: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """The edition's private run record, after its state is saved; True when written. Never raises, prints or logs.
 
@@ -1761,9 +1889,12 @@ def _write_daily_run_record(
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
             reflector_candidate=reflector_candidate, why=reasons,
-            second_publisher=(second_publisher.trial(clusters, store) if intake.switch_on(second_publisher.TRIAL)
+            second_publisher=(second_publisher.trial(all_clusters or clusters, store) if intake.switch_on(second_publisher.TRIAL)
                               else None),
         )
+        if returning_live is not None:
+            record["tests"][returning_lead.LIVE_RECORD] = returning_lead.remember(
+                returning_live, record, all_clusters or clusters)
         return run_record.write_run_record(store, run_record.make_run_id("daily_run", date_iso), record)
     except Exception:
         return False
@@ -1773,7 +1904,7 @@ def _evidence_archive_parts(
     *, date_iso: str, rows: Optional[Sequence[Dict[str, Any]]], items: Sequence[Any], clusters: Sequence[Any],
     main_commission: DirectorCommission, commission: DirectorCommission,
     revisions: Optional[Sequence[DirectorCommission]], photo_phases: Optional[Sequence[Sequence[Dict[str, Any]]]],
-    published: Any, recovery_trace: Any, published_entry: Any,
+    published: Any, recovery_trace: Any, published_entry: Any, shown_ranks: Optional[Sequence[int]] = None,
 ) -> Tuple[Dict[str, List[Any]], Dict[str, Any]]:
     """The night's evidence as archive parts, and the meta document's own fields. Prints and logs nothing.
 
@@ -1795,6 +1926,8 @@ def _evidence_archive_parts(
     extra = {
         "intake_source": "stored_rows" if rows else "items",
         **_archive_meta_fields(),
+        # With the live returning-story rule on, the ranks (in `groups`) of the themes the Director was shown.
+        **({} if shown_ranks is None else {"shown_ranks": list(shown_ranks)}),
     }
     return parts, extra
 
@@ -2052,8 +2185,10 @@ def _reflector_candidate(store: Any, clusters: Sequence[Any]) -> Dict[str, Any]:
     return reflector._no_candidate(reflector.LOOKUP_FAILED)
 
 
-def _night_links(store: Any, config: Any, clusters: Sequence[Any]) -> Tuple[List[Any], Any]:
+def _night_links(store: Any, config: Any, clusters: Sequence[Any], shown: Any = None) -> Tuple[List[Any], Any]:
     """The night's links and its realm map, from the feeds, the private realm map and the roster.
+
+    With `shown` (the themes the live rule left), only links whose themes are all among them are kept.
 
     No private map, an unreadable one or a failing read: the defaults. Never raises, prints or logs.
     """
@@ -2072,6 +2207,9 @@ def _night_links(store: Any, config: Any, clusters: Sequence[Any]) -> Tuple[List
         return [], None
     try:
         links = link_candidates(clusters, realm_map)
+        if shown is not None:
+            ids = {str(theme.cluster_id) for theme in shown}
+            links = [link for link in links if set(map(str, link.member_ids)) <= ids]
     except Exception:
         links = []
     return links, realm_map
@@ -2207,10 +2345,7 @@ def _director_prompt_and_block(
         m_orb = float(getattr(cluster, "orbit_resonance", 1.0))
         kw = list(getattr(cluster, "cluster_keywords", []))
         items = list(getattr(cluster, "items", []))
-        titles = [
-            str(getattr(it, "title", "") if not isinstance(it, dict) else it.get("title", ""))
-            for it in items[:4]
-        ]
+        titles = [public_title(it) for it in items[:4]]
         cluster_summaries.append(
             f"- Cluster {cid}: commission_score={score:.2f}, velocity={vel:.2f}, "
             f"orbit_resonance={m_orb:.2f}, keywords={kw}, sample_titles={titles}"
@@ -2447,6 +2582,10 @@ def commission_daily_zeitgeist(
     extra_group: Any = None,
     check_shown_ids: bool = True,
     attempts_out: Optional[List[Dict[str, Any]]] = None,
+    first_rejection: Optional[str] = None,
+    night: Optional[Tuple[Sequence[Any], Optional[Sequence[Any]], Any]] = None,
+    typed: Optional[Sequence[str]] = None,
+    keep_model: bool = False,
 ) -> DirectorCommission:
     """Run Editorial Director Agent with Latin-Script & 30-Day Deduplication Gate (up to 2 retries at T=0.3).
 
@@ -2455,14 +2594,24 @@ def commission_daily_zeitgeist(
     included) is accepted at once and mapped to the top group; the check never retries. `check_shown_ids=False`
     turns the shown-candidate check off (photo recovery's revision, whose caller refuses another story).
     `attempts_out`, given only with the failed-night switch on, receives every attempt as it is made, so the
-    attempts outlive a raise.
+    attempts outlive a raise. `first_rejection` is the reason a first attempt is asked again with. `night` is the night's own
+    (groups, links, extra group) the checks compare with, given by a rewrite; `typed` is what the owner really typed
+    (a rewrite is locked to the Director's own word and line, which are not the owner's); `keep_model` keeps a
+    refused rewrite on its model: no round on the other one.
+
+    Every answer, in any form, round or rewrite, is checked against the posts of every group the attempt showed
+    (the owner's own typed words aside). An error in the check refuses the answer. In the last attempt of a round the
+    groups whose answers were refused for copying are not offered, when another group is left.
     """
     owner = validate_owner_interjection(owner_override or {})
+    typed = _owner_typed(owner) if typed is None else list(typed)
+    night_clusters, night_links_, night_extra = night if night is not None else (top_clusters, links, extra_group)
     constrained = owner.get("enabled") and any(owner.get(k) for k in ("override_word", "override_phrase", "personal_note"))
     repair = repair_enabled()
     history_list = [str(w).strip() for w in (history_words_30d or ()) if str(w).strip()]
     total_attempts = max(1, int(max_retries) + 1)
-    last_rejection_reason: Optional[str] = None
+    last_rejection_reason: Optional[str] = first_rejection
+    source_refusal: Optional[str] = None
     gloss_rejected = False
     echo_rejections = 0
     packet_phase_over = False
@@ -2485,22 +2634,32 @@ def commission_daily_zeitgeist(
         return commission
 
     if llm_callable is not None or genai_client is not None:
+        # The check is run once on an empty text before the first paid call: if it cannot run, nothing is spent.
+        if _check_text([""], night_clusters, night_links_, night_extra, typed)[0] == NOT_CHECKED:
+            raise SourceTextRefused(SOURCE_STOP_CODES[1], SOURCE_CHECK_UNAVAILABLE)
         planned_packet = min(2, total_attempts - 1) if (evidence_packet and not constrained) else 0
         phase_plan = [True] * planned_packet + [False] * total_attempts
         attempts_made = 0
         packet_attempts = 0
         in_legacy_phase = False
         for flash_round in (False, True):
+            refused_ids: set = set()
             if flash_round:
                 # Hydrogen exhausted its attempts on unusable replies: today's legacy loop runs once more on Flash.
-                if llm_callable is not None or run_models is None or not run_models.give_up("director"):
+                if llm_callable is not None or run_models is None or (
+                        keep_model and (source_refusal or first_rejection)) or not run_models.give_up("director"):
                     break
                 phase_plan = [False] * total_attempts
                 last_rejection_reason = None
                 gloss_rejected = False
-            for use_packet in phase_plan:
+            for attempt_no, use_packet in enumerate(phase_plan):
                 if use_packet and packet_phase_over:
                     continue
+                source_refusal = None
+                attempt_clusters = list(top_clusters[:5])
+                if attempt_no == len(phase_plan) - 1 and refused_ids:
+                    attempt_clusters = [c for c in attempt_clusters
+                                        if str(getattr(c, "cluster_id", "")) not in refused_ids] or attempt_clusters
                 if not use_packet and not in_legacy_phase:
                     # The packet phase is over: the legacy phase starts clean.
                     in_legacy_phase = True
@@ -2514,7 +2673,7 @@ def commission_daily_zeitgeist(
                 if use_packet:
                     try:
                         prompt, block = _director_prompt_and_block(
-                            top_clusters=top_clusters[:5],
+                            top_clusters=attempt_clusters,
                             history_words_30d=history_list,
                             rejection_reason=last_rejection_reason,
                             evidence_packet=True,
@@ -2524,7 +2683,7 @@ def commission_daily_zeitgeist(
                         )
                         if run_models is not None and not constrained and run_models.current("director") in GEMINI_4:
                             slate_prompt, slate_block = _director_prompt_and_block(
-                                top_clusters=top_clusters[:5],
+                                top_clusters=attempt_clusters,
                                 history_words_30d=history_list,
                                 rejection_reason=last_rejection_reason,
                                 evidence_packet=True,
@@ -2549,7 +2708,7 @@ def commission_daily_zeitgeist(
                 packet_attempts += use_packet
                 if prompt is None:
                     prompt, block = _director_prompt_and_block(
-                        top_clusters=top_clusters[:5],
+                        top_clusters=attempt_clusters,
                         history_words_30d=history_list,
                         rejection_reason=last_rejection_reason,
                     )
@@ -2621,35 +2780,33 @@ def commission_daily_zeitgeist(
                 # A night with no groups offers nothing to check against: as today, no id check.
                 if is_valid and check_shown_ids and top_clusters and (repair or links is not None):
                     chosen_id = str(commission.selected_cluster_id).strip()
-                    offered = _offered_ids(top_clusters, links, extra_group, use_packet)
+                    offered = _offered_ids(attempt_clusters, links, extra_group, use_packet)
                     # With the repair switch every id is checked; with only links on, a link id.
                     checked = repair or _LINK_ID_RE.fullmatch(chosen_id) is not None
                     mapped = checked and chosen_id not in offered
                     chosen_checked = True
 
-                if use_packet and is_valid:
-                    try:
-                        echo_reason = echo_violation(
-                            [commission.word, commission.gloss, commission.commissioned_thesis,
-                             commission.visual_anchor, *commission.unsplash_queries,
-                             commission.imagen_commission_prompt],
-                            shown_groups(top_clusters[:5], links, extra_group),
-                        )
-                    except Exception:
-                        echo_reason = None
+                if is_valid:
+                    verdict, echo_reason = _check_text(
+                        _checked_text(commission), night_clusters, night_links_, night_extra, typed)
                     if echo_reason:
                         is_valid, reason = False, echo_reason
                         echo_rejections += 1
+                        source_refusal = echo_reason
+                        if verdict == HIT and echo_reason in COPY_REASONS:
+                            refused_ids |= _refused_theme_ids(
+                                commission.selected_cluster_id, attempt_clusters, links, extra_group)
 
                 if is_valid:
                     if mapped:
                         # An id that was not shown: the reply is accepted at once, as today's code accepts it, and
                         # mapped to the top group, whose fields today's code publishes. The check never retries.
-                        commission.selected_cluster_id = str(getattr(top_clusters[0], "cluster_id", "cluster_0"))
+                        commission.selected_cluster_id = str(getattr(attempt_clusters[0], "cluster_id", "cluster_0"))
                         setattr(commission, _MAPPED_ATTR, True)
                     elif chosen_checked:
                         # Stored stripped, so the own-group check and photo recovery find it.
                         commission.selected_cluster_id = chosen_id
+                    setattr(commission, _CHECKED_ATTR, _text_digest(_checked_text(commission)))
                     commission.attempts_used = attempts_made
                     commission.fallback_used = False
                     commission.packet_used = use_packet
@@ -2674,7 +2831,10 @@ def commission_daily_zeitgeist(
     if gloss_rejected:
         raise ValueError("Director gloss failed bounded validation retries; retain last publication")
     if constrained and (llm_callable is not None or genai_client is not None):
-        raise ValueError("Owner-constrained commissioning failed validation; retain last publication")
+        message = "Owner-constrained commissioning failed validation; retain last publication"
+        if source_refusal:
+            raise SourceTextRefused(stop_code(source_refusal), source_refusal)
+        raise ValueError(message)
     fallback = _deterministic_fallback_commission(
         top_clusters=top_clusters[:5], history_words_30d=history_list, attempts_used=total_attempts + packet_attempts,
     )
@@ -2686,6 +2846,9 @@ def commission_daily_zeitgeist(
         fallback = replace(fallback, word=word, gloss=gloss, commissioned_thesis=owner.get("personal_note") or gloss,
             visual_anchor=anchor, unsplash_queries=[f"{word.lower()} material study", f"{word.lower()} quiet architecture", f"{word.lower()} natural light"],
             imagen_commission_prompt=anchor + ", no text overlay", flux_3_commission_prompts=[], fallback_used=True)
+    if source_refusal:
+        # The last refusal of the night came from the source check: a live run stops with that code.
+        setattr(fallback, _SOURCE_STOP_ATTR, stop_code(source_refusal))
     return shown_mark(fallback)
 
 

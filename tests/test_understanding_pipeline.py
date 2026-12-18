@@ -17,6 +17,7 @@ from src.zeitgeist.adk_pipeline import (
 )
 from src.zeitgeist.methodology import CachedItem
 from src.zeitgeist.spend_guard import SpendBlocked
+from src.zeitgeist.understanding import SourceTextRefused
 
 ECHO_TEXT = "alpha bravo charlie delta echo foxtrot"
 PACKET_INTRO = "Select the topical cluster most telling of the day's climate and commission a single 1-2 word"
@@ -224,14 +225,15 @@ def test_switch_off_prompts_match_base():
     assert commission.attempts_used == 3 and commission.packet_used is False
 
 
-def test_zero_retries_is_legacy_and_ungated():
+def test_zero_retries_is_legacy_and_a_copy_is_refused():
+    # The spec of the source check reverses this test: the legacy form is checked too.
     llm, prompts = _scripted([_echo_reply()])
     commission = commission_daily_zeitgeist(
         _clusters(), HISTORY, llm_callable=llm, evidence_packet=True, max_retries=0
     )
     assert len(prompts) == 1 and prompts[0] == LEGACY_PROMPT
-    assert commission.fallback_used is False and ECHO_TEXT in commission.commissioned_thesis
-    assert commission.packet_used is False and commission.echo_rejections == 0
+    assert commission.fallback_used is True and ECHO_TEXT not in commission.commissioned_thesis
+    assert commission.packet_used is False
 
 
 def test_owner_constrained_call_never_uses_packet():
@@ -256,15 +258,17 @@ def test_spend_blocked_and_runtime_errors_propagate():
         commission_daily_zeitgeist(_clusters(), HISTORY, llm_callable=broken, evidence_packet=True)
 
 
-def test_packet_build_failure_uses_legacy_prompt_and_skips_echo(monkeypatch):
+def test_packet_build_failure_uses_legacy_prompt_and_checks_the_echo(monkeypatch):
+    # The spec of the source check reverses this test: the legacy form is checked too.
     def explode(*a, **k):
         raise RuntimeError("packet failure")
 
     monkeypatch.setattr(pipeline, "render_evidence_packet", explode)
-    llm, prompts = _scripted([_echo_reply()])
+    llm, prompts = _scripted([_echo_reply(), _reply()])
     commission = commission_daily_zeitgeist(_clusters(), HISTORY, llm_callable=llm, evidence_packet=True)
-    assert len(prompts) == 1 and prompts[0] == LEGACY_PROMPT
-    assert commission.packet_used is False and commission.echo_rejections == 0
+    assert len(prompts) == 2 and prompts[0] == LEGACY_PROMPT
+    assert commission.packet_used is False and commission.echo_rejections == 1
+    assert ECHO_TEXT not in commission.commissioned_thesis
 
 
 def test_packet_build_failure_spends_only_legacy_attempts(monkeypatch):
@@ -281,14 +285,16 @@ def test_packet_build_failure_spends_only_legacy_attempts(monkeypatch):
     assert "PREVIOUS ATTEMPT REJECTED" not in prompts[0]
 
 
-def test_echo_check_failure_never_raises(monkeypatch):
+def test_echo_check_failure_never_raises_and_never_passes(monkeypatch):
+    # The spec of the source check reverses this test: an error in the check refuses the answer.
     def explode(*a, **k):
         raise RuntimeError("echo failure")
 
-    monkeypatch.setattr(pipeline, "echo_violation", explode)
-    llm, prompts = _scripted([_echo_reply()])
-    commission = commission_daily_zeitgeist(_clusters(), HISTORY, llm_callable=llm, evidence_packet=True)
-    assert len(prompts) == 1 and commission.packet_used is True and commission.echo_rejections == 0
+    monkeypatch.setattr(pipeline, "source_verdict", explode)
+    llm, prompts = _scripted([_reply()] * 5)
+    with pytest.raises(SourceTextRefused) as stopped:
+        commission_daily_zeitgeist(_clusters(), HISTORY, llm_callable=llm, evidence_packet=True)
+    assert stopped.value.code == "source-check-unavailable" and prompts == []
 
 
 def test_commission_dict_unchanged_when_defaults():
@@ -501,9 +507,12 @@ def _understanding_lines(capsys):
 def test_final_echo_measures_recovered_commission(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("ZEITGEIST_UNDERSTANDING_V1", "1")
     scored = _spy_scored(monkeypatch)
-    staged = _run_photo_recovery(tmp_path, monkeypatch, recover=_recovering(scored))
+    # The recovered text copies a source post: the line still measures it, and the last door stops the edition.
+    with pytest.raises(SourceTextRefused) as stopped:
+        _run_photo_recovery(tmp_path, monkeypatch, recover=_recovering(scored))
+    assert stopped.value.code == "source-text-in-commission"
     lines = _understanding_lines(capsys)
-    assert scored and _orbit_text(scored[0]) and staged.last_commission.commissioned_thesis == _orbit_text(scored[0])
+    assert scored and _orbit_text(scored[0])
     assert len(lines) == 1 and LINE_RE.fullmatch(lines[0]), lines
     assert lines[0].endswith("final_echo=1")
 
@@ -511,7 +520,9 @@ def test_final_echo_measures_recovered_commission(tmp_path, monkeypatch, capsys)
 def test_counters_come_from_original_commission(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("ZEITGEIST_UNDERSTANDING_V1", "1")
     scored = _spy_scored(monkeypatch)
-    _run_photo_recovery(tmp_path, monkeypatch, recover=_recovering(scored))
+    with pytest.raises(SourceTextRefused) as stopped:
+        _run_photo_recovery(tmp_path, monkeypatch, recover=_recovering(scored))
+    assert stopped.value.code == "source-text-in-commission"
     lines = _understanding_lines(capsys)
     assert len(lines) == 1
     assert "attempt=3 packet=1 echo_rejections=2 final_echo=1" in lines[0], lines
@@ -528,7 +539,9 @@ def test_one_line_when_no_recovery_change(tmp_path, monkeypatch, capsys):
 def test_no_line_with_switch_off_after_recovery(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("ZEITGEIST_UNDERSTANDING_V1", raising=False)
     scored = _spy_scored(monkeypatch)
-    _run_photo_recovery(tmp_path, monkeypatch, recover=_recovering(scored))
+    with pytest.raises(SourceTextRefused) as stopped:  # the check does not depend on the switch
+        _run_photo_recovery(tmp_path, monkeypatch, recover=_recovering(scored))
+    assert stopped.value.code == "source-text-in-commission"
     assert _understanding_lines(capsys) == []
 
 
