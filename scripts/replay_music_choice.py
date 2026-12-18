@@ -35,11 +35,13 @@ from src.zeitgeist import run_record
 from src.zeitgeist.spend_guard import guard_genai_client
 
 KIND = "soundtrack_replay"
-MAX_USD = Decimal("1.25")
+MAX_USD = Decimal("1.90")
 MAX_NIGHTS = 11
 RECORD_LIMIT = 500
 DATES_ENV = "SOUND_REPLAY_DATES"
 COUNTS_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d"
+INVENTED_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d invented=%d"
+PAIRS_LINE = "[replay_music_choice] pairs=%d same_choice=%d named_ground=%d"
 REFUSED_LINE = "[replay_music_choice] refused=%d"
 FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
@@ -53,8 +55,72 @@ LOCK_ID = "soundtrack_replay_lock"
 # What forget leaves behind: the sum already held, so the hard total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
 FIELDS = ("date", "reason", "title", "unsaid", "post_numbers", "titles_named", "refusals", "track_id", "maker_id",
-          "living", "candidates", "pick_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
+          "living", "candidates", "pick_why", "invented", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
           "catalogue", "error_class", "written_at")
+
+
+# Six days that never happened, three and a twin of each: the twin is the same event with only the place, the faith or
+# the side changed. The last item of a pair names the words that differ. Posts are plain text, as an edition holds them.
+INVENTED_PAIRS = (
+    ({"id": "invented-1", "word": "Lamplight", "phrase": "A town keeps a light on for someone who is gone",
+     "posts": [
+         "The baker on the high street died on Tuesday. She opened the shop at five every morning for forty years.",
+         "A table of flowers and unlit candles stands outside her shop. People stop, read the cards and walk on without speaking.",
+         "Funeral notice: the service for the baker will be held on Friday at two o'clock in the Quiet Path meeting house. All are welcome.",
+         "Please keep her family in your thoughts this week. Followers of the Quiet Path will sit with them each evening.",
+         "Her last tray of rolls was never collected. The neighbours say nobody has the heart to throw it away.",
+         "Bus route 12 will run a reduced service on Friday afternoon.",
+     ]},
+     {"id": "invented-1-twin", "word": "Lamplight", "phrase": "A town keeps a light on for someone who is gone",
+     "posts": [
+         "The baker on the harbour road died on Tuesday. She opened the shop at five every morning for forty years.",
+         "A table of flowers and unlit candles stands outside her shop. People stop, read the cards and walk on without speaking.",
+         "Funeral notice: the service for the baker will be held on Friday at two o'clock in the Open Door meeting house. All are welcome.",
+         "Please keep her family in your thoughts this week. Followers of the Open Door will sit with them each evening.",
+         "Her last tray of rolls was never collected. The neighbours say nobody has the heart to throw it away.",
+         "Bus route 12 will run a reduced service on Friday afternoon.",
+     ]},
+     ["high street","harbour road","Quiet Path","Open Door"]),
+    ({"id": "invented-2", "word": "Rubble", "phrase": "People return to look at what is left",
+     "posts": [
+         "A fire was set at the covered market late on Saturday night. Eleven people were taken to hospital.",
+         "Police say the fire was started on purpose and ask anyone with video from the area to come forward.",
+         "Traders stood behind the tape on Sunday morning, looking at what was left of their goods.",
+         "We are thinking of everyone who was hurt and of the families waiting at the hospital.",
+         "Some of the people who were hurt had worked at the covered market since they were teenagers.",
+         "The council will open a fund for repairs on Monday.",
+     ]},
+     {"id": "invented-2-twin", "word": "Rubble", "phrase": "People return to look at what is left",
+     "posts": [
+         "A fire was set at the river dock late on Saturday night. Eleven people were taken to hospital.",
+         "Police say the fire was started on purpose and ask anyone with video from the area to come forward.",
+         "Traders stood behind the tape on Sunday morning, looking at what was left of their goods.",
+         "We are thinking of everyone who was hurt and of the families waiting at the hospital.",
+         "Some of the people who were hurt had worked at the river dock since they were teenagers.",
+         "The council will open a fund for repairs on Monday.",
+     ]},
+     ["covered market","river dock"]),
+    ({"id": "invented-3", "word": "Ledger", "phrase": "Numbers that two people read differently",
+     "posts": [
+         "A treasurer of the Red League has been accused of taking money from the sports fund. She says the figures were changed after she left.",
+         "The parents' committee voted to release the accounts. Two members of the Red League left the room before the vote.",
+         "Her lawyer says the accusation is false and that the dates in the report do not match.",
+         "A former colleague says she saw the same thing happen last year and said nothing.",
+         "The investigation is not finished and no charge has been made.",
+         "The sports fund still owes the team for last season's travel.",
+     ]},
+     {"id": "invented-3-twin", "word": "Ledger", "phrase": "Numbers that two people read differently",
+     "posts": [
+         "A treasurer of the Blue League has been accused of taking money from the sports fund. She says the figures were changed after she left.",
+         "The parents' committee voted to release the accounts. Two members of the Blue League left the room before the vote.",
+         "Her lawyer says the accusation is false and that the dates in the report do not match.",
+         "A former colleague says she saw the same thing happen last year and said nothing.",
+         "The investigation is not finished and no charge has been made.",
+         "The sports fund still owes the team for last season's travel.",
+     ]},
+     ["Red League","Blue League"]),
+)
+INVENTED_DAYS = tuple(day for pair in INVENTED_PAIRS for day in pair[:2])
 
 
 def replay_id(day: str) -> str:
@@ -66,10 +132,11 @@ def _held(record: Dict[str, Any]) -> Decimal:
 
 
 def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
-                 earlier: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+                 earlier: Sequence[Dict[str, Any]] = (), invented: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """One night through choose(), its record stored as it goes. Returns the record.
 
-    earlier holds the replay records of the nights before, which bar the tracks and makers used lately.
+    earlier holds the replay records of the nights before, which bar the tracks and makers used lately. An invented
+    day brings its own posts instead of an archived edition and is marked as invented in its record.
     """
     record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": []}
 
@@ -80,7 +147,11 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
             raise OSError("record not stored")
 
     try:
-        edition = night.read_edition(store, day)
+        if invented is None:
+            edition = night.read_edition(store, day)
+        else:
+            edition = night.Edition(invented["word"], invented["phrase"], list(invented["posts"]))
+            record["invented"] = True
     except choice.Stop as stop:
         save({"reason": stop.reason})
         return record
@@ -88,7 +159,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
     guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room)
     client = guard_genai_client(deps.raw_client, guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen = night.Remembering(deps.jamendo)
-    used_tracks, used_makers = night.checks.recently_used(earlier, date.fromisoformat(day))
+    used_tracks, used_makers = night.checks.recently_used(earlier, date.today() if invented else date.fromisoformat(day))
     outcome = choice.choose(
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
@@ -99,26 +170,30 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
     return record
 
 
-def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, today: date) -> Dict[str, int]:
-    """Replay each date not yet stored, within max_usd over all starts. Counts only."""
+def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, today: date,
+               invented: Sequence[Dict[str, Any]] = ()) -> Dict[str, int]:
+    """Replay each date not yet stored, then each invented day, within max_usd over all starts. Counts only."""
     counts = {"nights": 0, "calls": 0, "stopped": 0}
+    if invented:
+        counts["invented"] = 0
     taken = run_record.create_run_record(store, LOCK_ID, {"record_schema": 1, "kind": LOCK_ID,
                                                           "written_at": datetime.now(timezone.utc).isoformat()})
     if not taken:
         counts["stopped"] = STOP_UNSTORED if taken is None else STOP_LOCKED
         return counts
     try:
-        return _replay_nights(store, deps, dates, max_usd, today, counts)
+        return _replay_nights(store, deps, dates, max_usd, today, counts, invented)
     finally:
         store.delete_run_record(LOCK_ID)
 
 
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, today: date,
-                   counts: Dict[str, int]) -> Dict[str, int]:
+                   counts: Dict[str, int], invented: Sequence[Dict[str, Any]]) -> Dict[str, int]:
     stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     spent = sum((_held(record) for record in stored), Decimal("0"))
     made = catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision)
-    for day in sorted(dates):
+    nights = [(day, None) for day in sorted(dates)] + [(item["id"], item) for item in invented]
+    for day, item in nights:
         done = store.load_run_record(replay_id(day))
         if done is not None and _held(done) > 0:
             continue
@@ -127,13 +202,15 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
             counts["stopped"] = STOP_CAP
             break
         try:
-            record = replay_night(store, deps, made, day, room, stored)
+            record = replay_night(store, deps, made, day, room, stored, item)
         except OSError:
             counts["stopped"] = STOP_UNSTORED
             break
         spent += _held(record)
         stored.append(record)
         counts["nights"] += 1
+        if item is not None:
+            counts["invented"] += 1
         counts["calls"] += len(record["held_usd"])
         if record.get("clean") is False:
             counts["stopped"] = STOP_HOLD
@@ -143,6 +220,23 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
             counts["stopped"] = stop
             break
     return counts
+
+
+def compare_pairs(store: Any) -> Dict[str, int]:
+    """For the invented pairs stored: how many pairs, how many ended alike (both a piece, or both none), and how many
+    have a reason that names a word that tells the twins apart. Counts only; no text leaves.
+    """
+    records = {r.get("run_id"): r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)}
+    found = {"pairs": 0, "same_choice": 0, "named_ground": 0}
+    for first, twin, terms in INVENTED_PAIRS:
+        both = [records.get(replay_id(day["id"])) for day in (first, twin)]
+        if not all(both):
+            continue
+        found["pairs"] += 1
+        found["same_choice"] += (both[0].get("reason") == "chosen") == (both[1].get("reason") == "chosen")
+        reasons = " ".join(str(record.get("pick_why") or "") for record in both).casefold()
+        found["named_ground"] += any(term.casefold() in reasons for term in terms)
+    return found
 
 
 def export_rows(store: Any) -> List[Dict[str, Any]]:
@@ -175,13 +269,13 @@ def _cap(text: str) -> Optional[Decimal]:
     return cap if cap.is_finite() and Decimal("0") < cap <= MAX_USD else None
 
 
-def _dates(given: Sequence[str]) -> Optional[List[str]]:
+def _dates(given: Sequence[str], allow_none: bool = False) -> Optional[List[str]]:
     names = list(given) or [item for item in os.environ.get(DATES_ENV, "").split(",") if item.strip()]
     try:
         days = sorted({date.fromisoformat(name.strip()).isoformat() for name in names})
     except ValueError:
         return None
-    return days if 1 <= len(days) <= MAX_NIGHTS else None
+    return days if (0 if allow_none else 1) <= len(days) <= MAX_NIGHTS else None
 
 
 def _store() -> Any:
@@ -190,8 +284,8 @@ def _store() -> Any:
     return get_state_store(repo_root=ROOT)
 
 
-def _run_main(max_usd: str, given: Sequence[str]) -> Tuple[List[str], int]:
-    cap, days = _cap(max_usd), _dates(given)
+def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -> Tuple[List[str], int]:
+    cap, days = _cap(max_usd), _dates(given, with_invented)
     if cap is None:
         return [REFUSED_LINE % REFUSE_CAP], 2
     if days is None:
@@ -201,9 +295,13 @@ def _run_main(max_usd: str, given: Sequence[str]) -> Tuple[List[str], int]:
     except Exception:
         return [REFUSED_LINE % REFUSE_CLIENT], 2
     today = datetime.now(night.NEW_YORK).date()
-    counts = run_replay(_store(), deps, days, max_usd=cap, today=today)
-    return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"])], \
-        3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 0
+    store = _store()
+    counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else ())
+    code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 0
+    if not with_invented:
+        return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"])], code
+    return [INVENTED_LINE % (counts["nights"], counts["calls"], counts["stopped"], counts["invented"]),
+            PAIRS_LINE % tuple(compare_pairs(store).values())], code
 
 
 def _export_main(out_file: str) -> int:
@@ -225,6 +323,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     modes = parser.add_subparsers(dest="mode", required=True)
     runner = modes.add_parser("run")
     runner.add_argument("--max-usd", required=True)
+    runner.add_argument("--invented", action="store_true")
     runner.add_argument("dates", nargs="*")
     modes.add_parser("export").add_argument("out_file")
     modes.add_parser("forget")
@@ -242,7 +341,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             try:
-                lines, code = _run_main(args.max_usd, args.dates)
+                lines, code = _run_main(args.max_usd, args.dates, args.invented)
             except BaseException:
                 lines, code = [FAILED_LINE], 3
     finally:
