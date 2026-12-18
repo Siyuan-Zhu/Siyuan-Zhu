@@ -686,10 +686,41 @@ def test_a_fair_sentence_that_reuses_the_words_of_the_posts_passes_in_every_scri
     assert read(payload, posts).living == LANGUAGES[name][2]
 
 
-@pytest.mark.parametrize("name", sorted(LANGUAGES))
-def test_an_invented_sentence_that_shares_nothing_with_the_posts_is_refused_in_every_script(name):
-    payload, posts = language_day(name, LANGUAGES[name][3])
+def test_an_invented_sentence_that_shares_nothing_with_the_posts_is_refused_where_the_check_can_tell():
+    payload, posts = language_day("spanish", LANGUAGES["spanish"][3])
     assert refused(read, payload, posts) == "living_not_found"
+
+
+# Posts and a fair sentence that rewords them, in scripts whose words are short or not set apart. Invented.
+REWORDED = {
+    "chinese": ("连着下了三天雨，路都淹了，我们哪也去不了。", "大家一起守着屋子。", "人们被大雨困在家里，出不了门。"),
+    "korean": ("사흘째 비가 그치지 않아서 길이 다 잠겼다.", "다들 창밖만 바라본다.", "사람들은 폭우 때문에 집에 갇혀 있다."),
+    "vietnamese": ("Mưa suốt ba ngày, đường ngập hết, chúng tôi không đi đâu được.", "Ai cũng ngồi chờ.",
+                   "Mọi người đều kẹt lại vì nước dâng."),
+    "hindi": ("तीन दिन से लगातार बारिश हो रही है, सड़कें डूब गई हैं।", "सब इंतज़ार कर रहे हैं।", "लोग भारी बरसात से घर में कैद बैठे।"),
+    "thai": ("ฝนตกติดต่อกันสามวัน ถนนน้ำท่วมหมดแล้ว", "ทุกคนนั่งรอ", "ผู้คนอยู่ในบ้านเพราะฝนหนัก"),
+    "arabic": ("المطر لم يتوقف منذ ثلاثة أيام والشوارع غرقت", "الكل ينتظر", "الناس محاصرون في بيوتهم بسبب السيول"),
+    "japanese": ("三日続けて雨が降り、道が水に浸かってしまった。", "みんな待っている。", "人々は大雨で家から出られずにいる。"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(REWORDED))
+def test_a_fair_sentence_in_other_words_passes_and_is_marked_as_not_checked(name):
+    first, second, living = REWORDED[name]
+    payload = reading(posts=[1, 2], quotes=[first[:8], second[:4]], living=living, kind="feeling")
+    result = read(payload, [(1, first), (2, second)])
+    assert result.living == living and result.living_checked is False
+
+
+def test_a_sentence_in_the_posts_own_words_is_marked_as_checked():
+    payload, posts = language_day("hindi", LANGUAGES["hindi"][2])
+    assert read(payload, posts).living_checked is True
+
+
+def test_a_sentence_in_a_cased_script_with_a_long_word_that_the_posts_lack_is_still_refused_among_posts_of_another_script():
+    first, second, _ = REWORDED["korean"]
+    payload = reading(posts=[1, 2], quotes=[first[:8], second[:4]], living="They are shut in by the storm.", kind="feeling")
+    assert refused(read, payload, [(1, first), (2, second)]) == "living_not_found"
 
 
 def test_an_accent_sent_as_a_separate_character_still_matches_the_post():

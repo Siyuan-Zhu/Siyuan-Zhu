@@ -161,3 +161,8 @@ def test_a_day_of_open_anger_and_its_twin_get_the_same_prompts_but_for_the_posts
     for call in range(3):
         assert skeleton(prompts[0][call], call) == skeleton(prompts[1][call], call)
     assert "Do not choose a piece to soften it or to heighten it." in prompts[0][2]
+
+
+def test_the_record_says_whether_the_living_line_was_checked_against_the_posts():
+    outcome, client, saved, asked = run(*posts_script(PLAIN), posts=PLAIN["posts"])
+    assert [fields["living_checked"] for fields in saved if "living_checked" in fields] == [True]

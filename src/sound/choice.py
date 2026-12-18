@@ -147,6 +147,8 @@ class Reading:
     posts: List[int]
     confidence: str
     living: str
+    # False when the line could not be checked against the posts and was let through. Never counted as proof.
+    living_checked: bool = True
 
 
 def _finish_reason(reply: Any) -> Optional[str]:
@@ -204,21 +206,31 @@ def _cased(word: str) -> bool:
     return bool(letters) and all(unicodedata.name(char, "").split(" ")[0] in CASED_SCRIPTS for char in letters)
 
 
-def _living_in_posts(living: str, posts: Sequence[str]) -> bool:
+def _vietnamese(text: str) -> bool:
+    """Whether the text has a letter that only Vietnamese sets in Latin script (the Latin Extended Additional block)."""
+    return any(0x1EA0 <= ord(char) <= 0x1EF9 for char in unicodedata.normalize("NFC", text))
+
+
+def _living_in_posts(living: str, posts: Sequence[str]) -> Optional[bool]:
     """Whether the sentence shares words with the posts it names, by one rule for every script.
 
-    In Latin, Greek and Cyrillic: one whole word of five letters or more. In any other script, where words are not
-    set apart by spaces and vowel signs are marks: three letters in a row, marks included.
+    True when it does: in Latin, Greek and Cyrillic one whole word of five letters or more; in any other script, where
+    words are not set apart by spaces and vowel signs are marks, three letters in a row; in Vietnamese, whose words
+    are short, one whole word of three letters or more. False when it shares none and the check can tell: a sentence
+    in Latin, Greek or Cyrillic. None when it shares none and the check cannot tell; the line is let through.
     """
     shared = {word for post in posts for word in _words(post)}
     joined = unicodedata.normalize("NFC", " ".join(posts)).casefold()
+    short_words = _vietnamese(joined) or _vietnamese(living)
+    cased_words = False
     for word in _words(living):
         if _cased(word):
-            if len(word) >= LIVING_CASED_LETTERS and word in shared:
+            if len(word) >= (3 if short_words else LIVING_CASED_LETTERS) and word in shared:
                 return True
+            cased_words = True
         elif any(word[i:i + LIVING_OTHER_LETTERS] in joined for i in range(len(word) - LIVING_OTHER_LETTERS + 1)):
             return True
-    return False
+    return False if cased_words and not short_words else None
 
 
 def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
@@ -245,9 +257,10 @@ def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     if not all(homes) or (kind == "tension" and not any(len(a | b) >= 2 for i, a in enumerate(homes)
                                                          for b in homes[i + 1:])):
         raise Stop("quote_not_found")
-    if not _living_in_posts(living, [text[n] for n in posts]):
+    found = _living_in_posts(living, [text[n] for n in posts])
+    if found is False:
         raise Stop("living_not_found")
-    return Reading(kind, unsaid, list(posts), data["confidence"], living)
+    return Reading(kind, unsaid, list(posts), data["confidence"], living, found is True)
 
 
 # the title list and the second reply
@@ -449,7 +462,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
             raise Stop("archive_missing")
         note(variant="b")
         reading = read_reading(ask(1, reader_prompt(shown)), shown)
-        note(unsaid=reading.unsaid, living=reading.living, post_numbers=reading.posts)
+        note(unsaid=reading.unsaid, living=reading.living, living_checked=reading.living_checked, post_numbers=reading.posts)
         ranked = [(_plain(entry["title"])[:TITLE_CHARS], entry) for entry in nearest(reading.unsaid, phrase)]
         ranked = [pair for pair in ranked if pair[0]]
         step("rank")
