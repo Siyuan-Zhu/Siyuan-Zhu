@@ -643,9 +643,11 @@ def test_the_single_group_path_is_unchanged(monkeypatch) -> None:
     def broken(keywords, handles):
         raise RuntimeError("synthetic filter failure")
 
-    # A single group's filter still fails open, as today.
+    # The spec of the source check reverses this: a filter that fails no longer lets the keywords through.
     monkeypatch.setattr(understanding, "_keywords_without_handles", broken)
-    assert public_keywords(first.cluster_keywords, first) == first.cluster_keywords
+    with pytest.raises(RuntimeError):
+        public_keywords(first.cluster_keywords, first)
+    assert pipeline._published_keywords(first.cluster_keywords, first, "Loom") == ["Loom"]
 
 
 def test_a_chosen_link_with_no_keywords_left_publishes_an_empty_list_as_a_group_without_keywords_does() -> None:

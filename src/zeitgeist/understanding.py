@@ -198,7 +198,28 @@ def _ngrams(tokens: Sequence[str], n: int) -> set:
     return {tuple(tokens[i : i + n]) for i in range(len(tokens) - n + 1)}
 
 
-def echo_violation(fields: Sequence[str], clusters: Sequence[Any]) -> Optional[str]:
+SOURCE_CHECK_UNAVAILABLE = "Source check unavailable"
+COPY_REASONS = ("Echoes source text", "Names a source account")
+HIT, CLEAN, NOT_CHECKED = "hit", "clean", "not checked"
+SOURCE_STOP_CODES = ("source-text-in-commission", "source-check-unavailable")
+
+
+class SourceTextRefused(ValueError):
+    """The edition's text may not go out. The message is the fixed code alone: no text of any post.
+    `reason` is the refusal an answer is asked again with, when there is one."""
+
+    def __init__(self, code: str, reason: Optional[str] = None) -> None:
+        super().__init__(f"{code}; retain last publication")
+        self.code, self.reason = code, reason
+
+
+def stop_code(reason: Optional[str]) -> str:
+    """The fixed code of a refusal: the check could not run, or the text copies a source."""
+    return SOURCE_STOP_CODES[1] if reason == SOURCE_CHECK_UNAVAILABLE else SOURCE_STOP_CODES[0]
+
+
+def echo_violation(fields: Sequence[str], clusters: Sequence[Any], typed: Sequence[str] = ()) -> Optional[str]:
+    """Why the fields may not go out, or None. An error in the check is a refusal, never a pass."""
     try:
         items = [it for c in (clusters or []) for it in (getattr(c, "items", None) or [])]
         orbit_grams: set = set()
@@ -209,7 +230,9 @@ def echo_violation(fields: Sequence[str], clusters: Sequence[Any]) -> Optional[s
                 for key in ("title", "summary"):
                     toks = _TOKEN_RE.findall(str(_get_item_field(it, key, "") or "").lower())
                     orbit_grams |= _ngrams(toks, ECHO_NGRAM)
-        texts = [str(f or "") for f in (fields or [])]
+        # Only a whole field that is exactly what the owner typed is exempt; inside a longer text nothing is.
+        own = {str(t).strip().casefold() for t in typed if str(t or "").strip()}
+        texts = [str(f or "") for f in (fields or []) if str(f or "").strip().casefold() not in own]
         for text in texts:
             if _ngrams(_TOKEN_RE.findall(text.lower()), ECHO_NGRAM) & orbit_grams:
                 return "Echoes source text"
@@ -229,9 +252,18 @@ def echo_violation(fields: Sequence[str], clusters: Sequence[Any]) -> Optional[s
         for text in texts:
             if _CLUSTER_ID_RE.search(text):
                 return "Names an internal cluster id"
-    except Exception:
-        return None
+    except Exception as error:
+        print(f"[source_check] error={type(error).__name__}")
+        return SOURCE_CHECK_UNAVAILABLE
     return None
+
+
+def source_verdict(fields: Sequence[str], clusters: Sequence[Any], typed: Sequence[str] = ()) -> Tuple[str, Optional[str]]:
+    """(HIT, reason), (CLEAN, None) or (NOT_CHECKED, reason) for the fields against the posts of the themes shown."""
+    reason = echo_violation(fields, clusters, typed)
+    if reason is None:
+        return CLEAN, None
+    return (NOT_CHECKED if reason == SOURCE_CHECK_UNAVAILABLE else HIT), reason
 
 
 def _risky_handles(handles: Sequence[str]) -> List[str]:
@@ -263,14 +295,18 @@ def _keywords_without_handles(keywords: Sequence[str], handles: Sequence[str]) -
 
 
 def public_keywords(keywords: Sequence[str], cluster: Any) -> List[str]:
-    """Keywords safe to publish: drops any that is, or (for risky handles) contains, an item handle."""
-    try:
-        handles: List[str] = []
-        for it in getattr(cluster, "items", None) or []:
-            handles.extend(item_handles(it))
-        return _keywords_without_handles(keywords, handles)
-    except Exception:
-        return list(keywords)
+    """Keywords safe to publish: drops any that is, or (for risky handles) contains, an item handle. May raise."""
+    handles: List[str] = []
+    for it in getattr(cluster, "items", None) or []:
+        handles.extend(item_handles(it))
+    return _keywords_without_handles(keywords, handles)
+
+
+def public_title(item: Any) -> str:
+    """The item's title without links and account names; a title with neither comes back as it is."""
+    title = str(_get_item_field(item, "title", "") or "")
+    cleaned = blank_handles(_URL_RE.sub("", title), item_handles(item))
+    return title if cleaned == title else " ".join(cleaned.split())
 
 
 def ranking_stats(clusters: Sequence[Any]) -> Tuple[int, int]:
