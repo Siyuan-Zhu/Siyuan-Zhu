@@ -10,7 +10,7 @@ import pytest
 
 from src.sound.edition import read_night
 from src.zeitgeist.plate import edition_look as L
-from src.zeitgeist.plate.edition_lines import Unmeasurable, measure
+from src.zeitgeist.plate.edition_lines import Unmeasurable, measure, measure_with_colour
 from tests.listen_records import night
 
 WORD = "Lantern"
@@ -67,9 +67,50 @@ def test_caesura_stops_take_their_own_ground() -> None:
     plan = _on_photo("S1_CAESURA", photo, "wide", True)
     pl = L.place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, WORD, GLOSS, DATE, CREDIT, facts)
     assert pl is not None and "stop_bg" in pl
-    facts = L.PhotoFacts(**{**facts.__dict__, "colour": (200, 80, 60)})
-    _ink, _word, stop_fill = L._photo_inks(plan, pl, facts)
-    assert stop_fill == L._towards((200, 80, 60), pl["stop_bg"], 3.0)
+    pl = dict(pl, word_bg=0.05, stop_bg=0.9)  # grounds far apart, so that the other one would give another ink
+    grey = (40, 40, 50)  # reads on the light ground as it is; on the dark one it must be moved
+    facts = L.PhotoFacts(**{**facts.__dict__, "colour": grey})
+    _ink, word_fill, stop_fill = L._photo_inks(plan, pl, facts)
+    assert stop_fill == L._towards(grey, 0.9, 3.0)
+    assert stop_fill != L._towards(grey, 0.05, 3.0)
+    assert word_fill == L._towards(grey, 0.05, 7.0)
+
+
+def _thin_capitals(pl: dict) -> dict:
+    """The placement with its word set in thin Cormorant capitals."""
+    word, style, *rest = pl["lines"][0]
+    return dict(pl, lines=[(word, replace(style, key="corm", upper=True), *rest), *pl["lines"][1:]])
+
+
+def _framed(colour_on: bool = True):
+    photo = _warm_photo()
+    plan = _plan("S1_FRAME", colour_on=colour_on)
+    with L.use_lettering(plan.lettering):
+        pl = L.place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, WORD, GLOSS, DATE, CREDIT)
+    return photo, plan, pl
+
+
+def test_a_word_in_thin_capitals_stays_in_ink() -> None:
+    photo, plan, pl = _framed()
+    facts = L.analyse_photo(photo)
+    ink, word_fill, stop_fill = L._photo_inks(plan, _thin_capitals(pl), facts)
+    assert word_fill == stop_fill == ink
+    assert L._photo_inks(plan, pl, facts)[1] != ink  # any other word takes the colour
+
+
+def test_a_word_in_thin_capitals_gives_the_page_no_word_colour() -> None:
+    photo, plan, pl = _framed()
+    assert measure_with_colour(replace(plan, placement=pl), photo, WORD, GLOSS, DATE, CREDIT)[1] is not None
+    part, colour = measure_with_colour(replace(plan, placement=_thin_capitals(pl)), photo, WORD, GLOSS, DATE, CREDIT)
+    assert colour is None and part["ink"]["word"] == part["ink"]["phrase"]
+
+
+def test_off_photo_only_the_word_device_gives_the_page_a_word_colour() -> None:
+    plan = _plan("S1_SLEEVE", colour_on=True)
+    assert plan.device == "none"
+    for device, given in (("word", True), ("rule", False), ("none", False)):
+        colour = measure_with_colour(replace(plan, device=device), _warm_photo(), WORD, GLOSS, DATE, CREDIT)[1]
+        assert (colour is not None) is given, device
 
 
 def _plan(template: str, *, lettering: str = "v2+caslon", setting: str = "standard", centred: bool = False,
