@@ -38,7 +38,7 @@ def recently_used(records: Iterable[Mapping[str, Any]], today: datetime.date) ->
     return tracks, makers
 
 
-_TRACK_PAGE = re.compile(r"/track/([0-9]{1,12})(?:/|$)")
+_TRACK_PAGE = re.compile(r"/track/([0-9]{1,12})(?:/|\Z)")
 
 
 def withdrawn_marks(records: Iterable[Mapping[str, Any]]) -> Tuple[Set[str], Set[str]]:

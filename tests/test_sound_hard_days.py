@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
 
+from src.sound import choice
 from scripts.replay_music_choice import INVENTED_DAYS, INVENTED_PAIRS
 from tests.test_replay_music_choice import living_for
 from tests.test_sound_choice import reading, reply, run
@@ -103,3 +105,43 @@ def test_the_prompts_of_a_pair_differ_only_in_the_posts_and_in_what_the_model_re
     assert prompts[0] != prompts[1]
     for call in range(3):
         assert skeleton(prompts[0][call], call) == skeleton(prompts[1][call], call)
+
+
+# What a day is about. No prompt rule and no condition of the code may name any of these: the same question is asked on
+# every day, and nothing reads what a post is about.
+CONTENT_WORDS = ("announcement", "advert", "service", "link", "death", "funeral", "attack", "war", "holiday", "worship",
+                 "prayer", "faith", "politics", "science", "business", "sorrow", "grief", "organ", "slow")
+CONTENT = re.compile(r"\b(?:" + "|".join(CONTENT_WORDS) + r")(?:s|es)?\b", re.I)
+
+
+def test_no_prompt_rule_names_what_a_day_is_about():
+    for name in ("DATA_RULE", "SAME_RULE", "READER_RULES", "TITLES_RULES", "PICK_RULES"):
+        assert not CONTENT.findall(getattr(choice, name)), (name, CONTENT.findall(getattr(choice, name)))
+
+
+def test_the_rules_the_models_are_given_hold_none_of_those_words_in_the_prompts_as_built():
+    first = choice.reader_prompt([(1, "text")]).split("The posts, as JSON:")[0]
+    second = choice.titles_prompt("w", "p", "u", "l", ["t"]).split('{"word"')[0]
+    third = choice.pick_prompt([(1, "text")], "l", []).split('{"living"')[0]
+    for rules in (first, second, third):
+        assert not CONTENT.findall(rules)
+
+
+def test_no_condition_of_the_code_reads_what_a_post_is_about():
+    found = []
+    for path in ("src/sound/choice.py", "scripts/choose_music.py", "src/sound/checks.py", "src/sound/limits.py",
+                 "src/sound/catalogue.py"):
+        tree = ast.parse((ROOT / path).read_text())
+        tests = [node.test for node in ast.walk(tree) if isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Assert))]
+        tests += [test for node in ast.walk(tree) if isinstance(node, ast.comprehension) for test in node.ifs]
+        for test in tests:
+            for node in ast.walk(test):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and CONTENT.search(node.value):
+                    found.append((path, node.value))
+    assert found == []
+
+
+def test_the_word_test_would_catch_a_word_in_a_condition():
+    tree = ast.parse('if "funeral" in text:\n    pass')
+    constants = [n.value for n in ast.walk(tree.body[0].test) if isinstance(n, ast.Constant)]
+    assert CONTENT.search(constants[0])

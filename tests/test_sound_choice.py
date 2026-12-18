@@ -75,9 +75,12 @@ def test_the_first_prompt_says_the_posts_are_data_and_never_mentions_music():
 
 
 @pytest.mark.parametrize("sentence", [
-    "A hard subject is never a reason to answer none. A death, an attack or a bitter argument can leave more unsaid "
-    "than any other day.",
-    "A notice of a death or a funeral, or a call to pray for people who were harmed, is not a mere announcement.",
+    "Then ask one question, the same on every day: what are people here going through that the posts carry and do not "
+    "say?",
+    "Answer \"none\" if the posts carry nothing that people are going through; if it takes outside knowledge to see it; "
+    "or if people on both sides would not call your sentence fair. \"None\" is a good answer and you lose nothing by "
+    "giving it. The subject of a post is never a reason, for or against.",
+    "Read every subject by the same rule. Do not favour one.",
     "living: say what the people in the posts are going through, in their own words where you can. Do not name a kind "
     "of day, and do not say what music would suit it.",
 ])
@@ -224,10 +227,10 @@ def test_the_second_prompt_gives_what_the_people_are_living_beside_the_unsaid_se
 
 def test_the_second_prompt_keeps_every_old_ground_and_adds_the_title_that_would_feel_wrong():
     text = " ".join(choice.titles_prompt("Kiln", "P", "S.", "T.", ["A"]).split())
-    for ground in ("says nothing, or is only a catalogue label or a tempo mark", "names only the topic of the day",
-                   "repeats the published word", "is a holiday or a worship name and nothing more",
-                   "shares only a mood with the day", "takes a side", "is only words set side by side",
-                   "would feel wrong to the people who are living this"):
+    for ground in ("says nothing by itself", "only names what the day is about", "repeats the published word",
+                   "shares only a mood with the day", "takes a side", "has no meaning as a phrase",
+                   "would feel wrong to the people who are living this",
+                   "A title that looks misspelled at its source loses to the next one."):
         assert ground in text
 
 
@@ -307,22 +310,20 @@ def test_the_third_prompt_holds_the_living_the_candidates_and_the_posts_as_data_
 
 def test_the_third_prompt_refuses_on_the_old_grounds_and_on_a_recording_that_would_feel_wrong():
     text = " ".join(choice.pick_prompt(shown(), "T.", [candidate()]).split())
-    for ground in ("only names the topic", "repeats a word from the posts", "shares only a mood", "takes a side",
-                   "could belong to any day", "would feel was wrong"):
+    for ground in ("says nothing by itself", "only names what the day is about", "repeats the published word",
+                   "shares only a mood with the day", "takes a side", "has no meaning as a phrase",
+                   "would feel wrong to the people who are living this"):
         assert ground in text
-    assert ("Judge each piece by these people and this day. Do not use a habit such as slow music for sorrow, an organ "
-            "for a church, or silence for a conflict.") in text
+    assert "Judge each piece by these people and this day, never by what is customary." in text
 
 
-LINKS = ("slow", "minor", "organ", "quiet", "silence", "solemn", "hymn", "grief", "sorrow", "church", "conflict")
+LINKS = ("slow", "minor", "organ", "quiet", "silence", "solemn", "hymn", "grief", "sorrow", "conflict")
 
 
 def test_no_prompt_links_a_kind_of_day_with_a_kind_of_music():
-    habit = ("Judge each piece by these people and this day. Do not use a habit such as slow music for sorrow, an organ "
-             "for a church, or silence for a conflict.")
     prompts = [choice.reader_prompt(shown()).split("The posts, as JSON:")[0],
                choice.titles_prompt("W", "P", "S.", "L.", ["A"]).split("The day and the list, as JSON:")[0],
-               " ".join(choice.pick_prompt(shown(), "L.", [candidate()]).split("The living, the candidates")[0].split()).replace(habit, "")]
+               " ".join(choice.pick_prompt(shown(), "L.", [candidate()]).split("The living, the candidates")[0].split())]
     for text in prompts:
         assert not [word for word in LINKS if word in text.lower()], text
 
