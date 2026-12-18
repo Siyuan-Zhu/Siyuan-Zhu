@@ -16,6 +16,7 @@ def test_a_failure_after_the_claim_does_not_promise_a_run_today(key):
     text = words(R.REASONS[key])
     assert 'can still publish today' not in text
     assert 'usually succeeds' not in text
+    assert 'retry' not in text and 'run again' not in text
 
 
 @pytest.mark.parametrize('key', sorted(R.REASONS))
@@ -37,3 +38,5 @@ def test_the_refusal_after_a_failed_push_is_in_the_table():
     code, reason = R.resolve(stage='freshness', message=MANIFEST_REFUSAL)
     assert code == 'saved-edition-not-public' and reason.cls == 'owner-approve'
     assert 'will not generate another' in reason.tonight
+    # Any date mismatch raises this refusal, so a failed push may only be named as the likely cause.
+    assert 'did not reach the public page' not in words(reason) and 'likely' in words(reason)
