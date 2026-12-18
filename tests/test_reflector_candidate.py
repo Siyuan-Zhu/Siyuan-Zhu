@@ -152,6 +152,33 @@ def test_the_lookup_reads_the_run_records_once_and_filters_the_kinds_itself():
     assert call.get("kind") is None and call["limit"] == reflector.POINTER_LOAD_LIMIT
 
 
+def _crowded(tmp_path, newer, *, listening):
+    """A pointer written 20 hours ago, then newer records of other kinds: 199 of them, and the listening record if asked."""
+    store = JsonFileStateStore(repo_root=tmp_path)
+    assert run_record.write_run_record(store, "daily_run:2026-11-21:local:0", _record(hours=20))
+    for index in range(newer):
+        other = dict(_record("other_run", hours=19 - index / 20), run_id="other_run:%d" % index)
+        assert run_record.write_run_record(store, other["run_id"], other)
+    if listening:
+        assert run_record.write_run_record(store, "listen:2026-11-21", {
+            "kind": "listen_half", "written_at": (NOW - timedelta(minutes=1)).isoformat(), "half": None})
+    return store
+
+
+def test_the_pointer_in_the_last_place_of_the_window_is_found(tmp_path):
+    assert _pointer(_crowded(tmp_path, 199, listening=False)) == "daily_run:2026-11-21:local:0"
+
+
+def test_the_listening_record_does_not_take_a_place_in_the_window(tmp_path):
+    assert _pointer(_crowded(tmp_path, 199, listening=True)) == "daily_run:2026-11-21:local:0"
+
+
+def test_the_window_is_read_once_when_there_is_no_listening_record(tmp_path):
+    store = _Counting(_crowded(tmp_path, 199, listening=False).load_run_records(limit=1000))
+    assert _pointer(store) == "daily_run:2026-11-21:local:0"
+    assert [call["limit"] for call in store.calls] == [reflector.POINTER_LOAD_LIMIT]
+
+
 def test_newest_pointer_is_gone():
     assert not hasattr(reflector, "newest_pointer")
 

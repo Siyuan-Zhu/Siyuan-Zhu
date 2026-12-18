@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from . import own_group, run_record
 
 ENV = "ZEITGEIST_LISTEN_PAGE"
+KIND = "listen_half"
 BUDGET_SECONDS = 20.0
 
 ALT_LIMIT = 400
@@ -108,7 +109,7 @@ def _half(pulse: Any, access_key: str) -> dict:
 
 def half_document(pulse: Any, publication_id: str, access_key: str = "") -> dict:
     """The private record of a night: its half of the listening page, or the reason there is none. Never raises."""
-    document = {"kind": "listen_half", "date": pulse.date, "publication_id": publication_id,
+    document = {"kind": KIND, "date": pulse.date, "publication_id": publication_id,
                 "written_at": datetime.now(timezone.utc).isoformat(), "half": None, "reason": None}
     try:
         document["half"] = _half(pulse, access_key)
