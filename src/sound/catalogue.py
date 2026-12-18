@@ -8,7 +8,16 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 
+import numpy as np
+
+# The model's own prefix for a question that looks for passages; titles are embedded without it.
+QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
+NEAR_UNSAID = 250
+NEAR_PHRASE = 50
+# The phrase list is cut from this many nearest, so that titles already taken do not empty it.
+PHRASE_POOL = 400
 MIN_SECONDS = 90
 MAX_SECONDS = 900
 MIN_TITLE = 4
@@ -66,3 +75,39 @@ def group_by_title(tracks) -> list[dict]:
         row = rows.setdefault(title_key(shown), {"title": shown, "tracks": []})
         row["tracks"].append({"id": track["id"], "maker_id": track["maker_id"], "seconds": track["seconds"]})
     return [rows[key] for key in sorted(rows)]
+
+
+@dataclass
+class Catalogue:
+    rows: list[dict]
+    vectors: np.ndarray
+    model: str
+    revision: str
+
+
+def build(tracks, embed, *, model: str, revision: str) -> Catalogue:
+    """Filter and group the tracks, then embed each title once. embed takes a list of texts."""
+    rows = group_by_title(tracks)
+    vectors = np.asarray(embed([row["title"] for row in rows]) if rows else np.zeros((0, 1)), dtype="float32")
+    if vectors.ndim != 2 or len(vectors) != len(rows):
+        raise ValueError("the embedding function returned the wrong number of vectors")
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    vectors = vectors / np.where(norms == 0, 1, norms)
+    return Catalogue(rows, vectors.astype("float16"), model, revision)
+
+
+def nearest_titles(
+    made: Catalogue, embed, unsaid: str, phrase: str, *, near_unsaid: int = NEAR_UNSAID, near_phrase: int = NEAR_PHRASE
+) -> list[dict]:
+    """The titles nearest the unsaid sentence, then those nearest the phrase that are not yet in.
+
+    Each item is numbered from 1 and holds the title and its tracks.
+    """
+    query = np.asarray(embed([QUERY_PREFIX + unsaid, QUERY_PREFIX + phrase]), dtype="float32")
+    vectors = made.vectors.astype("float32")
+    by_unsaid = np.argsort(-(vectors @ query[0]), kind="stable")[:near_unsaid]
+    chosen = [int(i) for i in by_unsaid]
+    taken = set(chosen)
+    by_phrase = np.argsort(-(vectors @ query[1]), kind="stable")[:PHRASE_POOL]
+    chosen += [int(i) for i in by_phrase if int(i) not in taken][:near_phrase]
+    return [{"n": n, "title": made.rows[i]["title"], "tracks": made.rows[i]["tracks"]} for n, i in enumerate(chosen, 1)]
