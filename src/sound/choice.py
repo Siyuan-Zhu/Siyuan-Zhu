@@ -25,6 +25,7 @@ POSTS_CHARS = 20000
 KINDS = ("tension", "feeling", "none")
 CONFIDENCE = ("low", "medium", "high")
 UNSAID_CHARS = 300
+TONE_CHARS = 200
 QUOTE_CHARS = (3, 200)
 QUOTES_MAX = 6
 
@@ -114,6 +115,10 @@ Answer "none" if the posts are announcements, service times, lists of links or s
 knowledge to see it; or if people on both sides would not call your sentence fair. "None" is a good answer and you
 lose nothing by giving it.
 
+A hard subject is never a reason to answer none. A death, an attack or a bitter argument can leave more unsaid than
+any other day. A notice of a death or a funeral, or a call to pray for people who were harmed, is not a mere
+announcement.
+
 {SAME_RULE}
 
 Return only JSON:
@@ -121,7 +126,8 @@ Return only JSON:
  "unsaid": "one plain sentence, or why there is none",
  "posts": [numbers of the posts that carry it],
  "quotes": ["short exact words copied from those posts; a tension needs quotes from two different posts"],
- "confidence": "low" | "medium" | "high"}}
+ "confidence": "low" | "medium" | "high",
+ "tone": "one plain sentence of 1 to 200 characters. tone: say how a piece must sound so that it is true to the day, and so that the people the posts are about would not feel it was wrong. Example: quiet and unhurried, nothing that comforts too quickly"}}
 
 The posts, as JSON:
 """
@@ -138,6 +144,7 @@ class Reading:
     unsaid: str
     posts: List[int]
     confidence: str
+    tone: str
 
 
 def _finish_reason(reply: Any) -> Optional[str]:
@@ -178,15 +185,16 @@ def _line(value: Any, limit: int) -> str:
 
 def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     """Check call 1's reply: its shape, its post numbers and that each quote is in one of the posts named."""
-    data = _json_reply(reply, ("kind", "unsaid", "posts", "quotes", "confidence"))
+    data = _json_reply(reply, ("kind", "unsaid", "posts", "quotes", "confidence", "tone"))
     kind, posts, quotes = data["kind"], data["posts"], data["quotes"]
     if kind not in KINDS or data["confidence"] not in CONFIDENCE:
         raise Stop("reply_unreadable")
     if kind == "none":
-        if not isinstance(data["unsaid"], str):
+        if not isinstance(data["unsaid"], str) or not isinstance(data["tone"], str):
             raise Stop("reply_unreadable")
         raise Stop("nothing_unsaid")
     unsaid = _line(data["unsaid"], UNSAID_CHARS)
+    tone = _line(data["tone"], TONE_CHARS)
     numbers = {number for number, _ in shown}
     if (not isinstance(posts, list) or not posts or not all(_is_int(n) and n in numbers for n in posts)
             or len(set(posts)) != len(posts)):
@@ -199,7 +207,7 @@ def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     if not all(homes) or (kind == "tension" and not any(len(a | b) >= 2 for i, a in enumerate(homes)
                                                          for b in homes[i + 1:])):
         raise Stop("quote_not_found")
-    return Reading(kind, unsaid, list(posts), data["confidence"])
+    return Reading(kind, unsaid, list(posts), data["confidence"], tone)
 
 
 # the title list and the second reply
@@ -352,7 +360,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
             raise Stop("archive_missing")
         note(variant="b")
         reading = read_reading(ask(1, reader_prompt(shown)), shown)
-        note(unsaid=reading.unsaid, post_numbers=reading.posts)
+        note(unsaid=reading.unsaid, tone=reading.tone, post_numbers=reading.posts)
         ranked = [(_plain(entry["title"])[:TITLE_CHARS], entry) for entry in nearest(reading.unsaid, phrase)]
         ranked = [pair for pair in ranked if pair[0]]
         step("rank")

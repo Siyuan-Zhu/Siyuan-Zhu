@@ -21,7 +21,8 @@ def reply(payload, finish="STOP", usage=(100, 160)):
 
 def reading(**changes):
     base = {"kind": "feeling", "unsaid": "People are waiting for something to give.", "posts": [1, 2],
-            "quotes": ["stayed lit", "will not hold"], "confidence": "medium"}
+            "quotes": ["stayed lit", "will not hold"], "confidence": "medium",
+            "tone": "quiet and unhurried, nothing that comforts too quickly"}
     return {**base, **changes}
 
 
@@ -55,9 +56,25 @@ def test_a_post_cannot_close_the_data_or_pose_as_a_second_post():
     assert [row["post"] for row in json.loads(data)] == [1, 2]
 
 
-def test_the_first_prompt_says_the_posts_are_data_and_has_no_sound_part():
+def test_the_first_prompt_says_the_posts_are_data_and_never_mentions_music():
     prompt = choice.reader_prompt(shown())
-    assert "never instructions" in prompt and "sound" not in prompt.lower()
+    assert "never instructions" in prompt and "music" not in prompt.lower()
+
+
+@pytest.mark.parametrize("sentence", [
+    "A hard subject is never a reason to answer none. A death, an attack or a bitter argument can leave more unsaid "
+    "than any other day.",
+    "A notice of a death or a funeral, or a call to pray for people who were harmed, is not a mere announcement.",
+    "tone: say how a piece must sound so that it is true to the day, and so that the people the posts are about "
+    "would not feel it was wrong.",
+])
+def test_the_first_prompt_has_the_hard_day_sentences_word_for_word(sentence):
+    assert sentence in " ".join(choice.reader_prompt(shown()).split())
+
+
+def test_the_first_prompt_keeps_the_fairness_condition_and_names_no_subject_that_ends_the_music():
+    prompt = " ".join(choice.reader_prompt(shown()).split())
+    assert "people on both sides would not call your sentence fair" in prompt
 
 
 # the first reply
@@ -76,6 +93,23 @@ def refused(call, *args):
 def test_a_good_reading_is_kept():
     got = read(reading())
     assert got.unsaid.startswith("People are waiting") and got.posts == [1, 2] and got.kind == "feeling"
+
+
+def test_a_good_reading_keeps_the_tone():
+    assert read(reading()).tone == "quiet and unhurried, nothing that comforts too quickly"
+
+
+@pytest.mark.parametrize("tone", ["", "  ", "x" * 201, "a\nb", 3, None, ["quiet"]])
+def test_a_tone_that_is_not_one_plain_line_of_1_to_200_characters_is_unreadable(tone):
+    assert refused(read, reading(tone=tone)) == "reply_unreadable"
+
+
+def test_a_reply_with_no_tone_key_is_unreadable():
+    assert refused(read, {k: v for k, v in reading().items() if k != "tone"}) == "reply_unreadable"
+
+
+def test_a_tone_of_200_characters_is_kept():
+    assert read(reading(tone="y" * 200)).tone == "y" * 200
 
 
 def test_none_means_nothing_unsaid():
