@@ -688,3 +688,21 @@ def test_the_old_hold_of_a_night_that_runs_again_is_not_counted_against_the_tota
     later = real_deps()
     counts = rp.run_replay(store, later, DAYS[:1], max_usd=sum(CALL_USD, D(0)), today=TODAY)
     assert counts == {"nights": 1, "calls": 3, "stopped": 0}
+
+
+def with_baseline(guard, amount):
+    def write(document):
+        document["providers"]["gemini"]["credit_baseline_usd"] = amount
+        return True
+
+    guard.ledger.mutate(write)
+    return guard
+
+
+def test_a_credit_baseline_of_zero_lets_the_month_figure_stand_and_another_baseline_stops_the_replay():
+    figures = []
+    counts, made = month_replay(with_baseline(real_guard(), "0"), figures=figures)
+    assert counts["stopped"] == 0 and figures == [D("0")]
+    figures = []
+    counts, made = month_replay(with_baseline(real_guard(), "5.00"), figures=figures)
+    assert counts == {"nights": 0, "calls": 0, "stopped": rp.STOP_MONTH} and made.raw_client.sent == [] and figures == [None]

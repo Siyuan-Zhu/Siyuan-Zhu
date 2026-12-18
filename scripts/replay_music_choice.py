@@ -35,7 +35,7 @@ from scripts.compare_arms_local import _inside_git_checkout, _write_private
 from src.sound import catalogue, choice, limits
 from src.state_store import FirestoreStateStore
 from src.zeitgeist import run_record
-from src.zeitgeist.spend_guard import guard_genai_client
+from src.zeitgeist.spend_guard import BudgetGuard, guard_genai_client
 
 KIND = "soundtrack_replay"
 MAX_USD = Decimal("2.95")
@@ -147,6 +147,10 @@ def month_figure(guard: Any, today: date) -> Optional[Decimal]:
     read or is another month's. Reads only: nothing is written to the ledger.
     """
     try:
+        # The figure counts all Gemini spend only while no credit is set against it, so a baseline above 0 is not read.
+        baseline = guard.ledger.mutate(lambda document: BudgetGuard._credit_baseline(document["providers"]["gemini"]))
+        if baseline != 0:
+            return None
         snapshot = guard.snapshot()
         figure = Decimal(str(snapshot["cash_exposure_usd"]))
         month_ok = snapshot.get("month") == today.strftime("%Y-%m")

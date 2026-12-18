@@ -104,7 +104,7 @@ class LedgerGuard(FakeGuard):
 
     def __init__(self, *prices, clean=True):
         super().__init__(*prices)
-        self.ledger = FakeLedger({"reservations": {}})
+        self.ledger = FakeLedger({"reservations": {}, "providers": {"gemini": {"credit_baseline_usd": "0"}}})
         self.clean, self.open = clean, None
 
     def snapshot(self):
