@@ -9,6 +9,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
+from src.zeitgeist.automatic_guard import request_digest
 from src.zeitgeist.spend_guard import SpendBlocked
 
 NIGHT_USD = Decimal("0.15")
@@ -70,6 +71,8 @@ class NightGuard:
         self._call_usd = tuple(call_usd)
         self._night_usd = night_usd
         self.held: List[Decimal] = []
+        # The identity of each admitted request, to find its hold in the ledger afterwards.
+        self.digests: List[str] = []
 
     def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **audio: Any) -> Dict[str, Any]:
         counted = self._guard.counted_genai_admission(operation, bounded, count_tokens, **audio)
@@ -82,6 +85,7 @@ class NightGuard:
         except Exception:
             raise LimitRefused("error") from None
         self.held = holds
+        self.digests.append(request_digest({"operation": operation, "request": bounded}))
         return counted
 
     def _hold(self, maximum: Optional[Any]) -> Decimal:
@@ -99,3 +103,30 @@ class NightGuard:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._guard, name)
+
+
+def holds_clean(guard: Any, digests: Sequence[str], *, sent: int) -> bool:
+    """Whether the first `sent` requests each hold one reservation that settled at or below its hold.
+
+    The ledger must not ask for a reconciliation, and no reply may have used more prompt tokens than were admitted.
+    A request after the first `sent` was refused before it went out and has no reservation. Never raises.
+    """
+    def read(document: Dict[str, Any]) -> bool:
+        if document.get("reconciliation_required"):
+            return False
+        reservations = list((document.get("reservations") or {}).values())
+        for digest in digests[:sent]:
+            found = [item for item in reservations if item.get("request_sha256") == digest]
+            if len(found) != 1:
+                return False
+            item = found[0]
+            if (item.get("status") != "settled" or "actual_gross_usd" not in item or item.get("reconciliation_required")
+                    or Decimal(str(item["actual_gross_usd"])) > Decimal(str(item["max_gross_usd"]))
+                    or (item.get("usage_receipt") or {}).get("prompt_tokens_over_admitted")):
+                return False
+        return not any(item.get("request_sha256") in digests[sent:] for item in reservations)
+
+    try:
+        return bool(guard.ledger.mutate(read))
+    except Exception:
+        return False
