@@ -1,0 +1,214 @@
+"""The listening page: one night to HTML and style, and the folder that is uploaded."""
+from html.parser import HTMLParser
+import json
+import re
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from src.sound.edition import read_night
+from src.sound.listen_page import SITE, build_site, main, night_css, night_html
+from tests.listen_records import TEMPLATES, night
+
+ALLOWED_HOSTS = {"", "readmeproject.app", "github.com", "images.unsplash.com", "unsplash.com", "www.jamendo.com",
+                 "prod-1.storage.jamendo.com", "creativecommons.org"}
+
+
+class Page(HTMLParser):
+    """Every tag with its attributes, and the text of the page."""
+
+    def __init__(self, html):
+        super().__init__()
+        self.tags, self.text = [], []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+    def all(self, tag):
+        return [attrs for name, attrs in self.tags if name == tag]
+
+    def classed(self, name):
+        return [attrs for _, attrs in self.tags if name in (attrs.get("class") or "").split()]
+
+
+class Files(dict):
+    def __missing__(self, name):
+        return "/a/" + name
+
+
+def page(record, dark_plate=True):
+    return Page(night_html(read_night(record), Files(), dark_plate))
+
+
+@pytest.fixture
+def plates(tmp_path):
+    folder = tmp_path / "plates"
+    folder.mkdir()
+    for name in ("2030-02-03.webp", "2030-02-03-dark.webp", "2030-02-04.webp"):
+        (folder / name).write_bytes(name.encode())
+    return folder
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_the_page_is_whole_without_a_script(template):
+    built = page(night(template))
+    text = " ".join("".join(built.text).split())
+    assert "Lantern" in text and "The Door Left Open" in text and "Sample Ensemble" in text and "Avery Example" in text
+    assert built.all("html")[0]["data-template"] == template
+    assert len(built.all("h1")) == 1
+    audio, = built.all("audio")
+    assert audio["src"] == "https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32"
+    assert "controls" in audio and "autoplay" not in audio and audio["preload"] == "none"
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_nothing_is_inline_and_no_other_host_is_named(template):
+    built = page(night(template))
+    for tag, attrs in built.tags:
+        assert "style" not in attrs and not any(name.startswith("on") for name in attrs), tag
+        for name in ("src", "href"):
+            if attrs.get(name):
+                assert urlsplit(attrs[name]).netloc in ALLOWED_HOSTS
+    assert not built.all("style") and all(script.get("src") for script in built.all("script"))
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_the_date_and_the_photographer_are_shown_once(template):
+    text = "".join(page(night(template)).text)
+    assert text.count("3 February 2030") == 1
+    assert text.count("Avery Example") == 1
+
+
+def test_words_from_outside_cannot_become_markup():
+    record = night()
+    record["piece"]["title"] = '<img src=x onerror="run()">'
+    record["photo"]["name"] = "<script>run()</script>"
+    record["alt"] = '"><script>run()</script>'
+    built = page(record)
+    assert len(built.all("img")) == 2 and len(built.all("script")) == 1
+    assert '<img src=x onerror="run()">' in "".join(built.text)
+
+
+def test_the_photograph_keeps_the_edition_s_crop_and_its_credit():
+    built = page(night())
+    photograph = built.all("img")[0]
+    asked = parse_qs(urlsplit(photograph["src"]).query)
+    assert (asked["w"], asked["h"], asked["fit"], asked["ixid"]) == (["2080"], ["1386"], ["crop"], ["abc"])
+    assert photograph["alt"] == "A lamp in a window at dusk."
+    links = [link["href"] for link in built.all("a") if "unsplash.com" in link["href"]]
+    assert links and all("utm_source=" in link and "utm_medium=referral" in link for link in links)
+
+
+def test_the_finished_plate_waits_in_a_template_so_that_it_is_not_loaded():
+    html = night_html(read_night(night()), Files(), True)
+    waiting = re.search(r'<template class="still">(.*?)</template>', html, re.S)[1]
+    assert "/2030-02-03/plate.webp" in waiting and "/2030-02-03/plate-dark.webp" in waiting
+    assert "plate" not in html.replace(waiting, "").split("<figure>")[1].split("</figure>")[0]
+    assert "plate-dark" not in night_html(read_night(night()), Files(), False)
+
+
+def test_a_recording_without_loudness_gets_the_plain_bar():
+    record = night()
+    assert page(record).all("html")[0]["data-bar"] == "3"
+    record["recording"]["shape"] = None
+    built = page(record)
+    assert built.all("html")[0]["data-bar"] == "2"
+    assert "data-shape" not in built.classed("bar")[0]
+
+
+def test_the_slider_says_what_it_is_before_the_script_runs():
+    slider, = [attrs for _, attrs in page(night()).tags if attrs.get("role") == "slider"]
+    assert slider["aria-valuemax"] == "223" and slider["aria-valuenow"] == "0"
+    assert slider["aria-valuetext"] == "0 seconds of 3 minutes 43 seconds"
+
+
+def test_lettering_on_the_photograph_keeps_its_measured_place():
+    css = night_css(read_night(night("S1_SUBTITLE")))
+    word = re.search(r'\] \.word\{(.*?)\}', css)[1]
+    assert "right:4.8333%" in word and "color:#ffffff" in word and "text-align:right" in word
+    phrase = re.search(r'\] \.phrase\{(.*?)\}', css)[1]
+    assert "left:50%" in phrase and "max(15px," in phrase and "color:#fafafa" in phrase
+
+
+def test_the_night_s_colours_follow_the_reader_s_theme():
+    css = night_css(read_night(night()))
+    light, dark = css.split("@media (prefers-color-scheme:dark)")
+    assert "--bg:#fcefee" in light and "--bg:#170d0c" in dark
+    assert "--word:#221d1c" in light
+
+
+def test_the_site_shows_the_newest_night_first_and_keeps_the_others(tmp_path, plates):
+    out = tmp_path / "site"
+    report = build_site([night(), night("S1_FRAME", "2030-02-04")], plates, out)
+    assert report.nights == ["2030-02-04", "2030-02-03"] and report.left_out == []
+    newest = (out / "index.html").read_text("utf-8")
+    assert newest == (out / "2030-02-04/index.html").read_text("utf-8")
+    assert f'<link rel="canonical" href="{SITE}/2030-02-04/">' in newest
+    assert (out / "2030-02-03/plate-dark.webp").read_bytes() == b"2030-02-03-dark.webp"
+    assert not (out / "2030-02-04/plate-dark.webp").exists()
+
+
+def test_every_file_a_page_names_is_in_the_folder_and_nothing_else_is(tmp_path, plates):
+    out = tmp_path / "site"
+    build_site([night(), night("S1_FRAME", "2030-02-04")], plates, out)
+    named = set()
+    for path in [*out.rglob("*.html"), *out.rglob("*.css")]:
+        text = path.read_text("utf-8")
+        named |= set(re.findall(r'(?:href|src|srcset)="(/[^"]+[^"/])"', text)) | set(re.findall(r"url\((/[^)]+)\)", text))
+    files = {"/" + str(path.relative_to(out)) for path in out.rglob("*") if path.is_file()}
+    assert named <= files
+    unnamed = {name for name in files - named if not name.startswith("/fonts/OFL-") and not name.endswith("index.html")}
+    assert unnamed == {"/.htaccess", "/404.html", "/LICENCES.txt"}
+
+
+def test_a_wrong_night_is_left_out_and_named(tmp_path, plates):
+    broken, no_plate = night("S1_FRAME", "2030-02-04"), night("S1_PLATE", "2030-02-05")
+    broken["word"] = ""
+    report = build_site([night(), broken, no_plate, night(), "text"], plates, tmp_path / "site")
+    assert report.nights == ["2030-02-03"]
+    assert [date for date, _ in report.left_out] == ["2030-02-04", "2030-02-05", "2030-02-03", "?"]
+    assert "word" in report.left_out[0][1] and "plate" in report.left_out[1][1] and "second" in report.left_out[2][1]
+
+
+def test_without_any_night_no_folder_is_written(tmp_path, plates):
+    with pytest.raises(ValueError, match="no edition can be shown"):
+        build_site([{}], plates, tmp_path / "site")
+    assert not (tmp_path / "site").exists()
+
+
+def test_a_folder_in_use_is_never_overwritten(tmp_path, plates):
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site/kept.txt").write_text("kept")
+    with pytest.raises(ValueError, match="not empty"):
+        build_site([night()], plates, tmp_path / "site")
+    assert (tmp_path / "site/kept.txt").read_text() == "kept"
+
+
+def test_the_host_allows_only_the_photograph_and_the_recording(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    rules = (tmp_path / "site/.htaccess").read_text("utf-8")
+    policy = re.search(r'Content-Security-Policy "([^"]+)"', rules)[1]
+    assert "default-src 'self'" in policy and "unsafe" not in policy and "{" not in policy
+    assert "media-src https://prod-1.storage.jamendo.com;" in policy
+    assert "img-src 'self' https://images.unsplash.com;" in policy
+
+
+def test_every_licence_is_written_beside_the_pages(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    text = (tmp_path / "site/LICENCES.txt").read_text("utf-8")
+    assert "The Door Left Open" in text and "by Sample Ensemble, CC BY 3.0 https://creativecommons.org/licenses/by/3.0/" in text
+    assert "https://www.jamendo.com/track/1000001/the-door-left-open" in text
+
+
+def test_the_command_reports_what_it_left_out(tmp_path, plates, capsys):
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "a.json").write_text(json.dumps(night()), "utf-8")
+    (records / "b.json").write_text("{", "utf-8")
+    assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
+    printed = capsys.readouterr()
+    assert printed.out == "pages: 1\n" and "b.json" in printed.err

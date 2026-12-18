@@ -1,0 +1,232 @@
+/* The listening page. First what is the same on every night, then one part for each layout. A night's own numbers and colours come from its night.css. */
+@font-face{font-family:Corm;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;font-display:swap}
+@font-face{font-family:Corm;src:url(fonts/corm-italic.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap}
+@font-face{font-family:Darker;src:url(fonts/darker.woff2) format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:Instr;src:url(fonts/instr.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Instr;src:url(fonts/instr-italic.woff2) format("woff2");font-style:italic;font-display:swap}
+@font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Marc;src:url(fonts/marcellus.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap}
+:root{--bg:#121212;--bg2:#0a0a0a;--ink:#e8e8e8;--quiet:#8a8a8a;--accent:#8a8a8a;--word:var(--ink);--ar:1.5;
+  --edge:clamp(20px,4.4vw,72px);--pad:max(var(--edge),calc((100vw - 1480px)/2));--cw:calc(100vw - 2*var(--pad));
+  }
+*{box-sizing:border-box}
+html{background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%}
+html.ready{transition:background-color 1.6s cubic-bezier(.3,0,.15,1)}
+/* While the piece plays the ground goes from the resting colour towards the deeper one, as far as the recording is loud at that moment (--lv, 0 to 1, set once a second). */
+html[data-state=playing]{background:color-mix(in oklab,var(--bg2) calc(35% + var(--lv,.5)*65%),var(--bg))}
+@media (prefers-reduced-motion:reduce){html.ready{transition:background-color .15s linear}html[data-state=playing]{background:var(--bg2)}}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:grid;padding:clamp(18px,3.4vh,40px) var(--pad) clamp(16px,3vh,30px);font:500 13px/1.55 Darker,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{display:contents}
+.caps{font:500 11.5px/1.5 Darker,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--quiet)}
+/* the four parts and their grid names: date, plate, sound, credits */
+/* One scale for every gap: the phrase size times 0.618, 1, 1.618 or 2.618. The date, the credits and the back link sit on the plate's own lines, in the plate's own column. */
+.date{display:none}
+/* The plate: photograph, word and phrase as the edition's template arranges them, in live type. One unit; --u is one pixel of the
+   edition's 1200 grid, taken from the unit's width (--plw, set by the layout) and the unit's width on that grid (--uw, from the night's data).
+   Gaps are multiples of the phrase size, as edition_look sets them. The type stops growing at 30 px; the photograph goes on growing. */
+body{--u:calc(var(--plw)/var(--uw,1082));--phrase:clamp(17px,calc(var(--u)*var(--pf,46)),30px);--small:clamp(11.5px,calc(var(--u)*21),13px);--t:clamp(16px,calc(var(--u)*31),19px)}
+.plate{grid-area:plate;width:var(--plw)}
+.plate-in{display:grid}
+.word{grid-area:word;margin:0;font:var(--ww,400) calc(var(--phrase)*var(--wr,2))/1.04 var(--wf,Corm),Georgia,serif;font-style:var(--ws,normal);letter-spacing:var(--wt,0);color:var(--word);text-box:trim-both cap alphabetic}
+.word[data-upper]{text-transform:uppercase;margin-right:calc(var(--wt,0)*-1)}
+.phrase{grid-area:phrase;margin:0;text-wrap:balance;font:400 var(--phrase)/1.28 Corm,Georgia,serif;text-box:trim-both cap alphabetic}
+.phrase[data-italic]{font-style:italic}
+figure{grid-area:photo;margin:0}
+figure img{display:block;width:100%;height:auto;aspect-ratio:var(--ar);background:color-mix(in srgb,var(--ink) 6%,var(--bg))}
+.pdate,.pcredit{display:none;font:500 var(--small)/1 Darker,system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--quiet);text-decoration:none;white-space:nowrap;text-box:trim-both cap alphabetic}
+a.pcredit:hover{color:var(--ink)}
+/* Plate: the photograph, the word centred under it, the phrase under the word */
+[data-template="S1_PLATE"] .plate-in{grid-template:"photo" auto "word" auto "phrase" auto/minmax(0,1fr);justify-items:center;text-align:center}
+[data-template="S1_PLATE"] .word{margin-top:calc(var(--phrase)*1.11)}
+[data-template="S1_PLATE"] .phrase{margin-top:calc(var(--phrase)*1.07)}
+/* Sleeve: the word above the photograph at the left, the date opposite on its baseline; the phrase under, the name opposite on its first line */
+[data-template="S1_SLEEVE"] .plate-in{grid-template:"word pdate" auto "photo photo" auto "phrase pcredit" auto/minmax(0,1fr) auto;column-gap:calc(var(--phrase)*.8)}
+[data-template="S1_SLEEVE"] .word{margin-bottom:calc(var(--phrase)*1)}
+[data-template="S1_SLEEVE"] .pdate{grid-area:pdate;display:block;align-self:end;justify-self:end;margin-right:-.13em;margin-bottom:calc(var(--phrase)*1)}
+[data-template="S1_SLEEVE"] .phrase{margin-top:calc(var(--phrase)*.86)}
+[data-template="S1_SLEEVE"] .pcredit{grid-area:pcredit;display:block;align-self:start;justify-self:end;margin-right:-.13em;margin-top:calc(var(--phrase)*1.49 - var(--small)*.7)}
+/* Wall: the photograph at the left, the label at its right with its last line near the photograph's foot; date above and name below, flush with the photograph's right edge */
+[data-template="S1_WALL"] .plate-in{grid-template:"pdate ." auto "photo ." 1fr "photo word" auto "photo phrase" auto "photo sound" auto "pcredit ." auto/calc(var(--u)*648) minmax(0,1fr);column-gap:calc(var(--u)*48)}
+[data-template="S1_WALL"] .pdate{grid-area:pdate;display:block;justify-self:end;margin-right:-.13em;margin-bottom:calc(var(--small)*.8)}
+[data-template="S1_WALL"] .pcredit{grid-area:pcredit;display:block;justify-self:end;margin-right:-.13em;margin-top:calc(var(--small)*.8)}
+[data-template="S1_WALL"] .phrase{margin-top:calc(var(--phrase)*.93)}
+.sound{grid-area:sound;display:flex;font-size:var(--t)}
+footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(var(--phrase)*2.618)}
+/* the bar */
+.bar{position:relative;display:inline-grid;grid-template:"title title title" auto "mark track time" auto/auto minmax(0,1fr) auto;align-items:center;column-gap:.6em;row-gap:.12em;max-width:100%;min-width:min(100%,15em)}
+.title{grid-area:title;margin:0;min-width:0;overflow-wrap:anywhere;font:400 1em/1.22 Corm,Georgia,serif;text-wrap:balance;cursor:pointer}
+.title[data-italic]{font-style:italic}
+.mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);font:inherit;width:44px;height:44px;padding:0;margin:calc((.62em - 44px)/2);cursor:pointer;display:grid;place-items:center;border-radius:6px;transition:transform .16s cubic-bezier(.2,0,0,1)}
+.mark:active{transform:scale(.96)}
+.mark svg{display:block;width:.62em;height:.62em;overflow:visible}
+.mark .pause,.bar[data-state=playing] .mark .play{display:none}.bar[data-state=playing] .mark .pause{display:block}
+.track{grid-area:track;position:relative;height:.5em;padding:18px 0;margin:-18px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
+.track svg{position:absolute;left:0;right:0;top:18px;width:100%;height:.5em;display:block}
+.track .base{color:var(--quiet);opacity:.88}
+.track .played{color:var(--accent);clip-path:inset(-2px calc(100% - var(--p)*100%) -2px 0)}
+.track .line,.track .line::before{position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--quiet) 78%,transparent)}
+.track .line::before{content:"";top:-.25px;height:1.5px;right:auto;width:calc(var(--p)*100%);background:var(--accent)}
+.track .dot{position:absolute;top:50%;left:calc(var(--p)*100%);width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .15s}
+.bar:not([data-state=rest]) .dot,.track:hover .dot,.track:focus-visible .dot{opacity:1}
+.time{grid-area:time;display:grid;font:500 .8em/1 Corm,Georgia,serif;font-variant-numeric:lining-nums tabular-nums;color:var(--quiet);white-space:nowrap;text-align:right}
+.time::after{content:attr(data-full);height:0;visibility:hidden}
+:focus{outline:none}:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+[data-bar="1"] .bar{grid-template:"mark title time" auto "track track track" auto/auto minmax(0,1fr) auto;column-gap:.5em;row-gap:.34em}
+[data-bar="1"] .title{text-align:left}
+[data-bar="1"] .time{transform:translateY(.1em)}
+[data-bar="2"] .lv{transform-box:fill-box;transform-origin:bottom}
+@media (prefers-reduced-motion:no-preference){[data-bar="2"] .bar[data-state=playing] .lv{animation:lv 1.1s ease-in-out infinite alternate}[data-bar="2"] .lv:nth-child(2){animation-delay:-.4s}[data-bar="2"] .lv:nth-child(3){animation-delay:-.75s}}
+@keyframes lv{from{transform:scaleY(.45)}to{transform:scaleY(1)}}
+/* credits */
+footer{display:flex;justify-content:space-between;align-items:end;align-items:last baseline;gap:14px 40px;flex-wrap:wrap;color:var(--quiet)}
+.nb{white-space:nowrap}
+dd{overflow-wrap:anywhere}
+.fdate{display:block}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+a.pcredit{position:relative}a.pcredit::after{content:"";position:absolute;inset:-16px 0}
+dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 16px;align-items:baseline}
+dl>div{display:contents}
+dd{margin:0}
+footer a{color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent);padding-block:4px}
+footer a:hover{color:var(--ink)}
+/* Credits on a centred page meet on the page's centre line, as a film sets them: what it is at the left of the line, who made it at the right. */
+[data-credits="centre"] footer{display:block;text-align:center}
+[data-credits="centre"] dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:.9em}
+[data-credits="centre"] dt{text-align:right}[data-credits="centre"] dd{text-align:left}
+[data-credits="centre"] .fdate{margin-bottom:calc(var(--phrase)*.382)}
+[data-credits="centre"] #back{display:inline-block;margin-top:calc(var(--phrase)*.618)}
+@media (max-width:760px){footer{display:grid;justify-content:start;row-gap:calc(var(--phrase)*.618)}}
+[data-credits="centre"][data-bar="1"] .bar{min-width:0}
+
+/* plate: for the edition's Plate template. The plate is a centred sheet, so the page keeps one centre line for everything:
+   the photograph, the word, the phrase, the bar, the date and the credits, and the way back.
+   Spare room on the screen divides 1 to 1.618 above and below, as on a book page, where the foot margin is the larger one. */
+[data-layout="plate"] body{grid-template:"." 1fr "plate" auto "sound" auto "credits" auto "." 1.618fr/minmax(0,1fr);--plw:min(var(--cw),max(260px,calc((100dvh - 322px)*var(--par))),1040px)}
+[data-layout="plate"] .plate{justify-self:center}
+[data-layout="plate"] .sound{justify-self:center;justify-content:center;max-width:var(--plw);margin-top:calc(var(--phrase)*(1.618 + var(--air,.5)))}
+[data-layout="plate"] .title{text-align:center}
+@media (max-width:760px){
+  [data-layout="plate"] body{grid-template:"." calc(var(--phrase)*2.618) "plate" auto "sound" auto "credits" auto "." 1fr/minmax(0,1fr)}
+}
+
+/* sleeve: for the edition's Sleeve template. The sleeve has two edges and sets each small line opposite a large one:
+   the date opposite the word, the name opposite the phrase. The page keeps both edges for everything.
+   On a wide screen the bar is low at the right, under the name, its foot on the phrase's last line. The credits start at the left edge; the way back ends at the right edge.
+   On a narrow screen the bar goes under the phrase and all lines start at the left edge.
+   Spare room divides 1 to 1.618 above and below. */
+[data-layout="sleeve"] body{grid-template:"." 1fr "plate" auto "sound" auto "credits" auto "." 1.618fr/minmax(0,1fr);--plw:min(var(--cw),max(260px,calc((100dvh - 258px)*var(--par))),980px)}
+[data-layout="sleeve"] .plate{justify-self:center}
+[data-layout="sleeve"] .sound{justify-self:center;width:var(--plw);justify-content:flex-start;margin-top:calc(var(--phrase)*1.618)}
+/* The slot low at the right holds the bar only when the title fits there on one line (the page measures it). If not, the bar goes under the phrase. */
+@media (min-width:900px){
+  /* the bar's title stands on the phrase's last baseline; its track hangs under that line */
+  [data-layout="sleeve"][data-slot="1"] .sound{grid-area:plate;align-self:end;justify-content:flex-end;margin:0 0 -.94em;pointer-events:none}
+  [data-layout="sleeve"][data-slot="1"][data-bar="1"] .sound{margin-bottom:-.95em}
+  [data-layout="sleeve"][data-slot="1"] .bar{pointer-events:auto;width:max-content;min-width:9em;max-width:calc(var(--u)*470)}
+  [data-layout="sleeve"][data-slot="1"] .title{white-space:nowrap}
+}
+@media (max-width:760px){
+  [data-layout="sleeve"] body{grid-template:"." calc(var(--phrase)*2.618) "plate" auto "sound" auto "credits" auto "." 1fr/minmax(0,1fr)}
+  [data-layout="sleeve"] .bar{width:100%}
+}
+
+/* wall: for the edition's Wall template, the museum label beside the picture. The label's last line stands on the photograph's foot.
+   On the page the label gets one more line, the bar, and still ends on the photograph's foot. The label is as wide as its own words, so picture and label stand together in the middle.
+   The page keeps the template's two left edges for everything: the credits start at the photograph's left edge, the way back at the label's left edge.
+   On a narrow screen the label goes under the photograph. Spare room divides 1 to 1.618 above and below. */
+[data-layout="wall"] body{--plw:min(var(--cw),calc((100dvh - 230px)*var(--par)),1296px)}
+[data-layout="wall"] .sound{grid-area:sound;margin-top:calc(var(--phrase)*1.618)}
+@media (min-width:861px){
+  [data-layout="wall"] body{grid-template:". . ." 1fr ". plate ." auto ". credits ." auto ". . ." 1.618fr/minmax(0,1fr) auto minmax(0,1fr)}
+  [data-layout="wall"] .plate{width:auto}
+  [data-layout="wall"] .plate-in{grid-template-columns:calc(var(--u)*648) fit-content(calc(var(--u)*360))}
+  [data-layout="wall"] .sound{margin-bottom:-5px}
+  [data-layout="wall"] footer{width:100%;display:grid;grid-template-columns:calc(var(--u)*696) minmax(0,1fr);align-items:last baseline;gap:0}
+}
+@media (max-width:860px){
+  [data-layout="wall"] body{--uw:648;--plw:var(--cw);grid-template:"." calc(var(--phrase)*2.618) "plate" auto "sound" auto "credits" auto "." 1fr/minmax(0,1fr)}
+  [data-layout="wall"] .plate-in{grid-template:"pdate" auto "photo" auto "pcredit" auto "word" auto "phrase" auto "sound" auto/minmax(0,1fr)}
+  [data-layout="wall"] .word{margin-top:calc(var(--phrase)*1.618)}
+}
+@media (max-width:760px){[data-layout="wall"] .bar{width:100%}}
+
+/* bleed: for the edition's Bleed template. On the plate the photograph runs off the top and both sides, and a band of paper under it holds the word and the phrase.
+   On the page the photograph runs off the top of the window, and off both sides when the window is narrower than the unit. It is always shown whole.
+   The band keeps the edition's two arrangements: centred, or the word at the left with the phrase opposite (margin 58 of 1200). */
+[data-layout="bleed"] body{padding-top:0;padding-inline:0;grid-template:"plate" auto "sound" auto "credits" auto "." 1fr/minmax(0,1fr);--plw:min(100vw,max(300px,calc((100dvh - 432px)*1.5)),1296px);--m:max(20px,calc(var(--u)*58))}
+[data-layout="bleed"] .plate,[data-layout="bleed"] .sound,[data-layout="bleed"] footer{justify-self:center;width:var(--plw)}
+[data-layout="bleed"] .sound,[data-layout="bleed"] footer{padding-inline:var(--m)}
+[data-layout="bleed"] .plate-in{grid-template:"photo" auto "word" auto "phrase" auto/minmax(0,1fr);justify-items:center;text-align:center}
+[data-layout="bleed"] figure{justify-self:stretch}
+[data-layout="bleed"] .word{margin-top:calc(var(--phrase)*.86)}
+[data-layout="bleed"] .phrase{margin-top:calc(var(--phrase)*.82);padding-inline:var(--m)}
+[data-layout="bleed"] .sound{justify-content:center;margin-top:calc(var(--phrase)*(1.618 + var(--air,.5)))}
+[data-layout="bleed"] .title{text-align:center}
+/* the word at the left, the phrase opposite: on the word's line when there is room, on the next line when there is not */
+[data-layout="bleed"][data-centred="0"] body{--plw:min(100vw,max(300px,calc((100dvh - 340px)*1.5)),1296px)}
+[data-layout="bleed"][data-centred="0"] .word{justify-self:start;padding-left:var(--m)}
+[data-layout="bleed"][data-centred="0"] .phrase{justify-self:end;text-align:right}
+[data-layout="bleed"][data-centred="0"] .sound{justify-content:flex-start}
+[data-layout="bleed"][data-centred="0"] .bar{min-width:11em}
+[data-layout="bleed"][data-centred="0"] .title{text-align:left}
+[data-layout="bleed"][data-centred="0"] .fdate{margin-bottom:3px}
+@media (max-width:760px){[data-layout="bleed"] body,[data-layout="bleed"][data-centred="0"] body{--plw:100vw}}
+@media (min-width:761px){
+  [data-layout="bleed"][data-centred="0"] .plate-in{grid-template:"photo photo" auto "word phrase" auto/auto minmax(0,1fr);align-items:end;column-gap:var(--phrase)}
+  [data-layout="bleed"][data-centred="0"] .phrase{padding-left:0}
+}
+
+/* entry: for the edition's Entry template, which sets the night as a dictionary entry: the word, the phrase run in after it on the same line,
+   the next line indented, the date above the photograph and the name under the text, both on the photograph's right edge.
+   The indents are the edition's own, taken from its layout in units of the phrase size (--ind, --hang).
+   What the web adds: the music is the entry's next line, at the same indent, on the line of the name. */
+[data-layout="entry"] body{grid-template:"." 1fr "plate" auto "credits" auto "." 1.618fr/minmax(0,1fr);--plw:min(var(--cw),max(260px,calc((100dvh - 410px)*1.5)),1040px)}
+[data-layout="entry"] .plate{justify-self:center}
+[data-layout="entry"] .plate-in{grid-template:"pdate pdate" auto "photo photo" auto "text text" auto "sound pcredit" auto/minmax(0,1fr) auto;column-gap:var(--phrase)}
+[data-layout="entry"] .pdate{grid-area:pdate;display:block;justify-self:end;margin-right:-.13em;margin-bottom:calc(var(--small)*.8)}
+[data-layout="entry"] figure{margin-bottom:calc(var(--phrase)*.89)}
+[data-layout="entry"] .word,[data-layout="entry"] .phrase{grid-area:text;align-self:first baseline}
+[data-layout="entry"] .word{justify-self:start}
+[data-layout="entry"] .phrase{padding-left:calc(var(--phrase)*var(--ind,1.1));text-indent:calc(var(--phrase)*var(--hang,3.2))}
+[data-layout="entry"] .pcredit{grid-area:pcredit;display:block;align-self:start;justify-self:end;margin-right:-.13em;margin-top:calc(var(--phrase)*.95)}
+[data-layout="entry"] .sound{grid-area:sound;margin-top:calc(var(--phrase)*.95 - .52em);padding-left:calc(var(--phrase)*var(--ind,1.1))}
+[data-layout="entry"] .title{text-align:left}
+@media (max-width:760px){
+  [data-layout="entry"] body{grid-template:"." calc(var(--phrase)*2.618) "plate" auto "credits" auto "." 1fr/minmax(0,1fr)}
+  [data-layout="entry"] .plate-in{grid-template:"pdate" auto "photo" auto "text" auto "pcredit" auto "sound" auto/minmax(0,1fr)}
+  [data-layout="entry"] .sound{padding-left:0;margin-top:calc(var(--phrase)*1.618)}
+  [data-layout="entry"] .bar{width:100%}
+}
+
+/* photo: for the edition's templates that set the lettering on the photograph (Frame, Subtitle, Caesura). The plate is the photograph.
+   The edition's code measured the photograph and chose where the word and the phrase stand and in which ink. The page takes each line's place,
+   size and colour from that measurement as fractions of the photograph, so the lettering scales with the photograph and stays where it was measured.
+   Only a centred phrase has a smallest size (15 px): it grows evenly from its own middle. The bar and the small lines keep the photograph's centre line. */
+[data-layout="photo"] body{grid-template:"." 1fr "plate" auto "sound" auto "credits" auto "." 1.618fr/minmax(0,1fr);--uw:1200;--plw:min(var(--cw),max(280px,calc((100dvh - 345px)*1.5)),1296px)}
+[data-layout="photo"] .plate{justify-self:center}
+[data-layout="photo"] .plate-in{display:block;position:relative}
+[data-layout="photo"] .word,[data-layout="photo"] .phrase{position:absolute;white-space:nowrap}
+[data-layout="photo"] .sound{justify-self:center;justify-content:center;max-width:var(--plw);margin-top:calc(var(--phrase)*(1 + var(--air,.5)))}
+[data-layout="photo"] .title{text-align:center}
+@media (max-width:760px){
+  [data-layout="photo"] body{padding-inline:0;--plw:100vw;grid-template:"." calc(var(--phrase)*2.618) "plate" auto "sound" auto "credits" auto "." 1fr/minmax(0,1fr)}
+  [data-layout="photo"] .sound,[data-layout="photo"] footer{width:100%;max-width:none;padding-inline:var(--edge)}
+}
+
+/* The one-line bar starts with its title at the left in every layout. */
+[data-bar="1"] .title{text-align:left}
+/* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
+[data-photo="plate"] figure img{aspect-ratio:auto}
+[data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The reader's own player takes the bar's place when the script does not run: at once where scripts are off, after three seconds where the file is missing. */
+.ready .plain{display:none}
+.plain{width:min(100%,22em);height:0;visibility:hidden;animation:plain 0s 3s forwards}
+html:not(.ready) .bar{animation:gone 0s 3s forwards}
+@keyframes plain{to{height:54px;visibility:visible}}
+@keyframes gone{to{position:absolute;visibility:hidden}}
+@media (scripting:none){.plain,html:not(.ready) .bar{animation-delay:0s}}
+.missing{align-self:center;justify-self:center;grid-row:2;text-align:center;font-size:16px}
+.missing h1{font:400 30px/1.2 Corm,Georgia,serif;margin:0 0 .6em}
+.missing a{color:inherit}
