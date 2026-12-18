@@ -27,6 +27,7 @@ from .spend_guard import EMBEDDING_2_MODEL, SpendBlocked
 logger = logging.getLogger(__name__)
 
 MAX_ITEMS_PER_SOURCE_PER_DAY: int = 3
+FEED_READER = "feed-reader/1.0"  # the name every site sees; it says nothing about the owner
 MAX_ACTIVE_SCOUTS: int = 15
 EMBEDDING_MODEL: str = "gemini-embedding-001"
 EMBEDDING_2_TASK_PREFIX: str = "task: clustering | query: "
@@ -640,9 +641,7 @@ async def fetch_all_curated_feeds_async(
             return []
 
     now_utc = datetime.now(timezone.utc)
-    headers = {
-        "User-Agent": "SiyuanZhu-Portfolio-OrbitCollector/2.0 (+https://github.com/Siyuan-Zhu)"
-    }
+    headers = {"User-Agent": FEED_READER}
     semaphore = asyncio.Semaphore(max(1, int(max_concurrency)))
     limits = httpx.Limits(max_connections=16)
 
@@ -691,9 +690,7 @@ def fetch_all_curated_feeds(
     now_utc = datetime.now(timezone.utc)
     collected: list[dict[str, Any]] = []
 
-    headers = {
-        "User-Agent": "SiyuanZhu-Portfolio-OrbitCollector/2.0 (+https://github.com/Siyuan-Zhu)"
-    }
+    headers = {"User-Agent": FEED_READER}
     worker_count = max(1, min(int(max_workers), len(feeds)))
     # Passed on only when asked for, so tonight's call is otherwise the one it has always been.
     report = {} if answers_out is None else {"answers_out": answers_out}
@@ -1776,9 +1773,7 @@ def fetch_macro_scout_signals(
     """Query HN Algolia front-page API and Google Trends Daily US RSS (plus optional Reddit/ArXiv/Apify fallback), tagged M4_SCOUT and capped at 3/source/day."""
     now_utc = datetime.now(timezone.utc)
     now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
-    headers = {
-        "User-Agent": "SiyuanZhu-Portfolio-OrbitCollector/2.0 (+https://github.com/Siyuan-Zhu)"
-    }
+    headers = {"User-Agent": FEED_READER}
     collected: list[dict[str, Any]] = []
     sources = list(_MACRO_SCOUT_SOURCES)
     if include_extended_scouts:
