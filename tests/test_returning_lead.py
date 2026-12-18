@@ -105,6 +105,7 @@ def test_a_failure_is_recorded_by_its_type():
 
 @pytest.mark.parametrize("shares, text", [
     ({"2026-12-19": 2, "2026-12-20": 2, "2026-12-18": 1}, "This lead shares 2 posts with the lead of 2026-12-20."),
+    ({"2026-12-18": 2, "2026-12-20": 1}, "This lead shares 2 posts with the lead of 2026-12-18."),
     ({"2026-12-18": 1}, "This lead shares 1 post with the lead of 2026-12-18."),
     ({}, "This lead shares no post with the leads of the last 7 nights (3 found)."),
 ])
