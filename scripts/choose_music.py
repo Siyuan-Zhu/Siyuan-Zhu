@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.sound import catalogue, checks, choice, limits
+from src.sound import catalogue, checks, choice, handover, limits
 from src.sound import jamendo as jamendo_api
 from src.zeitgeist import evidence_archive, run_record
 from src.zeitgeist.own_group import ClosableStore, run_with_budget
@@ -396,8 +396,16 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
     return LINE % (reason, calls, f"{held:.5f}", seconds)
 
 
-def real_deps() -> Deps:
-    """The live client, guard, catalogue store, embedding model and Jamendo client. Needs the night's secrets."""
+def join_for(store: Any, root: Path) -> Callable[[str], Any]:
+    """The listening page's join, for this store and checkout: the night's date in, the files written (or a reason) out."""
+    return lambda day: handover.join(day, store, root)
+
+
+def real_deps(store: Any, root: Path = ROOT) -> Deps:
+    """The live client, guard, catalogue store, embedding model and Jamendo client. Needs the night's secrets.
+
+    store is the plain state store, not the one the night closes: the join runs after the night's budget ends.
+    """
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key or os.environ.get("ZEITGEIST_LIVE_LLM") != "1":
         raise RuntimeError("no live client")
@@ -409,9 +417,7 @@ def real_deps() -> Deps:
     embed, revision = fastembed_function()
     return Deps(raw_client=genai.Client(api_key=key), base_guard=get_spend_guard(credential_keys={"gemini": key}),
                 catalogue_store=FirestoreStore(COLLECTION), embed=embed, model=MODEL, revision=revision,
-                jamendo=jamendo_api.client_from_environment(),
-                # The join that makes the listening page's record is built elsewhere; until it exists, no file.
-                join=lambda day: "no_join")
+                jamendo=jamendo_api.client_from_environment(), join=join_for(store, root))
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -429,7 +435,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         from src.state_store import get_state_store
 
-        line = run_night(day, get_state_store(repo_root=ROOT), real_deps)
+        store = get_state_store(repo_root=ROOT)
+        line = run_night(day, store, lambda: real_deps(store))
     except BaseException:
         line = LINE % ("error", 0, "0.00000", 0)
     print(line)
