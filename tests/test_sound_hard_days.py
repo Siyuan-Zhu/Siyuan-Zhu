@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # and faults.
 JUDGEMENT = {"nothing_unsaid", "no_title_fits", "none_fits"}
 TRACK_CHECKS = {"none_passed_checks", "jamendo_unreachable", "gone", "licence", "length", "title_changed",
-                "may_be_sung", "no_loudness", "track_recent", "maker_recent", "no_stream"}
+                "may_be_sung", "maker_name", "no_loudness", "track_recent", "maker_recent", "no_stream"}
 MONEY = {"spend_refused", "month_limit", "call_limit", "record_unreadable"}
 FAULTS = {"reply_cut", "reply_unreadable", "quote_not_found", "living_not_found", "call_failed", "error",
           "archive_missing", "no_new_edition", "already_tried"}

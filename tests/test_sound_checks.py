@@ -108,3 +108,11 @@ def test_only_nights_with_a_published_piece_count_and_today_does_not():
     records = [record("2026-12-18", "a", reason="does_not_carry"), record("2026-12-19", "b"),
                {"date": "2026-12-18", "reason": "chosen"}, record("2026-12-17", "e", "f")]
     assert checks.recently_used(records, TODAY) == ({"e"}, {"f"})
+
+
+DOLLAR = chr(36)
+
+
+def test_a_maker_with_a_dollar_sign_is_refused_because_the_public_files_may_not_hold_one():
+    code, _ = judge(live(maker="Cash" + DOLLAR + "Money"))
+    assert code == "maker_name"

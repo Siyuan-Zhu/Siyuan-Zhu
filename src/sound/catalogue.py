@@ -31,6 +31,8 @@ MIN_SECONDS = 90
 MAX_SECONDS = 900
 MIN_TITLE = 4
 MAX_TITLE = 80
+# The public files may hold no dollar sign, so a name with one is not offered.
+DOLLAR = chr(36)
 LICENCES = {
     "https://creativecommons.org/licenses/by/3.0/",
     "https://creativecommons.org/licenses/by/4.0/",
@@ -68,7 +70,7 @@ def shown_title(track: dict) -> str | None:
     shown = _plain(track["title"])
     if not MIN_SECONDS <= track["seconds"] <= MAX_SECONDS or not MIN_TITLE <= len(shown) <= MAX_TITLE:
         return None
-    if track["licence_url"] not in LICENCES or _DULL.match(shown) or _WORKING.search(shown):
+    if track["licence_url"] not in LICENCES or _DULL.match(shown) or _WORKING.search(shown) or DOLLAR in shown:
         return None
     return shown if re.search("[a-z]{3}", title_key(shown)) else None
 

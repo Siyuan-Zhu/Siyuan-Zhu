@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Iterable, Mapping, Optional, Set, Tuple
 
-from src.sound.catalogue import LICENCES, MAX_SECONDS, MIN_SECONDS, shown_title, title_key
+from src.sound.catalogue import DOLLAR, LICENCES, MAX_SECONDS, MIN_SECONDS, shown_title, title_key
 from src.sound.jamendo import JamendoError
 
 TRACK_NIGHTS = 60
@@ -58,6 +58,8 @@ def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str],
         if (live["tags"] & SUNG_TAGS or live["lang"] or live["gender"] in SINGER_GENDERS or live["lyrics"]
                 or live.get("vocalinstrumental") != "instrumental"):
             return "may_be_sung"
+        if DOLLAR in str(live.get("maker") or ""):
+            return "maker_name"
         if not live["loudness"]:
             return "no_loudness"
         if track_id in used_tracks:

@@ -241,3 +241,7 @@ def test_no_and_op_are_words_not_work_numbers_unless_a_number_follows(title):
 @pytest.mark.parametrize("title", ["Sonata No. 3", "Nocturne Op 12", "Etude no.4", "Prelude Opus 7", "Sonata NO 3"])
 def test_a_work_number_still_marks_a_working_title(title):
     assert catalogue.shown_title(track(title)) is None
+
+
+def test_a_title_with_a_dollar_sign_is_not_offered_because_the_public_files_may_not_hold_one():
+    assert catalogue.shown_title(track("Rich" + chr(36) + " Tide")) is None
