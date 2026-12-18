@@ -120,7 +120,8 @@ def half_document(pulse: Any, publication_id: str, access_key: str = "") -> dict
 def run_half(store: Any, pulse: Any, publication_id: str, seconds: Optional[float] = None) -> str:
     """Save the night's half within the budget, on its own thread; returns the public line. Never raises.
 
-    Past the budget the thread is abandoned and its store is closed, so it saves nothing more.
+    Past the budget the thread is abandoned and its store is closed, so it starts no new save. A save that began
+    before the limit may still end after it.
     """
     checked = own_group.ClosableStore(store)
     outcome: dict = {}

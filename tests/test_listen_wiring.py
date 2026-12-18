@@ -210,6 +210,23 @@ def test_a_night_without_a_half_saves_its_reason() -> None:
     assert (document["half"], document["reason"]) == (None, "no_template")
 
 
+def test_a_save_that_began_before_the_limit_may_end_after_it() -> None:
+    release, begun = threading.Event(), threading.Event()
+
+    class Slow(_Store):
+        def save_run_record(self, run_id, document):
+            begun.set()
+            release.wait(5)
+            super().save_run_record(run_id, document)
+
+    store = Slow()
+    assert H.run_half(store, _pulse(_drawn_night()), "a" * 20, seconds=1.0) == "listen_page=timeout"
+    assert begun.is_set() and store.records == []
+    release.set()
+    time.sleep(0.3)
+    assert [run_id for run_id, _ in store.records] == ["listen:" + DATE]
+
+
 def test_a_store_that_fails_is_named_and_raises_nothing() -> None:
     assert H.run_half(_Store(fail=True), _pulse(_drawn_night()), "a" * 20) == "listen_page=not_saved"
 
