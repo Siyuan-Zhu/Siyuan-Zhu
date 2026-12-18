@@ -5,9 +5,16 @@ This module may not import src.sound (the edition run must not load it); the pag
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import os
 import unicodedata
 from typing import Any, Mapping, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from . import own_group, run_record
+
+ENV = "ZEITGEIST_LISTEN_PAGE"
+BUDGET_SECONDS = 20.0
 
 ALT_LIMIT = 400
 # Values of the crop address that belong to the edition's own size, not to the photograph.
@@ -64,3 +71,62 @@ def photo_facts(medium: Optional[str], attribution: Mapping[str, Any], alt: obje
         raise NoHalf("no_credit")
     text = _cut(clean_text(alt), ALT_LIMIT) or f"The photograph for {clean_text(word)}, by {name}."
     return {"src": src, "name": name, "profile": profile, "page": page, "alt": text}
+
+
+def enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """True only when the switch is exactly "1"."""
+    return (os.environ if environ is None else environ).get(ENV) == "1"
+
+
+def _half(pulse: Any, access_key: str) -> dict:
+    from .plate.edition_lines import measure_with_colour
+    from .plate.page_colours import page_colours
+
+    if pulse.visual_medium != "PHOTOGRAPHY":
+        raise NoHalf("no_photograph")
+    inputs = getattr(pulse, "_listen_inputs", None) or {}
+    drawn = inputs.get("drawn") or {}
+    if "plan" not in drawn:
+        raise NoHalf("no_template")
+    facts = photo_facts(pulse.visual_medium, pulse.attribution, inputs.get("alt"), drawn["word"], access_key)
+    part, colour = measure_with_colour(drawn["plan"], drawn["photo"], drawn["word"], drawn["gloss"],
+                                       drawn["date_iso"], drawn["credit"])
+    return {"schema_version": 1, "date": drawn["date_iso"], "word": drawn["word"], "phrase": drawn["gloss"],
+            "alt": facts["alt"], **part, "colours": page_colours(drawn["photo"], colour),
+            "photo": {name: facts[name] for name in ("src", "name", "profile", "page")}}
+
+
+def half_document(pulse: Any, publication_id: str, access_key: str = "") -> dict:
+    """The private record of a night: its half of the listening page, or the reason there is none. Never raises."""
+    document = {"kind": "listen_half", "date": pulse.date, "publication_id": publication_id,
+                "written_at": datetime.now(timezone.utc).isoformat(), "half": None, "reason": None}
+    try:
+        document["half"] = _half(pulse, access_key)
+    except Exception as stop:
+        document["reason"] = getattr(stop, "reason", "error")
+    return document
+
+
+def run_half(store: Any, pulse: Any, publication_id: str, seconds: Optional[float] = None) -> str:
+    """Save the night's half within the budget, on its own thread; returns the public line. Never raises.
+
+    Past the budget the thread is abandoned and its store is closed, so it saves nothing more.
+    """
+    checked = own_group.ClosableStore(store)
+    outcome: dict = {}
+
+    def work() -> None:
+        document = half_document(pulse, publication_id, os.environ.get("UNSPLASH_ACCESS_KEY", "").strip())
+        saved = run_record.write_run_record(checked, f"listen:{document['date']}", document)
+        outcome["line"] = ("listen_page=" + (document["reason"] or "ready")) if saved else "listen_page=not_saved"
+
+    try:
+        finished = own_group.run_with_budget(work, BUDGET_SECONDS if seconds is None else seconds, name="listen-half")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:
+        return "listen_page=error"
+    if not finished:
+        checked.close()
+        return "listen_page=timeout"
+    return outcome.get("line", "listen_page=error")

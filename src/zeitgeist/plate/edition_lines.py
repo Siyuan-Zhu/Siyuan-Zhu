@@ -36,11 +36,17 @@ def _line(text: str, st: L.Style, align: str, x: float, base: float) -> dict:
 
 def measure(plan: L.NightPlan, photo, word: str, gloss: str, date_iso: str, credit: str) -> dict:
     """The edition part of a record for the plan that drew: raises Unmeasurable when the page cannot show it."""
+    return measure_with_colour(plan, photo, word, gloss, date_iso, credit)[0]
+
+
+def measure_with_colour(plan: L.NightPlan, photo, word: str, gloss: str, date_iso: str, credit: str):
+    """measure, and the photograph's colour when the plate coloured the word with it (else None)."""
     if plan.template not in L.TEMPLATES:
         raise Unmeasurable("no_template")
+    facts = L.analyse_photo(photo)
+    coloured = plan.colour_on and facts.colour is not None
     with L.use_lettering(plan.lettering):
         if plan.template in L.ON_PHOTO:
-            facts = L.analyse_photo(photo)
             placed = plan.placement or L.place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, word, gloss,
                                                         date_iso, credit, facts)
             if placed is None:
@@ -49,12 +55,15 @@ def measure(plan: L.NightPlan, photo, word: str, gloss: str, date_iso: str, cred
             ink, word_fill, stop_fill = L._photo_inks(plan, placed, facts)
             inks = {"word": _hex(word_fill), "phrase": _hex(ink), "stop": _hex(stop_fill)}
             height, width, tall = 800.0, L.WIDTH, 800
+            coloured = coloured and L.word_takes_colour(placed["lines"][0][1])
         else:
             ops, height, (_x, _y, width, tall) = L._builder(plan.template)(plan, word, gloss, date_iso, credit)
             drawn = [op[2:] for op in ops if op[0] == "text" and op[1] in ("word", "gloss")]
             inks = None
+            coloured = coloured and plan.device == "word"
         lines = [_line(*line) for line in drawn]
     if len(lines) - 1 > MAX_PHRASE_LINES:
         raise Unmeasurable("too_many_lines")
-    return {"template": plan.template, "centred": plan.centred, "height": round(float(height), 2),
+    part = {"template": plan.template, "centred": plan.centred, "height": round(float(height), 2),
             "photo_width": width, "photo_height": tall, "lines": {"word": lines[0], "phrase": lines[1:]}, "ink": inks}
+    return part, (facts.colour if coloured else None)
