@@ -11,12 +11,10 @@ rules_version = '2';
 // All production writes, rate-limit deduplication checks, and TTL pruning
 // sweeps are performed server-side via the Google Cloud Firestore Admin SDK or
 // authenticated service-account REST client running in GitHub Actions.
-// Public read access (`allow get, list`) is permitted only on sanitized display
-// documents (`profile_state/daily_pulse`, `profile_state/active_game`,
-// `profile_state/elo_ledger`, `pulse_history/{dateId}`, `pulse_votes/{dateId}`),
-// while private operational state (`orbit_roster`, `bot_memory`, `game_rate_limits`,
-// `ingestion_cache`, `vote_rate_limits`) and all write operations are strictly
-// gated by `isPipelineAdmin()` with schema, type, size, and immutability validation.
+// Nothing here is readable without `isPipelineAdmin()`. The public page is built from
+// files in this repository, so no visitor needs the database, and the stored records
+// hold run data that those files leave out. Writes are also checked for schema, type,
+// size and fields that must not change.
 //
 // Collection: profile_state
 // Document ID: docId in [
@@ -800,11 +798,8 @@ service cloud.firestore {
     // ===============================================================
 
     // 1. Profile State (`daily_pulse`, `active_game`, `orbit_roster`, `elo_ledger`, `bot_memory`, `game_rate_limits`)
-    // Sanitized public display documents (`daily_pulse`, `active_game`, `elo_ledger`) permit public read;
-    // private operational documents (`orbit_roster`, `bot_memory`, `game_rate_limits`) require `isPipelineAdmin()`.
     match /profile_state/{docId} {
-      allow get, list: if (docId in ['daily_pulse', 'active_game', 'elo_ledger']) ||
-        (isPipelineAdmin() && docId in ['orbit_roster', 'bot_memory', 'game_rate_limits']);
+      allow get, list: if isPipelineAdmin();
       allow create: if isPipelineAdmin() &&
         docId in ['daily_pulse', 'active_game', 'orbit_roster', 'elo_ledger', 'bot_memory', 'game_rate_limits'] &&
         isValidProfileState(docId, request.resource.data);
@@ -826,9 +821,9 @@ service cloud.firestore {
     }
 
     // 3. Pulse History (`pulse_history/{dateId}`)
-    // Public read access for sanitized historical archive; writes and 365-day TTL pruning gated by `isPipelineAdmin()`.
+    // `isPipelineAdmin()` also covers the pruning of entries older than 365 days.
     match /pulse_history/{dateId} {
-      allow get, list: if true;
+      allow get, list: if isPipelineAdmin();
       allow create: if isPipelineAdmin() && isValidPulseHistory(dateId, request.resource.data);
       allow update: if isPipelineAdmin() &&
         isValidPulseHistory(dateId, request.resource.data) &&
@@ -837,9 +832,8 @@ service cloud.firestore {
     }
 
     // 4. Pulse Votes (`pulse_votes/{dateId}`)
-    // Public read access for aggregated mood vote tallies; writes gated by `isPipelineAdmin()`.
     match /pulse_votes/{dateId} {
-      allow get, list: if true;
+      allow get, list: if isPipelineAdmin();
       allow create: if isPipelineAdmin() && isValidPulseVotes(dateId, request.resource.data);
       allow update: if isPipelineAdmin() && isValidPulseVotes(dateId, request.resource.data);
       allow delete: if false;
