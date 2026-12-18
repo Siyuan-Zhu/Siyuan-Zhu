@@ -51,7 +51,7 @@ RECORDING_PATH = "data/soundtrack_recording.json"
 MAX_JOINED_FILES = 3
 LINE = "soundtrack=%s calls=%d held=%s seconds=%d"
 # Reasons that leave no record: the night was not attempted.
-LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn", "source_withdrawn", "model_files")
+LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn", "source_withdrawn")
 WITHDRAWN_KIND = "music_withdrawn"
 # The private record that takes every Jamendo track out of use; written by withdraw_music.py.
 JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
@@ -196,10 +196,16 @@ class Decision:
     join: Optional[Callable[[str], Any]] = None
 
 
+def _retryable(record: Dict[str, Any]) -> bool:
+    """A night that ended on the model files before any call: no hold, no money spent."""
+    return record.get("reason") == "model_files" and not record.get("held_usd")
+
+
 def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     """Steps 1 to 7. Raises choice.Stop for a night that ends before the three calls."""
     day = run.day
-    if run.store.load_run_record(run_id(day)) is not None:
+    earlier = run.store.load_run_record(run_id(day))
+    if earlier is not None and not _retryable(earlier):
         raise choice.Stop("already_tried")
     if run.store.load_run_record(f"withdrawn:{day}") is not None:
         raise choice.Stop("withdrawn")
@@ -214,6 +220,9 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     if room < sum(limits.CALL_USD, Decimal("0")):
         # Start no night that cannot finish: a call sent and then refused is money spent for nothing.
         raise choice.Stop("month_limit")
+    if earlier is not None:
+        # The record only says the model files were wrong: nothing was paid, so the night may start again.
+        run.store.delete_run_record(run_id(day))
     if not run.start({"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": [],
                       "written_at": datetime.now(timezone.utc).isoformat()}):
         raise choice.Stop("already_tried")

@@ -662,3 +662,29 @@ def test_while_all_jamendo_is_withdrawn_a_start_ends_as_source_withdrawn_before_
     line, store, made, push = night(tmp_path, store=store, seeded=False)
     assert reason(line) == "source_withdrawn" and " calls=0 " in line and made.raw_client.prompts == []
     assert record(store) is None and push.calls == []
+
+
+def failing_model_files():
+    from src.sound import choice
+
+    def factory():
+        raise choice.Stop("model_files")
+    return factory
+
+
+def test_a_night_whose_model_files_are_wrong_ends_its_record_as_model_files_with_no_call(tmp_path):
+    store = InMemoryStateStore()
+    seed(store)
+    line = cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
+    assert reason(line) == "model_files" and " calls=0 " in line
+    assert record(store)["reason"] == "model_files" and record(store)["held_usd"] == []
+
+
+def test_a_second_start_after_model_files_is_allowed_and_a_second_start_after_another_end_is_not(tmp_path):
+    store = InMemoryStateStore()
+    seed(store)
+    cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
+    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    assert reason(line) == "chosen" and record(store)["reason"] == "chosen"
+    again, store, made, push = night(tmp_path, store=store, seeded=False)
+    assert reason(again) == "already_tried" and made.raw_client.prompts == []
