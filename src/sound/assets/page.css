@@ -231,7 +231,9 @@ footer a:hover{color:var(--ink)}
 @supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}.pdate,.pcredit{position:relative;top:-.101em}.pdate{line-height:.563}.pcredit{margin-bottom:-.5185em}.pcredit::before{content:"";display:block;margin-bottom:-.5185em}}
 /* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
 [data-photo="plate"] figure img{aspect-ratio:auto}
-[data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[data-photo="plate"] .word,[data-photo="plate"] .phrase{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* The date and the name show in live type on a phone, where the plate's own line is only 5 or 6 px high. */
+@media (min-width:601px){[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 /* A reader who comes to the photographer's link by keyboard must see it. */
 [data-photo="plate"] .pcredit:focus{width:auto;max-width:min(100%,var(--cw));height:auto;overflow:visible;clip-path:none;white-space:normal;z-index:2;background:var(--bg)}
 /* The reader's own player takes the bar's place when the script does not run: at once where scripts are off, after three seconds where the file is missing. */

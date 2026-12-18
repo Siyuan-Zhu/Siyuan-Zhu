@@ -1,8 +1,9 @@
-"""Build the listening pages: one static page for each edition that has a piece of music.
+"""Build the listening pages: one static page for each edition, with or without music.
 
-A page shows its edition again in live type, in the edition's own template, and adds one bar that
-plays the piece when the reader presses it. A record that fails a check is left out and named in
-the report, never half built.
+A page shows its edition again in live type, in the edition's own template. When the edition has
+a piece of music, the page adds one bar that plays the piece when the reader presses it. An edition
+without music gets the same page with no bar, no music credit and no sound host. A record that
+fails a check is left out and named in the report, never half built.
 """
 
 from __future__ import annotations
