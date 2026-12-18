@@ -2043,3 +2043,59 @@ def test_the_private_run_builds_links_from_every_theme_and_then_keeps_those_whos
     _private(monkeypatch, _History(rows=_long_rows(), history=[_lead_of(*old_posts)]), live=True)
     [(everyone, shown)] = seen
     assert old_id in everyone and shown is not None and old_id not in shown
+
+
+# The people question: both record builders keep the paid answer
+
+
+PEOPLE_SAYS = "Invented sentence on what the people are going through."
+
+
+def _people_slate_reply():
+    return _reply(selected_cluster_id="cluster_0", candidate_words=SLATE, people=PEOPLE_SAYS, people_posts=[])
+
+
+def _people_switch(monkeypatch, value):
+    _photo_world(monkeypatch)
+    monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
+    if value is None:
+        monkeypatch.delenv("ZEITGEIST_PEOPLE", raising=False)
+    else:
+        monkeypatch.setenv("ZEITGEIST_PEOPLE", value)
+
+
+@pytest.mark.parametrize("value", [None, "0", "1"])
+def test_the_private_run_record_keeps_the_people_answer_only_with_its_switch_on(monkeypatch, value):
+    _people_switch(monkeypatch, value)
+    store = RecordingStore()
+    result, _ = _run(store, reply=_people_slate_reply())
+    [(_, record)] = store.records
+    if value == "1":
+        assert (record["tests"]["people"]["status"], record["tests"]["people"]["says"]) == ("ok", PEOPLE_SAYS)
+    else:
+        assert record["tests"] == {}
+    assert not any(PEOPLE_SAYS in line for line in result.lines)
+
+
+@pytest.mark.parametrize("value", [None, "1"])
+def test_every_arm_record_keeps_the_people_answer_only_with_its_switch_on(monkeypatch, capsys, value):
+    _people_switch(monkeypatch, value)
+    _, _, everything, store, _ = _arms_main(monkeypatch, capsys, ["--arms", "previous,current", "--repeats", "1"],
+                                            client=ArmClient(_people_slate_reply()))
+    records = [record for _, record in store.records]
+    assert len(records) == 2 and PEOPLE_SAYS not in everything
+    for record in records:
+        if value == "1":
+            assert (record["tests"]["people"]["status"], record["tests"]["people"]["says"]) == ("ok", PEOPLE_SAYS)
+        else:
+            assert record["tests"] == {}
+
+
+def test_the_private_run_record_says_when_every_reply_was_refused(monkeypatch):
+    _people_switch(monkeypatch, "1")
+    store = RecordingStore()
+    result, _ = _run(store, reply="not json")
+    [(_, record)] = store.records
+    kept = record["tests"]["people"]
+    assert result.exit_code == 3
+    assert (kept["status"], kept["reason"], kept["dropped_at"]) == ("not_answered", "replies_refused", 1)

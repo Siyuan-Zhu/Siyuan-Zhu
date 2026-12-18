@@ -1871,6 +1871,14 @@ def director_evidence(commission: Any) -> Dict[str, Any]:
     }
 
 
+def people_extra(commission: Any) -> Optional[Dict[str, Any]]:
+    """What the people question adds to a run record's tests; None with its switch off."""
+    if not people.enabled():
+        return None
+    return {people.RECORD: director_evidence(commission).get(people.RECORD)
+            or people.not_answered("no_director_reply")}
+
+
 def _write_pending_run_record(store: Any, staged: Any) -> bool:
     """Write the record a staged run kept, if any; True only when it was written. Prints and logs nothing.
 
@@ -1918,8 +1926,7 @@ def _write_daily_run_record(
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
             reflector_candidate=reflector_candidate, why=reasons,
-            extra=({people.RECORD: director_evidence(commission).get(people.RECORD)
-                    or people.not_answered("no_director_reply")} if people.enabled() else None),
+            extra=people_extra(commission),
             second_publisher=(second_publisher.trial(all_clusters or clusters, store) if intake.switch_on(second_publisher.TRIAL)
                               else None),
         )
