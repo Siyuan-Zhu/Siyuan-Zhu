@@ -19,8 +19,8 @@ from tests.test_intake import _collect, _store
 
 ROOT = Path(report.__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
-FEEDS = [{"id": "writer", "url": "https://writer.test/feed", "tier": "O1", "bucket": "ORBIT"},
-         {"id": "paper", "url": "https://paper.test/feed", "tier": "M2", "bucket": "MACRO"}]
+FEEDS = [{"id": "writer", "url": "https://writer.test/feed", "tier": "O1", "bucket": "ORBIT", "origin": "curated_O1_O3"},
+         {"id": "paper", "url": "https://paper.test/feed", "tier": "M2", "bucket": "MACRO", "origin": "curated_M1_M3"}]
 
 
 @pytest.fixture(autouse=True)
@@ -181,13 +181,14 @@ def test_every_chosen_account_is_read_at_least_every_second_night(count):
 # In the edition
 
 
-def _night(monkeypatch, folder, answers):
+def _night(monkeypatch, folder, answers, **stored):
     folder.mkdir()
     saved, store = {}, _store(handles=["demo"])
     monkeypatch.setattr(pipeline, "load_orbit_config", lambda path: {**load_orbit_config(path), "feeds": FEEDS})
     monkeypatch.setattr(pipeline, "embed_missing_items", lambda rows, **_: [{**row, "embedding_f16": "new"} for row in rows])
     _web(monkeypatch, answers)
-    items, health = _collect(monkeypatch, folder, None, store, saved=saved, fetch_feeds=collectors.fetch_all_curated_feeds)
+    items, health = _collect(monkeypatch, folder, None, store, saved=saved,
+                             fetch_feeds=collectors.fetch_all_curated_feeds, **stored)
     return [item.source_id for item in items], saved, health, store
 
 

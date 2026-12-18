@@ -701,7 +701,7 @@ def fetch_all_curated_feeds(
                 if isinstance(feed_cfg, dict)
             }
             for fut in as_completed(futures):
-                feed_id = str(futures[fut].get("id") or futures[fut].get("url"))
+                feed_id = str(futures[fut].get("id") or futures[fut].get("url") or futures[fut].get("uri"))
                 try:
                     items = fut.result()
                     if answers_out is not None:

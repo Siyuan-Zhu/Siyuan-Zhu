@@ -905,6 +905,164 @@
       "tags": ["curiosity", "indie-web", "humanities"]
     }
   ],
+  "reserve_feeds": [
+    {
+      "kind": "technology",
+      "for": [
+        "o1_simon_willison",
+        "o1_paul_graham",
+        "o1_karpathy",
+        "o1_lilian_weng",
+        "o1_chip_huyen",
+        "o1_eugene_yan",
+        "o1_matt_pocock",
+        "o2_interconnects",
+        "o2_pragmatic_engineer",
+        "o2_stratechery",
+        "o2_dwarkesh_patel",
+        "m1_hn_frontpage",
+        "m1_arxiv_cs_ai",
+        "m1_techmeme",
+        "m1_mit_tech_review",
+        "m1_ars_technica",
+        "m1_import_ai",
+        "m1_latent_space",
+        "m1_google_ai_blog"
+      ],
+      "feeds": [
+        {
+          "id": "reserve_martin_fowler",
+          "name": "Martin Fowler",
+          "type": "rss",
+          "url": "https://martinfowler.com/feed.atom",
+          "category": "builder_creator"
+        },
+        {
+          "id": "reserve_one_useful_thing",
+          "name": "One Useful Thing",
+          "type": "rss",
+          "url": "https://www.oneusefulthing.org/feed",
+          "category": "builder_creator"
+        }
+      ]
+    },
+    {
+      "kind": "faith and ideas",
+      "for": [
+        "o2_praxis_journal",
+        "o2_comment_magazine",
+        "o2_mere_orthodoxy",
+        "o2_first_things",
+        "o2_bibleproject_podcast",
+        "o2_bibleproject_youtube",
+        "o3_veritas_forum",
+        "m1_quanta_magazine",
+        "m1_nature_briefing"
+      ],
+      "feeds": [
+        {
+          "id": "reserve_aeon",
+          "name": "Aeon",
+          "type": "rss",
+          "url": "https://aeon.co/feed.rss",
+          "category": "cultural_pulse"
+        }
+      ]
+    },
+    {
+      "kind": "design",
+      "for": [
+        "o3_kinfolk_journal",
+        "o3_design_milk",
+        "m3_dezeen",
+        "m3_its_nice_that",
+        "m3_colossal",
+        "m3_creative_boom",
+        "m3_designboom",
+        "m3_arch_digest"
+      ],
+      "feeds": [
+        {
+          "id": "reserve_minimalissimo",
+          "name": "Minimalissimo",
+          "type": "rss",
+          "url": "https://minimalissimo.com/feed",
+          "category": "design"
+        }
+      ]
+    },
+    {
+      "kind": "film",
+      "for": [
+        "o3_a24_notes",
+        "o3_criterion_daily",
+        "m3_letterboxd"
+      ],
+      "feeds": [
+        {
+          "id": "reserve_mubi_notebook",
+          "name": "MUBI Notebook",
+          "type": "rss",
+          "url": "https://mubi.com/notebook/posts.rss",
+          "category": "culture"
+        },
+        {
+          "id": "reserve_roger_ebert",
+          "name": "RogerEbert.com",
+          "type": "rss",
+          "url": "https://www.rogerebert.com/feed",
+          "category": "culture"
+        }
+      ]
+    },
+    {
+      "kind": "economics",
+      "for": [
+        "o3_wm_aiddata",
+        "o3_finops_foundation",
+        "m2_fred_macro",
+        "m2_oecd_outlook",
+        "m2_works_in_progress",
+        "m2_noahpinion",
+        "m2_construction_physics",
+        "m2_npr_economy",
+        "m2_marginal_revolution",
+        "m2_liberty_street"
+      ],
+      "feeds": [
+        {
+          "id": "reserve_voxeu",
+          "name": "VoxEU",
+          "type": "rss",
+          "url": "https://cepr.org/rss/vox-content",
+          "category": "macro_institution"
+        }
+      ]
+    },
+    {
+      "kind": "news",
+      "for": [
+        "m2_ap_top_news",
+        "m2_bbc_world"
+      ],
+      "feeds": [
+        {
+          "id": "reserve_guardian_world",
+          "name": "The Guardian World",
+          "type": "rss",
+          "url": "https://www.theguardian.com/world/rss",
+          "category": "global_news"
+        },
+        {
+          "id": "reserve_un_news",
+          "name": "UN News",
+          "type": "rss",
+          "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+          "category": "global_news"
+        }
+      ]
+    }
+  ],
   "lenses": {
     "personal_orbit": {
       "weight": 0.4,
