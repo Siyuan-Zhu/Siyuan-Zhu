@@ -17,10 +17,11 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 from typing import Iterable, Mapping, Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from src.sound.edition import FONTS, GRID, PHOTO_HOST, Line, Night, read_night
+from src.sound.edition import FONTS, GRID, PHOTO_HOST, Line, Night, contrast, read_night
 
 SITE = "https://readmeproject.app"
 EDITION = "https://github.com/Siyuan-Zhu"
@@ -35,6 +36,7 @@ BARS = {"S1_PLATE": 3, "S1_WALL": 3, "S1_BLEED": 3, "S1_SLEEVE": 2, "S1_ENTRY": 
 DATED = {"S1_SLEEVE", "S1_WALL", "S1_ENTRY"}
 # Line heights of the word and the phrase in page.css.
 WORD_RATIO, PHRASE_RATIO = 1.04, 1.28
+WAITING_GROUNDS = ("#1c1c1c", "#f2f2f2")
 # The photograph's greatest width on the page, in CSS pixels.
 SHOWN_WIDTH = {"plate": 1040, "entry": 1040, "sleeve": 980, "wall": 800, "bleed": 1296, "photo": 1296}
 
@@ -80,10 +82,13 @@ def _on_photograph(name: str, line: Line, height: float, line_height: float, sma
     return f"{selector}{{{';'.join(rules)}}}\n"
 
 
-def _trim(name: str, line: Line, ratio: float) -> str:
+def _trim(name: str, line: Line, ratio: float, hanging: bool = False) -> str:
     """What text-box:trim-both cuts, as negative margins, for browsers that do not know it."""
     half, shift = ratio / 2, (line.ascent - line.descent) / 2 / line.size
     over, under = half + shift - line.cap / line.size, half - shift
+    if hanging:
+        # A block before the first line would take its text-indent away, so the line box itself is moved.
+        return f".{name}{{margin:-{_short(over)}em 0 -{_short(under)}em}}"
     return f".{name}::before{{margin-bottom:-{_short(over)}em}}.{name}::after{{margin-top:-{_short(under)}em}}"
 
 
@@ -108,11 +113,13 @@ def night_css(night: Night) -> str:
         # A centred phrase may stop shrinking at 15 px, because it grows evenly from its own middle.
         css += [_on_photograph("word", word, night.height, word.size * WORD_RATIO, None, word_ink),
                 _on_photograph("phrase", phrase, night.height, phrase.line_height, 15 if phrase.align == "center" else None, phrase_ink),
-                f'[data-layout="photo"] .stop{{color:{stop_ink}}}\n']
+                f'[data-layout="photo"] .stop{{color:{stop_ink}}}\n',
+                # Until the photograph arrives the lettering stands on the ground that shows it best.
+                f'[data-layout="photo"] figure img{{background:{max(WAITING_GROUNDS, key=lambda ground: contrast(ground, phrase_ink))}}}\n']
     if night.layout == "entry":
         css.append(f'[data-layout="entry"] .phrase{{line-height:{_short(phrase.line_height / phrase.size)}}}\n')
     phrase_ratio = phrase.line_height / phrase.size if night.layout in {"entry", "photo"} else PHRASE_RATIO
-    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio) + "}\n")
+    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio, hanging=night.layout == "entry") + "}\n")
     return "".join(css)
 
 
@@ -153,18 +160,18 @@ def _figure(night: Night, dark_plate: bool) -> str:
                     for width in PHOTO_WIDTHS)
     folder = f"/{night.date}/"
     dark = f'<source media="(prefers-color-scheme:dark)" srcset="{folder}plate-dark.webp">' if dark_plate else ""
-    words = escape(f"{night.word}. {night.phrase}")
     return (
         f'<figure><img src="{large}" srcset="{small} {PHOTO_WIDTHS[0]}w, {large} {PHOTO_WIDTHS[1]}w" '
         f'sizes="(max-width:760px) 100vw, {SHOWN_WIDTH[night.layout]}px" width="{PHOTO_WIDTHS[1]}" '
         f'height="{_photo_height(night, PHOTO_WIDTHS[1])}" alt="{escape(night.alt)}" fetchpriority="high"></figure>'
-        # Shown only when the photograph's address fails: the finished plate from our own files.
-        f'<template class="still"><picture>{dark}<img src="{folder}plate.webp" alt="{words}" width="{GRID}" height="{round(night.height)}"></picture></template>'
+        # Shown only when the photograph does not come: the finished plate from our own files. The heading and the
+        # phrase stay in the page for a listener, so the plate says nothing.
+        f'<template class="still"><picture>{dark}<img src="{folder}plate.webp" alt="" width="{GRID}" height="{round(night.height)}"></picture></template>'
     )
 
 
 def _phrase_html(night: Night) -> str:
-    text = "<br>".join(escape(line.text) for line in night.phrase_lines)
+    text = " <br>".join(escape(line.text) for line in night.phrase_lines)
     return text[:-1] + '<span class="stop">.</span>' if text.endswith(".") else text
 
 
@@ -182,7 +189,7 @@ def _sound_html(night: Night, bar: int) -> str:
     title, maker = escape(str(night.piece["title"])), escape(str(night.piece["maker"]))
     italic = " data-italic" if night.phrase_lines[0].italic else ""
     shape = f' data-shape="{" ".join(str(round(value * 100)) for value in night.shape)}"' if night.shape else ""
-    name, length = f"“{title}” by {maker}", _clock(night.seconds)
+    name, length = f"“{title}” {night.piece['credit']} {maker}", _clock(night.seconds)
     return (
         '<section class="sound" aria-label="Music for this edition">'
         f'<div class="bar" data-state="rest" data-seconds="{night.seconds}"{shape}>'
@@ -201,7 +208,7 @@ def _credits_html(night: Night) -> str:
     piece = {name: escape(str(value)) for name, value in night.piece.items()}
     photographer, dated = escape(night.photographer), night.template in DATED
     maker = piece["maker"] if piece["credit"] == "by" else f'{piece["credit"]} {piece["maker"]}'
-    music = (f'<span class="ctitle" hidden><a href="{piece["url"]}">{piece["title"]}</a> · </span><span class="nb">{maker}</span> · '
+    music = (f'<span class="ctitle"><a href="{piece["url"]}">{piece["title"]}</a> · </span><span class="nb">{maker}</span> · '
              f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> · <a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>')
     page = _credit_link(night.photo_page)
     photograph = (f'<a href="{page}" aria-label="Photograph by {photographer}, on Unsplash">on Unsplash</a>' if dated else
@@ -294,26 +301,8 @@ def _publish_assets(out: Path, assets: Path) -> dict[str, str]:
     return files
 
 
-def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS) -> SiteReport:
-    """Write the whole site into the empty folder out. plates holds DATE.webp and, where there is one, DATE-dark.webp."""
-    if out.exists() and any(out.iterdir()):
-        raise ValueError("the output folder is not empty")
-    report, nights = SiteReport(), {}
-    for record in records:
-        try:
-            night = read_night(record)
-            if night.date in nights:
-                raise ValueError("a second record for this date")
-            if not (plates / f"{night.date}.webp").is_file():
-                raise ValueError("the finished plate is missing")
-            nights[night.date] = night
-        except ValueError as error:
-            date = record.get("date") if isinstance(record, dict) else None
-            report.left_out.append((date[:10] if isinstance(date, str) else "?", str(error)))
-    if not nights:
-        raise ValueError("no edition can be shown")
-    out.mkdir(parents=True, exist_ok=True)
-    files, ordered = _publish_assets(out, assets), [nights[date] for date in sorted(nights, reverse=True)]
+def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path) -> None:
+    files = _publish_assets(out, assets)
     for night in ordered:
         folder, dark = out / str(night.date), plates / f"{night.date}-dark.webp"
         folder.mkdir()
@@ -325,10 +314,45 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
         (folder / "index.html").write_text(html, "utf-8")
         if night is ordered[0]:
             (out / "index.html").write_text(html, "utf-8")
-        report.nights.append(str(night.date))
     (out / "404.html").write_text((assets / "404.html").read_text("utf-8").replace("{page.css}", files["page.css"]), "utf-8")
     (out / ".htaccess").write_text((assets / "htaccess").read_text("utf-8").replace("{policy}", _policy(ordered)), "utf-8")
     (out / "LICENCES.txt").write_text(_licences(ordered), "utf-8")
+
+
+def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS) -> SiteReport:
+    """Write the whole site into the empty folder out. plates holds DATE.webp and, where there is one, DATE-dark.webp."""
+    out = out.resolve()
+    if out.exists() and any(out.iterdir()):
+        raise ValueError("the output folder is not empty")
+    report, nights = SiteReport(), {}
+    for record in records:
+        try:
+            night = read_night(record)
+            if night.date in nights:
+                raise ValueError("a second record for this date")
+            if not (plates / f"{night.date}.webp").is_file():
+                raise ValueError("the finished plate is missing")
+            for path in plates.glob(f"{night.date}*.webp"):
+                path.read_bytes()
+            nights[night.date] = night
+        except (ValueError, OSError) as error:
+            date = record.get("date") if isinstance(record, dict) else None
+            reason = "the finished plate cannot be read" if isinstance(error, OSError) else str(error)
+            report.left_out.append((date[:10] if isinstance(date, str) else "?", reason))
+    if not nights:
+        raise ValueError("no edition can be shown")
+    ordered = [nights[date] for date in sorted(nights, reverse=True)]
+    # Built beside its place and then renamed, so that an error never leaves half a site.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
+    try:
+        _write_site(ordered, plates, work, assets)
+        work.chmod(0o755)
+        work.replace(out)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    report.nights = [str(night.date) for night in ordered]
     return report
 
 
@@ -342,7 +366,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     for path in sorted(options.records.glob("*.json")):
         try:
             records.append(json.loads(path.read_text("utf-8")))
-        except ValueError:
+        except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
     report = build_site(records, options.plates, options.out)
     print(f"pages: {len(report.nights)}")

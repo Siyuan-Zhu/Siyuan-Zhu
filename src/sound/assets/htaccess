@@ -1,5 +1,6 @@
 ErrorDocument 404 /404.html
 Options -Indexes
+RedirectMatch 404 "/\.git"
 <IfModule mod_headers.c>
   Header always set Content-Security-Policy "{policy}"
   Header always set X-Content-Type-Options "nosniff"
@@ -17,6 +18,7 @@ Options -Indexes
 </IfModule>
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  RewriteRule (^|/)\.git - [R=404,L]
   RewriteCond %{HTTP_HOST} ^www\.readmeproject\.app$ [NC]
   RewriteRule ^(.*)$ https://readmeproject.app/$1 [R=301,L]
 </IfModule>

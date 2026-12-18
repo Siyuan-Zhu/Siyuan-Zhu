@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from src.sound.edition import read_night
-from src.sound.listen_page import SITE, build_site, main, night_css, night_html
+from src.sound.listen_page import ASSETS, SITE, build_site, main, night_css, night_html
 from tests.listen_records import TEMPLATES, night
 
 ALLOWED_HOSTS = {"", "readmeproject.app", "github.com", "images.unsplash.com", "unsplash.com", "www.jamendo.com",
@@ -81,6 +81,49 @@ def test_the_date_and_the_photographer_are_shown_once(template):
     text = "".join(page(night(template)).text)
     assert text.count("3 February 2030") == 1
     assert text.count("Avery Example") == 1
+
+
+def test_no_text_from_outside_becomes_markup():
+    record = night()
+    for name in ("word", "phrase", "alt"):
+        record[name] = f"<b>{name}</b>"
+    record["lines"]["word"]["text"] = record["word"]
+    record["lines"]["phrase"] = [{**record["lines"]["phrase"][0], "text": record["phrase"]}]
+    record["piece"] |= {"word": record["word"], "title": "<b>title</b>", "maker": "<b>maker</b>"}
+    record["photo"]["name"] = "<b>name</b>"
+    html = night_html(read_night(record), Files(), True)
+    assert not Page(html).all("b") and "<b>" not in html
+    for name in ("word", "phrase", "alt", "title", "maker", "name"):
+        assert f"&lt;b&gt;{name}&lt;/b&gt;" in html
+
+
+def test_a_performer_is_not_named_as_the_author():
+    record = night()
+    record["piece"]["credit"] = "played by"
+    built = page(record)
+    assert built.all("button")[0]["aria-label"] == "Play “The Door Left Open” played by Sample Ensemble"
+    assert built.all("audio")[0]["aria-label"] == "“The Door Left Open” played by Sample Ensemble"
+
+
+def test_the_licence_s_title_is_in_the_credit_also_without_a_script():
+    title, = page(night()).classed("ctitle")
+    assert "hidden" not in title
+
+
+def test_the_finished_plate_does_not_repeat_the_words_to_a_listener():
+    waiting = night_html(read_night(night()), Files(), True).split('<template class="still">')[1].split("</template>")[0]
+    assert 'alt=""' in waiting and "Lantern" not in waiting
+
+
+@pytest.mark.parametrize("ink, ground", [("#ffffff", "#1c1c1c"), ("#101010", "#f2f2f2")])
+def test_lettering_can_be_read_before_the_photograph_arrives(ink, ground):
+    record = {**night("S1_FRAME"), "ink": {"word": ink, "phrase": ink, "stop": ink}}
+    assert f"figure img{{background:{ground}}}" in night_css(read_night(record))
+
+
+@pytest.mark.parametrize("template, bar", [("S1_PLATE", "3"), ("S1_SLEEVE", "2"), ("S1_ENTRY", "1")])
+def test_each_template_keeps_its_own_bar(template, bar):
+    assert page(night(template)).all("html")[0]["data-bar"] == bar
 
 
 def test_words_from_outside_cannot_become_markup():
@@ -209,6 +252,69 @@ def test_the_host_allows_only_the_photograph_and_the_recording(tmp_path, plates)
     assert "img-src 'self' https://images.unsplash.com;" in policy
 
 
+def test_a_browser_keeps_only_files_whose_name_changes_with_their_content(tmp_path, plates):
+    out = tmp_path / "site"
+    build_site([night()], plates, out)
+    rules = (out / ".htaccess").read_text("utf-8")
+    kept = {}
+    for pattern, value in re.findall(r'<FilesMatch "([^"]+)">\s*Header set Cache-Control "([^"]+)"', rules):
+        for path in out.rglob("*"):
+            if path.is_file() and re.search(pattern, path.name):
+                kept[str(path.relative_to(out))] = value
+    assert kept["index.html"] == kept["2030-02-03/index.html"] == kept["2030-02-03/night.css"] == kept["2030-02-03/plate.webp"] == "no-cache"
+    assets = list((out / "a").iterdir())
+    assert assets and all(kept[f"a/{path.name}"] == "public, max-age=31536000, immutable" for path in assets)
+    assert "ErrorDocument 404 /404.html" in rules
+
+
+def test_a_file_that_cannot_be_read_leaves_out_its_own_night_only(tmp_path, plates, capsys):
+    (plates / "2030-02-04.webp").chmod(0)
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "a.json").write_text(json.dumps(night()), "utf-8")
+    (records / "b.json").write_text(json.dumps(night("S1_FRAME", "2030-02-04")), "utf-8")
+    (records / "c.json").mkdir()
+    try:
+        assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
+    finally:
+        (plates / "2030-02-04.webp").chmod(0o644)
+    printed = capsys.readouterr()
+    assert printed.out == "pages: 1\n" and "c.json" in printed.err and "2030-02-04" in printed.err
+
+
+def test_the_folder_may_be_named_through_a_link_or_as_here(tmp_path, plates, monkeypatch):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    build_site([night()], plates, tmp_path / "link")
+    assert (tmp_path / "real/index.html").is_file() and (tmp_path / "link").is_symlink()
+
+
+def test_the_photograph_keeps_the_edition_s_own_rule_for_the_crop():
+    record = night()
+    record["photo"]["src"] += "&fit=crop&crop=entropy%2Cedges"
+    asked = parse_qs(urlsplit(page(record).all("img")[0]["src"]).query)
+    assert asked["crop"] == ["entropy,edges"]
+
+
+def test_the_history_of_the_folder_is_never_served(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    hidden = re.search(r'RedirectMatch 404 "([^"]+)"', (tmp_path / "site/.htaccess").read_text("utf-8"))[1]
+    for path in ("/.git/", "/.git/config", "/.github/x", "/.gitignore"):
+        assert re.search(hidden, path)
+    for path in ("/", "/2030-02-03/", "/a/page.0123456789.css", "/fonts/OFL-Gloock.txt"):
+        assert not re.search(hidden, path)
+    assert r"RewriteRule (^|/)\.git - [R=404,L]" in (tmp_path / "site/.htaccess").read_text("utf-8")
+
+
+def test_a_file_error_leaves_no_half_built_folder(tmp_path, plates, monkeypatch):
+    def fail(*_):
+        raise OSError("disk full")
+    monkeypatch.setattr("src.sound.listen_page._licences", fail)
+    with pytest.raises(OSError):
+        build_site([night()], plates, tmp_path / "site")
+    assert [path.name for path in tmp_path.iterdir()] == ["plates"]
+
+
 def test_every_licence_is_written_beside_the_pages(tmp_path, plates):
     build_site([night()], plates, tmp_path / "site")
     text = (tmp_path / "site/LICENCES.txt").read_text("utf-8")
@@ -221,6 +327,17 @@ def test_the_command_reports_what_it_left_out(tmp_path, plates, capsys):
     records.mkdir()
     (records / "a.json").write_text(json.dumps(night()), "utf-8")
     (records / "b.json").write_text("{", "utf-8")
+    (records / "c.json").write_text("[" * 200_000, "utf-8")
     assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
     printed = capsys.readouterr()
-    assert printed.out == "pages: 1\n" and "b.json" in printed.err
+    assert printed.out == "pages: 1\n" and "b.json" in printed.err and "c.json" in printed.err
+
+
+def test_without_text_box_the_phrase_of_an_entry_keeps_its_hanging_indent():
+    # A block before the first line takes the line's text-indent away, and the phrase then runs over the word.
+    entry = night_css(read_night(night("S1_ENTRY")))
+    fallback = entry.split("@supports not (text-box:trim-both cap alphabetic){")[1]
+    assert re.search(r"\.phrase\{margin:-[\d.]+em 0 -[\d.]+em\}", fallback) and ".phrase::" not in fallback
+    assert ".phrase::before{margin-bottom:-" in night_css(read_night(night("S1_SLEEVE")))
+    page_css = (ASSETS / "page.css").read_text("utf-8")
+    assert '[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}' in page_css
