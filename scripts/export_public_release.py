@@ -30,7 +30,7 @@ from src.editorial_typography import ASSETS as TYPOGRAPHY_ASSETS
 from src.state_store import JsonFileStateStore
 from src.zeitgeist.publication import verify_publication_bundle
 from src.zeitgeist.public_schema import photo_policy_projection, public_republication as _public_republication
-from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, read_piece, read_recording
+from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, read_piece, read_recording
 from src.zeitgeist.visual_router import update_svg_mood_vote_bar
 
 PUBLIC_SLUG = "Siyuan-Zhu/Siyuan-Zhu"
@@ -114,34 +114,85 @@ def _git_blob(root, source_sha, path):
     return _git(root, "show", source_sha + ":" + path)
 
 
-LISTEN_FILE = re.compile(r"data/listen/(\d{4}-\d{2}-\d{2})(\.json|\.webp|-dark\.webp)")
+LISTEN_FOLDER = "data/listen/"
 
 
-def _check_listen_files(root, inventory):
-    """Each night's listening record must pass the page's reader and have its plate; a plate needs a record.
+def _listen_night(path):
+    """The date of a listening file's path, or None."""
+    if path.startswith(LISTEN_FOLDER) and path.count("/") == 2:
+        return listen_night(path[len(LISTEN_FOLDER):])
+    return None
 
-    The reader is loaded here and not at the top: the edition run loads this script and may not load src.sound.
+
+def check_listening_files(root, inventory, feed):
+    """What to leave out of the export: {date: reason} for a listening night, {"recording": reason} for the recording.
+
+    A night is kept whole or left out whole. The feed maps each date it still holds to its publication id; a date it
+    has dropped keeps its record. The reasons are fixed words, never text from a file.
     """
-    found = {}
+    left = {}
+    nights = {}
     for relative in inventory:
-        match = LISTEN_FILE.fullmatch(relative)
-        if match:
-            found.setdefault(match[1], {})[match[2]] = root / relative
-    if not found:
-        return
-    from src.sound.handover import check_record
+        day = _listen_night(relative)
+        if day:
+            nights.setdefault(day, {})[relative[len(LISTEN_FOLDER) + 10:]] = relative
+    if nights:
+        from src.sound.handover import check_record
 
-    for day, files in found.items():
-        if ".json" not in files or ".webp" not in files:
-            raise ValueError("A listening night needs its record and its light plate")
-        record = json.loads(files[".json"].read_text(encoding="utf-8"))
+        for day, files in sorted(nights.items()):
+            reason = _listening_night_reason(root, day, files, feed, check_record)
+            if reason:
+                left[day] = reason
+    if RECORDING_PATH in inventory:
+        reason = _recording_reason(root, inventory)
+        if reason:
+            left["recording"] = reason
+    return left
+
+
+def _listening_night_reason(root, day, files, feed, check_record):
+    if set(files) != {".json", ".webp", "-dark.webp"}:
+        return "incomplete"
+    try:
+        raw = (root / files[".json"]).read_bytes()
+        record = json.loads(raw.decode("utf-8"))
+        _audit_public_text(files[".json"], raw)
         if check_record(record).date.isoformat() != day:
-            raise ValueError("A listening record belongs to another date")
-        for suffix in (".webp", "-dark.webp"):
-            if suffix in files:
-                head = files[suffix].read_bytes()[:12]
-                if head[:4] != b"RIFF" or head[8:12] != b"WEBP":
-                    raise ValueError("A listening plate must be a WebP picture")
+            return "wrong_file"
+        if not all(is_webp((root / files[suffix]).read_bytes()) for suffix in (".webp", "-dark.webp")):
+            return "wrong_file"
+    except Exception:
+        return "wrong_file"
+    if day in feed and not (record["publication_id"] and feed[day] and record["publication_id"] == feed[day]):
+        return "stale_edition"
+    if not record["publication_id"]:
+        return "stale_edition"
+
+
+def _recording_reason(root, inventory):
+    try:
+        recording = read_recording(root / RECORDING_PATH)
+        _audit_public_text(RECORDING_PATH, (root / RECORDING_PATH).read_bytes())
+    except Exception:
+        return "wrong_file"
+    if SOUNDTRACK_PATH not in inventory:
+        return "not_the_piece"
+    piece = read_piece(root / SOUNDTRACK_PATH)
+    if recording["date"] != piece["date"] or recording["url"] != piece["url"]:
+        return "not_the_piece"
+
+
+def _leave_out(root, inventory, left):
+    """Delete the left-out files from the tree and the inventory, with one line for each on stderr."""
+    for name, reason in left.items():
+        if name == "recording":
+            paths, line = [RECORDING_PATH], f"left out recording file: {reason}"
+        else:
+            paths, line = [path for path in inventory if _listen_night(path) == name], f"left out listening night {name}: {reason}"
+        for path in paths:
+            (root / path).unlink()
+            del inventory[path]
+        print(line, file=sys.stderr)
 
 
 def selected_source(path):
@@ -149,7 +200,7 @@ def selected_source(path):
     return (
         path in STATIC_FILES | WORKFLOWS
         or path in {SOUNDTRACK_PATH, RECORDING_PATH}
-        or LISTEN_FILE.fullmatch(path) is not None
+        or _listen_night(path) is not None
         or path.endswith(".py")
         and (
             path.startswith("src/")
@@ -358,9 +409,8 @@ def export_release(
         if SOUNDTRACK_PATH in inventory:
             # Optional file: absent is fine, but a present one must be valid.
             read_piece(candidate / SOUNDTRACK_PATH)
-        if RECORDING_PATH in inventory:
-            read_recording(candidate / RECORDING_PATH)
-        _check_listen_files(candidate, inventory)
+        feed = {entry.get("date"): entry.get("publication_id") for entry in public["data/pulse_feed.json"]["entries"]}
+        _leave_out(candidate, inventory, check_listening_files(candidate, inventory, feed))
         bundle_files = {"assets/pulse_manifest.json", *plan["assets"]}
         original_hashes = {}
         for relative in sorted(bundle_files):
@@ -409,7 +459,7 @@ def export_release(
         }
         if set(files) != set(inventory) | generated:
             raise ValueError("Unexpected export inventory")
-        optional = {name for name in inventory if name in {SOUNDTRACK_PATH, RECORDING_PATH} or LISTEN_FILE.fullmatch(name)}
+        optional = {name for name in inventory if name in {SOUNDTRACK_PATH, RECORDING_PATH} or _listen_night(name)}
         for relative in generated | {"PROJECTS.md", "config/orbit_sources.json"} | optional:
             _audit_public_text(relative, (candidate / relative).read_bytes())
         promotion._bundle_bound(envelope, bundle_root)
