@@ -193,11 +193,15 @@ def _colours(record: Mapping) -> dict[str, dict[str, str | None]]:
     return {theme: dict(raw) for theme, raw in themes.items()}
 
 
-def _audio(recording: Mapping, piece: Mapping) -> str:
-    """The address the page plays. It must be the very recording that the credit links to."""
+class NotPlayable(ValueError):
+    """The recording is on a host that is not the piece's named source."""
+
+
+def audio(recording: Mapping, piece: Mapping) -> str:
+    """The address the page plays: the recording's "address", which must be the very recording that the credit links to."""
     host = urlsplit(_text(recording, "address", 600)).netloc
     if RECORDING_HOSTS.get(host) != piece["source"]:
-        raise ValueError("the recording is not on the named source")
+        raise NotPlayable("the recording is not on the named source")
     address = _link(recording, "address", host)
     if host == JAMENDO_HOST:
         track = re.fullmatch(r"/track/([0-9]+)(?:/[^/]*)?", urlsplit(str(piece["url"])).path)
@@ -249,5 +253,5 @@ def read_night(record: object) -> Night:
         word_line=word_line, phrase_lines=phrase_lines, ink=_ink(record) if LAYOUTS[template] == "photo" else None,
         colours=_colours(record), photo_src=_link(photo, "src", PHOTO_HOST), photographer=_text(photo, "name", 120),
         profile=profile, photo_page=photo_page,
-        piece=piece, audio=_audio(recording, piece), seconds=int(_number(recording, "seconds", 10, 3600)), shape=_shape(recording),
+        piece=piece, audio=audio(recording, piece), seconds=int(_number(recording, "seconds", 10, 3600)), shape=_shape(recording),
     )

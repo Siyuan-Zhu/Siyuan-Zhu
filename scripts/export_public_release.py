@@ -180,6 +180,12 @@ def _recording_reason(root, inventory):
     piece = read_piece(root / SOUNDTRACK_PATH)
     if recording["date"] != piece["date"] or recording["url"] != piece["url"]:
         return "not_the_piece"
+    try:
+        from src.sound.edition import audio
+
+        audio({"address": recording["stream_url"]}, piece)
+    except Exception:
+        return "wrong_file"
 
 
 def _leave_out(root, inventory, left):

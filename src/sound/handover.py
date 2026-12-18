@@ -12,9 +12,8 @@ import os
 from pathlib import Path
 import re
 from typing import Any, Mapping
-from urllib.parse import urlsplit
 
-from src.sound.edition import FONTS, LAYOUTS, RECORDING_HOSTS, Night, read_night
+from src.sound.edition import FONTS, LAYOUTS, NotPlayable, Night, audio, read_night
 from src.zeitgeist.soundtrack import (
     FIELDS, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, read_piece, read_recording,
 )
@@ -125,8 +124,10 @@ def _build(root: Path, day: str, half: Mapping, publication_id: str) -> dict:
         raise Refused("no_recording") from None
     if recording["date"] != day or recording["url"] != piece["url"]:
         raise Refused("no_recording")
-    if RECORDING_HOSTS.get(urlsplit(recording["stream_url"]).netloc) != piece["source"]:
-        raise Refused("source_not_playable")
+    try:
+        audio({"address": recording["stream_url"]}, piece)
+    except NotPlayable:
+        raise Refused("source_not_playable") from None
     loudness = recording["loudness"]
     shape = None if loudness is None else [round(value / 100, 2) for value in loudness]
     return {**half, "piece": piece, "publication_id": publication_id,

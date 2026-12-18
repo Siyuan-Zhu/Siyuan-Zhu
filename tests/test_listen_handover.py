@@ -189,6 +189,25 @@ def test_a_recording_of_another_night_gives_no_recording(change, tmp_path):
     assert_refused(root, "no_recording")
 
 
+def test_a_deeply_nested_recording_gives_no_recording(tmp_path):
+    root = make_root(tmp_path)
+    (root / RECORDING_PATH).write_text("[" * 20000, encoding="utf-8")
+    assert_refused(root, "no_recording")
+
+
+def test_a_stream_with_the_mark_jamendo_adds_is_written(tmp_path):
+    root = make_root(tmp_path)
+    change_file(root, RECORDING_PATH, stream_url="https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32&from=a%2Fb")
+    answer = handover.join(DAY, store_with(), root)
+    assert json.loads((root / answer[0]).read_text(encoding="utf-8"))["recording"]["address"].endswith("&from=a%2Fb")
+
+
+def test_a_client_id_in_the_stream_is_refused(tmp_path):
+    root = make_root(tmp_path)
+    change_file(root, RECORDING_PATH, stream_url="https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32&client_id=abc")
+    assert_refused(root, "record_refused")
+
+
 def test_a_missing_recording_gives_no_recording(tmp_path):
     root = make_root(tmp_path)
     (root / RECORDING_PATH).unlink()

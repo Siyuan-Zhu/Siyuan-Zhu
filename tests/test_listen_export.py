@@ -27,6 +27,7 @@ def webp():
 
 
 PLATE = webp()
+STREAM = listen_records.night("S1_PLATE", DAY)["recording"]["address"]
 PIECE = listen_records.night("S1_PLATE", DAY)["piece"]
 
 
@@ -87,6 +88,10 @@ def test_whole_nights_and_a_matching_recording_are_kept(tmp_path):
     assert check(tmp_path, {RECORDING_PATH: json.dumps(recording()), **listen_files()}, {DAY: "0123456789abcdef0123"}) == {}
 
 
+def test_a_recording_with_the_mark_jamendo_adds_is_kept(tmp_path):
+    assert check(tmp_path, {RECORDING_PATH: json.dumps(recording(stream_url=STREAM + "&from=a%2Fb"))}) == {}
+
+
 def test_a_recording_alone_is_kept(tmp_path):
     assert check(tmp_path, {RECORDING_PATH: json.dumps(recording(loudness=None))}) == {}
 
@@ -128,6 +133,10 @@ def test_one_wrong_night_does_not_take_another_with_it(tmp_path):
     ("extra key", {RECORDING_PATH: json.dumps({**recording(), "extra": 1})}, "wrong_file"),
     ("short loudness", {RECORDING_PATH: json.dumps(recording(loudness=[1] * 119))}, "wrong_file"),
     ("not JSON", {RECORDING_PATH: "{"}, "wrong_file"),
+    ("deeply nested", {RECORDING_PATH: "[" * 20000}, "wrong_file"),
+    ("another host", {RECORDING_PATH: json.dumps(recording(stream_url="https://media.example/audio.mp3"))}, "wrong_file"),
+    ("client_id key", {RECORDING_PATH: json.dumps(recording(stream_url=STREAM + "&client_id=abc"))}, "wrong_file"),
+    ("second from", {RECORDING_PATH: json.dumps(recording(stream_url=STREAM + "&from=a&from=b"))}, "wrong_file"),
     ("another date", {RECORDING_PATH: json.dumps(recording(date="2030-02-04"))}, "not_the_piece"),
     ("another url", {RECORDING_PATH: json.dumps(recording(url="https://www.jamendo.com/track/9/other"))}, "not_the_piece"),
 ])
