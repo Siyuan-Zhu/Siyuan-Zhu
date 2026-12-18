@@ -102,6 +102,8 @@ def photo_facts(medium: Optional[str], attribution: Mapping[str, Any], alt: obje
     profile, page = attribution.get("photographer_url"), attribution.get("unsplash_url")
     if not _plain(name, NAME_LIMIT) or not _link(profile, "unsplash.com") or not _link(page, "unsplash.com"):
         raise NoHalf("no_credit")
+    if not urlsplit(profile).path.startswith("/@") or not urlsplit(page).path.startswith("/photos/"):
+        raise NoHalf("no_credit")
     text = _cut(clean_text(alt), ALT_LIMIT) or f"The photograph for {clean_text(word)}, by {name}."
     return {"src": src, "name": name, "profile": profile, "page": page, "alt": text}
 

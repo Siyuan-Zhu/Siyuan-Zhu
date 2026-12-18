@@ -130,6 +130,9 @@ class Night:
     rows: Dict[str, Tuple[int, Dict[str, Any]]]
     history: List[str]
     request: str
+    # The ranks, in the archive's groups, of the five themes the Director was shown: the first five unless the
+    # returning-story rule took some out.
+    shown: Tuple[int, ...] = tuple(range(1, SHOWN + 1))
 
 
 def load_night(store: Any, day: str, meta_id: str) -> Optional[Night]:
@@ -151,8 +154,11 @@ def load_night(store: Any, day: str, meta_id: str) -> Optional[Night]:
         return None
     rows = {str(row.get("url_hash")): (index, row) for index, row in enumerate(parts["intake_rows"])
             if isinstance(row, dict)}
+    ranks = meta.get("shown_ranks")
+    shown = tuple(ranks) if (isinstance(ranks, list) and len(ranks) == SHOWN and all(isinstance(rank, int) for rank in ranks)
+                             ) else tuple(range(1, SHOWN + 1))
     return Night(day, str(meta.get("written_at") or f"{day}T00:00:00+00:00"), parts["groups"], rows,
-                 _history(request), request)
+                 _history(request), request, shown)
 
 
 _THEME_FIELDS = {field.name for field in dataclasses.fields(methodology.ScoredCluster)} - {"items"}
@@ -184,7 +190,7 @@ def themes(night: Night, order: Order, scores: Sequence[int] = ()) -> List[Any]:
 def faithful(night: Night) -> bool:
     """True when the night as it was gives the archived request back, byte for byte, in the form a Gemini 4 is sent."""
     try:
-        shown = themes(night, tuple(range(1, SHOWN + 1)))
+        shown = themes(night, night.shown)
     except Exception:
         return False
     return pipeline._build_packet_director_prompt(shown, night.history, None, night.now, slate=True) == night.request

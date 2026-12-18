@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import threading
 import time
 from pathlib import Path
@@ -45,6 +46,7 @@ def test_a_theme_with_nothing_new_gives_way_to_the_next():
     assert (block["status"], block["changed"], block["why"]) == ("ok", True, "nothing_new")
     assert (block["lead"]["cluster_id"], block["lead"]["rank"]) == ("new", 2)
     assert block["shares"] == {"2026-12-20": 2} and block["earlier_nights"] == ["2026-12-20"]
+    assert block["records"] == 2 and block["read_seconds"] >= 0  # tonight's record and the one before
 
 
 def test_one_new_post_is_enough_to_lead_again():
@@ -171,7 +173,9 @@ def test_the_edition_is_the_same_and_only_the_record_and_one_line_are_new(tmp_pa
     block = on_record["tests"][rule.RECORD]
     count = len(block["published_posts"])
     assert block["status"] == "ok" and block["shares"] == {"2026-11-20": count}
-    assert [line for line in on_out.splitlines() if line not in off_out.splitlines()] == [rule.line(block)]
+    new = [line for line in on_out.splitlines() if line not in off_out.splitlines()]
+    assert new[0] == rule.line(block) and len(new) == 2
+    assert re.fullmatch(r"returning_read seconds=\d+\.\d records=1", new[1])  # numbers only: the one earlier record
     changed = {key for key in on_record if on_record[key] != off_record.get(key)}
     assert changed - {"written_at"} == {"switches", "tests"}
 
@@ -200,6 +204,8 @@ def test_a_stalled_read_holds_up_nothing_and_is_named(tmp_path, monkeypatch, cap
             thread.join(5)
     assert len(saves) == 1 and record["tests"] == {}
     assert "returning_lead=failed error_class=TimeoutError" in out.splitlines()
+    [read_line] = [line for line in out.splitlines() if line.startswith("returning_read")]
+    assert re.fullmatch(r"returning_read seconds=0\.[0-3] records=none", read_line)  # the time the read had run, not the budget
 
 
 def test_the_line_does_not_report_what_was_not_stored(tmp_path, monkeypatch, capsys):
@@ -215,6 +221,22 @@ def test_the_line_does_not_report_what_was_not_stored(tmp_path, monkeypatch, cap
 
     _, record, out = _night(tmp_path / "night", monkeypatch, capsys, "1", save=only_once)
     assert record["tests"] == {} and "returning_lead=failed error_class=NotStored" in out.splitlines()
+    # The read itself happened and is told as it was: its seconds and its one record.
+    assert any(re.fullmatch(r"returning_read seconds=\d+\.\d records=0", line) for line in out.splitlines())  # the history was empty
+
+
+def test_no_read_line_is_printed_when_the_read_never_started(tmp_path, monkeypatch, capsys):
+    released = threading.Event()
+    monkeypatch.setattr(pipeline.own_group, "BUDGET_SECONDS", 0.3)
+    monkeypatch.setenv("ZEITGEIST_OWN_GROUP", "1")
+    monkeypatch.setattr(pipeline, "_daily_own_group_check", lambda *a, **k: released.wait(30))
+    before = [{"kind": "daily_run", "date": "2026-11-20", "groups": []}]
+    try:
+        _, record, out = _night(tmp_path / "night", monkeypatch, capsys, "1", lambda **_: before)
+    finally:
+        released.set()
+    assert "returning_lead=failed error_class=TimeoutError" in out.splitlines()
+    assert not [line for line in out.splitlines() if line.startswith("returning_read")]
 
 
 @pytest.mark.parametrize("name", ["daily_zeitgeist.yml", "private_run.yml", "comparison_run.yml"])
