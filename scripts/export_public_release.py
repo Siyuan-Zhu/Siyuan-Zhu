@@ -30,7 +30,7 @@ from src.editorial_typography import ASSETS as TYPOGRAPHY_ASSETS
 from src.state_store import JsonFileStateStore
 from src.zeitgeist.publication import verify_publication_bundle
 from src.zeitgeist.public_schema import photo_policy_projection, public_republication as _public_republication
-from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, read_piece
+from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, read_piece, read_recording
 from src.zeitgeist.visual_router import update_svg_mood_vote_bar
 
 PUBLIC_SLUG = "Siyuan-Zhu/Siyuan-Zhu"
@@ -114,11 +114,42 @@ def _git_blob(root, source_sha, path):
     return _git(root, "show", source_sha + ":" + path)
 
 
+LISTEN_FILE = re.compile(r"data/listen/(\d{4}-\d{2}-\d{2})(\.json|\.webp|-dark\.webp)")
+
+
+def _check_listen_files(root, inventory):
+    """Each night's listening record must pass the page's reader and have its plate; a plate needs a record.
+
+    The reader is loaded here and not at the top: the edition run loads this script and may not load src.sound.
+    """
+    found = {}
+    for relative in inventory:
+        match = LISTEN_FILE.fullmatch(relative)
+        if match:
+            found.setdefault(match[1], {})[match[2]] = root / relative
+    if not found:
+        return
+    from src.sound.handover import check_record
+
+    for day, files in found.items():
+        if ".json" not in files or ".webp" not in files:
+            raise ValueError("A listening night needs its record and its light plate")
+        record = json.loads(files[".json"].read_text(encoding="utf-8"))
+        if check_record(record).date.isoformat() != day:
+            raise ValueError("A listening record belongs to another date")
+        for suffix in (".webp", "-dark.webp"):
+            if suffix in files:
+                head = files[suffix].read_bytes()[:12]
+                if head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+                    raise ValueError("A listening plate must be a WebP picture")
+
+
 def selected_source(path):
     """The closed source selectors; generated data/artifacts have separate lists."""
     return (
         path in STATIC_FILES | WORKFLOWS
-        or path == SOUNDTRACK_PATH
+        or path in {SOUNDTRACK_PATH, RECORDING_PATH}
+        or LISTEN_FILE.fullmatch(path) is not None
         or path.endswith(".py")
         and (
             path.startswith("src/")
@@ -327,6 +358,9 @@ def export_release(
         if SOUNDTRACK_PATH in inventory:
             # Optional file: absent is fine, but a present one must be valid.
             read_piece(candidate / SOUNDTRACK_PATH)
+        if RECORDING_PATH in inventory:
+            read_recording(candidate / RECORDING_PATH)
+        _check_listen_files(candidate, inventory)
         bundle_files = {"assets/pulse_manifest.json", *plan["assets"]}
         original_hashes = {}
         for relative in sorted(bundle_files):
@@ -375,7 +409,8 @@ def export_release(
         }
         if set(files) != set(inventory) | generated:
             raise ValueError("Unexpected export inventory")
-        for relative in generated | {"PROJECTS.md", "config/orbit_sources.json"} | ({SOUNDTRACK_PATH} & set(inventory)):
+        optional = {name for name in inventory if name in {SOUNDTRACK_PATH, RECORDING_PATH} or LISTEN_FILE.fullmatch(name)}
+        for relative in generated | {"PROJECTS.md", "config/orbit_sources.json"} | optional:
             _audit_public_text(relative, (candidate / relative).read_bytes())
         promotion._bundle_bound(envelope, bundle_root)
         report = {
