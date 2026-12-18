@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from types import SimpleNamespace
 
 import pytest
@@ -35,28 +34,18 @@ def test_the_last_return_line_is_the_one_used_and_a_prompt_without_one_is_refuse
         people.add("no such line")
 
 
-def test_the_paragraph_asks_for_the_two_keys_in_the_sentences_of_the_spec():
-    for text in ("people (at most two sentences", "people_posts", "Do not avoid a difficult subject",
-                 "say what the people in the chosen candidate's posts are going through"):
-        assert text in people.PARAGRAPH
-
-
-# No kind of event, group, faith, place, side, feeling or tone may be written into the paragraph.
-FORBIDDEN = (
-    "death|dead|die|died|kill|killed|murder|attack|war|bomb|shoot|shooting|victim|weapon|wreckage|violence|"
-    "disaster|crash|accident|crime|terror|massacre|"
-    "faith|church|mosque|synagogue|temple|god|prayer|muslim|christian|jewish|hindu|buddhist|atheist|"
-    "israel|gaza|ukraine|russia|america|europe|africa|asia|"
-    "left|right|liberal|conservative|party|"
-    "grief|grieve|sad|sorrow|mourn|fear|anger|hope|joy|joyful|cheer|pun|irony|ironic|playful|"
-    "sober|solemn|quiet|respectful|plain|serious|grave|tragic|tragedy|celebration"
-)
-
-
-def test_the_paragraph_holds_no_event_group_feeling_or_tone():
-    words = set(re.findall(r"[a-z']+", people.PARAGRAPH.casefold()))
-    assert len(words) > 50
-    assert words & set(FORBIDDEN.split("|")) == set()
+def test_the_paragraph_is_the_approved_text_to_the_character():
+    # Approved word for word. A change of this text is a decision, never an edit.
+    assert people.PARAGRAPH == (
+        "Before you choose the word, say what the people in the chosen candidate's posts are going through. Use "
+        "your own words and only what those posts tell. Return it as people (at most two sentences; an empty "
+        "string when the posts tell of no one's experience) and people_posts (the first words of each sample "
+        "title it rests on, at most five). These two keys are private: put post words in no other key, and do not "
+        "repeat the people sentence in any other key. Do not make it heavier or lighter than the posts do, and "
+        "treat everyone in them with the same care. Neither avoid nor prefer a difficult subject. When the posts "
+        "tell of people's experience, let the word, the gloss, visual_anchor, unsplash_queries and "
+        "imagen_commission_prompt be true to your answer.\n"
+    )
 
 
 def _take(reply, shown=SHOWN):
@@ -64,10 +53,10 @@ def _take(reply, shown=SHOWN):
 
 
 def test_an_answer_is_taken_out_of_the_reply_and_read():
-    reply, block = _take({"people": "They wait.", "people_posts": ["Loom study", "Weft"]})
+    reply, block = _take({"people": "They wait.", "people_posts": ["Loom study", "Weft study"]})
     assert reply == {"word": "w"}
     assert (block["status"], block["reason"], block["says"], block["posts"], block["found"]) == (
-        "ok", None, "They wait.", ["Loom study", "Weft"], 2)
+        "ok", None, "They wait.", ["Loom study", "Weft study"], 2)
 
 
 def test_an_empty_answer_is_a_full_answer():
@@ -121,7 +110,10 @@ def test_a_fenced_reply_and_a_reply_object_are_read():
 @pytest.mark.parametrize("openings, expected", [
     (["Loom study"], 1),
     ([" loom   STUDY…"], 1),
-    (["Loom study...", "Weft"], 2),
+    (["Loom study...", "Weft study"], 2),
+    (["Weft", "Loom stud"], 0),
+    (["Loom study", "loom study", "Loom study..."], 1),
+    (["3.5 million", "3.5 million lost"], 1),
     (["Loom study", "Invented opening"], 1),
     (["", "   ", "…"], 0),
     (["3.5 million lost"], 1),
@@ -133,13 +125,22 @@ def test_found_counts_the_openings_that_begin_a_shown_title(openings, expected):
 @pytest.mark.parametrize("openings, expected", [
     (["Loom study"], 1),
     (["1.1 Loom study"], 1),
-    (["1.2 weft"], 1),
+    (["1.2 weft study"], 1),
+    (["weft"], 0),
+    (["1.1 Loom study", "Loom study"], 1),
     (["2.1 3.5 million"], 1),
     (["3.5 million lost"], 1),
     (["1.1 Invented"], 0),
 ])
 def test_found_with_numbered_titles_works_with_or_without_the_number(openings, expected):
     assert _take({"people": "a", "people_posts": openings}, NUMBERED)[1]["found"] == expected
+
+
+def test_found_counts_a_title_shown_by_two_candidates_once_and_two_titles_with_one_beginning_twice():
+    twice = SHOWN + "\n- Link link_1: sample_titles=['Loom study', '3.5 million lost at the loom']"
+    assert _take({"people": "a", "people_posts": ["Loom study", "LOOM STUDY"]}, twice)[1]["found"] == 1
+    alike = "- Cluster c_one: sample_titles=['Loom study, part one', 'Loom study, part two']"
+    assert _take({"people": "a", "people_posts": ["Loom study", "Loom study, part one"]}, alike)[1]["found"] == 2
 
 
 def _item(source, bucket, url="u"):

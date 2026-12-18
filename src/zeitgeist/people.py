@@ -22,15 +22,20 @@ RECORD = "people"
 MAX_SAYS_CHARS = 400
 MAX_OPENINGS = 10
 MAX_OPENING_CHARS = 200
+# A shorter opening can begin a title by chance.
+MIN_FOUND_CHARS = 10
 RETURN_LINE = "\nReturn JSON with keys"
 
+# Approved word for word; a test holds it to the character.
 PARAGRAPH = (
     "Before you choose the word, say what the people in the chosen candidate's posts are going through. Use your "
     "own words and only what those posts tell. Return it as people (at most two sentences; an empty string when "
     "the posts tell of no one's experience) and people_posts (the first words of each sample title it rests on, "
-    "exactly as shown). These two keys are private and are never shown to readers. Do not make it heavier or "
-    "lighter than the posts do, and treat everyone in them with the same care. Do not avoid a difficult subject. "
-    "Let the word, the gloss, visual_anchor, unsplash_queries and imagen_commission_prompt be true to it.\n"
+    "at most five). These two keys are private: put post words in no other key, and do not repeat the people "
+    "sentence in any other key. Do not make it heavier or lighter than the posts do, and treat everyone in them "
+    "with the same care. Neither avoid nor prefer a difficult subject. When the posts tell of people's "
+    "experience, let the word, the gloss, visual_anchor, unsplash_queries and imagen_commission_prompt be true "
+    "to your answer.\n"
 )
 
 
@@ -98,8 +103,20 @@ def _shown_titles(shown_text: str) -> List[str]:
 
 
 def _found(openings: Sequence[str], shown_text: str) -> int:
-    titles = [form for title in _shown_titles(shown_text) for form in _forms(title)]
-    return sum(any(title.startswith(form) for form in _forms(opening) for title in titles) for opening in openings)
+    """How many openings begin a shown title. A title counts once, also when two candidates show it."""
+    titles: Dict[str, set] = {}
+    for forms in map(_forms, _shown_titles(shown_text)):
+        if forms:
+            titles.setdefault(forms[-1], set()).update(forms)
+    found = 0
+    # The longest first: it fits the fewest titles, so a shorter one cannot take the only title it has.
+    for opening in sorted(set(map(_plain, openings)), key=len, reverse=True):
+        title = next((title for form in _forms(opening) if len(form) >= MIN_FOUND_CHARS
+                      for title, shown in titles.items() if any(text.startswith(form) for text in shown)), None)
+        if title is not None:
+            del titles[title]
+            found += 1
+    return found
 
 
 def take_answer(raw: Any, shown_text: str) -> Tuple[Any, Dict[str, Any]]:
