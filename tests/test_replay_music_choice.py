@@ -167,3 +167,10 @@ def test_forgetting_twice_keeps_the_same_sum_and_export_shows_only_nights(tmp_pa
     assert rp.export_rows(store) == []
     kept = store.load_run_records(kind=rp.KIND, limit=9)
     assert [r["held_usd"] for r in kept] == [["0.09"]]
+
+
+def test_the_replay_stops_at_the_first_cut_reply_so_the_caps_can_be_raised():
+    store = fresh(D1, D2)
+    made = deps([reply('{"kind": "fe', finish="MAX_TOKENS")] + good())
+    counts = replay(store, made, [D1, D2])
+    assert counts == {"nights": 1, "calls": 1, "stopped": rp.STOP_CUT} and store.load_run_record(rp.replay_id(D2)) is None

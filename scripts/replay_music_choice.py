@@ -45,8 +45,9 @@ FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
 FORGET_LINE = "[replay_music_choice] forgotten=%d"
 REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS = range(1, 7)
-# Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running.
-STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED = 1, 2, 3, 4
+# Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running,
+# a guard refusal, a reply cut off by its output cap.
+STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT = 1, 2, 3, 4, 5, 6
 # One record that exists only while a replay runs, so two starts cannot each spend the whole total.
 LOCK_ID = "soundtrack_replay_lock"
 # What forget leaves behind: the sum already held, so the hard total outlives the nights it forgot.
@@ -113,7 +114,8 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
     spent = sum((_held(record) for record in stored), Decimal("0"))
     made = catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision)
     for day in sorted(dates):
-        if store.load_run_record(replay_id(day)) is not None:
+        done = store.load_run_record(replay_id(day))
+        if done is not None and _held(done) > 0:
             continue
         room = max_usd - spent
         if room < sum(limits.CALL_USD, Decimal("0")):
@@ -129,6 +131,10 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         counts["calls"] += len(record["held_usd"])
         if record.get("clean") is False:
             counts["stopped"] = STOP_HOLD
+            break
+        stop = {"spend_refused": STOP_REFUSED, "reply_cut": STOP_CUT}.get(record.get("reason"))
+        if stop:
+            counts["stopped"] = stop
             break
     return counts
 

@@ -13,7 +13,7 @@ from scripts import replay_music_choice as rp
 from src.state_store import InMemoryStateStore
 from src.zeitgeist.own_group import ClosableStore
 from tests.test_choose_music import DAY, FakeJamendo, Pushed, catalogue_store, embed, record, seed
-from tests.test_sound_choice import reading
+from tests.test_sound_choice import POSTS, reading
 from tests.test_sound_night_guard import Raw as GuardRaw
 from tests.test_sound_night_guard import answer, real_guard
 
@@ -38,7 +38,9 @@ class StepRaw(GuardRaw):
             return answer({"titles": [1]}, 4500)
         if "one music title" in text:
             return answer({"carries": True, "why": "ok"})
-        return answer(reading())
+        with self._lock:
+            self.readings = getattr(self, "readings", 0) + 1
+        return answer(reading(unsaid=f"People are waiting for something to give ({self.readings})."))
 
 
 def real_deps(raw=None, guard=None, day=DAY, jamendo=None):
@@ -137,3 +139,19 @@ def test_a_replay_leaves_no_lock_behind_so_a_later_start_can_go_on():
     seed(store, "2026-12-05")
     rp.run_replay(store, real_deps(), ["2026-12-05"], max_usd=D("0.15"), today=datetime.date(2026, 12, 19))
     assert store.load_run_record(rp.LOCK_ID) is None
+
+
+DAYS = ["2026-12-05", "2026-12-06", "2026-12-07"]
+TODAY = datetime.date(2026, 12, 19)
+
+
+def test_a_guard_refusal_stops_the_replay_and_does_not_use_up_the_nights():
+    store = InMemoryStateStore()
+    for day in DAYS:
+        seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+    refused = real_deps(guard=real_guard("1.10"))
+    counts = rp.run_replay(store, refused, DAYS, max_usd=D("1.25"), today=TODAY)
+    assert counts == {"nights": 1, "calls": 0, "stopped": rp.STOP_REFUSED} and refused.raw_client.sent == []
+    later = real_deps()
+    again = rp.run_replay(store, later, DAYS, max_usd=D("1.25"), today=TODAY)
+    assert again == {"nights": 3, "calls": 9, "stopped": 0} and len(later.raw_client.sent) == 9
