@@ -1,4 +1,8 @@
 """The catalogue: filter, vectors, store and nearest titles. Fakes only."""
+import datetime
+import hashlib
+import json
+
 import numpy as np
 import pytest
 
@@ -110,3 +114,120 @@ def test_nearest_titles_never_name_a_title_twice_and_never_more_than_exist():
     found = catalogue.nearest_titles(made, fake_embed, "forest harbour", "forest harbour", near_unsaid=250, near_phrase=50)
     titles = [item["title"] for item in found]
     assert len(titles) == len(set(titles)) == 6
+
+
+class MemoryStore:
+    """A dict that remembers the order of writes and can fail on the n-th."""
+
+    def __init__(self, fail_on_put=None):
+        self.data = {}
+        self.puts = []
+        self.fail_on_put = fail_on_put
+
+    def put(self, key, data):
+        if self.fail_on_put is not None and len(self.puts) + 1 == self.fail_on_put:
+            raise OSError("store went away")
+        self.puts.append(key)
+        self.data[key] = data
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def delete(self, key):
+        self.data.pop(key, None)
+
+
+DAY = datetime.date(2026, 12, 18)
+
+
+def big_catalogue(count=2500):
+    rng = np.random.default_rng(1)
+    tracks = [track(f"Quiet Harbour {chr(97 + i % 26)}{chr(97 + i // 26 % 26)}{chr(97 + i // 676)}", id=str(i + 1)) for i in range(count)]
+    return catalogue.build(tracks, lambda texts: rng.normal(size=(len(texts), 8)), model="small-model", revision="r1")
+
+
+def test_save_then_load_returns_the_same_titles_and_vectors_across_several_parts():
+    made, store = big_catalogue(), MemoryStore()
+    catalogue.save(store, made, DAY)
+    assert len(store.data) > 3
+    loaded = catalogue.load(store, today=DAY, model="small-model", revision="r1")
+    assert loaded.rows == made.rows and np.array_equal(loaded.vectors, made.vectors)
+    assert loaded.model == "small-model" and loaded.revision == "r1"
+
+
+def test_the_header_is_written_last_and_says_what_it_covers():
+    made, store = big_catalogue(), MemoryStore()
+    catalogue.save(store, made, DAY)
+    assert store.puts[-1] == "header" and store.puts.count("header") == 1
+    header = json.loads(store.data["header"])
+    assert header["date"] == "2026-12-18" and header["model"] == "small-model" and header["revision"] == "r1"
+    assert header["dimension"] == 8 and header["count"] == 2500 and sorted(header["parts"]) == sorted(store.puts[:-1])
+    assert header["sha256"] == hashlib.sha256(b"".join(store.data[k] for k in header["parts"])).hexdigest()
+
+
+def test_a_save_that_stops_halfway_leaves_nothing_to_read():
+    store = MemoryStore(fail_on_put=3)
+    with pytest.raises(OSError):
+        catalogue.save(store, big_catalogue(), DAY)
+    with pytest.raises(catalogue.CatalogueError) as caught:
+        catalogue.load(store, today=DAY, model="small-model", revision="r1")
+    assert caught.value.reason == "catalogue_missing"
+
+
+def test_a_save_that_stops_halfway_leaves_the_earlier_set_whole():
+    store = MemoryStore()
+    old = big_catalogue(1000)
+    catalogue.save(store, old, DAY - datetime.timedelta(days=7))
+    store.fail_on_put = len(store.puts) + 2
+    with pytest.raises(OSError):
+        catalogue.save(store, big_catalogue(2000), DAY)
+    loaded = catalogue.load(store, today=DAY, model="small-model", revision="r1")
+    assert loaded.rows == old.rows
+
+
+def test_a_new_set_replaces_the_old_one_and_its_parts_are_removed():
+    store = MemoryStore()
+    catalogue.save(store, big_catalogue(2500), DAY - datetime.timedelta(days=7))
+    old_keys = set(store.data)
+    catalogue.save(store, big_catalogue(1000), DAY)
+    assert len(catalogue.load(store, today=DAY, model="small-model", revision="r1").rows) == 1000
+    assert not (old_keys - {"header"}) & set(store.data)
+
+
+@pytest.mark.parametrize("damage", ["missing_part", "changed_part", "bad_header", "short_count"])
+def test_load_refuses_a_set_that_is_not_whole(damage):
+    store = MemoryStore()
+    catalogue.save(store, big_catalogue(), DAY)
+    header = json.loads(store.data["header"])
+    first = header["parts"][0]
+    if damage == "missing_part":
+        del store.data[first]
+    elif damage == "changed_part":
+        store.data[first] = store.data[first][:-1] + bytes([store.data[first][-1] ^ 1])
+    elif damage == "bad_header":
+        store.data["header"] = b"{not json"
+    else:
+        header["count"] += 1
+        store.data["header"] = json.dumps(header).encode()
+    with pytest.raises(catalogue.CatalogueError) as caught:
+        catalogue.load(store, today=DAY, model="small-model", revision="r1")
+    assert caught.value.reason == "catalogue_missing"
+
+
+def test_load_refuses_a_set_older_than_14_days_and_one_from_another_model():
+    store = MemoryStore()
+    catalogue.save(store, big_catalogue(100), DAY)
+    assert catalogue.load(store, today=DAY + datetime.timedelta(days=14), model="small-model", revision="r1")
+    with pytest.raises(catalogue.CatalogueError) as old:
+        catalogue.load(store, today=DAY + datetime.timedelta(days=15), model="small-model", revision="r1")
+    assert old.value.reason == "catalogue_stale"
+    for model, revision in (("other", "r1"), ("small-model", "r2")):
+        with pytest.raises(catalogue.CatalogueError) as other:
+            catalogue.load(store, today=DAY, model=model, revision=revision)
+        assert other.value.reason == "catalogue_stale"
+
+
+def test_a_part_fits_in_one_document():
+    store = MemoryStore()
+    catalogue.save(store, big_catalogue(2500), DAY)
+    assert max(len(v) for v in store.data.values()) < 1_000_000
