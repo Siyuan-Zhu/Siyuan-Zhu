@@ -713,8 +713,9 @@ def test_a_fair_sentence_in_other_words_passes_and_is_marked_as_not_checked(name
 
 
 def test_a_sentence_in_the_posts_own_words_is_marked_as_checked():
-    payload, posts = language_day("hindi", LANGUAGES["hindi"][2])
-    assert read(payload, posts).living_checked is True
+    for name in sorted(LANGUAGES):
+        payload, posts = language_day(name, LANGUAGES[name][2])
+        assert read(payload, posts).living_checked is True, name
 
 
 def test_a_sentence_in_a_cased_script_with_a_long_word_that_the_posts_lack_is_still_refused_among_posts_of_another_script():
@@ -731,3 +732,15 @@ def test_an_accent_sent_as_a_separate_character_still_matches_the_post():
 def test_a_sentence_in_another_language_than_the_posts_is_refused():
     payload, posts = language_day("spanish", "They are afraid the roof will leak all night.")
     assert refused(read, payload, posts) == "living_not_found"
+
+
+def test_posts_that_reach_us_with_the_accent_as_a_separate_character_still_match_a_sentence_with_it_whole():
+    posts = [(1, "Nadie durmio" + chr(0x301) + " en toda la noche."), (2, "Todos miraban el cielo.")]
+    payload = reading(posts=[1, 2], quotes=["Nadie durmio", "Todos miraban"], living="Ayer durmió tranquilo.", kind="feeling")
+    assert read(payload, posts).living_checked is True
+
+
+def test_a_word_made_of_a_letter_and_its_vowel_signs_counts_as_shared():
+    posts = [(1, "सब लोग घर में हैं"), (2, "सब चुप हैं")]
+    payload = reading(posts=[1, 2], quotes=["सब लोग", "सब चुप"], living="वहाँ हैं", kind="feeling")
+    assert read(payload, posts).living_checked is True

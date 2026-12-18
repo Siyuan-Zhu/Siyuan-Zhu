@@ -11,6 +11,7 @@ import pytest
 
 from scripts import choose_music as cm
 from scripts import replay_music_choice as rp
+from src.sound.limits import CALL_USD
 from src.state_store import InMemoryStateStore
 from src.zeitgeist.own_group import ClosableStore
 from src.zeitgeist import run_record
@@ -668,3 +669,22 @@ def test_when_the_sent_record_cannot_be_saved_the_call_does_not_leave():
     made = real_deps()
     counts = replay_once(store, made)
     assert made.raw_client.sent == [] and counts["stopped"] == rp.STOP_UNSTORED
+
+
+def test_a_replay_stops_before_the_next_day_when_its_lock_is_gone():
+    store = InMemoryStateStore()
+    for day in DAYS[:2]:
+        seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+    made = real_deps(jamendo=BetweenDays(lambda: store.delete_run_record(rp.LOCK_ID)))
+    counts = rp.run_replay(store, made, DAYS[:2], max_usd=D("1.25"), today=TODAY)
+    assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_LOCKED}
+
+
+def test_the_old_hold_of_a_night_that_runs_again_is_not_counted_against_the_total():
+    store = seeded()
+    refused = real_deps(guard=RefusingAtReservation(real_guard()))
+    replay_once(store, refused)
+    assert rp._held(store.load_run_record(rp.replay_id(DAYS[0]))) > 0
+    later = real_deps()
+    counts = rp.run_replay(store, later, DAYS[:1], max_usd=sum(CALL_USD, D(0)), today=TODAY)
+    assert counts == {"nights": 1, "calls": 3, "stopped": 0}
