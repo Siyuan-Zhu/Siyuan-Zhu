@@ -12,6 +12,10 @@ def ai_exception_allowed(history):
     return exception_allowed(history)
 
 
+class RewriteRefused(Exception):
+    """A rewrite was refused for copying a source twice; the text from before it stays."""
+
+
 def recover_visual(commission, *, render, revise, history, photo_required=False):
     """Initial search, one revised search, one same-story word revision; then eligible AI.
 
@@ -22,7 +26,12 @@ def recover_visual(commission, *, render, revise, history, photo_required=False)
     trace = []
     for phase in ('initial_photo','requery_photo','reword_photo'):
         if phase != 'initial_photo':
-            current = revise(current, change_word=phase=='reword_photo')
+            try:
+                current = revise(current, change_word=phase=='reword_photo')
+            except RewriteRefused:
+                trace.append({'phase':phase,'status':'rewrite_refused'})
+                logger.warning('Photo recovery phase=%s status=rewrite_refused', phase)
+                continue
         try:
             result = render(current, photo_only=True)
             trace.append({'phase':phase,'status':'accepted'})
