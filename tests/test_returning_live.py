@@ -1,0 +1,515 @@
+"""A theme that led within the last seven nights is taken out of what the Director sees unless it has a new post.
+
+Red-step tests for the live returning-story rule. Names the build must give are listed in the interface note
+of the private renovation folder. Points marked GUARD pass today and must keep passing.
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import re
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from src.zeitgeist import adk_pipeline as pipeline
+from src.zeitgeist import evidence_archive, reflector
+from src.zeitgeist import returning_lead as rule
+from src.zeitgeist.understanding import LinkCandidate
+from tests.test_evidence_archive import META_ID, _ArchiveStore, _untimed
+from tests.test_failed_night_archive import _platform_stable, _seed_exact
+from tests.test_run_record_wiring import SLATE, _edition_setup
+from tests.test_second_publisher import _theme
+from tests.test_understanding_pipeline import _reply
+
+# The helpers of the other tests patch these; take the real ones once so that two editions in a test do not stack.
+REAL = {name: getattr(pipeline, name) for name in (
+    "commission_daily_zeitgeist", "score_and_cluster_signals", "select_and_render_pulse_assets",
+    "collect_96h_signals", "apply_winning_cluster_bonus", "link_candidates", "_reflector_candidate")}
+REAL_CLUSTER_FOR_RUN = pipeline.embedding_migration.cluster_for_run
+
+LIVE = "ZEITGEIST_RETURNING_LEAD"  # the switch; the same name as rule.LIVE
+NIGHT = "2026-11-21"
+RECORD_KEY = "returning_live"  # the same as rule.LIVE_RECORD
+
+
+# ---------------------------------------------------------------- the rule on its own (no store, no edition)
+
+OLD = _theme("old", "m1_one", "m1_two", score=9.0)
+NEXT = _theme("next", "m1_three", score=8.0)
+LAST = _theme("last", "m1_four", score=7.0)
+DAY = "2026-11-20"
+FOUND = {DAY: {"old0", "old1"}}
+
+
+def _ids(themes):
+    return [theme.cluster_id for theme in themes]
+
+
+def test_p2_a_first_theme_with_nothing_new_is_taken_out():
+    shown, block = rule.apply([OLD, NEXT, LAST], FOUND)
+    assert _ids(shown) == ["next", "last"]
+    assert block["status"] == "ok" and block["reason"] is None
+    assert block["taken_out"] == [{"cluster_id": "old", "rank": 1, "commission_score": 9.0}]
+
+
+def test_p2_one_new_post_keeps_a_theme():
+    grown = _theme("old", "m1_one", "m1_two", "m1_five")
+    shown, block = rule.apply([grown, NEXT], FOUND)
+    assert _ids(shown) == ["old", "next"] and block["taken_out"] == []
+
+
+def test_p3_only_new_themes_are_shown_also_when_fewer_than_five():
+    shown, block = rule.apply([OLD, _theme("old2", "m1_x"), NEXT], {DAY: {"old0", "old1"}, "2026-11-19": {"old20"}})
+    assert _ids(shown) == ["next"]
+    assert [row["cluster_id"] for row in block["taken_out"]] == ["old", "old2"]
+
+
+def test_p3_an_old_theme_does_not_fill_the_gap_after_the_new_ones():
+    shown, _ = rule.apply([NEXT, OLD, LAST], FOUND)
+    assert _ids(shown) == ["next", "last"]
+
+
+def test_p3_the_others_move_up_in_todays_order():
+    sixth = [_theme(f"t{n}", f"m1_s{n}") for n in range(6)]
+    shown, _ = rule.apply([OLD, *sixth], FOUND)
+    assert _ids(shown) == [f"t{n}" for n in range(6)]
+
+
+def test_p4_no_new_theme_gives_todays_list_unchanged():
+    shown, block = rule.apply([OLD, _theme("old2", "m1_x")], {DAY: {"old0", "old1"}, "2026-11-19": {"old20"}})
+    assert _ids(shown) == ["old", "old2"]
+    assert block["status"] == "no_new_theme" and block["taken_out"] == []
+
+
+def test_p5_when_no_theme_lacks_something_new_the_list_is_the_same_list():
+    themes = [NEXT, LAST]
+    shown, block = rule.apply(themes, FOUND)
+    assert shown == themes and block["status"] == "ok" and block["taken_out"] == []
+
+
+def test_p8_posts_of_different_nights_add_up_and_unreadable_nights_are_named():
+    both = _theme("both", "m1_one", "m1_two")
+    shown, block = rule.apply([both, NEXT], {"2026-11-19": {"both0"}, DAY: {"both1"}, "2026-11-18": None})
+    assert _ids(shown) == ["next"]
+    assert block["earlier_nights"] == ["2026-11-19", DAY] and block["unresolved_nights"] == ["2026-11-18"]
+
+
+def test_p6_p6c_a_group_with_a_new_post_is_new_and_one_without_is_not():
+    assert rule.is_new(OLD, FOUND) is False
+    assert rule.is_new(NEXT, FOUND) is True
+    joined = SimpleNamespace(items=[*OLD.items, *NEXT.items])
+    assert rule.is_new(joined, FOUND) is True
+
+
+def test_p10_a_failure_is_named_by_its_type_and_shows_nothing_taken_out():
+    block = rule.failed(TimeoutError("synthetic"))
+    assert (block["status"], block["reason"], block["taken_out"]) == ("failed", "TimeoutError", [])
+
+
+def test_p12_the_line_gives_numbers_only():
+    shown, block = rule.apply([OLD, NEXT], FOUND)
+    assert rule.live_line(block) == "returning_live taken_out=1"
+    assert rule.live_line(rule.failed(OSError())) == "returning_live=failed error_class=OSError"
+
+
+def _lead(day, *posts, at="09:00"):
+    return {"kind": "daily_run", "date": day, "written_at": f"{day}T{at}:00+00:00", "run_id": f"daily_run:{day}:local:1",
+            "groups": [{"cluster_id": "led", "rank": 1, "item_hashes": list(posts), "instagram_item_hashes": []}],
+            "chosen_cluster_id": "led", "tests": {}}
+
+
+def test_p10_the_read_gives_the_posts_of_the_last_seven_nights_only():
+    records = [_lead("2026-11-20", "a"), _lead("2026-11-14", "b"), _lead("2026-11-13", "c")]
+    store = SimpleNamespace(load_run_records=lambda **_: records)
+    assert rule.read(store, NIGHT) == {"2026-11-20": {"a"}, "2026-11-14": {"b"}}
+
+
+def test_p10_a_failing_read_raises_what_the_store_raised():
+    def broken(**_):
+        raise ConnectionError("synthetic")
+
+    with pytest.raises(ConnectionError):
+        rule.read(SimpleNamespace(load_run_records=broken), NIGHT)
+
+
+def test_p10_a_stalled_read_raises_a_timeout_when_its_time_is_up():
+    released = threading.Event()
+
+    def stalled(**_):
+        released.wait(30)
+        return []
+
+    started = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            rule.read(SimpleNamespace(load_run_records=stalled), NIGHT, seconds=0.2)
+        assert time.monotonic() - started < 5
+    finally:
+        released.set()
+
+
+def test_p10_the_read_is_held_to_ten_seconds():
+    assert rule.READ_SECONDS == 10
+
+
+# ---------------------------------------------------------------- whole editions through the existing fakes
+
+
+def _tagged(monkeypatch):
+    """Every theme gets its own score, velocity, orbit figure and keyword, so the request shows which one led."""
+    seen = {}
+
+    def wrap(real):
+        def run(*given, **kept):
+            out = real(*given, **kept)
+            for rank, cluster in enumerate(out):
+                cluster.commission_score = 9.0 - rank
+                cluster.velocity = 20.0 + rank
+                cluster.orbit_resonance = 0.5 + rank / 10
+                cluster.cluster_keywords = [f"kw{rank}"]
+            seen["all"] = list(out)
+            return out
+        return run
+
+    monkeypatch.setattr(pipeline, "score_and_cluster_signals", wrap(REAL["score_and_cluster_signals"]))
+    monkeypatch.setattr(pipeline.embedding_migration, "cluster_for_run", wrap(REAL_CLUSTER_FOR_RUN))
+    return seen
+
+
+def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, director_fails=False, env=None,
+             bonus=False, trial=False, archive=False, links=False, extra_group=False):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    for name in (LIVE, "ZEITGEIST_RETURNING_LEAD_TRIAL"):
+        monkeypatch.delenv(name, raising=False)
+    if live is not None:
+        monkeypatch.setenv(LIVE, live)
+    if trial:
+        monkeypatch.setenv("ZEITGEIST_RETURNING_LEAD_TRIAL", "1")
+    if archive:
+        monkeypatch.setenv("ZEITGEIST_EVIDENCE_ARCHIVE", "1")
+    for name, value in (env or {}).items():
+        monkeypatch.setenv(name, value)
+    for name, real in REAL.items():
+        monkeypatch.setattr(pipeline, name, real)
+    client, events = _edition_setup(tmp_path, monkeypatch, switch="1")
+    seen = _tagged(monkeypatch)
+    spy = {"reads": 0, "render": [], "bonus": []}
+
+    def generate(*, model, contents, config):
+        client.prompts.append(contents)
+        if director_fails:
+            return SimpleNamespace(text="not a reply")  # every attempt fails: the deterministic fallback commissions
+        first = re.search(r"Cluster (cluster_\d+)", contents).group(1)  # the Director takes the first one shown
+        return SimpleNamespace(text=_reply(selected_cluster_id=first, candidate_words=SLATE))
+
+    client.generate_content = generate
+    real_render = REAL["select_and_render_pulse_assets"]
+
+    def render(*given, **kept):
+        spy["render"].append(kept)
+        return real_render(*given, **kept)
+
+    if links:
+        monkeypatch.setenv("ZEITGEIST_LINKS", "1")
+        monkeypatch.setattr(pipeline, "link_candidates", _fake_link_candidates)
+    if extra_group:
+        monkeypatch.setenv("ZEITGEIST_REFLECTOR_CANDIDATE", "1")
+        monkeypatch.setenv("ZEITGEIST_CHOSEN_GROUP_FIELDS", "1")
+
+        def candidate(store, clusters):
+            group = seen["all"][5]  # the sixth theme of the night, wherever the edition's own list puts it
+            return dict(reflector._no_candidate(), offered=True, matched_cluster_id=group.cluster_id, group=group)
+
+        monkeypatch.setattr(pipeline, "_reflector_candidate", candidate)
+
+    monkeypatch.setattr(pipeline, "select_and_render_pulse_assets", render)
+    store = _ArchiveStore(tmp_path, events)
+    _seed_exact(store)
+    store.load_run_record = lambda run_id: copy.deepcopy(dict(store.records)[run_id])
+
+    def load(**kept):
+        spy["reads"] += 1
+        if read is not None:
+            return read()
+        return list(history)
+
+    store.load_run_records = load
+    if bonus:
+        real_collect = REAL["collect_96h_signals"]
+
+        def collect(*given, health=None, **kept):
+            out = real_collect(*given, health=health, **kept)
+            if health is not None:
+                health["apify_batch_succeeded"] = True
+            return out
+
+        monkeypatch.setattr(pipeline, "collect_96h_signals", collect)
+        monkeypatch.setattr(pipeline, "apply_winning_cluster_bonus", lambda roster, items, *a, **kw: spy["bonus"].append(list(items)) or roster)
+        store.load_orbit_roster = lambda: {}
+        store.save_orbit_roster = lambda roster: None
+    started = time.monotonic()
+    pipeline.ZeitgeistADKOrchestrator(tmp_path, state_store=store).run(NIGHT, "blueprint", offline_demo=True)
+    record = store.records[-1][1]
+    return SimpleNamespace(
+        prompt=client.prompts[0], prompts=client.prompts, record=record, out=capsys.readouterr().out, spy=spy,
+        edition=_platform_stable(_untimed(store.load_pulse_state()["published_pulse"])), seen=seen, store=store,
+        seconds=time.monotonic() - started, block=record["tests"].get(RECORD_KEY))
+
+
+def _block(night):
+    assert night.block is not None, "the run record has no returning_live block"
+    return night.block
+
+
+def _asked(prompt):
+    return re.findall(r"- Cluster (cluster_\d+): commission_score=([\d.]+)", prompt)
+
+
+def _led(*seeds, first="2026-11-20"):
+    """One earlier night per seeded post, newest first, each night led by that post alone."""
+    day = int(first[-2:])
+    return [_lead(f"2026-11-{day - n:02d}", seed) for n, seed in enumerate(seeds)]
+
+
+def _fixed(record):
+    return {key: value for key, value in record.items() if key not in {"written_at", "switches"}}
+
+
+# 1. GUARD: with the switch off nothing is read and nothing changes.
+@pytest.mark.parametrize("value", [None, "0", "true"])
+def test_p1_guard_switch_off_is_todays_edition_request_and_record(tmp_path, monkeypatch, capsys, value):
+    bare = _edition(tmp_path / "bare", monkeypatch, capsys, live=None)
+    off = _edition(tmp_path / "off", monkeypatch, capsys, live=value, history=_led("seed0", "seed1"))
+    assert off.spy["reads"] == 0
+    assert off.prompt == bare.prompt and off.edition == bare.edition and off.out == bare.out
+    assert _fixed(off.record) == _fixed(bare.record) and off.record["tests"] == {}
+
+
+# 2. The first theme has nothing new: the request holds neither it nor its score.
+def test_p2_the_request_holds_neither_the_old_theme_nor_its_score(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
+    assert "cluster_0" not in night.prompt and "commission_score=9.00" not in night.prompt
+    assert _asked(night.prompt)[0] == ("cluster_1", "8.00")
+
+
+# 3. Only new themes are shown, also when fewer than five.
+def test_p3_only_new_themes_are_in_the_request_also_when_fewer_than_five(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0", "seed1", "seed2", "seed3"))
+    assert _asked(night.prompt) == [("cluster_4", "5.00"), ("cluster_5", "4.00")]
+
+
+def test_p3_the_sixth_theme_moves_up(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
+    assert [name for name, _ in _asked(night.prompt)] == [f"cluster_{n}" for n in range(1, 6)]
+
+
+# 4. No theme is new: today's five, recorded as no_new_theme.
+def test_p4_no_new_theme_leaves_todays_five_and_says_so(tmp_path, monkeypatch, capsys):
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None)
+    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1",
+                     history=_led("seed0", "seed1", "seed2", "seed3", "seed4", "seed5"))
+    assert night.prompt == today.prompt and night.edition == today.edition
+    assert _block(night)["status"] == "no_new_theme"
+
+
+# 5. No theme lacks something new: the request is today's.
+def test_p5_guard_when_every_theme_has_something_new_the_request_is_todays(tmp_path, monkeypatch, capsys):
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None)
+    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", history=_led("elsewhere"))
+    assert night.prompt == today.prompt and night.edition == today.edition
+
+
+def test_p5_the_record_says_nothing_was_taken_out(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("elsewhere"))
+    assert (_block(night)["status"], _block(night)["taken_out"]) == ("ok", [])
+    assert _block(night)["earlier_nights"] == ["2026-11-20"]
+
+
+# 6. A link stays when it holds a new post; the reflector's extra group goes when it has none.
+def _fake_link_candidates(clusters, realm_map):
+    """One link between the first and the third theme of the list it is given (it needs both)."""
+    by_id = {cluster.cluster_id: cluster for cluster in clusters}
+    wanted = ("cluster_0", "cluster_2")
+    if not all(name in by_id for name in wanted):
+        return []
+    return [LinkCandidate(link_id="link_1", member_ids=wanted, realms=("one", "two"), source_count=2,
+                          mean_link_similarity=0.5, members=tuple(by_id[name] for name in wanted))]
+
+
+def test_p6_guard_a_link_holding_a_new_post_stays(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), links=True)
+    assert "link_1" in night.prompt
+
+
+def test_p6_a_link_without_a_new_post_is_left_out(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0", "seed2"), links=True)
+    assert "link_1" not in night.prompt
+
+
+def test_p6_the_reflectors_extra_group_without_a_new_post_is_left_out(tmp_path, monkeypatch, capsys):
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None, extra_group=True)
+    assert "cluster_5" in today.prompt  # control: today the extra group is offered
+    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", history=_led("seed5"), extra_group=True)
+    assert "cluster_5" not in night.prompt
+
+
+# 7. Everything that takes "the first theme" takes the first theme shown.
+def test_p7_the_fallback_word_is_about_the_first_theme_shown(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), director_fails=True)
+    assert night.record["chosen_cluster_id"] == "cluster_1"
+
+
+def test_p7_the_figures_for_the_picture_are_the_first_theme_shown(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
+    [asked] = night.spy["render"][:1]
+    assert (asked["velocity_score"], asked["orbit_resonance_score"], asked["cluster_keywords"]) == (21.0, 0.6, ["kw1"])
+
+
+def test_p7_the_source_bonus_goes_to_the_first_theme_shown(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), bonus=True)
+    assert [[str(item.url_hash) for item in items] for items in night.spy["bonus"]] == [["seed1"]]
+
+
+# 8. The record holds the shown themes and the block; the archive holds every theme in today's order.
+def test_p8_the_record_holds_the_themes_shown_and_the_published_one_is_among_them(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
+    names = [group["cluster_id"] for group in night.record["groups"]]
+    assert names == [f"cluster_{n}" for n in range(1, 6)] and night.record["chosen_cluster_id"] in names
+    assert _block(night)["taken_out"] == [{"cluster_id": "cluster_0", "rank": 1, "commission_score": 9.0}]
+    assert _block(night)["status"] == "ok" and _block(night)["reason"] is None
+    assert _block(night)["earlier_nights"] == ["2026-11-20"] and _block(night)["unresolved_nights"] == []
+
+
+def test_p8_a_night_that_could_not_be_told_is_named(tmp_path, monkeypatch, capsys):
+    unreadable = {**_lead("2026-11-19", "seed1"), "chosen_cluster_id": "gone"}
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=[_lead("2026-11-20", "seed0"), unreadable])
+    assert _block(night)["earlier_nights"] == ["2026-11-20"] and _block(night)["unresolved_nights"] == ["2026-11-19"]
+
+
+def test_p8_guard_the_archive_holds_every_theme_in_todays_order(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), archive=True)
+    groups = evidence_archive.assemble(night.store.archive, META_ID)["groups"]
+    assert [group["cluster_id"] for group in groups] == [f"cluster_{n}" for n in range(6)]
+
+
+def test_p8_the_archive_still_holds_the_old_theme_while_it_is_taken_out(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), archive=True)
+    groups = evidence_archive.assemble(night.store.archive, META_ID)["groups"]
+    assert [group["cluster_id"] for group in groups][0] == "cluster_0" and _block(night)["taken_out"]
+
+
+# 9. The trial goes on against today's order.
+def test_p9_the_trial_record_is_made_against_todays_order(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), trial=True)
+    trial = night.record["tests"]["returning_lead"]
+    assert trial["status"] == "ok"
+    assert (trial["leads"]["published"], trial["leads"]["today"]) == ("cluster_1", "cluster_0")
+
+
+# 10. Earlier nights cannot be read, or take too long: today's five, the error type, one log line.
+def test_p10_a_failing_read_leaves_todays_edition_and_names_the_error(tmp_path, monkeypatch, capsys):
+    def broken():
+        raise ConnectionError("synthetic")
+
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None)
+    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", read=broken)
+    assert night.prompt == today.prompt and night.edition == today.edition
+    assert (_block(night)["status"], _block(night)["reason"]) == ("failed", "ConnectionError")
+    assert "returning_live=failed error_class=ConnectionError" in night.out.splitlines()
+
+
+def test_p10_a_stalled_read_holds_up_nothing_and_is_named(tmp_path, monkeypatch, capsys):
+    released = threading.Event()
+    monkeypatch.setattr(rule, "READ_SECONDS", 0.3, raising=False)
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None)
+
+    def stalled():
+        released.wait(30)
+        return []
+
+    try:
+        night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", read=stalled)
+        assert night.seconds < 20 and night.prompt == today.prompt and night.edition == today.edition
+        assert (_block(night)["status"], _block(night)["reason"]) == ("failed", "TimeoutError")
+        assert "returning_live=failed error_class=TimeoutError" in night.out.splitlines()
+    finally:
+        released.set()
+        for thread in threading.enumerate():
+            if thread.name.startswith("returning-live"):
+                thread.join(5)
+
+
+# 11. A photo revision stays with the story that was chosen.
+def test_p11_a_photo_revision_asks_about_the_chosen_story_only(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from src.zeitgeist import photo_recovery, spend_guard
+    from src.zeitgeist.adk_pipeline import DirectorCommission
+    from tests.test_understanding_pipeline import _EDITION_NOON, _FakeStore
+
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
+    monkeypatch.setenv("ZEITGEIST_LIVE_LLM", "1")
+    fake = types.ModuleType("google.genai")
+    fake.Client = lambda **kw: object()
+    monkeypatch.setitem(sys.modules, "google.genai", fake)
+    google = sys.modules.get("google") or types.ModuleType("google")
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setattr(google, "genai", fake, raising=False)
+    monkeypatch.setattr(spend_guard, "guard_genai_client", lambda client, **kw: client)
+    real_render, real_collect, real_score = (REAL[name] for name in (
+        "select_and_render_pulse_assets", "collect_96h_signals", "score_and_cluster_signals"))
+    monkeypatch.setattr(pipeline, "select_and_render_pulse_assets",
+                        lambda *a, **kw: real_render(*a, **{**kw, "offline_demo": True, "strict_photo_errors": False}))
+    monkeypatch.setattr(pipeline, "collect_96h_signals", lambda *a, **kw: real_collect(*a, **{**kw, "offline_demo": True}))
+
+    def night(directory, history):
+        directory.mkdir()
+        (directory / "config").mkdir()
+        (directory / "config/orbit_sources.json").write_text("{}")
+        store = _FakeStore(directory, SimpleNamespace(load_orbit_roster=lambda: {}, save_orbit_roster=lambda r: None))
+        monkeypatch.setattr(type(store._inner), "load_run_records", lambda self, **kw: history, raising=False)
+        seen = {"asked": [], "themes": []}
+
+        def score(*given, **kept):
+            seen["themes"] = list(real_score(*given, **kept))
+            for rank, theme in enumerate(seen["themes"]):  # the offline demo gives every theme the same post
+                theme.items = [dataclasses.replace(item, url_hash=f"post{rank}") for item in theme.items]
+            return seen["themes"]
+
+        def commission(clusters, **kw):
+            seen["asked"].append([cluster.cluster_id for cluster in clusters])
+            return DirectorCommission(word="Loom", gloss="steady weaving", commissioned_thesis="Looms keep time.",
+                                      selected_cluster_id=clusters[0].cluster_id)
+
+        def recover(first, *, render, revise, history, photo_required):
+            revised = revise(first, change_word=True)
+            return revised, render(revised), {"recovered": True}
+
+        monkeypatch.setattr(pipeline, "score_and_cluster_signals", score)
+        monkeypatch.setattr(pipeline, "commission_daily_zeitgeist", commission)
+        monkeypatch.setattr(photo_recovery, "recover_visual", recover)
+        pipeline.ZeitgeistADKOrchestrator(directory, state_store=store)._run_staged(
+            NIGHT, None, offline_demo=False, now_epoch=_EDITION_NOON)
+        return seen
+
+    monkeypatch.delenv(LIVE, raising=False)
+    today = night(tmp_path / "today", [])
+    first = today["themes"][0]
+    assert len(today["themes"]) > 1 and today["asked"][1] == [first.cluster_id]
+    monkeypatch.setenv(LIVE, "1")
+    led = night(tmp_path / "live", [_lead("2026-11-20", "post0")])
+    assert led["asked"][0][0] != first.cluster_id and first.cluster_id not in led["asked"][0]
+    assert led["asked"][1] == [led["asked"][0][0]]
+
+
+# 12. The log line gives numbers only.
+def test_p12_the_log_has_one_new_line_with_how_many_themes_were_taken_out(tmp_path, monkeypatch, capsys):
+    off = _edition(tmp_path / "off", monkeypatch, capsys, live=None)
+    on = _edition(tmp_path / "on", monkeypatch, capsys, live="1", history=_led("seed0"))
+    new = [line for line in on.out.splitlines() if line not in off.out.splitlines()]
+    assert new == ["returning_live taken_out=1"]
