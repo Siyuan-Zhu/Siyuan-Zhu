@@ -10,9 +10,11 @@ from __future__ import annotations
 import copy
 import hashlib
 import hmac
+import math
 import re
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 import os
 import threading
 import random
@@ -50,6 +52,14 @@ EMBEDDING_2_MODEL = "gemini-embedding-2"
 EMBEDDING_2_OPERATION = "embed_content:" + EMBEDDING_2_MODEL
 EMBEDDING_2_DIMENSIONS = 768
 EMBEDDING_2_MAX_COUNTED_TOKENS_PER_TEXT = 2040
+# Gemini 4 Neon only, and only for a client wrapped with max_input_audio_seconds: its audio input is published at
+# its text input rate (https://ai.google.dev/gemini-api/docs/pricing), and Google counts audio at 32 tokens a second
+# (https://ai.google.dev/gemini-api/docs/audio). The guard measures each raw ADTS AAC stream itself.
+AUDIO_TOKENS_PER_SECOND = 32
+MAX_AUDIO_ALLOWANCE_SECONDS = 90
+MAX_INLINE_AUDIO_PARTS = 2
+ADTS_SAMPLE_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
+ADTS_REASON = "Inline audio must be one measured ADTS AAC stream"
 
 
 class Gemini4Terms(NamedTuple):
@@ -170,6 +180,11 @@ class SpendBlocked(RuntimeError):
         "Inline image count exceeds verified policy": "inline-image-count-exceeds-verified-policy",
         "Inline vision input must be a single raster <=384px": "inline-vision-input-must-be-a-single-raster-384px",
         "Inline vision tariff is not verified for this model": "inline-vision-tariff-is-not-verified-for-this-model",
+        ADTS_REASON: "inline-audio-must-be-measured-adts-aac",
+        "Inline audio tariff is verified only for Gemini 4 Neon": "inline-audio-tariff-is-not-verified-for-this-model",
+        "Inline audio part count exceeds verified policy": "inline-audio-part-count-exceeds-verified-policy",
+        "Inline audio exceeds the allowed seconds": "inline-audio-exceeds-the-allowed-seconds",
+        "Audio allowance must be whole seconds from 1 to 90": "invalid-audio-allowance",
         "Invalid budget liability cutoff": "invalid-budget-liability-cutoff",
         "Invalid free request quota": "invalid-free-request-quota",
         "Invalid inline raster": "invalid-inline-raster",
@@ -413,6 +428,33 @@ GENAI_RATE_KEYS = ("input_token_usd_per_million", "output_token_usd_per_million"
 _DISABLED_REASONS = {HYDROGEN_OPERATION: "Unverified Gemini 4 Hydrogen pricing or model policy",
                      NEON_OPERATION: "Unverified Gemini 4 Neon pricing or model policy",
                      EMBEDDING_2_OPERATION: "Unverified Gemini Embedding 2 pricing or model policy"}
+
+
+def adts_seconds(data) -> Fraction:
+    """The exact length of a raw ADTS AAC stream, summed frame by frame; anything it cannot measure is refused.
+
+    Every frame needs the sync word, layer 0, one raw data block, a length that ends inside the data, and the
+    sample rate and channel setting of the first frame. No byte may come before the first frame or after the last.
+    """
+    if not isinstance(data, bytes):
+        raise SpendBlocked(ADTS_REASON)
+    position, seconds, setting = 0, Fraction(0), None
+    while position < len(data):
+        header = data[position:position + 7]
+        if len(header) < 7 or header[0] != 0xFF or header[1] & 0xF6 != 0xF0:
+            raise SpendBlocked(ADTS_REASON)
+        rate, channels = (header[2] >> 2) & 0xF, ((header[2] & 1) << 2) | (header[3] >> 6)
+        length = ((header[3] & 3) << 11) | (header[4] << 3) | (header[5] >> 5)
+        size = 7 if header[1] & 1 else 9
+        if (rate >= len(ADTS_SAMPLE_RATES) or header[6] & 3 or setting not in (None, (rate, channels))
+                or not size < length <= len(data) - position):
+            raise SpendBlocked(ADTS_REASON)
+        setting = (rate, channels)
+        seconds += Fraction(1024, ADTS_SAMPLE_RATES[rate])
+        position += length
+    if not seconds:
+        raise SpendBlocked(ADTS_REASON)
+    return seconds
 
 
 def refuse_disabled_operation(account, operation):
@@ -1089,15 +1131,20 @@ class BudgetGuard:
         maximum = counted['maximum']
         return (None if maximum is None else money(maximum)), counted['reference']
 
-    def counted_genai_admission(self, operation, bounded, count_tokens):
+    def counted_genai_admission(self, operation, bounded, count_tokens, *, max_input_audio_seconds=None):
         """Count the immutable admitted input, then price it at the charged rates.
 
         countTokens is an unbilled metadata endpoint. Inline vision uses the
         documented <=384px image charge as a floor instead of trusting a media
         estimate as an exact billing measurement. Rates come from charged_rate
         (max of approved and verified in-band observed) and approved_rate; all
-        money values are strings.
+        money values are strings. Inline audio is refused unless the caller
+        passed max_input_audio_seconds; then Neon may take up to two measured
+        ADTS AAC parts, with 32 tokens per started second of each as a floor.
         """
+        if max_input_audio_seconds is not None and (type(max_input_audio_seconds) is not int
+                or not 1 <= max_input_audio_seconds <= MAX_AUDIO_ALLOWANCE_SECONDS):
+            raise SpendBlocked('Audio allowance must be whole seconds from 1 to 90')
         def policy(doc):
             account = self._validate(doc, 'gemini')
             required = account.get('token_pricing_required') or doc.get('credential_binding_required') or self.require_credential_binding
@@ -1171,6 +1218,7 @@ class BudgetGuard:
             from io import BytesIO
             from PIL import Image
             image_count = 0
+            audio_seconds = []
             def inspect(value):
                 nonlocal image_count
                 if hasattr(value, 'model_dump'):
@@ -1186,6 +1234,10 @@ class BudgetGuard:
                         return value
                     elif set(value) == {'inline_data'}:
                         blob = value['inline_data']
+                        if (max_input_audio_seconds is not None and isinstance(blob, dict)
+                                and set(blob) == {'data', 'mime_type'} and blob['mime_type'] == 'audio/aac'):
+                            audio_seconds.append(adts_seconds(blob['data']))
+                            return {"text": ""}
                         if not isinstance(blob, dict) or set(blob) != {'data', 'mime_type'} or blob['mime_type'] not in ('image/jpeg', 'image/png', 'image/webp') or not isinstance(blob['data'], bytes):
                             raise SpendBlocked('Only bounded inline raster images are priced')
                         try:
@@ -1210,11 +1262,19 @@ class BudgetGuard:
                 raise SpendBlocked('Inline vision tariff is not verified for this model')
             if image_count > int(limits.get('max_input_images', 1)):
                 raise SpendBlocked('Inline image count exceeds verified policy')
+            if audio_seconds:
+                if operation != NEON_OPERATION:
+                    raise SpendBlocked('Inline audio tariff is verified only for Gemini 4 Neon')
+                if len(audio_seconds) > MAX_INLINE_AUDIO_PARTS:
+                    raise SpendBlocked('Inline audio part count exceeds verified policy')
+                if sum(audio_seconds) > max_input_audio_seconds:
+                    raise SpendBlocked('Inline audio exceeds the allowed seconds')
             total = count(contents)
-            if image_count:
+            if image_count or audio_seconds:
                 # Additional text-only count avoids deriving text usage by
-                # subtracting an estimated image component from the total.
-                total = max(total, count(text_contents) + image_count * (int(limits['image_tokens_per_image']) if model in GEMINI_4 else 1120 if model == 'gemini-3.8-flash' else 258))
+                # subtracting an estimated image or audio component from the total.
+                total = max(total, count(text_contents) + image_count * (int(limits['image_tokens_per_image']) if model in GEMINI_4 else 1120 if model == 'gemini-3.8-flash' else 258)
+                            + sum(math.ceil(seconds) * AUDIO_TOKENS_PER_SECOND for seconds in audio_seconds))
             output = int(bounded['config']['max_output_tokens'])
             if output > int(limits.get('max_output_tokens', 0)):
                 raise SpendBlocked('Output policy changed after request validation')
@@ -1266,11 +1326,14 @@ def refused_before_dispatch(error):
     return isinstance(error, SpendBlocked) and getattr(error, 'refused_before_dispatch', False) is True
 
 
-def guard_genai_client(client, guard=None, *, credential_key=None, request_timeout_seconds=None):
+def guard_genai_client(client, guard=None, *, credential_key=None, request_timeout_seconds=None,
+                       max_input_audio_seconds=None):
     """Wrap every SDK request in a shared reservation; unknown tariffs block.
 
     Bounds are operator-verified maxima, not claims of measured usage. The caller
     must configure provider quota/token caps consistent with those maxima.
+    max_input_audio_seconds lets this client's Neon calls carry that much measured
+    ADTS AAC audio in total per call; without it audio is refused.
     """
     guard = guard or get_spend_guard(credential_keys={"gemini": credential_key} if credential_key else None)
 
@@ -1297,7 +1360,8 @@ def guard_genai_client(client, guard=None, *, credential_key=None, request_timeo
                     # the paid request after its admission count.
                     narrowing = {} if request_timeout_seconds is None else {"max_request_seconds": request_timeout_seconds}
                     bounded = guard.bounded_genai_request(operation, copy.deepcopy(kwargs), **narrowing)
-                    counted = guard.counted_genai_admission(operation, bounded, client.models.count_tokens)
+                    audio = {} if max_input_audio_seconds is None else {"max_input_audio_seconds": max_input_audio_seconds}
+                    counted = guard.counted_genai_admission(operation, bounded, client.models.count_tokens, **audio)
                     automatic_invoke = getattr(guard, 'invoke_prepared_genai', None)
                     if getattr(guard, 'automatic_accounting_enabled', False) is True and callable(automatic_invoke):
                         return automatic_invoke(operation, counted, bounded, dispatch)
