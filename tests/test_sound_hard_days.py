@@ -20,7 +20,7 @@ JUDGEMENT = {"nothing_unsaid", "no_title_fits", "none_fits"}
 TRACK_CHECKS = {"none_passed_checks", "jamendo_unreachable", "gone", "licence", "length", "title_changed",
                 "may_be_sung", "maker_name", "no_loudness", "track_recent", "maker_recent", "no_stream"}
 MONEY = {"spend_refused", "month_limit", "call_limit", "record_unreadable"}
-FAULTS = {"withdrawn", "source_withdrawn", "reply_cut", "reply_unreadable", "quote_not_found", "call_failed", "error",
+FAULTS = {"withdrawn", "source_withdrawn", "model_files", "reply_cut", "reply_unreadable", "quote_not_found", "call_failed", "error",
           "archive_missing", "no_new_edition", "already_tried"}
 ALLOWED = JUDGEMENT | TRACK_CHECKS | MONEY | FAULTS
 # Fixed vocabularies of the reply shape, not of subjects.

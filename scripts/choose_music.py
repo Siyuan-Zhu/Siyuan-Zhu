@@ -51,7 +51,7 @@ RECORDING_PATH = "data/soundtrack_recording.json"
 MAX_JOINED_FILES = 3
 LINE = "soundtrack=%s calls=%d held=%s seconds=%d"
 # Reasons that leave no record: the night was not attempted.
-LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn", "source_withdrawn")
+LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn", "source_withdrawn", "model_files")
 WITHDRAWN_KIND = "music_withdrawn"
 # The private record that takes every Jamendo track out of use; written by withdraw_music.py.
 JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
@@ -429,10 +429,13 @@ def real_deps(store: Any, root: Path = ROOT) -> Deps:
         raise RuntimeError("no live client")
     from google import genai
 
-    from scripts.build_music_catalogue import COLLECTION, MODEL, FirestoreStore, fastembed_function
+    from scripts.build_music_catalogue import COLLECTION, MODEL, FirestoreStore, ModelFilesError, fastembed_function
     from src.zeitgeist.spend_guard import get_spend_guard
 
-    embed, revision = fastembed_function()
+    try:
+        embed, revision = fastembed_function()
+    except ModelFilesError as error:
+        raise choice.Stop(error.reason) from None
     return Deps(raw_client=genai.Client(api_key=key), base_guard=get_spend_guard(credential_keys={"gemini": key}),
                 catalogue_store=FirestoreStore(store, COLLECTION), embed=embed, model=MODEL, revision=revision,
                 jamendo=jamendo_api.client_from_environment(), join=join_for(store, root))

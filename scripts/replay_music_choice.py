@@ -56,7 +56,7 @@ FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
 FORGET_LINE = "[replay_music_choice] forgotten=%d"
 UNLOCK_LINE = "[replay_music_choice] unlocked=%d"
-REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED, REFUSE_STORE = range(1, 9)
+REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED, REFUSE_STORE, REFUSE_MODEL = range(1, 10)
 # Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running,
 # a guard refusal, a reply cut off by its output cap, two nights in a row whose call failed, the month's ceiling.
 STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FAILED, STOP_MONTH = 1, 2, 3, 4, 5, 6, 7, 8
@@ -444,6 +444,8 @@ def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -
         return [REFUSED_LINE % REFUSE_STORE], 2
     try:
         deps = night.real_deps(store)
+    except choice.Stop:
+        return [REFUSED_LINE % REFUSE_MODEL], 2
     except Exception:
         return [REFUSED_LINE % REFUSE_CLIENT], 2
     today = datetime.now(night.NEW_YORK).date()

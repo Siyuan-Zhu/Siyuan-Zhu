@@ -135,7 +135,7 @@ class _Answer:
 class FakeEmbedding:
     """Stands in for the fastembed package, which is not installed here."""
 
-    def __init__(self, name):
+    def __init__(self, name, specific_model_path=None):
         self.name = name
 
     def embed(self, texts, batch_size=256):
@@ -174,6 +174,18 @@ def job(monkeypatch, tmp_path):
     fake = types.ModuleType("fastembed")
     fake.TextEmbedding = FakeEmbedding
     monkeypatch.setitem(sys.modules, "fastembed", fake)
+    # The pinned model files, as invented bytes with their own hashes; the download itself is the one thing not walked.
+    folder = tmp_path / "model"
+    folder.mkdir()
+    for name in build.MODEL_FILES:
+        (folder / name).write_bytes(f"invented {name}".encode())
+    hub = types.ModuleType("huggingface_hub")
+    hub.snapshot_download = lambda repo_id, **kwargs: str(folder)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    blob = b"invented tokenizer.json"
+    monkeypatch.setattr(build, "MODEL_HASHES", {
+        "model_optimized.onnx": hashlib.sha256(b"invented model_optimized.onnx").hexdigest(),
+        "tokenizer.json": hashlib.sha1(b"blob %d\0" % len(blob) + blob).hexdigest()})
     monkeypatch.setattr(build.importlib.metadata, "version", lambda name: "0.0.0")
     from google import genai
     raw = ReadingRaw()
