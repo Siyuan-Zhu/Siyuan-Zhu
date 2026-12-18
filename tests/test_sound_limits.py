@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from src.sound import limits
+from src.sound import choice, limits
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
 
 D = Decimal
@@ -206,3 +206,35 @@ def test_a_call_that_failed_or_was_refused_leaves_an_open_or_no_hold_and_that_is
 
 def test_a_ledger_that_cannot_be_read_is_not_clean():
     assert limits.holds_clean(object(), ["a"]) is False
+
+
+# the largest prompts, against each call's limit at the guard's rates
+
+CHARS_PER_TOKEN = D("2.5")
+INPUT_USD_PER_TOKEN, OUTPUT_USD_PER_TOKEN, ALLOWANCE = D("0.0000015"), D("0.0000075"), 256
+
+
+def hold_for(prompt, call):
+    """The guard's hold for a prompt at CHARS_PER_TOKEN: (input tokens + its allowance) x rate + the output cap x rate."""
+    tokens = D(len(prompt)) / CHARS_PER_TOKEN + ALLOWANCE
+    return tokens * INPUT_USD_PER_TOKEN + choice.OUTPUT_TOKENS[call] * OUTPUT_USD_PER_TOKEN
+
+
+def largest_prompts():
+    shown = choice.fit_posts(["a" * (choice.POSTS_CHARS - 60)])
+    words = ["w" * choice.FACT_WORD_CHARS] * 4
+    facts = {"speed": "v" * 24, "acoustic": "a" * 24, "genres": words, "instruments": words, "moods": words}
+    found = [choice.Candidate("t" * choice.TITLE_CHARS, {"id": "1"}, facts)] * choice.MAX_CANDIDATES
+    tone = "x" * choice.TONE_CHARS
+    return [choice.reader_prompt(shown),
+            choice.titles_prompt("w" * 30, "p" * 150, "u" * choice.UNSAID_CHARS, tone, ["t" * 25] * 300),
+            choice.pick_prompt(shown, tone, found)]
+
+
+@pytest.mark.parametrize("call", [0, 1, 2])
+def test_the_largest_prompt_of_each_call_holds_no_more_than_the_call_s_limit(call):
+    assert hold_for(largest_prompts()[call], call) <= limits.CALL_USD[call]
+
+
+def test_the_three_largest_holds_stay_under_the_night():
+    assert sum(hold_for(prompt, call) for call, prompt in enumerate(largest_prompts())) <= limits.NIGHT_USD
