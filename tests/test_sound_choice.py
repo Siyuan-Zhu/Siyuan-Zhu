@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.sound import choice
+from src.sound import choice, limits
 
 POSTS = ["The kiln stayed lit all night.\nNobody went to bed.", "Rain again. The roof will not hold.",
          "Sale on lamps this week."]
@@ -171,3 +171,223 @@ def test_a_title_that_does_not_carry_stops_the_night_with_its_reason_kept_short(
                                      {"carries": True, "why": 3}, {"carries": True, "why": "x", "more": 1}])
 def test_a_carries_reply_not_in_the_asked_shape_is_unreadable(payload):
     assert refused(choice.read_carries, reply(payload)) == "reply_unreadable"
+
+
+# the run
+
+def title(name, *tracks):
+    return SimpleNamespace(title=name, tracks=[SimpleNamespace(track_id=t, maker_id="m" + t) for t in tracks])
+
+
+CATALOGUE = [title(f"Title {i}", f"t{i}a", f"t{i}b") for i in range(1, 8)]
+
+
+class Client:
+    """A scripted model: each call takes the next item, which is a reply, or an exception to raise."""
+
+    def __init__(self, *script):
+        self.script = list(script)
+        self.models = self
+        self.prompts = []
+
+    def generate_content(self, **kwargs):
+        self.prompts.append(kwargs)
+        item = self.script.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+def good_script(named=(2, 1)):
+    return [reply(reading()), reply({"titles": list(named)}), reply({"carries": True, "why": "It fits."})]
+
+
+def run(*script, posts=POSTS, catalogue=CATALOGUE, check=lambda track: None, records=None, nearest=None, tick=None):
+    client = Client(*(script or good_script()))
+    saved = [] if records is None else records
+    ticks = iter(range(0, 1000)) if tick is None else tick
+    asked = []
+
+    def near(text, count):
+        asked.append((text, count))
+        return catalogue
+
+    outcome = choice.choose(posts, "Kiln", "A small light kept going", client=client, nearest=nearest or near,
+                            check_track=check, clock=lambda: float(next(ticks)), write_record=saved.append)
+    return outcome, client, saved, asked
+
+
+def merged(saved):
+    out = {}
+    for fields in saved:
+        out.update(fields)
+    return out
+
+
+def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_times():
+    outcome, client, saved, asked = run()
+    assert (outcome.reason, outcome.title, outcome.track.track_id) == ("chosen", "Title 2", "t2a")
+    assert len(client.prompts) == 3 and all(p["model"] == "gemini-4-hydrogen" for p in client.prompts)
+    assert [p["config"]["max_output_tokens"] for p in client.prompts] == [3000, 3500, 3000]
+    assert all(p["config"] == {"response_mime_type": "application/json", "max_output_tokens": p["config"]["max_output_tokens"]}
+               for p in client.prompts)
+    record = merged(saved)
+    assert record["reason"] == "chosen" and record["variant"] == "b" and record["track_id"] == "t2a"
+    assert record["maker_id"] == "mt2a" and record["post_numbers"] == [1, 2]
+    assert record["unsaid"].startswith("People are waiting") and record["titles_named"] == ["Title 2", "Title 1"]
+    assert record["output_tokens"] == {"1": 60, "2": 60, "3": 60} and set(record["seconds"]) >= {"call1", "call2"}
+
+
+def test_the_titles_are_the_250_nearest_the_sentence_then_50_new_ones_nearest_the_phrase():
+    first = [title(f"Near {i}", f"a{i}") for i in range(300)]
+    second = [title("Near 3", "x")] + [title(f"Far {i}", f"b{i}") for i in range(300)]
+    pools = {"People are waiting for something to give.": first, "A small light kept going": second}
+    outcome, client, saved, asked = run(nearest=lambda text, count: pools[text][:count])
+    prompt = client.prompts[1]["contents"]
+    data = json.loads(prompt[prompt.index('{"word"'):])
+    names = [row["title"] for row in data["titles"]]
+    assert len(names) == 300 and names[:250] == [f"Near {i}" for i in range(250)]
+    assert names[250:] == [f"Far {i}" for i in range(50)]
+
+
+def test_no_maker_reaches_a_prompt():
+    cat = [SimpleNamespace(title="Plain title", maker="Secret Maker", tracks=[SimpleNamespace(track_id="1", maker_id="m")])]
+    outcome, client, saved, asked = run(catalogue=cat, *[reply(reading()), reply({"titles": [1]}), reply({"carries": True, "why": "ok"})])
+    assert "Secret Maker" not in json.dumps([p["contents"] for p in client.prompts])
+
+
+def test_the_record_holds_no_post_text_and_no_quote():
+    outcome, client, saved, asked = run()
+    text = json.dumps(saved)
+    assert "stayed lit" not in text and "Sale on lamps" not in text
+
+
+def test_the_best_title_is_checked_first_and_the_first_pass_ends_the_checks():
+    seen = []
+
+    def check(track):
+        seen.append(track.track_id)
+        return None if track.track_id == "t1b" else "licence"
+
+    outcome, client, saved, asked = run(check=check)
+    assert seen == ["t2a", "t2b", "t1a", "t1b"] and outcome.track.track_id == "t1b"
+    assert merged(saved)["refusals"] == [{"title": "Title 2", "why": "licence"}, {"title": "Title 2", "why": "licence"},
+                                         {"title": "Title 1", "why": "licence"}]
+
+
+def test_a_check_code_that_is_not_a_plain_code_is_kept_as_check_failed():
+    outcome, client, saved, asked = run(check=lambda track: "Not a code: private text" if track.track_id != "t2b" else None)
+    assert merged(saved)["refusals"] == [{"title": "Title 2", "why": "check_failed"}]
+
+
+def test_no_title_passing_is_none_passed_checks_and_the_third_call_is_never_made():
+    outcome, client, saved, asked = run(check=lambda track: "sung")
+    assert outcome.reason == "none_passed_checks" and len(client.prompts) == 2
+
+
+def test_only_the_first_five_tracks_of_a_title_are_checked():
+    many = [title(f"T{i}", *[f"{i}-{j}" for j in range(30)]) for i in range(1, 8)]
+    count = []
+    outcome, client, saved, asked = run(reply(reading()), reply({"titles": [1, 2, 3, 4, 5, 6, 7]}), catalogue=many,
+                                        check=lambda track: count.append(1) or "gone")
+    assert len(count) == 7 * choice.MAX_TRACKS_PER_TITLE and outcome.reason == "none_passed_checks"
+
+
+def test_jamendo_silent_ends_the_checks():
+    seen = []
+    outcome, client, saved, asked = run(check=lambda track: seen.append(1) or "jamendo_unreachable")
+    assert outcome.reason == "jamendo_unreachable" and len(seen) == 1
+
+
+def test_the_third_call_saying_no_means_no_piece_and_not_the_next_title():
+    outcome, client, saved, asked = run(reply(reading()), reply({"titles": [1, 2]}), reply({"carries": False, "why": "No."}))
+    assert outcome.reason == "does_not_carry" and outcome.track is None and len(client.prompts) == 3
+    assert merged(saved)["carries_why"] == "No."
+
+
+def test_the_third_call_reads_the_title_that_passed():
+    outcome, client, saved, asked = run()
+    assert '"title": "Title 2"' in client.prompts[2]["contents"]
+
+
+@pytest.mark.parametrize("script,reason,calls", [
+    ([reply(reading(kind="none", posts=[], quotes=[]))], "nothing_unsaid", 1),
+    ([reply(reading(quotes=["stayed lit", "made up"]))], "quote_not_found", 1),
+    ([reply('{"kind": "fe', finish="MAX_TOKENS")], "reply_cut", 1),
+    ([reply("nonsense")], "reply_unreadable", 1),
+    ([reply(reading()), reply({"titles": []})], "no_title_fits", 2),
+    ([reply(reading()), reply({"titles": [99]})], "reply_unreadable", 2),
+    ([reply(reading()), reply({"titles": [1]}), reply({"carries": "yes", "why": ""})], "reply_unreadable", 3),
+    ([RuntimeError("down")], "call_failed", 1),
+    ([choice.SpendBlocked("no")], "spend_refused", 1),
+    ([choice.LimitRefused("month_limit")], "month_limit", 1),
+    ([choice.LimitRefused("call_limit")], "call_limit", 1),
+])
+def test_each_failure_ends_the_night_with_its_code_and_no_piece(script, reason, calls):
+    outcome, client, saved, asked = run(*script)
+    assert (outcome.reason, outcome.title, outcome.track) == (reason, None, None)
+    assert len(client.prompts) == calls and merged(saved)["reason"] == reason
+
+
+def test_no_posts_means_archive_missing_and_no_call():
+    outcome, client, saved, asked = run(posts=[])
+    assert outcome.reason == "archive_missing" and client.prompts == []
+
+
+def test_an_empty_nearest_list_means_no_title_fits_without_a_second_call():
+    outcome, client, saved, asked = run(catalogue=[])
+    assert outcome.reason == "no_title_fits" and len(client.prompts) == 1
+
+
+def test_anything_else_is_error_with_the_class_name_only():
+    def broken(text, count):
+        raise KeyError("secret detail")
+
+    outcome, client, saved, asked = run(nearest=broken)
+    assert (outcome.reason, outcome.detail) == ("error", "KeyError") and "secret" not in json.dumps(saved)
+
+
+def test_a_record_that_cannot_be_written_stops_before_the_next_call():
+    client = Client(*good_script())
+
+    def failing(fields):
+        raise OSError("store down")
+
+    outcome = choice.choose(POSTS, "Kiln", "Phrase", client=client, nearest=lambda t, c: CATALOGUE,
+                            check_track=lambda track: None, clock=lambda: 0.0, write_record=failing)
+    assert outcome.reason == "error" and outcome.detail == "OSError" and len(client.prompts) <= 1
+
+
+# with the limits in front of the client
+
+
+def guarded(prices, room="4.65"):
+    from decimal import Decimal
+    from src.zeitgeist.spend_guard import guard_genai_client
+    from tests.test_sound_limits import FakeGuard, FakeSdk
+    holds = []
+    sdk = FakeSdk()
+    script = iter(good_script())
+    sdk.generate_content = lambda **kw: (holds.append(list(watched.held)), next(script))[1]
+    watched = limits.NightGuard(FakeGuard(*prices), lambda h: None, Decimal(room))
+    return guard_genai_client(sdk, watched), holds
+
+
+def run_with(client):
+    return choice.choose(POSTS, "Kiln", "Phrase", client=client, nearest=lambda t, c: CATALOGUE,
+                         check_track=lambda track: None, clock=lambda: 0.0, write_record=lambda f: None)
+
+
+def test_three_calls_pass_the_limits_at_ten_percent_above_the_expected_holds():
+    client, holds = guarded(["0.03795", "0.037125", "0.03795"])
+    assert run_with(client).reason == "chosen" and len(holds) == 3
+
+
+def test_a_month_without_room_ends_the_night_with_month_limit_and_no_call():
+    client, holds = guarded(["0.03"], room="0.01")
+    assert run_with(client).reason == "month_limit" and holds == []
+
+
+def test_a_hold_above_the_limit_ends_the_night_with_call_limit_and_no_call():
+    client, holds = guarded(["0.0381"])
+    assert run_with(client).reason == "call_limit" and holds == []

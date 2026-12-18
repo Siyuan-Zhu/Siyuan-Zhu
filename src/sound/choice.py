@@ -12,9 +12,10 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, List, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from src.zeitgeist.spend_guard import HYDROGEN_MODEL
+from src.sound.limits import LimitRefused
+from src.zeitgeist.spend_guard import HYDROGEN_MODEL, SpendBlocked
 
 # What each call may write at most, so its hold fits its limit in limits.py.
 OUTPUT_TOKENS = (3000, 3500, 3000)
@@ -241,3 +242,136 @@ def read_carries(reply: Any) -> Tuple[bool, str]:
     if not data["carries"]:
         raise Stop("does_not_carry", why)
     return True, why
+
+
+# the run
+
+NEAR_UNSAID, NEAR_PHRASE = 250, 50
+PHRASE_POOL = 300
+MAX_TRACKS_PER_TITLE = 5
+CODE = re.compile(r"[a-z0-9_]{1,40}")
+CONFIG = {"response_mime_type": "application/json"}
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """How the night ended. title and track are set only for reason "chosen"; detail is a class name for "error"."""
+
+    reason: str
+    title: Optional[str] = None
+    track: Any = None
+    detail: str = ""
+
+
+def _output_tokens(reply: Any) -> Optional[int]:
+    usage = getattr(reply, "usage_metadata", None)
+    prompt, total = getattr(usage, "prompt_token_count", None), getattr(usage, "total_token_count", None)
+    return total - prompt if _is_int(prompt) and _is_int(total) and total >= prompt else None
+
+
+def _rank(nearest: Callable[[str, int], Sequence[Any]], unsaid: str, phrase: str) -> List[Tuple[str, Any]]:
+    """The titles to offer: the nearest to the unsaid sentence, then new ones nearest the phrase. One entry a name."""
+    ranked: List[Tuple[str, Any]] = []
+    seen = set()
+    for text, count, room in ((unsaid, NEAR_UNSAID, NEAR_UNSAID), (phrase, PHRASE_POOL, NEAR_PHRASE)):
+        added = 0
+        for entry in nearest(text, count):
+            name = _plain(entry.title)[:TITLE_CHARS]
+            if added == room:
+                break
+            if name and name.casefold() not in seen:
+                seen.add(name.casefold())
+                ranked.append((name, entry))
+                added += 1
+    return ranked
+
+
+def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
+           nearest: Callable[[str, int], Sequence[Any]], check_track: Callable[[Any], Optional[str]],
+           clock: Callable[[], float], write_record: Callable[[Mapping[str, Any]], None]) -> Outcome:
+    """Run calls 1, 2 and 3 in order and say how the night ended. Never raises.
+
+    client is the guarded model client. nearest(text, count) gives catalogue titles, nearest first, each with
+    .title and .tracks (each with .track_id and .maker_id). check_track(track) gives None when the track passes,
+    "jamendo_unreachable" when Jamendo did not answer, or a short code for why it failed. write_record(fields)
+    merges fields into the night's private record and raises if it cannot.
+    """
+    tokens: Dict[str, Optional[int]] = {}
+    seconds: Dict[str, float] = {}
+    lap = [clock()]
+
+    def note(**fields: Any) -> None:
+        write_record({**fields, "output_tokens": dict(tokens), "seconds": dict(seconds)})
+
+    def step(name: str) -> None:
+        now = clock()
+        seconds[name], lap[0] = round(now - lap[0], 1), now
+
+    def ask(number: int, prompt: str) -> Any:
+        try:
+            reply = client.models.generate_content(
+                model=HYDROGEN_MODEL, contents=prompt,
+                config={**CONFIG, "max_output_tokens": OUTPUT_TOKENS[number - 1]})
+        except LimitRefused as error:
+            raise Stop(error.reason) from None
+        except SpendBlocked:
+            raise Stop("spend_refused") from None
+        except Exception:
+            raise Stop("call_failed") from None
+        tokens[str(number)] = _output_tokens(reply)
+        step(f"call{number}")
+        return reply
+
+    def run() -> Outcome:
+        shown = fit_posts(posts)
+        if not shown:
+            raise Stop("archive_missing")
+        note(variant="b")
+        reading = read_reading(ask(1, reader_prompt(shown)), shown)
+        note(unsaid=reading.unsaid, post_numbers=reading.posts)
+        ranked = _rank(nearest, reading.unsaid, phrase)
+        step("rank")
+        if not ranked:
+            raise Stop("no_title_fits")
+        named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, [name for name, _ in ranked])), len(ranked))
+        order = [ranked[number - 1] for number in named]
+        note(titles_named=[name for name, _ in order])
+        found, refusals = None, []
+        for name, entry in order:
+            for track in list(entry.tracks)[:MAX_TRACKS_PER_TITLE]:
+                why = check_track(track)
+                if why is None:
+                    found = (name, track)
+                    break
+                if why == "jamendo_unreachable":
+                    raise Stop(why)
+                refusals.append({"title": name, "why": why if isinstance(why, str) and CODE.fullmatch(why) else "check_failed"})
+            if found:
+                break
+        step("checks")
+        note(refusals=refusals)
+        if found is None:
+            raise Stop("none_passed_checks")
+        name, track = found
+        note(track_id=str(track.track_id), maker_id=str(track.maker_id))
+        try:
+            _, why = read_carries(ask(3, carries_prompt(shown, name)))
+        except Stop as stop:
+            if stop.reason == "does_not_carry":
+                note(carries_why=stop.detail)
+            raise
+        note(carries_why=why)
+        return Outcome("chosen", name, track)
+
+    try:
+        outcome = run()
+    except Stop as stop:
+        outcome = Outcome(stop.reason)
+    except Exception as error:
+        outcome = Outcome("error", detail=type(error).__name__)
+    try:
+        note(reason=outcome.reason)
+    except Exception as error:
+        if outcome.reason == "chosen":
+            outcome = Outcome("error", detail=type(error).__name__)
+    return outcome
