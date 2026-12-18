@@ -568,3 +568,103 @@ def test_a_figure_that_rises_between_two_days_because_an_edition_ran_stops_the_r
     counts, made = month_replay(guard, cap="1.00", days=2, jamendo=BetweenDays(an_edition_ran), figures=figures)
     assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_MONTH} and len(made.raw_client.sent) == 3
     assert figures == [D("20.00"), D("22.50")]
+
+
+def seeded(day=DAYS[0]):
+    store = InMemoryStateStore()
+    seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+    return store
+
+
+def replay_once(store, made):
+    return rp.run_replay(store, made, DAYS[:1], max_usd=D("1.25"), today=TODAY)
+
+
+def assert_never_asked_again(store):
+    stored = store.load_run_record(rp.replay_id(DAYS[0]))
+    assert stored["sent"] >= 1
+    later = real_deps()
+    assert replay_once(store, later)["nights"] == 0 and later.raw_client.sent == []
+    return stored
+
+
+class LedgerWriteFailsAfterTheReply:
+    """The real guard, except that after the reply has come the ledger cannot be written."""
+
+    def __init__(self, guard):
+        self._guard = guard
+
+    def invoke_prepared_genai(self, *args, **kwargs):
+        from src.zeitgeist.spend_guard import SpendBlocked
+        self._guard.invoke_prepared_genai(*args, **kwargs)
+        raise SpendBlocked("ledger write failed")
+
+    def __getattr__(self, name):
+        return getattr(self._guard, name)
+
+
+def test_a_day_whose_first_call_was_sent_and_whose_ledger_write_then_failed_is_never_asked_again():
+    store = seeded()
+    first = real_deps(guard=LedgerWriteFailsAfterTheReply(real_guard()))
+    replay_once(store, first)
+    assert len(first.raw_client.sent) == 1 and store.load_run_record(rp.replay_id(DAYS[0]))["reason"] == "spend_refused"
+    assert_never_asked_again(store)
+
+
+class ClosingTheMonthAfterTheFirstReply(StepRaw):
+    """The ledger moves on to the next month once the first reply has come."""
+
+    def __init__(self, guard):
+        super().__init__()
+        self.guard = guard
+
+    def generate_content(self, **kwargs):
+        reply = super().generate_content(**kwargs)
+        if len(self.sent) == 1:
+            self.guard.ledger.mutate(lambda document: document.update(month="2026-11") or True)
+        return reply
+
+
+def test_a_day_whose_ledger_closes_for_the_new_month_after_call_1_is_never_asked_again():
+    store = seeded()
+    guard = real_guard()
+    first = real_deps(raw=ClosingTheMonthAfterTheFirstReply(guard), guard=guard)
+    replay_once(store, first)
+    assert len(first.raw_client.sent) == 1
+    assert_never_asked_again(store)
+
+
+class AnsweringWithoutFigures(StepRaw):
+    """The first reply carries no usage figures."""
+
+    def generate_content(self, **kwargs):
+        reply = super().generate_content(**kwargs)
+        if len(self.sent) == 1:
+            reply.usage_metadata = None
+        return reply
+
+
+def test_a_day_answered_without_usage_figures_and_then_refused_is_never_asked_again_and_counts_its_full_hold():
+    store = seeded()
+    first = real_deps(raw=AnsweringWithoutFigures(), guard=RefusingTheSecondReservation(real_guard()))
+    replay_once(store, first)
+    stored = assert_never_asked_again(store)
+    assert len(first.raw_client.sent) == 1 and len(stored["held_usd"]) >= 1
+    assert rp._held(stored) == sum((D(hold) for hold in stored["held_usd"]), D(0)) and rp._held(stored) > D("0.04")
+
+
+class NoRoomForTheSentMark(InMemoryStateStore):
+    """Cannot save a night's record once it says a call was sent."""
+
+    def save_run_record(self, run_id, document):
+        if document.get("sent"):
+            raise OSError("store down")
+        return super().save_run_record(run_id, document)
+
+
+def test_when_the_sent_record_cannot_be_saved_the_call_does_not_leave():
+    store = NoRoomForTheSentMark()
+    seed(store, DAYS[0], posts=[f"{post} ({DAYS[0]})" for post in POSTS])
+    made = real_deps()
+    counts = replay_once(store, made)
+    assert made.raw_client.sent == [] and counts["stopped"] == rp.STOP_UNSTORED

@@ -25,7 +25,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -155,12 +155,30 @@ def month_figure(guard: Any, today: date) -> Optional[Decimal]:
     return figure if month_ok and figure.is_finite() and figure >= 0 else None
 
 
-def _unsent(record: Dict[str, Any]) -> bool:
-    """A night the guard refused before any reply came, with its holds settled cleanly: nothing was spent, so it may
-    run again. Its old hold is dropped; a night that was answered, or whose holds did not settle, is never run again.
+class _Marking:
+    """The raw client, except that the record says "sent" just before each call leaves. If the record cannot be saved,
+    save raises and the call does not leave. A call the guard refuses before it reaches the client is never marked.
     """
-    answered = any(value is not None for value in (record.get("output_tokens") or {}).values())
-    return record.get("reason") == "spend_refused" and not answered and record.get("clean") is not False
+
+    def __init__(self, raw: Any, mark: Callable[[], None]) -> None:
+        self._raw = raw
+        self._mark = mark
+        self.models = self
+
+    def generate_content(self, **kwargs: Any) -> Any:
+        self._mark()
+        return self._raw.models.generate_content(**kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(getattr(self._raw, "models", self._raw), name)
+
+
+def _unsent(record: Dict[str, Any]) -> bool:
+    """A night the guard refused before any call left, with its holds settled cleanly: nothing was spent, so it may
+    run again. Its old hold is dropped. A night whose record says a call was sent, or whose holds did not settle, is
+    never run again, whether or not a reply or its usage figures came back.
+    """
+    return record.get("reason") == "spend_refused" and not record.get("sent") and record.get("clean") is not False
 
 
 def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
@@ -189,7 +207,11 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
         return record
     save({"catalogue": f"{made.model} {made.revision}"})
     guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room)
-    client = guard_genai_client(deps.raw_client, guard, request_timeout_seconds=night.REQUEST_SECONDS)
+
+    def mark_sent() -> None:
+        save({"sent": record.get("sent", 0) + 1})
+
+    client = guard_genai_client(_Marking(deps.raw_client, mark_sent), guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen = night.Remembering(deps.jamendo)
     taken_down = night.checks.withdrawn_marks(store.load_run_records(kind=night.WITHDRAWN_KIND, limit=RECORD_LIMIT))
     used_tracks, used_makers = night.checks.recently_used(earlier, date.today() if invented else date.fromisoformat(day))
