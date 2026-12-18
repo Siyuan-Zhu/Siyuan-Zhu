@@ -104,4 +104,3 @@ def load_piece(root: Path | str, date: str, word: str) -> dict | None:
         return None
     matches = piece["date"] == date and piece["word"].casefold() == word.casefold()
     return piece if matches else None
-
