@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import datetime
+import io
 import json
+import logging
 import re
+import sys
 import threading
 from decimal import Decimal
 from types import SimpleNamespace
@@ -557,3 +560,45 @@ def test_the_push_stops_at_its_time_limit():
 def test_the_push_never_touches_the_edition_state():
     source = open(cm.__file__).read()
     assert "git_commit_and_push_with_retry" not in source.replace("not the edition's own push", "")
+
+
+def test_after_a_timeout_the_output_stays_off_and_a_night_that_ended_in_time_turns_it_back_on(tmp_path, monkeypatch):
+    shown = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", shown)
+    release = threading.Event()
+    made, factory = deps_for()
+
+    def slow():
+        release.wait(5)
+        return made
+
+    try:
+        store = InMemoryStateStore()
+        seed(store)
+        cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
+        assert sys.stdout is shown and logging.root.manager.disable == logging.NOTSET
+        other = InMemoryStateStore()
+        seed(other)
+        assert reason(cm.run_night(DAY, other, slow, root=tmp_path, push=Pushed(), total_seconds=0.1)) == "timeout"
+        assert sys.stdout is not shown and logging.root.manager.disable == logging.CRITICAL
+    finally:
+        release.set()
+        logging.disable(logging.NOTSET)
+
+
+def test_the_line_goes_to_the_stream_that_was_there_before_the_night_even_when_the_night_left_the_output_off(
+        monkeypatch, capsys):
+    monkeypatch.setenv(cm.SWITCH, "1")
+    monkeypatch.setattr("src.state_store.get_state_store", lambda repo_root: InMemoryStateStore())
+
+    def leaves_it_off(*args, **kwargs):
+        sys.stdout = io.StringIO()
+        return "soundtrack=timeout calls=0 held=0.00000 seconds=0"
+
+    monkeypatch.setattr(cm, "run_night", leaves_it_off)
+    shown = sys.stdout
+    try:
+        assert cm.main(["--date", DAY]) == 0
+    finally:
+        sys.stdout = shown
+    assert capsys.readouterr().out == "soundtrack=timeout calls=0 held=0.00000 seconds=0\n"

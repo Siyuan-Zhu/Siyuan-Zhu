@@ -19,7 +19,7 @@ import os
 import subprocess
 import sys
 import time
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -370,21 +370,27 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
         except BaseException as error:
             box["reason"], box["error_class"] = "error", type(error).__name__
 
+    shown = sys.stdout, sys.stderr
+    finished = False
     logging.disable(logging.CRITICAL)
+    sys.stdout, sys.stderr = StringIO(), StringIO()
     try:
-        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            finished = run_with_budget(work, total_seconds, name="soundtrack")
-            closable.close()
-            decision = box.get("decision")
-            reason = "timeout" if not finished else decision.reason if decision else box["reason"]
-            if reason == "chosen":
-                try:
-                    reason = publish(root, day, decision, run, push) if _unchanged(store, day, decision.edition) \
-                        else "stale_edition"
-                except Exception as error:
-                    reason, box["error_class"] = "error", type(error).__name__
+        finished = run_with_budget(work, total_seconds, name="soundtrack")
+        closable.close()
+        decision = box.get("decision")
+        reason = "timeout" if not finished else decision.reason if decision else box["reason"]
+        if reason == "chosen":
+            try:
+                reason = publish(root, day, decision, run, push) if _unchanged(store, day, decision.edition) \
+                    else "stale_edition"
+            except Exception as error:
+                reason, box["error_class"] = "error", type(error).__name__
     finally:
-        logging.disable(logging.NOTSET)
+        # After a timeout the worker is still running and may print or log: the output stays off until the program
+        # ends, and main prints the line to the stream it saved.
+        if finished:
+            sys.stdout, sys.stderr = shown
+            logging.disable(logging.NOTSET)
     held = sum(run.night.held, Decimal("0")) if run.night else Decimal("0")
     calls = len(run.night.held) if run.night else 0
     seconds = int(clock() - started)
@@ -436,6 +442,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(LINE % ("error", 0, "0.00000", 0))
         return 0
     day = args.date or datetime.now(NEW_YORK).date().isoformat()
+    out = sys.stdout
     try:
         from src.state_store import get_state_store
 
@@ -443,7 +450,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         line = run_night(day, store, lambda: real_deps(store))
     except BaseException:
         line = LINE % ("error", 0, "0.00000", 0)
-    print(line)
+    print(line, file=out)
     return 0
 
 
