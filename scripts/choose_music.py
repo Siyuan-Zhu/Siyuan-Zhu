@@ -385,7 +385,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", default=None)
-    args = parser.parse_args(argv)
+    try:
+        with redirect_stderr(StringIO()):
+            args = parser.parse_args(argv)
+    except SystemExit:
+        print(LINE % ("error", 0, "0.00000", 0))
+        return 0
     day = args.date or datetime.now(NEW_YORK).date().isoformat()
     try:
         from src.state_store import get_state_store

@@ -221,6 +221,14 @@ def test_with_the_switch_on_an_error_still_exits_0_with_one_line(monkeypatch, ca
     assert out == "soundtrack=error calls=0 held=0.00000 seconds=0\n"
 
 
+def test_a_bad_argument_still_exits_0_with_one_line(monkeypatch, capsys):
+    monkeypatch.setenv(cm.SWITCH, "1")
+    monkeypatch.setattr(cm, "run_night", lambda *a, **k: pytest.fail("ran"))
+    assert cm.main(["--date"]) == 0 and cm.main(["--nope"]) == 0
+    out = capsys.readouterr()
+    assert out.out == "soundtrack=error calls=0 held=0.00000 seconds=0\n" * 2 and out.err == ""
+
+
 def test_no_edition_in_this_run_is_logged_and_nothing_is_stored(tmp_path):
     line, store, made, push = night(tmp_path, seeded=False)
     assert reason(line) == "no_new_edition" and record(store) is None and push.calls == []
