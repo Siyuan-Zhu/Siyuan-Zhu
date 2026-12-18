@@ -155,7 +155,9 @@ def _run(store, plan=((DAY, AS_IT_WAS), (DAY, SECOND_FIRST)), *, client=None, gu
 
 
 def _stored(store):
-    return {tuple(r["order"]): r for r in store.load_run_records(kind=cl.KIND, limit=100)}
+    """By order; an order shown with scores of its own is under (order, scores)."""
+    return {(tuple(r["order"]), tuple(r["shown_scores"])) if "shown_scores" in r else tuple(r["order"]): r
+            for r in store.load_run_records(kind=cl.KIND, limit=100)}
 
 
 @pytest.mark.parametrize("text,orders", [
@@ -190,6 +192,52 @@ def test_the_night_as_it_was_sends_the_archived_request():
     store, client = _store(), FakeClient()
     _run(store, plan=[(DAY, AS_IT_WAS)], client=client)
     assert client.models.calls[0]["contents"] == cl.load_night(store, DAY, dict(cl.nights(store))[DAY]).request
+
+
+SCORES = (42, 31, 0, 0, 0)
+
+
+@pytest.mark.parametrize("text,entry", [
+    (f"{DAY}=2.1.3.4.5@42.31.0.0.0", (DAY, SECOND_FIRST, SCORES)),
+    (f"{DAY}=2.1.3.4.5@42.31.0.0", None), (f"{DAY}=2.1.3.4.5@42.31.0.0.-1", None), (f"{DAY}=2.1.3.4.5@a.b.c.d.e", None),
+    (f"{DAY}=2.1.3.4.5@", None), (f"{DAY}=2.1.3.4.5@1.2.3.4.5@1.2.3.4.5", None), (f"{DAY}=2.1.3.4.5@0.42.0.31.0.0", None),
+    (f"{DAY}=2.1.3.4.5@100001.0.0.0.0", None),
+])
+def test_an_order_may_carry_the_five_scores_to_show_in_hundredths(text, entry):
+    plan = cl.parse_plan(text)
+    assert plan == ([entry] if entry else None)
+
+
+def test_the_same_order_with_and_without_scores_is_two_entries_with_two_ids():
+    plan = cl.parse_plan(f"{DAY}=2.1.3.4.5,{DAY}=2.1.3.4.5@42.31.0.0.0,{DAY}=2.1.3.4.5@42.31.0.0.0")
+    assert plan == [(DAY, SECOND_FIRST), (DAY, SECOND_FIRST, SCORES)]
+    assert cl.run_id(DAY, SECOND_FIRST) != cl.run_id(DAY, SECOND_FIRST, SCORES)
+    assert cl.run_id(DAY, SECOND_FIRST, SCORES) != cl.run_id(DAY, SECOND_FIRST, (42, 30, 0, 0, 0))
+
+
+def test_an_order_with_scores_shows_them_where_the_ranking_score_was_and_nothing_else_changes():
+    client, store = FakeClient(), _store()
+    counts = _run(store, plan=[(DAY, AS_IT_WAS), (DAY, SECOND_FIRST), (DAY, SECOND_FIRST, SCORES)], client=client)
+    assert (counts["asked"], counts["stored"]) == (3, 3)
+    as_it_was, plain, scored = (call["contents"] for call in client.models.calls)
+    lines = lambda text: [line for line in text.split("\n") if line.startswith("- Cluster ")]
+    assert [line.split("commission_score=")[1].split(",")[0] for line in lines(scored)] == ["0.42", "0.31", "0.00", "0.00", "0.00"]
+    cut = lambda line: line.split("commission_score=")[0] + line.split("commission_score=")[1].split(",", 1)[1]
+    assert [cut(line) for line in lines(scored)] == [cut(line) for line in lines(plain)]
+    rest = lambda text: [line for line in text.split("\n") if not line.startswith("- Cluster ")]
+    assert rest(scored) == rest(plain) == rest(as_it_was)
+    stored = _stored(store)
+    assert stored[(SECOND_FIRST, SCORES)]["shown_scores"] == list(SCORES) and "shown_scores" not in stored[SECOND_FIRST]
+    assert stored[(SECOND_FIRST, SCORES)]["archived_scores"] == stored[SECOND_FIRST]["archived_scores"] == [5.0, 6.0, 4.0, 3.0, 2.0]
+    assert stored[(SECOND_FIRST, SCORES)]["chosen_position"] == 2
+
+
+def test_a_stored_order_with_scores_is_not_asked_again_and_leaves_the_plain_one_alone():
+    store = _store()
+    _run(store, plan=[(DAY, SECOND_FIRST)])
+    client = FakeClient()
+    counts = _run(store, plan=[(DAY, SECOND_FIRST), (DAY, SECOND_FIRST, SCORES), (DAY, SECOND_FIRST, SCORES)], client=client)
+    assert (counts["asked"], counts["stored"]) == (1, 3) and len(_stored(store)) == 2
 
 
 def test_a_stored_order_is_never_asked_again():

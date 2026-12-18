@@ -49,6 +49,7 @@ MAX_USD = Decimal("9")
 ORDER_RESERVE_USD = Decimal("0.35")
 SHOWN = 5
 MAX_ORDERS = 60
+MAX_SCORE = 100_000
 RECORD_LIMIT = 5000
 PARTS = ("groups", "intake_rows", "director_attempts")
 PHOTOS_KEPT = 5
@@ -71,25 +72,36 @@ class Stop(RuntimeError):
         self.code = code
 
 
-def parse_plan(text: str) -> Optional[List[Tuple[str, Order]]]:
-    """The plan's nights and orders, each once and in the order given; None if any entry is malformed."""
-    plan: List[Tuple[str, Order]] = []
-    for entry in text.replace(",", " ").split():
-        day, _, positions = entry.partition("=")
+def parse_plan(text: str) -> Optional[List[Tuple[Any, ...]]]:
+    """The plan's nights and orders, each once and in the order given; None if any entry is malformed.
+
+    An entry is (night, positions). With "@" and five whole numbers after the positions it is (night, positions,
+    scores): the score to show for each theme, in hundredths, where the ranking score is printed.
+    """
+    plan: List[Tuple[Any, ...]] = []
+    for text_entry in text.replace(",", " ").split():
+        day, _, rest = text_entry.partition("=")
+        positions, at, shown = rest.partition("@")
         try:
             date.fromisoformat(day)
             order = tuple(int(part) for part in positions.split("."))
+            scores = tuple(int(part) for part in shown.split(".")) if at else ()
         except ValueError:
             return None
         if len(day) != 10 or len(order) != SHOWN or len(set(order)) != SHOWN or min(order) < 1:
             return None
-        if (day, order) not in plan:
-            plan.append((day, order))
+        if at and (len(scores) != SHOWN or min(scores) < 0 or max(scores) > MAX_SCORE):
+            return None
+        entry = (day, order, scores) if at else (day, order)
+        if entry not in plan:
+            plan.append(entry)
     return plan if 0 < len(plan) <= MAX_ORDERS else None
 
 
-def run_id(day: str, order: Order) -> str:
-    return f"{KIND}:{day}:{'.'.join(map(str, order))}"
+def run_id(day: str, order: Order, scores: Sequence[int] = ()) -> str:
+    """One id for each order, and another for the same order shown with scores of its own."""
+    shown = ":s" + ".".join(map(str, scores)) if scores else ""
+    return f"{KIND}:{day}:{'.'.join(map(str, order))}{shown}"
 
 
 @dataclass(frozen=True)
@@ -128,10 +140,14 @@ def load_night(store: Any, day: str, meta_id: str) -> Optional[Night]:
 _THEME_FIELDS = {field.name for field in dataclasses.fields(methodology.ScoredCluster)} - {"items"}
 
 
-def themes(night: Night, order: Order) -> List[Any]:
-    """The archived groups at these positions, as the pipeline's own themes. Raises if one cannot be rebuilt."""
+def themes(night: Night, order: Order, scores: Sequence[int] = ()) -> List[Any]:
+    """The archived groups at these positions, as the pipeline's own themes. Raises if one cannot be rebuilt.
+
+    With scores, each theme carries its score (in hundredths) as its ranking score, the one number of a theme the
+    Director's request prints as a rank. Nothing else of the theme changes.
+    """
     built = []
-    for position in order:
+    for place, position in enumerate(order):
         group = night.groups[position - 1]
         if position < 1 or group.get("rank") != position:
             raise ValueError("the archive's groups are not in ranked order")
@@ -141,6 +157,8 @@ def themes(night: Night, order: Order) -> List[Any]:
             raise ValueError("a post of the group cannot be rebuilt")
         fields = {name: value for name, value in group.items() if name in _THEME_FIELDS}
         fields["unique_sources"] = tuple(fields.get("unique_sources") or ())
+        if scores:
+            fields["commission_score"] = scores[place] / 100
         built.append(methodology.ScoredCluster(items=items, **fields))
     return built
 
@@ -268,7 +286,8 @@ def _photo_fields(published: Any, scored: Sequence[Mapping[str, Any]]) -> Dict[s
 
 def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, order: Order, *,
         config: Mapping[str, Any], history: Sequence[Any],
-        photo: Optional[Callable[..., Tuple[Any, List[Dict[str, Any]]]]] = None) -> bool:
+        photo: Optional[Callable[..., Tuple[Any, List[Dict[str, Any]]]]] = None,
+        scores: Sequence[int] = ()) -> bool:
     """Ask one order of one night and store its record; True when a record was stored.
 
     The record is stored before each paid call too, at the cost reserved so far, so a run that dies after a paid
@@ -278,12 +297,16 @@ def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, o
     run_models = resolve_run_models(config)
     models = {"director": run_models.current("director"), "judge": run_models.current("judge")}
     before, calls_before = budget.spent, budget.calls
+    # The ranking score each theme had that night, in the order shown; shown_scores is beside it when another was shown.
+    archived = [night.groups[position - 1].get("commission_score") for position in order]
 
     def save(status: str, fields: Optional[Mapping[str, Any]] = None) -> None:
         record = {"record_schema": 1, "kind": KIND, "date": night.day, "order": list(order), "status": status,
                   "models": models, "written_at": datetime.now(timezone.utc).isoformat(),
-                  "cost_usd": str(budget.spent - before), **(fields or {})}
-        if not run_record.write_run_record(store, run_id(night.day, order), record):
+                  "cost_usd": str(budget.spent - before), "archived_scores": archived,
+                  **({"shown_scores": list(scores)} if scores else {}),
+                  **(fields or {})}
+        if not run_record.write_run_record(store, run_id(night.day, order, scores), record):
             raise RuntimeError("record not stored")
 
     def finish(status: str, fields: Optional[Mapping[str, Any]] = None) -> bool:
@@ -298,7 +321,7 @@ def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, o
     budget.before_call = lambda: save("interrupted")
     fields: Dict[str, Any] = {}
     try:
-        shown = themes(night, order)
+        shown = themes(night, order, scores)
         with activate(run_models):
             commission = pipeline.commission_daily_zeitgeist(
                 shown, history_words_30d=night.history, genai_client=client, owner_override={},
@@ -326,7 +349,7 @@ def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, o
     return finish("no_word" if fields["fallback"] else "ok" if "photo" in fields else "no_photo", fields)
 
 
-def run_plan(store: Any, raw_client: Any, guard: Any, plan: Sequence[Tuple[str, Order]], *, max_usd: Decimal,
+def run_plan(store: Any, raw_client: Any, guard: Any, plan: Sequence[Tuple[Any, ...]], *, max_usd: Decimal,
              config: Mapping[str, Any], photo: Optional[Callable[..., Any]] = None) -> Dict[str, int]:
     """Ask every order of the plan that is not stored yet, within max_usd. Counts only."""
     counts = {"orders": len(plan), "asked": 0, "stored": 0, "skipped": 0, "stopped": 0, "calls": 0}
@@ -340,8 +363,9 @@ def run_plan(store: Any, raw_client: Any, guard: Any, plan: Sequence[Tuple[str, 
     metas = dict(nights(store))
     loaded: Dict[str, Optional[Night]] = {}
     try:
-        for day, order in plan:
-            if store.load_run_record(run_id(day, order)) is not None:
+        for entry in plan:
+            day, order, scores = (*entry, ())[:3]
+            if store.load_run_record(run_id(day, order, scores)) is not None:
                 counts["stored"] += 1
                 continue
             if day not in loaded:
@@ -354,7 +378,7 @@ def run_plan(store: Any, raw_client: Any, guard: Any, plan: Sequence[Tuple[str, 
                 raise Stop(STOP_CAP)
             counts["asked"] += 1
             counts["stored"] += int(ask(store, client, capped, budget, loaded[day], order, config=config,
-                                        history=history, photo=photo))
+                                        history=history, photo=photo, scores=scores))
     except Stop as stop:
         counts["stopped"] = stop.code
     counts["calls"] = budget.calls
