@@ -384,6 +384,37 @@ def test_the_site_sells_nothing_offers_nothing_and_counts_nobody(tmp_path, plate
         assert {urlsplit(address).netloc for address in re.findall(r"https?://[^\s\"'<>)]+", text)} <= OUTSIDE, path
 
 
+def _split_media(css):
+    """The style outside every @media block, and each block's query with its body."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    outside, blocks, depth, start, query = [], [], 0, 0, ""
+    for index, char in enumerate(css):
+        if char == "{":
+            if depth == 0 and css[start:index].lstrip().startswith("@media"):
+                query, body_from = css[start:index].strip(), index + 1
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0 and query:
+                blocks.append((query, css[body_from:index]))
+                query, start = "", index + 1
+            elif depth == 0:
+                outside.append(css[start:index + 1])
+                start = index + 1
+    return "".join(outside), blocks
+
+
+def test_when_the_photograph_fails_a_phone_still_reads_the_date_and_the_name():
+    # The still picture's own line is only 5 or 6 px high on a phone, so the live lines must show there.
+    outside, blocks = _split_media((ASSETS / "page.css").read_text("utf-8"))
+    clip = "clip-path:inset(50%)"
+    hidden = [rule for rule in outside.split("}") if clip in rule]
+    assert any('[data-photo="plate"] .word' in rule and '[data-photo="plate"] .phrase' in rule for rule in hidden)
+    assert not any(".pdate" in rule or ".pcredit" in rule for rule in hidden)
+    wide = [body for query, body in blocks if query.replace(" ", "") == "@media(min-width:601px)"]
+    assert len(wide) == 1 and '[data-photo="plate"] .pdate' in wide[0] and '[data-photo="plate"] .pcredit' in wide[0] and clip in wide[0]
+
+
 def test_without_text_box_the_phrase_of_an_entry_keeps_its_hanging_indent():
     # A block before the first line takes the line's text-indent away, and the phrase then runs over the word.
     entry = night_css(read_night(night("S1_ENTRY")))
