@@ -75,11 +75,18 @@ def test_dispatch_only_with_the_eight_inputs():
     assert re.search(r"\n      reflect_arm:\n(?: {8}.*\n)*? {8}default: \"current\"", on + "\n")
     assert re.search(r"\n      reflect_model:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
     assert re.search(r"\n      reflect_allow_same_model:\n(?: {8}.*\n)*? {8}default: \"false\"", on + "\n")
-    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["arms", "repeats", "reflect", "reflect_arm", "reflect_model",
-                                                       "reflect_allow_same_model", "notice_max_usd", "listen_max_usd"]
+    assert re.findall(r"\n      ([a-z_]+):\n", on)[:8] == ["arms", "repeats", "reflect", "reflect_arm", "reflect_model",
+                                                           "reflect_allow_same_model", "notice_max_usd", "listen_max_usd"]
     assert re.search(r"\n      notice_max_usd:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
     assert re.search(r"\n      listen_max_usd:\n(?: {8}.*\n)*? {8}required: false", on + "\n")
     assert re.search(r"\n      listen_max_usd:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
+
+
+def test_the_lead_comparison_adds_two_inputs_and_no_other():
+    on = _top_level(_text(), "on")
+    assert re.findall(r"\n      ([a-z_]+):\n", on)[8:] == ["lead_plan", "lead_max_usd"]
+    for name in ("lead_plan", "lead_max_usd"):
+        assert re.search(r"\n      " + name + r":\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
 
 
 def test_condition_permissions_concurrency_timeout_and_setup_match_the_private_run():
@@ -88,12 +95,14 @@ def test_condition_permissions_concurrency_timeout_and_setup_match_the_private_r
         assert _top_level(text, key) == _top_level(private, key), key
     # The same job header but its timeout: a comparison makes up to 12 naming attempts, two photo
     # paths and one re-embedding, so it gets 25 minutes where the private run has 15. The word instructions are
-    # asked about 46 times in a row, so that comparison gets 60, and so do Neon's listening questions.
+    # asked about 46 times in a row, so that comparison gets 60, and so do Neon's listening questions. The lead
+    # comparison asks the Director and the photo path about up to 60 orders of past nights, a few minutes each, so it
+    # gets 150.
     assert "    timeout-minutes: 15\n" in _job_header(private)
     # It also checks who triggered it, as owner_repair.yml does: a re-run by someone else is refused.
     assert _job_header(text) == _job_header(private).replace(
         "    timeout-minutes: 15\n",
-        "    timeout-minutes: " + D + "{{ (inputs.notice_max_usd != '' || inputs.listen_max_usd != '') && 60 || 25 }}\n").replace(
+        "    timeout-minutes: " + D + "{{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '') && 60 || 25 }}\n").replace(
         "github.actor == 'Siyuan-Zhu' &&", "github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&")
     assert text.count("timeout-minutes:") == 1
     assert "contents: write" not in text and "contents: read" in text
@@ -112,7 +121,7 @@ def test_the_job_checks_the_triggering_actor_beside_the_actor_as_owner_repair_do
 
 def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
     text, private = _text(), PRIVATE.read_text(encoding="utf-8")
-    assert _step_env(text) == _step_env(private) + [
+    assert _step_env(text)[:-2] == _step_env(private) + [
         "COMPARISON_ARMS: " + D + "{{ inputs.arms }}",
         "COMPARISON_REPEATS: " + D + "{{ inputs.repeats }}",
         "REFLECT: " + D + "{{ inputs.reflect }}",
@@ -122,6 +131,9 @@ def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
         "NOTICE_MAX_USD: " + D + "{{ inputs.notice_max_usd }}",
         "LISTEN_MAX_USD: " + D + "{{ inputs.listen_max_usd }}",
     ]
+    # And, last, the two of the lead comparison.
+    assert _step_env(text)[-2:] == ["LEAD_PLAN: " + D + "{{ inputs.lead_plan }}",
+                                    "LEAD_MAX_USD: " + D + "{{ inputs.lead_max_usd }}"]
     assert PIN.findall(text) == PIN.findall(private) and len(PIN.findall(text)) == 1
 
 
@@ -136,8 +148,8 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
     assert D not in body and "inputs." not in body
     run_lines = [line for line in text.splitlines() if line.strip().startswith("run:")]
     assert all("inputs." not in line and D not in line for line in run_lines)
-    # Eight in the step's environment and one in the job's timeout.
-    assert sum("inputs." in line for line in text.splitlines()) == 9
+    # Ten in the step's environment and one in the job's timeout.
+    assert sum("inputs." in line for line in text.splitlines()) == 11
     assert ('[sys.executable, "scripts/private_run.py", "--arms", os.environ.get("COMPARISON_ARMS", ""), '
             '"--repeats", os.environ.get("COMPARISON_REPEATS", "")]') in body
     assert ('[sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", '
@@ -145,7 +157,8 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
 
 
 def _run_the_body(monkeypatch, codes, *, arms="previous,current", reflect=None, reflect_arm="current",
-                  reflect_model=None, allow_same=None, notice_max_usd=None, listen_max_usd=None):
+                  reflect_model=None, allow_same=None, notice_max_usd=None, listen_max_usd=None, lead_max_usd=None,
+                  lead_plan="2026-12-01=2.1.3.4.5"):
     calls = []
 
     def fake_run(command, *args, **kwargs):
@@ -176,6 +189,11 @@ def _run_the_body(monkeypatch, codes, *, arms="previous,current", reflect=None, 
         monkeypatch.delenv("LISTEN_MAX_USD", raising=False)
     else:
         monkeypatch.setenv("LISTEN_MAX_USD", listen_max_usd)
+    monkeypatch.setenv("LEAD_PLAN", lead_plan)
+    if lead_max_usd is None:
+        monkeypatch.delenv("LEAD_MAX_USD", raising=False)
+    else:
+        monkeypatch.setenv("LEAD_MAX_USD", lead_max_usd)
     with pytest.raises(SystemExit) as stopped:
         exec(compile(_run_body(_text()), "comparison_run.yml", "exec"), {"__name__": "__main__"})
     return calls, stopped.value.code
@@ -309,6 +327,20 @@ def test_the_listening_runs_after_the_word_instructions_and_before_the_reflector
 def test_a_failed_maintenance_stops_before_the_listening(monkeypatch):
     calls, code = _run_the_body(monkeypatch, [1], arms="", listen_max_usd="2")
     assert calls == [[sys.executable, *MAINTENANCE]] and code == 1
+
+
+LEAD_COMMAND = [sys.executable, "scripts/compare_lead.py", "--plan", "2026-12-01=2.1.3.4.5", "--max-usd", "4"]
+
+
+@pytest.mark.parametrize("cap", [None, "", "  "])
+def test_without_a_lead_cap_no_past_night_is_asked_again(monkeypatch, cap):
+    calls, code = _run_the_body(monkeypatch, [0, 0], lead_max_usd=cap)
+    assert calls == [[sys.executable, *MAINTENANCE], ARMS_COMMAND] and code == 0
+
+
+def test_a_lead_cap_alone_runs_only_that_comparison_and_passes_its_exit_code(monkeypatch):
+    calls, code = _run_the_body(monkeypatch, [0, 3], arms="", lead_max_usd=" 4 ", lead_plan=" 2026-12-01=2.1.3.4.5 ")
+    assert calls == [[sys.executable, *MAINTENANCE], LEAD_COMMAND] and code == 3
 
 
 def test_a_failed_maintenance_stops_before_the_word_instructions(monkeypatch):
