@@ -40,7 +40,7 @@ from scripts.compare_notice import (
     RETRY_MARK, Budget, CapReached, _client_and_guard, _history, _money, _store, nights,
 )
 from src.zeitgeist import adk_pipeline as pipeline
-from src.zeitgeist import evidence_archive, methodology, notice, run_record, why
+from src.zeitgeist import evidence_archive, methodology, notice, people, run_record, why
 from src.zeitgeist import visual_router as vr
 from src.zeitgeist.model_choice import GEMINI_4, activate, resolve_run_models
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
@@ -65,7 +65,7 @@ MAX_TRIES = 3
 ANSWERED = ("ok", "no_photo")
 # What a record keeps of the Director's answer, so that a later try needs only the photo.
 DIRECTOR_FIELDS = ("word", "gloss", "thesis", "visual_anchor", "attempts", "packet_used", "chosen_position",
-                   "chosen_mapped", "fallback", "commission")
+                   "chosen_mapped", "fallback", "commission", "people")
 # What a plate needs of a photo; the rest of its attribution is not kept.
 PHOTO_KEPT = ("photo_id", "photographer_name", "photographer_url", "raw_crop_url", "unsplash_url")
 
@@ -415,7 +415,10 @@ def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, o
                           "chosen_position": order[ids.index(chosen)] if chosen in ids and not mapped else None,
                           "fallback": bool(commission.fallback_used or run_models.fallback_fired),
                           "commission": {field.name: getattr(commission, field.name)
-                                         for field in dataclasses.fields(commission)}}
+                                         for field in dataclasses.fields(commission)},
+                          # Only with its switch on, so that the stored answer is today's otherwise.
+                          **({people.RECORD: pipeline.director_evidence(commission)[people.RECORD]}
+                             if people.enabled() and people.RECORD in pipeline.director_evidence(commission) else {})}
             if capped.stopped is None and not answer["fallback"]:
                 with judge_under_cap(capped):
                     found = _photo_fields(*(photo or find_photo)(_commission(answer), night.day, models["judge"], history))

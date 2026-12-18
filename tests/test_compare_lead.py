@@ -620,3 +620,48 @@ def test_the_command_prints_counts_and_the_model_and_nothing_from_the_night(monk
     assert re.fullmatch(r"\[compare_lead\] orders=2 asked=2 stored=2 skipped=0 stopped=0 calls=6 model=gemini-[a-z0-9.-]+\n",
                         out.out) and out.err == ""
 
+
+# The people answer: kept in the stored answer with its switch on, absent with it off
+
+
+PEOPLE_SAYS = "Invented sentence on what the people are going through."
+
+
+def _people_reply(prompt, _n=0):
+    return json.dumps({**json.loads(_reply(prompt)), "people": PEOPLE_SAYS, "people_posts": ["An invented note"]})
+
+
+def test_with_the_people_switch_off_the_stored_answer_has_no_people_key(monkeypatch):
+    monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
+    store = _store()
+    _run(store, client=FakeClient(_people_reply))
+    assert all("people" not in record for record in _stored(store).values())
+
+
+def test_with_the_people_switch_on_the_stored_answer_keeps_the_answer(monkeypatch):
+    monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
+    monkeypatch.setenv("ZEITGEIST_PEOPLE", "1")
+    store = _store()
+    _run(store, client=FakeClient(_people_reply))
+    for record in _stored(store).values():
+        assert record["people"]["status"] == "ok" and record["people"]["says"] == PEOPLE_SAYS
+        assert record["people"]["found"] == 1 and record["word"] == "Lantern"
+
+
+def test_a_later_try_keeps_the_people_answer_of_the_earlier_one():
+    kept = cl._kept_answer({"word": "Lantern", "fallback": False, "people": {"status": "ok"}})
+    assert kept["people"] == {"status": "ok"}
+
+
+def test_nothing_of_the_answer_is_printed(monkeypatch, capsys):
+    monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
+    monkeypatch.setenv("ZEITGEIST_PEOPLE", "1")
+    store = _store()
+    monkeypatch.setattr(cl, "_store", lambda: store)
+    monkeypatch.setattr(cl, "_client_and_guard", lambda: (FakeClient(_people_reply), FakeGuard()))
+    monkeypatch.setattr(cl, "find_photo", _judge())
+    assert cl.main(["--plan", f"{DAY}=1.2.3.4.5", "--max-usd", "5"]) == 0
+    out = capsys.readouterr()
+    assert re.fullmatch(r"\[compare_lead\] orders=1 asked=1 stored=1 skipped=0 stopped=0 calls=3 model=gemini-[a-z0-9.-]+\n",
+                        out.out) and out.err == ""
+    assert PEOPLE_SAYS not in out.out + out.err
