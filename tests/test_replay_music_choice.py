@@ -308,3 +308,61 @@ def test_a_track_chosen_on_an_earlier_replayed_night_is_not_offered_again():
     first, second = (store.load_run_record(rp.replay_id(day)) for day in (D1, D2))
     assert first["reason"] == "chosen" and second["reason"] == "none_passed_checks"
     assert second["refusals"][0]["why"] == "track_recent"
+
+
+class FailingSave(InMemoryStateStore):
+    """A store that cannot save the record with this id."""
+
+    def __init__(self, failing):
+        super().__init__()
+        self.failing = failing
+
+    def save_run_record(self, run_id, document):
+        if run_id == self.failing:
+            raise OSError("not stored")
+        super().save_run_record(run_id, document)
+
+
+def stored_nights(store):
+    return sorted(r["run_id"] for r in store.load_run_records(kind=rp.KIND, limit=9))
+
+
+def test_forget_deletes_nothing_and_ends_with_an_error_when_the_kept_sum_could_not_be_saved(monkeypatch, capsys):
+    store = FailingSave(rp.KEPT_ID)
+    for day in (D1, D2):
+        seed(store, day)
+    replay(store, deps(good() + good(), prices=("0.03",) * 6), [D1, D2])
+    before = stored_nights(store)
+    with pytest.raises(OSError):
+        rp.forget(store)
+    assert stored_nights(store) == before
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    assert rp.main(["forget"]) == 3 and stored_nights(store) == before
+    assert capsys.readouterr().out.split() == ["[replay_music_choice]", "failed=1"]
+
+
+def test_forget_refuses_while_a_lock_exists_and_deletes_nothing(monkeypatch, capsys):
+    store = fresh(D1)
+    replay(store, deps(good()), [D1])
+    store.create_run_record(rp.LOCK_ID, {"kind": rp.LOCK_ID, "token": "abc"})
+    before = stored_nights(store)
+    with pytest.raises(rp.Refused):
+        rp.forget(store)
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    assert rp.main(["forget"]) == 2 and stored_nights(store) == before
+    assert store.load_run_record(rp.LOCK_ID) is not None
+    assert capsys.readouterr().out.split() == ["[replay_music_choice]", f"refused={rp.REFUSE_LOCKED}"]
+
+
+def test_unlock_removes_only_the_lock_and_no_night_and_refuses_in_actions(monkeypatch, capsys):
+    store = fresh(D1)
+    replay(store, deps(good()), [D1])
+    store.create_run_record(rp.LOCK_ID, {"kind": rp.LOCK_ID, "token": "abc"})
+    before = stored_nights(store)
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert rp.main(["unlock"]) == 2 and store.load_run_record(rp.LOCK_ID) is not None
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    assert rp.main(["unlock"]) == 0
+    assert store.load_run_record(rp.LOCK_ID) is None and stored_nights(store) == before
+    assert capsys.readouterr().out.split()[-2:] == ["[replay_music_choice]", "unlocked=1"]

@@ -5,11 +5,12 @@ run --max-usd N DATE... runs the given nights (or those in SOUND_REPLAY_DATES, c
 hard total in dollars over all starts: every call's full hold counts against it, and a night that could not finish
 inside what is left is not started. It stores one private run record per night (soundtrack_replay:<date>) with each
 call's output tokens, thinking tokens and finish reason, so a cut reply shows, and prints numbers only. A stored night
-is never asked again. One lock record exists while a replay runs, so two starts cannot each spend the total; forget
-clears one a dead run left behind. No file is written in the repository and nothing is pushed.
+is never asked again. One lock record exists while a replay runs, so two starts cannot each spend the total. It holds
+the token of its run, and only that run deletes it. No file is written in the repository and nothing is pushed.
 
 export OUT_FILE writes the stored nights, readable by the owner only, and only outside a git checkout. forget deletes
-them. Both refuse to run in GitHub Actions.
+them, and refuses while a lock exists. unlock deletes the lock alone, for one that a dead run left behind. All three
+refuse to run in GitHub Actions.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import argparse
 import json
 import logging
 import os
+import secrets
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timezone
@@ -46,7 +48,8 @@ REFUSED_LINE = "[replay_music_choice] refused=%d"
 FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
 FORGET_LINE = "[replay_music_choice] forgotten=%d"
-REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS = range(1, 7)
+UNLOCK_LINE = "[replay_music_choice] unlocked=%d"
+REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED = range(1, 8)
 # Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running,
 # a guard refusal, a reply cut off by its output cap.
 STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT = 1, 2, 3, 4, 5, 6
@@ -176,7 +179,8 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
     counts = {"nights": 0, "calls": 0, "stopped": 0}
     if invented:
         counts["invented"] = 0
-    taken = run_record.create_run_record(store, LOCK_ID, {"record_schema": 1, "kind": LOCK_ID,
+    token = secrets.token_hex(8)
+    taken = run_record.create_run_record(store, LOCK_ID, {"record_schema": 1, "kind": LOCK_ID, "token": token,
                                                           "written_at": datetime.now(timezone.utc).isoformat()})
     if not taken:
         counts["stopped"] = STOP_UNSTORED if taken is None else STOP_LOCKED
@@ -184,7 +188,9 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
     try:
         return _replay_nights(store, deps, dates, max_usd, today, counts, invented)
     finally:
-        store.delete_run_record(LOCK_ID)
+        held = store.load_run_record(LOCK_ID)
+        if held is not None and held.get("token") == token:
+            store.delete_run_record(LOCK_ID)
 
 
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, today: date,
@@ -245,20 +251,40 @@ def export_rows(store: Any) -> List[Dict[str, Any]]:
     return [{name: record.get(name) for name in FIELDS} for record in records]
 
 
+class Refused(Exception):
+    """The command is not run, with this refusal code."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 def forget(store: Any) -> int:
-    """Delete every stored night, never another kind, but keep one record with the sum they held. The number deleted."""
+    """Delete every stored night, never another kind, but keep one record with the sum they held. The number deleted.
+
+    Raises Refused while a lock exists, and OSError, with nothing deleted, when the sum could not be kept.
+    """
+    if store.load_run_record(LOCK_ID) is not None:
+        raise Refused(REFUSE_LOCKED)
     records = [r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
                if str(r.get("run_id", "")).startswith(KIND + ":")]
     total = sum((_held(record) for record in records), Decimal("0"))
     # The sum is saved before any night is deleted: a stop in between can only count a night twice.
-    run_record.write_run_record(store, KEPT_ID, {"record_schema": 1, "kind": KIND, "date": "forgotten",
-                                                 "reason": "forgotten", "held_usd": [str(total)],
-                                                 "written_at": datetime.now(timezone.utc).isoformat()})
+    if not run_record.write_run_record(store, KEPT_ID, {
+            "record_schema": 1, "kind": KIND, "date": "forgotten", "reason": "forgotten", "held_usd": [str(total)],
+            "written_at": datetime.now(timezone.utc).isoformat()}):
+        raise OSError("the kept sum was not stored")
     keys = [r["run_id"] for r in records if r["run_id"] != KEPT_ID]
     for key in keys:
         store.delete_run_record(key)
-    store.delete_run_record(LOCK_ID)
     return len(keys)
+
+
+def unlock(store: Any) -> int:
+    """Delete the lock record alone, never a night. 1 when there was one."""
+    found = store.load_run_record(LOCK_ID) is not None
+    store.delete_run_record(LOCK_ID)
+    return int(found)
 
 
 def _cap(text: str) -> Optional[Decimal]:
@@ -327,13 +353,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     runner.add_argument("dates", nargs="*")
     modes.add_parser("export").add_argument("out_file")
     modes.add_parser("forget")
+    modes.add_parser("unlock")
     args = parser.parse_args(argv)
     if args.mode != "run":
         if os.environ.get("GITHUB_ACTIONS"):
             print(REFUSED_LINE % REFUSE_ACTIONS)
             return 2
+        if args.mode == "unlock":
+            print(UNLOCK_LINE % unlock(_store()))
+            return 0
         if args.mode == "forget":
-            print(FORGET_LINE % forget(_store()))
+            try:
+                print(FORGET_LINE % forget(_store()))
+            except Refused as refused:
+                print(REFUSED_LINE % refused.code)
+                return 2
+            except Exception:
+                print(FAILED_LINE)
+                return 3
             return 0
         return _export_main(args.out_file)
     # Library prints and log records can carry private text; none of it leaves this process.

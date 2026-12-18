@@ -314,3 +314,33 @@ def test_the_store_is_closed_after_the_timeout_so_a_worker_left_behind_changes_n
     time.sleep(0.5)
     assert reason(line) == "timeout" and before["reason"] == "timeout"
     assert record(store) == before and made.raw_client.sent == [] and reservations(made) == 0
+
+
+class SwappingJamendo(FakeJamendo):
+    """While a replay runs, the lock is removed and another run takes it."""
+
+    def __init__(self, store):
+        super().__init__()
+        self.store = store
+
+    def live_track(self, track_id):
+        self.store.delete_run_record(rp.LOCK_ID)
+        self.store.create_run_record(rp.LOCK_ID, {"kind": rp.LOCK_ID, "token": "another run"})
+        return super().live_track(track_id)
+
+
+def test_a_replay_deletes_only_the_lock_that_holds_its_own_token():
+    store = InMemoryStateStore()
+    seed(store, "2026-12-05")
+    own = {}
+    original = store.create_run_record
+
+    def spy(run_id, document):
+        if run_id == rp.LOCK_ID:
+            own.setdefault("token", document.get("token"))
+        return original(run_id, document)
+
+    store.create_run_record = spy
+    rp.run_replay(store, real_deps(jamendo=SwappingJamendo(store)), ["2026-12-05"], max_usd=D("0.15"), today=TODAY)
+    assert own["token"] and own["token"] != "another run"
+    assert store.load_run_record(rp.LOCK_ID)["token"] == "another run"
