@@ -75,9 +75,10 @@ Order = Tuple[int, ...]
 class PhotoFailed(RuntimeError):
     """The photo step ended without judging to the end; `scored` is what was judged before that."""
 
-    def __init__(self, reason: str, scored: Sequence[Mapping[str, Any]]) -> None:
+    def __init__(self, reason: str, scored: Sequence[Mapping[str, Any]], detail: str = "") -> None:
         super().__init__(reason)
         self.reason = reason
+        self.detail = detail
         self.scored = list(scored)
 
 
@@ -302,7 +303,7 @@ def find_photo(commission: Any, day: str, judge_model: str, history: Sequence[An
         except (SpendBlocked, CapReached):
             raise
         except Exception as error:
-            raise PhotoFailed(type(error).__name__, scored) from None
+            raise PhotoFailed(type(error).__name__, scored, str(error)[:200]) from None
     if published is None and not scored:
         raise PhotoFailed("NoPhotoJudged", scored)
     return published, scored
@@ -413,7 +414,8 @@ def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, o
                 with judge_under_cap(capped):
                     found = _photo_fields(*(photo or find_photo)(_commission(answer), night.day, models["judge"], history))
     except PhotoFailed as error:
-        failure, found = error.reason, _photo_fields(None, error.scored)
+        # The private record keeps the photo path's own message; nothing prints it.
+        failure, found = error.reason, {**_photo_fields(None, error.scored), "failure_detail": error.detail}
     except Exception as error:
         failure = type(error).__name__
         if isinstance(error, SpendBlocked):

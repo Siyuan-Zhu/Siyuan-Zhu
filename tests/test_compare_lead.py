@@ -368,13 +368,14 @@ def test_a_refused_photo_search_ends_the_run_and_a_later_run_looks_for_the_photo
     record = _stored(store)[AS_IT_WAS]
     assert (counts["stopped"], counts["asked"], len(client.models.calls)) == (cl.STOP_PHOTO, 1, 1)
     assert (record["status"], record["word"], record["photos_scored"]) == ("photo_failed:PhotoSearchUnavailable", "Lantern", 0)
+    assert record["failure_detail"] == "Unsplash search unavailable"
     assert SECOND_FIRST not in _stored(store)
 
     searches, _ = _unsplash(monkeypatch)
     other = FakeClient(lambda prompt, n: _reply(prompt).replace("Lantern", "Another"))
     counts = _run_really(store, [(DAY, AS_IT_WAS)], other)
     again = _stored(store)[AS_IT_WAS]
-    assert other.models.calls == [] and counts["calls"] == 1
+    assert other.models.calls == [] and counts["calls"] == 1 and "failure_detail" not in again
     assert (again["status"], again["word"], again["chosen_position"], again["tries"]) == ("ok", "Lantern", 1, 2)
     assert Decimal(again["cost_usd"]) == Decimal(record["cost_usd"]) + Decimal("0.10")
     assert sorted(searches) == ["kept flame", "lamp on sill", "window at dusk"]
