@@ -267,6 +267,15 @@ def test_a_browser_keeps_only_files_whose_name_changes_with_their_content(tmp_pa
     assert "ErrorDocument 404 /404.html" in rules
 
 
+def test_the_history_of_the_folder_is_never_served(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    hidden = re.search(r'RedirectMatch 404 "([^"]+)"', (tmp_path / "site/.htaccess").read_text("utf-8"))[1]
+    for path in ("/.git/", "/.git/config", "/.github/x", "/.gitignore"):
+        assert re.search(hidden, path)
+    for path in ("/", "/2030-02-03/", "/a/page.0123456789.css", "/fonts/OFL-Gloock.txt"):
+        assert not re.search(hidden, path)
+
+
 def test_a_file_error_leaves_no_half_built_folder(tmp_path, plates, monkeypatch):
     def fail(*_):
         raise OSError("disk full")
