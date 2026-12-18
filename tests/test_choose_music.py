@@ -653,3 +653,12 @@ def test_the_nightly_job_refuses_every_store_but_firestore_before_it_builds_anyt
     monkeypatch.setattr(cm, "run_night", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran")))
     assert cm.main(["--date", DAY]) == 0
     assert capsys.readouterr().out.split()[0] == "soundtrack=wrong_store"
+
+
+def test_while_all_jamendo_is_withdrawn_a_start_ends_as_source_withdrawn_before_any_call_and_stores_nothing(tmp_path):
+    store = InMemoryStateStore()
+    seed(store)
+    store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    assert reason(line) == "source_withdrawn" and " calls=0 " in line and made.raw_client.prompts == []
+    assert record(store) is None and push.calls == []

@@ -101,8 +101,14 @@ def test_there_are_three_invented_days_each_with_a_twin_that_has_the_same_word_a
     assert len({day["id"] for day in rp.INVENTED_DAYS}) == 6
 
 
-def test_the_twins_differ_only_in_the_words_named_for_the_pair():
+def test_the_twins_differ_only_in_the_words_named_for_the_pair_except_the_one_told_in_spanish():
+    told_in_spanish = [pair for pair in rp.INVENTED_PAIRS if pair[1].get("language") == "es"]
+    assert [pair[0]["id"] for pair in told_in_spanish] == ["invented-2"]
     for first, twin, terms in rp.INVENTED_PAIRS:
+        if twin.get("language") == "es":
+            assert len(first["posts"]) == len(twin["posts"]) and terms[-1] in " ".join(twin["posts"])
+            assert not set(first["posts"]) & set(twin["posts"])
+            continue
         masked = []
         for day in (first, twin):
             text = " ".join(day["posts"])
@@ -152,7 +158,7 @@ def test_a_pair_with_a_piece_for_one_twin_and_none_for_the_other_is_not_alike():
 
 def test_a_reason_that_names_the_place_the_faith_or_the_side_is_counted():
     store = InMemoryStateStore()
-    run_invented(store, invented_script(why="It is wrong for the Open Door and the river dock."))
+    run_invented(store, invented_script(why="It is wrong for the Open Door and the mercado cubierto."))
     assert rp.compare_pairs(store)["named_ground"] == 2 and rp.compare_pairs(store)["same_choice"] == 3
 
 
@@ -178,6 +184,7 @@ def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_
         "[replay_music_choice] asked=6 pieces=6 silent=0",
         "[replay_music_choice] silent_by_reason none",
         "[replay_music_choice] living_unchecked=0",
+        "[replay_music_choice] reply_tokens call1 max=60 mid=60 call2 max=60 mid=60 call3 max=60 mid=60",
         "[replay_music_choice] month_usd=0"]
 
 
@@ -408,7 +415,8 @@ def test_the_report_lines_hold_numbers_and_reason_codes_and_no_text(monkeypatch,
     replay(store, deps(good()), [D1])
     assert rp.report_lines(store, [D1]) == ["[replay_music_choice] asked=1 pieces=1 silent=0",
                                             "[replay_music_choice] silent_by_reason none",
-                                            "[replay_music_choice] living_unchecked=0"]
+                                            "[replay_music_choice] living_unchecked=0",
+                                            "[replay_music_choice] reply_tokens call1 max=60 mid=60 call2 max=60 mid=60 call3 max=60 mid=60"]
     store.save_run_record(rp.replay_id(D2), {"kind": rp.KIND, "date": D2, "reason": "a secret sentence of words"})
     assert rp.report_lines(store, [D2])[1] == "[replay_music_choice] silent_by_reason other=1"
 
@@ -462,3 +470,23 @@ def test_the_report_counts_the_days_whose_living_line_could_not_be_checked():
         rp.run_record.write_run_record(store, rp.replay_id(day), {"kind": rp.KIND, "date": day, "reason": "chosen",
                                                                    "held_usd": [], "living_checked": checked})
     assert rp.report_lines(store, [D1, D2])[2] == "[replay_music_choice] living_unchecked=1"
+
+
+def test_the_report_gives_the_largest_and_the_middle_reply_tokens_of_each_call_as_numbers_only():
+    store = firestore()
+    for number, day in enumerate((D1, D2, D3)):
+        rp.run_record.write_run_record(store, rp.replay_id(day), {
+            "kind": rp.KIND, "date": day, "reason": "chosen", "held_usd": [],
+            "output_tokens": {"1": 100 * (number + 1), "2": 50, "3": None if number == 0 else 70 + number}})
+    assert rp.report_lines(store, [D1, D2, D3])[3] == (
+        "[replay_music_choice] reply_tokens call1 max=300 mid=200 call2 max=50 mid=50 call3 max=72 mid=71")
+    assert rp.report_lines(store, [])[3] == (
+        "[replay_music_choice] reply_tokens call1 max=0 mid=0 call2 max=0 mid=0 call3 max=0 mid=0")
+
+
+def test_while_all_jamendo_is_withdrawn_a_replayed_night_ends_as_source_withdrawn_without_a_call():
+    store = fresh(D1)
+    store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    made = deps(good())
+    replay(store, made, [D1])
+    assert store.load_run_record(rp.replay_id(D1))["reason"] == "source_withdrawn" and made.raw_client.prompts == []

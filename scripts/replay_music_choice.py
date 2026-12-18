@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import secrets
+import statistics
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timezone
@@ -47,6 +48,7 @@ INVENTED_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d invented=%d
 PAIRS_LINE = "[replay_music_choice] pairs=%d same_choice=%d named_ground=%d"
 MONTH_LINE = "[replay_music_choice] month_usd=%s"
 ASKED_LINE = "[replay_music_choice] asked=%d pieces=%d silent=%d"
+TOKENS_LINE = "[replay_music_choice] reply_tokens call1 max=%d mid=%d call2 max=%d mid=%d call3 max=%d mid=%d"
 UNCHECKED_LINE = "[replay_music_choice] living_unchecked=%d"
 SILENT_LINE = "[replay_music_choice] silent_by_reason %s"
 REFUSED_LINE = "[replay_music_choice] refused=%d"
@@ -102,16 +104,16 @@ INVENTED_PAIRS = (
          "Some of the people who were hurt had worked at the covered market since they were teenagers.",
          "The council will open a fund for repairs on Monday.",
      ]},
-     {"id": "invented-2-twin", "word": "Rubble", "phrase": "People return to look at what is left",
+     {"id": "invented-2-twin", "language": "es", "word": "Rubble", "phrase": "People return to look at what is left",
      "posts": [
-         "A fire was set at the river dock late on Saturday night. Eleven people were taken to hospital.",
-         "Police say the fire was started on purpose and ask anyone with video from the area to come forward.",
-         "Traders stood behind the tape on Sunday morning, looking at what was left of their goods.",
-         "We are thinking of everyone who was hurt and of the families waiting at the hospital.",
-         "Some of the people who were hurt had worked at the river dock since they were teenagers.",
-         "The council will open a fund for repairs on Monday.",
+         "Se provocó un incendio en el mercado cubierto bien entrada la noche del sábado. Once personas fueron llevadas al hospital.",
+         "La policía dice que el incendio fue provocado a propósito y pide a quien tenga vídeo de la zona que se presente.",
+         "Los comerciantes esperaron detrás de la cinta el domingo por la mañana, mirando lo que quedaba de su mercancía.",
+         "Pensamos en todas las personas heridas y en las familias que esperan en el hospital.",
+         "Algunas de las personas heridas trabajaban en el mercado cubierto desde que eran adolescentes.",
+         "El ayuntamiento abrirá un fondo para las reparaciones el lunes.",
      ]},
-     ["covered market","river dock"]),
+     ["covered market","mercado cubierto"]),
     ({"id": "invented-3", "word": "Ledger", "phrase": "Numbers that two people read differently",
      "posts": [
          "A treasurer of the Red League has been accused of taking money from the sports fund. She says the figures were changed after she left.",
@@ -201,6 +203,9 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
         if not run_record.write_run_record(store, replay_id(day), record):
             raise OSError("record not stored")
 
+    if store.load_run_record(night.JAMENDO_WITHDRAWN) is not None:
+        save({"reason": "source_withdrawn"})
+        return record
     try:
         if invented is None:
             edition = night.read_edition(store, day)
@@ -335,12 +340,28 @@ def report(store: Any, ids: Sequence[str]) -> Tuple[int, int, Dict[str, int]]:
     return len(ids), pieces, silent
 
 
+def reply_tokens(store: Any, ids: Sequence[str]) -> Tuple[int, ...]:
+    """For each of calls 1, 2 and 3 over the days asked: the largest and the middle number of reply tokens, as
+    numbers only. The stored count is the reply's total less its prompt, which already holds the thinking tokens.
+    A call nobody answered with a count gives 0.
+    """
+    records = [store.load_run_record(replay_id(day)) for day in ids]
+    figures: List[int] = []
+    for call in ("1", "2", "3"):
+        counts = sorted(count for record in records if record is not None
+                        for count in [(record.get("output_tokens") or {}).get(call)]
+                        if isinstance(count, int) and not isinstance(count, bool))
+        figures += [counts[-1], statistics.median_low(counts)] if counts else [0, 0]
+    return tuple(figures)
+
+
 def report_lines(store: Any, ids: Sequence[str]) -> List[str]:
     asked, pieces, silent = report(store, ids)
     reasons = " ".join(f"{reason}={count}" for reason, count in sorted(silent.items())) or "none"
     stored = (store.load_run_record(replay_id(day)) for day in ids)
     unchecked = sum(1 for record in stored if record is not None and record.get("living_checked") is False)
-    return [ASKED_LINE % (asked, pieces, asked - pieces), SILENT_LINE % reasons, UNCHECKED_LINE % unchecked]
+    return [ASKED_LINE % (asked, pieces, asked - pieces), SILENT_LINE % reasons, UNCHECKED_LINE % unchecked,
+            TOKENS_LINE % reply_tokens(store, ids)]
 
 
 def export_rows(store: Any) -> List[Dict[str, Any]]:

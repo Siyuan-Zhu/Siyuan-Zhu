@@ -51,8 +51,10 @@ RECORDING_PATH = "data/soundtrack_recording.json"
 MAX_JOINED_FILES = 3
 LINE = "soundtrack=%s calls=%d held=%s seconds=%d"
 # Reasons that leave no record: the night was not attempted.
-LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn")
+LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn", "source_withdrawn")
 WITHDRAWN_KIND = "music_withdrawn"
+# The private record that takes every Jamendo track out of use; written by withdraw_music.py.
+JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
 LICENCE_NAMES = {url: name for name, url in (("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
                                             ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"))}
 NEW_YORK = ZoneInfo("America/New_York")
@@ -201,6 +203,8 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
         raise choice.Stop("already_tried")
     if run.store.load_run_record(f"withdrawn:{day}") is not None:
         raise choice.Stop("withdrawn")
+    if run.store.load_run_record(JAMENDO_WITHDRAWN) is not None:
+        raise choice.Stop("source_withdrawn")
     edition = read_edition(run.store, day)
     history = run.store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     try:
