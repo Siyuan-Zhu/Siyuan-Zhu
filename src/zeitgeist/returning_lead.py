@@ -7,6 +7,7 @@ published and change nothing in it. The log gets one line with a number of posts
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -21,6 +22,8 @@ LIVE = "ZEITGEIST_RETURNING_LEAD"
 LIVE_RECORD = "returning_live"
 READ_SECONDS = 10.0
 READ_THREAD = "returning-live-read"
+THIN_CHARACTERS = 100
+_LINK, _HASHTAG, _MENTION = (re.compile(pattern) for pattern in (r"https?://\S+|www\.\S+", r"#\w+", r"@[A-Za-z0-9._]+"))
 
 
 def _published_posts(record: Mapping[str, Any], themes: Sequence[Any] = ()) -> Optional[Set[str]]:
@@ -164,18 +167,54 @@ def is_new(group: Any, found: Mapping[str, Optional[Set[str]]]) -> bool:
     return not _posts(group) <= used
 
 
+def characters(theme: Any) -> int:
+    """How much there is to read in a theme: the characters of its different texts.
+
+    A post's text is its title and summary, once when the summary holds the title. Links, account names and
+    hashtags are not counted, and a text that another post of the theme already holds, or is part of, counts once.
+    """
+    seen: List[str] = []
+    for item in theme.items:
+        title, summary = (str(getattr(item, key, "") or "").strip() for key in ("title", "summary"))
+        text = summary if title.rstrip(".… ") in summary else f"{title}. {summary}".strip(". ")
+        text = " ".join(_MENTION.sub("", _HASHTAG.sub("", _LINK.sub("", text))).split())
+        if text and not any(text in other or other in text for other in seen):
+            seen.append(text)
+    return sum(len(text) for text in seen)
+
+
 def apply(themes: Sequence[Any], found: Mapping[str, Optional[Set[str]]]) -> Tuple[List[Any], Dict[str, Any]]:
-    """The themes to show, in today's order, and the record's block. When none is new, today's list stays."""
-    shown = [theme for theme in themes if is_new(theme, found)]
+    """The themes to show, in today's order, and the record's block. When none is new, today's list stays.
+
+    STOPGAP, until the test for a "weak" theme replaces it: when taking out old themes makes another theme first
+    and that one has fewer than THIN_CHARACTERS to read, it is left out as well, and so on until the first has
+    enough. A thin theme further down stays, and so does a night whose own first theme is thin: only what this rule
+    causes is guarded. When every new theme is thin, today's list stays (status "all_thin", the counts in "thin").
+    Each theme left out is named in "taken_out" with its reason, "old" or "thin", and for a thin one its count.
+    """
+    new = [theme for theme in themes if is_new(theme, found)]
     block: Dict[str, Any] = {
         "status": "ok", "reason": None, "taken_out": [],
         "earlier_nights": sorted(day for day, posts in found.items() if posts),
         "unresolved_nights": sorted(day for day, posts in found.items() if not posts),
     }
-    if not shown:
+    if not new:
         return list(themes), {**block, "status": "no_new_theme"}
-    block["taken_out"] = [{"cluster_id": str(theme.cluster_id), "rank": rank, "commission_score": float(theme.commission_score)}
-                          for rank, theme in enumerate(themes, 1) if not is_new(theme, found)]
+    shown, thin = list(new), {}
+    if shown[0] is not themes[0]:
+        while shown and characters(shown[0]) < THIN_CHARACTERS:
+            first = shown.pop(0)
+            thin[id(first)] = characters(first)
+    rows = [{"cluster_id": str(theme.cluster_id), "rank": rank, "commission_score": float(theme.commission_score)}
+            for rank, theme in enumerate(themes, 1)]
+    if not shown:
+        return list(themes), {**block, "status": "all_thin", "thin": [
+            {**row, "characters": thin[id(theme)]} for row, theme in zip(rows, themes) if id(theme) in thin]}
+    for row, theme in zip(rows, themes):
+        if id(theme) in thin:
+            block["taken_out"].append({**row, "reason": "thin", "characters": thin[id(theme)]})
+        elif not any(theme is kept for kept in shown):
+            block["taken_out"].append({**row, "reason": "old"})
     return shown, block
 
 

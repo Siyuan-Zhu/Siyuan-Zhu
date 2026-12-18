@@ -24,7 +24,7 @@ from src.zeitgeist.understanding import LinkCandidate
 from tests.test_evidence_archive import META_ID, _ArchiveStore, _untimed
 from tests.test_failed_night_archive import _platform_stable, _seed_exact
 from tests.test_run_record_wiring import SLATE, _edition_setup
-from tests.test_second_publisher import _theme
+from tests.test_second_publisher import _theme as _bare_theme
 from tests.test_understanding_pipeline import _reply
 
 # The helpers of the other tests patch these; take the real ones once so that two editions in a test do not stack.
@@ -39,6 +39,14 @@ RECORD_KEY = "returning_live"  # the same as rule.LIVE_RECORD
 
 
 # ---------------------------------------------------------------- the rule on its own (no store, no edition)
+
+def _theme(name, *sources, **kept):
+    """A theme from the other tests' maker, with enough to read in each post."""
+    theme = _bare_theme(name, *sources, **kept)
+    for item in theme.items:
+        item.title = item.summary = f"text of {item.url_hash} " + "words " * 25
+    return theme
+
 
 OLD = _theme("old", "m1_one", "m1_two", score=9.0)
 NEXT = _theme("next", "m1_three", score=8.0)
@@ -55,7 +63,7 @@ def test_p2_a_first_theme_with_nothing_new_is_taken_out():
     shown, block = rule.apply([OLD, NEXT, LAST], FOUND)
     assert _ids(shown) == ["next", "last"]
     assert block["status"] == "ok" and block["reason"] is None
-    assert block["taken_out"] == [{"cluster_id": "old", "rank": 1, "commission_score": 9.0}]
+    assert block["taken_out"] == [{"cluster_id": "old", "rank": 1, "commission_score": 9.0, "reason": "old"}]
 
 
 def test_p2_one_new_post_keeps_a_theme():
@@ -116,6 +124,76 @@ def test_p12_the_line_gives_numbers_only():
     shown, block = rule.apply([OLD, NEXT], FOUND)
     assert rule.live_line(block) == "returning_live taken_out=1"
     assert rule.live_line(rule.failed(OSError())) == "returning_live=failed error_class=OSError"
+
+
+def _voiced(name, *posts, score=1.0):
+    """A theme whose posts say these texts (title and summary the same, as a caption is stored)."""
+    items = [SimpleNamespace(url_hash=f"{name}{n}", source_id="m1_x", title=text, summary=text) for n, text in enumerate(posts)]
+    return SimpleNamespace(cluster_id=name, items=items, commission_score=score)
+
+
+THICK = "a thick text " * 10  # 129 characters once stripped
+THIN = "a thin text " * 4  # 47 characters once stripped
+USED = {DAY: {"old0"}}
+
+
+def test_p4b_a_caption_stored_as_title_and_as_summary_counts_once():
+    assert rule.characters(_voiced("t", "x" * 50)) == 50
+
+
+def test_p4b_one_caption_posted_twice_counts_once():
+    assert rule.characters(_voiced("t", "x" * 50, "x" * 50)) == 50  # counted twice it would read as 100 or 102
+
+
+def test_p4b_a_title_that_the_summary_repeats_counts_once():
+    item = SimpleNamespace(url_hash="a", source_id="m1_x", title="A short title.", summary="A short title. And then the rest.")
+    assert rule.characters(SimpleNamespace(items=[item])) == len("A short title. And then the rest.")
+
+
+def test_p4b_links_account_names_and_hashtags_do_not_count():
+    text = "read this https://example.invalid/a/b and www.example.invalid/c by @someone.name #tag1 #tag2 now"
+    assert rule.characters(_voiced("t", text)) == len("read this and by now")
+
+
+def test_p4b_different_texts_add_up():
+    assert rule.characters(_voiced("t", "a" * 30, "b" * 40)) == 70
+
+
+def test_p4b_the_threshold_is_a_hundred_characters():
+    assert rule.THIN_CHARACTERS == 100
+    assert rule.apply([_voiced("old", "o"), _voiced("n99", "x" * 99), _voiced("n100", "y" * 100)], {DAY: {"old0"}})[0][0].cluster_id == "n100"
+
+
+def test_p4b_a_thin_theme_the_rule_brought_to_the_front_is_left_out_as_well():
+    old, thin, thick, later = _voiced("old", "o"), _voiced("thin", THIN), _voiced("thick", THICK), _voiced("later", THIN)
+    shown, block = rule.apply([old, thin, thick, later], USED)
+    assert _ids(shown) == ["thick", "later"]  # a thin theme further down stays
+    assert [(row["cluster_id"], row["reason"]) for row in block["taken_out"]] == [("old", "old"), ("thin", "thin")]
+    assert block["taken_out"][1]["characters"] == len(THIN.strip()) and block["status"] == "ok"
+
+
+def test_p4b_thin_themes_are_left_out_one_after_the_other_until_the_first_has_enough():
+    themes = [_voiced("old", "o"), _voiced("a", THIN), _voiced("b", "z" * 60), _voiced("c", THICK)]
+    shown, block = rule.apply(themes, USED)
+    assert _ids(shown) == ["c"] and [row["reason"] for row in block["taken_out"]] == ["old", "thin", "thin"]
+
+
+def test_p4b_a_night_whose_own_first_theme_is_thin_stays_as_today():
+    themes = [_voiced("first", THIN), _voiced("second", THICK)]
+    shown, block = rule.apply(themes, {DAY: {"other"}})
+    assert shown == themes and block["taken_out"] == [] and block["status"] == "ok"
+
+
+def test_p4b_when_every_new_theme_is_thin_todays_list_stays_with_a_status_of_its_own():
+    themes = [_voiced("old", "o"), _voiced("a", THIN), _voiced("b", "z" * 60)]
+    shown, block = rule.apply(themes, USED)
+    assert shown == themes and block["status"] == "all_thin" and block["taken_out"] == []
+    assert [(row["cluster_id"], row["characters"]) for row in block["thin"]] == [("a", len(THIN.strip())), ("b", 60)]
+
+
+def test_p4b_a_theme_with_enough_to_read_that_the_rule_brings_up_is_not_touched():
+    shown, block = rule.apply([_voiced("old", "o"), _voiced("thick", THICK)], USED)
+    assert _ids(shown) == ["thick"] and [row["reason"] for row in block["taken_out"]] == ["old"]
 
 
 def _lead(day, *posts, at="09:00"):
@@ -222,7 +300,7 @@ def test_p10_the_read_is_held_to_ten_seconds():
 # ---------------------------------------------------------------- whole editions through the existing fakes
 
 
-def _tagged(monkeypatch, legacy_best=None):
+def _tagged(monkeypatch, legacy_best=None, texts=None):
     """Every theme gets its own score, velocity, orbit figure and keyword, so the request shows which one led."""
     seen = {}
 
@@ -234,6 +312,10 @@ def _tagged(monkeypatch, legacy_best=None):
                 cluster.velocity = 20.0 + rank
                 cluster.orbit_resonance = 0.5 + rank / 10
                 cluster.cluster_keywords = [f"kw{rank}"]
+                # Enough to read unless the test says otherwise; the title stays what the request prints.
+                said = (texts or {}).get(rank, f"Synthetic text of theme {rank}. " + "More words to read. " * 8)
+                cluster.items = [dataclasses.replace(item, summary=said) if (texts or {}).get(rank) is None
+                                 else dataclasses.replace(item, title=said, summary=said) for item in cluster.items]
                 if legacy_best is not None:  # the older score, which the source bonus reads
                     cluster.legacy_commission_score = 5.0 + (2.0 if rank == legacy_best else 0.0)
             seen["all"] = list(out)
@@ -246,7 +328,7 @@ def _tagged(monkeypatch, legacy_best=None):
 
 
 def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, director_fails=False, env=None,
-             bonus=False, trial=False, archive=False, links=False, legacy_best=None, second=False):
+             bonus=False, trial=False, archive=False, links=False, legacy_best=None, second=False, texts=None):
     tmp_path.mkdir(parents=True, exist_ok=True)
     for name in (LIVE, "ZEITGEIST_RETURNING_LEAD_TRIAL", "ZEITGEIST_SECOND_PUBLISHER_TRIAL"):
         monkeypatch.delenv(name, raising=False)
@@ -261,7 +343,7 @@ def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, dire
     for name, real in REAL.items():
         monkeypatch.setattr(pipeline, name, real)
     client, events = _edition_setup(tmp_path, monkeypatch, switch="1")
-    seen = _tagged(monkeypatch, legacy_best)
+    seen = _tagged(monkeypatch, legacy_best, texts)
     spy = {"reads": 0, "render": [], "bonus": []}
 
     def generate(*, model, contents, config):
@@ -375,6 +457,34 @@ def test_p4_no_new_theme_leaves_todays_five_and_says_so(tmp_path, monkeypatch, c
     assert _block(night)["status"] == "no_new_theme"
 
 
+# 4b. The stopgap for thin themes.
+def test_p4b_a_thin_theme_the_rule_made_first_is_passed_over_and_the_record_says_so(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), texts={1: "x" * 50})
+    assert [name for name, _ in _asked(night.prompt)][0] == "cluster_2" and "cluster_1" not in night.prompt
+    assert [(row["cluster_id"], row["reason"]) for row in _block(night)["taken_out"]] == [
+        ("cluster_0", "old"), ("cluster_1", "thin")]
+    assert _block(night)["taken_out"][1]["characters"] == 50
+
+
+def test_p4b_a_thin_theme_further_down_stays(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), texts={3: "x" * 50})
+    assert "cluster_3" in night.prompt and _block(night)["status"] == "ok"
+
+
+def test_p4b_a_night_whose_own_first_theme_is_thin_is_as_today(tmp_path, monkeypatch, capsys):
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None, texts={0: "x" * 50})
+    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", history=_led("elsewhere"), texts={0: "x" * 50})
+    assert night.prompt == today.prompt and _block(night)["taken_out"] == []
+
+
+def test_p4b_when_every_new_theme_is_thin_todays_five_stay(tmp_path, monkeypatch, capsys):
+    thin = {rank: "x" * 50 for rank in range(1, 8)}
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None, texts=thin)
+    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", history=_led("seed0"), texts=thin)
+    assert night.prompt == today.prompt and _block(night)["status"] == "all_thin"
+    assert [row["characters"] for row in _block(night)["thin"]][:2] == [50, 50]
+
+
 # 5. No theme lacks something new: the request is today's.
 def test_p5_guard_when_every_theme_has_something_new_the_request_is_todays(tmp_path, monkeypatch, capsys):
     today = _edition(tmp_path / "today", monkeypatch, capsys, live=None)
@@ -458,7 +568,7 @@ def test_p8_the_record_holds_the_themes_shown_and_the_published_one_is_among_the
     night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
     names = [group["cluster_id"] for group in night.record["groups"]]
     assert names == [f"cluster_{n}" for n in range(1, 6)] and night.record["chosen_cluster_id"] in names
-    assert _block(night)["taken_out"] == [{"cluster_id": "cluster_0", "rank": 1, "commission_score": 9.0}]
+    assert _block(night)["taken_out"] == [{"cluster_id": "cluster_0", "rank": 1, "commission_score": 9.0, "reason": "old"}]
     assert _block(night)["status"] == "ok" and _block(night)["reason"] is None
     assert _block(night)["earlier_nights"] == ["2026-11-20"] and _block(night)["unresolved_nights"] == []
 
@@ -578,7 +688,8 @@ def test_p11_a_photo_revision_asks_about_the_chosen_story_only(tmp_path, monkeyp
         def score(*given, **kept):
             seen["themes"] = list(real_score(*given, **kept))
             for rank, theme in enumerate(seen["themes"]):  # the offline demo gives every theme the same post
-                theme.items = [dataclasses.replace(item, url_hash=f"post{rank}") for item in theme.items]
+                theme.items = [dataclasses.replace(item, url_hash=f"post{rank}", summary="Something to read. " * 8)
+                               for item in theme.items]
             return seen["themes"]
 
         def commission(clusters, **kw):
