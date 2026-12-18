@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from scripts import choose_music as cm
-from src.sound import catalogue, jamendo
+from src.sound import catalogue, jamendo, limits
 from src.state_store import InMemoryStateStore
 from src.zeitgeist import evidence_archive, run_record
 from src.zeitgeist.automatic_guard import request_digest
@@ -24,16 +24,16 @@ BY4 = "https://creativecommons.org/licenses/by/4.0/"
 LINE = re.compile(r"soundtrack=[a-z_]+ calls=\d+ held=\d+\.\d{5} seconds=\d+")
 
 
-def seed(store, day=DAY, posts=POSTS, word="Kiln"):
+def seed(store, day=DAY, posts=POSTS, word="Kiln", selected="c1", links=None):
     rid = run_record.make_run_id("daily_run", day, environ={})
     rows = [{"url_hash": f"h{n}", "title": post.split("\n")[0], "summary_clean": "\n".join(post.split("\n")[1:])}
             for n, post in enumerate(posts)]
     parts = {"intake_rows": rows, "groups": [{"cluster_id": "c1", "item_hashes": [r["url_hash"] for r in rows]}],
-             "commissions": [{"pass": "published", "word": word, "selected_cluster_id": "c1"}],
+             "commissions": [{"pass": "published", "word": word, "selected_cluster_id": selected}],
              "published": [{"entry": {"word": word, "gloss": "A small light kept going"}}]}
     for doc_id, doc in evidence_archive.archive_documents(date_iso=day, run_id=rid, parts=parts):
         store.save_evidence_archive_doc(doc_id, doc)
-    run_record.write_run_record(store, rid, {"kind": "daily_run", "date": day,
+    run_record.write_run_record(store, rid, {"kind": "daily_run", "date": day, "links": links,
                                              "written_at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
 
 
@@ -318,6 +318,31 @@ def test_a_hold_that_did_not_settle_cleanly_means_no_piece_and_an_owner_note(tmp
     line, store, made, push = night(tmp_path, deps={"clean": False})
     assert reason(line) == "ledger_not_clean" and push.calls == [] and record(store)["tell_owner"] is True
     assert not (tmp_path / "data").exists()
+
+
+def test_a_night_that_ends_early_still_records_its_holds_so_the_month_can_be_counted(tmp_path):
+    store = InMemoryStateStore()
+    seed(store)
+    for key in list(store._evidence_archive):
+        if key.endswith(":published:0"):
+            del store._evidence_archive[key]
+    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    assert reason(line) == "archive_missing" and record(store)["held_usd"] == []
+    assert limits.month_room(store.load_run_records(kind="soundtrack", limit=50), "2026-12-20") == limits.MONTH_USD
+
+
+def test_a_link_chosen_for_the_day_reads_the_posts_of_its_first_member_group(tmp_path):
+    store = InMemoryStateStore()
+    seed(store, selected="link_1", links=[{"link_id": "link_1", "member_ids": ["c1", "c9"]}])
+    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    assert reason(line) == "chosen"
+
+
+def test_a_link_the_record_does_not_list_is_archive_missing(tmp_path):
+    store = InMemoryStateStore()
+    seed(store, selected="link_1", links=[{"link_id": "link_2", "member_ids": ["c1"]}])
+    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    assert reason(line) == "archive_missing"
 
 
 def test_a_failed_push_is_publish_failed(tmp_path):

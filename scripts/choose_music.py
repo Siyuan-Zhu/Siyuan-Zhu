@@ -81,23 +81,32 @@ def _archive_parts(store: Any, meta_id: str) -> Dict[str, List[Any]]:
     return evidence_archive.assemble(documents, meta_id)
 
 
+def _group_of(chosen: Any, links: Any) -> Any:
+    """The chosen id, or for a link the first of its member groups, as the day's record lists them."""
+    for link in links if isinstance(links, list) else ():
+        if isinstance(link, dict) and link.get("link_id") == chosen and link.get("member_ids"):
+            return link["member_ids"][0]
+    return chosen
+
+
 def read_edition(store: Any, day: str) -> Edition:
     """The day's published word, its phrase and the posts of the group it was made from.
 
     The newest daily_run record of the date names the archive; its published part holds the word. Same reading as
     the replay of past nights does.
     """
-    run_ids = [r["run_id"] for r in store.load_run_records(kind="daily_run", limit=RECORD_LIMIT)
-               if str(r.get("date") or "")[:10] == day and r.get("run_id")]
-    if not run_ids:
+    daily = [r for r in store.load_run_records(kind="daily_run", limit=RECORD_LIMIT)
+             if str(r.get("date") or "")[:10] == day and r.get("run_id")]
+    if not daily:
         raise choice.Stop("no_new_edition")
     try:
-        parts = _archive_parts(store, f"{day}:{run_ids[0]}")
+        parts = _archive_parts(store, f"{day}:{daily[0]['run_id']}")
         entry = parts["published"][0]["entry"]
         word, phrase = entry["word"], entry["gloss"]
         commission = next((c for c in parts["commissions"] if str(c.get("word", "")).casefold() == word.casefold()),
                           parts["commissions"][0])
-        group = next(g for g in parts["groups"] if g["cluster_id"] == commission.get("selected_cluster_id"))
+        group_id = _group_of(commission.get("selected_cluster_id"), daily[0].get("links"))
+        group = next(g for g in parts["groups"] if g["cluster_id"] == group_id)
         rows = {row["url_hash"]: row for row in parts["intake_rows"]}
         posts = []
         for url_hash in group["item_hashes"]:
@@ -342,7 +351,7 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
     if reason not in LOG_ONLY:
         extra = {"error_class": box["error_class"]} if "error_class" in box else {}
         run_record.write_run_record(store, run_id(day), {
-            **run.record, "record_schema": 1, "kind": KIND, "date": day, "reason": reason, "calls": calls,
+            "held_usd": [], **run.record, "record_schema": 1, "kind": KIND, "date": day, "reason": reason, "calls": calls,
             "seconds_total": seconds, "written_at": datetime.now(timezone.utc).isoformat(), **extra})
     return LINE % (reason, calls, f"{held:.5f}", seconds)
 
