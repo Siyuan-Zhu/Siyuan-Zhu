@@ -126,11 +126,17 @@ def _run(part, monkeypatch, env=None, hour=12, returncode=0):
     return 0, calls
 
 
-@pytest.mark.parametrize("invented, extra", [("true", ["--invented"]), ("false", []), ("", []), ("True", [])])
+@pytest.mark.parametrize("invented, extra", [("true", ["--invented"]), ("false", []), ("", [])])
 def test_the_replay_gets_its_limit_and_the_invented_days_only_for_true(monkeypatch, invented, extra):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": " 2.95 ", "MUSIC_INVENTED": invented})
     assert code == 0
     assert calls == [[sys.executable, "scripts/replay_music_choice.py", "run", "--max-usd", "2.95", *extra]]
+
+
+@pytest.mark.parametrize("invented", ["True", "yes", "1", "flase"])
+def test_another_value_for_invented_is_refused_before_anything_is_paid(monkeypatch, invented):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": invented})
+    assert code and calls == []
 
 
 def test_a_failed_replay_fails_the_job(monkeypatch):

@@ -103,6 +103,8 @@ jobs:
           import subprocess
           import sys
           command = [sys.executable, "scripts/replay_music_choice.py", "run", "--max-usd", os.environ["MUSIC_MAX_USD"].strip()]
+          if os.environ["MUSIC_INVENTED"] not in ("true", "false", ""):
+              sys.exit("invented must be true, false or empty")
           if os.environ["MUSIC_INVENTED"] == "true":
               command.append("--invented")
           sys.exit(subprocess.run(command).returncode)
