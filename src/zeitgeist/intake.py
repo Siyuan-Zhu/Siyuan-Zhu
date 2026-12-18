@@ -12,6 +12,7 @@ from collections import Counter
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .orbit_roster import HANDLE
+from .run_record import FEEDS_ONLY, WITHOUT_INSTAGRAM, is_instagram_item
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ ANNOUNCEMENT_YIELDS = "ZEITGEIST_ANNOUNCEMENT_YIELDS"
 LOG = "ZEITGEIST_INTAKE_LOG"
 ONE_VOICE = "ZEITGEIST_ONE_VOICE"
 FEEDS_AS_WORLD = "ZEITGEIST_FEEDS_AS_WORLD"
-SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD)
+SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD, WITHOUT_INSTAGRAM)
 
 ACCOUNTS_DOCUMENT = "orbit_accounts"
 LOG_DOCUMENT = "intake_log"
@@ -99,13 +100,25 @@ def voices(store: Any) -> Dict[str, str]:
         return {}
 
 
+def left_out(row: Any) -> bool:
+    """True for a stored Instagram post on a night without Instagram. It stays stored, so switching off brings it back."""
+    return switch_on(WITHOUT_INSTAGRAM) and is_instagram_item(row)
+
+
+def public_words(text: str) -> str:
+    """The text without its claim that the personal orbit was read, on a night without Instagram."""
+    if not switch_on(WITHOUT_INSTAGRAM):
+        return text
+    return re.sub(r"(40% )?personal orbit (and |· )?", "", text, flags=re.I)
+
+
 def as_world(rows: Iterable[Any]) -> Iterable[Any]:
     """The rows with every orbit feed counted as the wider world, so that only Instagram accounts are the orbit.
 
     Rows are stored with the labels in the configuration and changed only when they are read. A stored post moves
-    on the first night, and switching off brings everything back.
+    on the first night, and switching off brings everything back. On a night without Instagram the feeds are the orbit.
     """
-    if not switch_on(FEEDS_AS_WORLD):
+    if not switch_on(FEEDS_AS_WORLD) or switch_on(WITHOUT_INSTAGRAM):
         return rows
     world = {"bucket": "MACRO", "tier": "M1", "source_tier": "MACRO", "origin": "curated_M1_M3",
              "weight": 1.0, "orbit_weight": 1.0}
@@ -166,13 +179,16 @@ def log_night(
             return "read" if name in heard else "failed" if name in failed else "empty"
 
         stored = {_account(row) for row in rows}
-        seen = Counter(name for night in nights.values() for name in night.get("accounts") or ())
+        # Stored posts run out during a pause in reading Instagram, so silence is counted anew after one.
+        paused = max((night for night in nights if nights[night].get("instagram") == "not_requested"), default="")
+        seen = Counter(name for night in nights if night > paused for name in nights[night].get("accounts") or ())
         sides = Counter(str(row.get("bucket") or "").upper() for row in rows)
         nights[date] = {
             "instagram": result, "reason": reason, "list": source,
             "skipped_records": health.get("instagram_skipped_record_count", 0),
             "accounts": {name: status(name) for name in chosen},
-            "silent": [name for name in chosen if name not in stored and seen[name] >= SILENT_NIGHTS],
+            "silent": [name for name in chosen if result != "not_requested" and name not in stored
+                       and seen[name] >= SILENT_NIGHTS],
             "orbit": sides["ORBIT"], "world": sides["MACRO"],
             "groups": dict(Counter(str(row.get("tier") or row.get("source_tier") or "unknown") for row in rows)),
             **(feeds or {}),

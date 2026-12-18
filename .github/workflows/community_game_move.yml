@@ -56,6 +56,7 @@ jobs:
       - name: Validate & Apply Move or Vote + Rebuild README
         id: visitor
         env:
+          ZEITGEIST_WITHOUT_INSTAGRAM: ${{ vars.ZEITGEIST_WITHOUT_INSTAGRAM || '0' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
           PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
@@ -180,6 +181,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Recover one actual Issue with permanent event identity
         env:
+          ZEITGEIST_WITHOUT_INSTAGRAM: ${{ vars.ZEITGEIST_WITHOUT_INSTAGRAM || '0' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
           PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}

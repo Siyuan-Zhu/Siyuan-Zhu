@@ -86,6 +86,7 @@ jobs:
           ZEITGEIST_LIVE_COLLECT: "1"
           ZEITGEIST_LIVE_UNSPLASH: "1"
           ZEITGEIST_OFFLINE_DEMO: "0"
+          ZEITGEIST_WITHOUT_INSTAGRAM: ${{ vars.ZEITGEIST_WITHOUT_INSTAGRAM || '0' }}
           ACTION: ${{ github.event.inputs.action || github.event.client_payload.action || 'interject' }}
           WORD: ${{ github.event.inputs.word || github.event.client_payload.word || '' }}
           PHRASE: ${{ github.event.inputs.phrase || github.event.client_payload.phrase || '' }}

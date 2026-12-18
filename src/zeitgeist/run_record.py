@@ -50,6 +50,7 @@ SWITCH_NAMES = (
     "ZEITGEIST_INTAKE_LOG",
     "ZEITGEIST_ONE_VOICE",
     "ZEITGEIST_FEEDS_AS_WORLD",
+    "ZEITGEIST_WITHOUT_INSTAGRAM",
     "ZEITGEIST_SECOND_PUBLISHER_TRIAL",
     "ZEITGEIST_RETURNING_LEAD",
     "ZEITGEIST_RETURNING_LEAD_TRIAL",
@@ -63,6 +64,9 @@ SWITCH_NAMES = (
     "ZEITGEIST_FAILED_NIGHT_ARCHIVE",
     "ZEITGEIST_ART_DIRECTOR_MODEL",
 )
+
+WITHOUT_INSTAGRAM = "ZEITGEIST_WITHOUT_INSTAGRAM"
+FEEDS_ONLY = "feeds only, no Instagram this night"
 
 
 def run_record_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
@@ -247,6 +251,9 @@ def build_run_record(
         "chosen_mapped": None if chosen_mapped is None else bool(chosen_mapped),
         "reflector_candidate": None if reflector_candidate is None else dict(reflector_candidate),
     }
+    if environ.get(WITHOUT_INSTAGRAM) == "1":
+        # So that no later report takes this night's orbit figures for the whole circle.
+        record["orbit_reading"] = FEEDS_ONLY
     if why is not None:
         record["why"] = dict(why)
     if second_publisher is not None:

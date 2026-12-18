@@ -201,6 +201,7 @@ jobs:
       - name: Execute Daily Zeitgeist synthesis and verify README synchronization
         working-directory: /tmp/zeitgeist-staging-sandbox
         env:
+          ZEITGEIST_WITHOUT_INSTAGRAM: ${{ vars.ZEITGEIST_WITHOUT_INSTAGRAM || '0' }}
           PRIVATE_EDITORIAL_NOTE: ${{ inputs.editorial_note }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}

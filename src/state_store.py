@@ -2366,12 +2366,14 @@ class FirestoreStateStore:
                 "too_sunny": int(tally.get("too_sunny", tally.get("electric", 3))),
                 "too_heavy": int(tally.get("too_heavy", tally.get("reflective", 4))),
             }
+            from src.zeitgeist.intake import public_words
+            nothing_said = public_words("96h stratified synthesis across Personal Orbit and Macro Velocity.")
             history_doc = {
                 "schema_version": "2.0",
                 "date": date_iso[:10],
                 "word": word,
                 "gloss": str(analysis.get("explanation_phrase", enriched.get("gloss", "Daily synthesis"))),
-                "commissioned_thesis": str(enriched.get("summary") or analysis.get("explanation_phrase") or enriched.get("gloss") or "96h stratified synthesis across Personal Orbit and Macro Velocity."),
+                "commissioned_thesis": str(enriched.get("summary") or analysis.get("explanation_phrase") or enriched.get("gloss") or nothing_said),
                 "visual_medium": str(enriched.get("visual_medium") or visual_dec.get("selected_mode") or "SVG_FALLBACK"),
                 "image_url": str(enriched.get("image_url") or enriched.get("artwork_url") or visual_dec.get("source_page_url") or ""),
                 "fallback_webp_path": str(enriched.get("fallback_webp_path") or f"data/pulse_archive/{date_iso[:10]}.webp"),
@@ -2388,7 +2390,7 @@ class FirestoreStateStore:
                 "published_at": str(enriched.get("published_at") or now_iso),
                 "updated_at": str(enriched.get("updated_at") or enriched.get("published_at") or now_iso),
                 "headline": str(enriched.get("headline") or f"{word} — {analysis.get('explanation_phrase', enriched.get('gloss', 'Daily synthesis'))}"),
-                "summary": str(enriched.get("summary") or analysis.get("explanation_phrase") or enriched.get("gloss") or "96h stratified synthesis across Personal Orbit and Macro Velocity."),
+                "summary": str(enriched.get("summary") or analysis.get("explanation_phrase") or enriched.get("gloss") or nothing_said),
                 "24h_shift": str(enriched.get("24h_shift") or enriched.get("shift_24h") or "Steady cross-domain convergence."),
                 "dominant_category": str(enriched.get("dominant_category") or "tech_ai"),
                 "dominant_signal_type": str(enriched.get("dominant_signal_type") or "HYBRID"),
