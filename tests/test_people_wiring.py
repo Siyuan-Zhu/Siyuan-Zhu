@@ -15,6 +15,7 @@ from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import notice, people, run_record
 from src.zeitgeist import model_choice as mc
 from src.zeitgeist.adk_pipeline import commission_daily_zeitgeist
+from src.zeitgeist.understanding import LinkCandidate
 from tests.test_notice_wiring import _Client, _noticed, _record, _run, _words
 from tests.test_run_record_wiring import SLATE, _edition_setup, _RecordingStore
 from tests.test_understanding_pipeline import ECHO_TEXT, HISTORY, _clusters, _EDITION_NOON, _FakeStore, _reply
@@ -318,6 +319,104 @@ def test_a_first_cut_in_a_rewrite_never_loses_the_edition_and_the_main_answer_is
     # The rewrites keep the main pass's theme, so its answer is still the one about the published theme.
     kept = record["tests"]["people"]
     assert (kept["status"], kept["says"], kept["dropped_at"]) == ("ok", "Main.", 2)
+
+
+@pytest.mark.parametrize("cut_rewrite", [False, True])
+def test_an_answer_about_a_theme_that_was_not_shown_has_no_kinds_and_is_not_kept_for_a_rewrite(switches, cut_rewrite):
+    switches.setenv(people.SWITCH_ENV, "1")
+    switches.setenv("ZEITGEIST_CHOSEN_GROUP_FIELDS", "1")
+    night = people.Night()
+    main, _ = _commissioned(_Client([_reply(candidate_words=_words(), selected_cluster_id="c_never_shown", **GIVEN)]),
+                            people_night=night)
+    assert pipeline.chosen_id_mapped(main) is True and main.selected_cluster_id == "c_one"
+    kept = pipeline.director_evidence(main)["people"]
+    assert (kept["status"], kept["says"], kept["kinds"]) == ("ok", SAYS, None)
+    if cut_rewrite:
+        revised, _ = _commissioned(_cut_when_asked(_reply()), packet=False, max_retries=0, check_shown_ids=False,
+                                   people_night=night,
+                                   owner_override={"enabled": True, "personal_note": "Keep the same story."})
+        kept = pipeline.director_evidence(revised)["people"]
+        assert (kept["reason"], kept["says"], kept["dropped_at"]) == ("reply_refused", None, 2)
+
+
+def _count(items):
+    posts = {item.url_hash: item for item in items}.values()
+    kinds = [("instagram" if run_record.is_instagram_item(p) else "feeds" if p.bucket == "ORBIT" else "world")
+             for p in posts]
+    return {name: kinds.count(name) for name in ("instagram", "feeds", "world")}
+
+
+@pytest.mark.parametrize("cut_rewrite", [False, True])
+@pytest.mark.parametrize("no_photo", [0, 1, 2])
+def test_the_kinds_of_a_chosen_link_count_all_its_posts_also_after_a_rewrite(tmp_path, switches, no_photo, cut_rewrite):
+    switches.setenv(people.SWITCH_ENV, "1")
+    members, shown = [], []
+
+    def answer(prompt, call):
+        if call == 1:
+            return _story(selected_cluster_id="link_1", people="Main.")
+        if cut_rewrite and people.PARAGRAPH in prompt:
+            return CUT
+        word = "Plumbline" if "Choose a subtler word" in prompt else "Selvedge"
+        return _story(selected_cluster_id=shown[0], word=word, people="Rewritten.")
+
+    def links_for(clusters):
+        for number, item in enumerate(item for cluster in clusters for item in cluster.items):
+            object.__setattr__(item, "url_hash", f"post{number}")  # The demo posts all carry one hash.
+        members.extend([clusters[0], next(c for c in clusters if c.items[0].bucket != "ORBIT")])
+        shown.append(str(clusters[0].cluster_id))
+        return [LinkCandidate("link_1", tuple(str(c.cluster_id) for c in members), ("civic", "tech"), 2, 0.9,
+                              tuple(members))]
+
+    staged, prompts, record, _ = _live_night(tmp_path, switches, answer, no_photo=no_photo, links_for=links_for)
+    assert len(prompts) == 1 + no_photo + (1 if cut_rewrite and no_photo else 0)
+    assert staged.last_commission.selected_cluster_id == "link_1"
+    every = _count([item for member in members for item in member.items])
+    assert every != _count(members[0].items)
+    kept = record["tests"]["people"]
+    assert kept["kinds"] == every and kept["status"] == "ok"
+    assert kept["says"] == ("Main." if no_photo == 0 or cut_rewrite else "Rewritten.")
+
+
+def test_the_kinds_of_the_chosen_extra_group_count_all_its_posts(switches):
+    switches.setenv(people.SWITCH_ENV, "1")
+    one, extra = _clusters()
+    client = _Client([_reply(selected_cluster_id="c_two", candidate_words=_words(), **GIVEN)])
+    commission = commission_daily_zeitgeist(
+        [one], HISTORY, genai_client=client, model_name=mc.HYDROGEN,
+        run_models=mc.RunModels(mc.HYDROGEN, mc.HYDROGEN, mc.EMBED_001), evidence_packet=True, now_utc=NOW,
+        extra_group=extra)
+    assert "c_two" in client.prompts[0] and people.PARAGRAPH in client.prompts[0]
+    assert pipeline.director_evidence(commission)["people"]["kinds"] == {"instagram": 0, "feeds": 0, "world": 1}
+
+
+def test_a_real_photo_rewrite_asks_the_question_beside_the_owner_constraints(tmp_path, switches):
+    switches.setenv(people.SWITCH_ENV, "1")
+    staged, prompts, record, _ = _live_night(
+        tmp_path, switches, lambda prompt, call: _story(people="Main." if call == 1 else "Rewritten."), no_photo=1)
+    assert _asked(prompts) == [True, True]
+    rewrite = prompts[1]
+    assert rewrite.index(people.PARAGRAPH) < rewrite.index("Return JSON with keys") < rewrite.index(
+        "OWNER EDITORIAL CONSTRAINTS")
+    assert '"override_word": "selvedge"' in rewrite.casefold()
+    kept = record["tests"]["people"]
+    assert (kept["status"], kept["says"], kept["dropped_at"]) == ("ok", "Rewritten.", None)
+    assert staged.last_commission.word == "Selvedge"
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_no_log_line_holds_text_when_every_reply_is_refused(tmp_path, switches, capsys, caplog, live):
+    caplog.set_level("DEBUG")
+    switches.setenv(people.SWITCH_ENV, "1")
+    reply = _story(word="Zqrepeated Zqword Zqthree", people="Zqsaid sentence.", people_posts=["Zqopening words"])
+    if live:
+        with pytest.raises(ValueError) as stopped:
+            _live_night(tmp_path, switches, lambda prompt, call: reply)
+        assert "Zq" not in str(stopped.value)
+    else:
+        assert _run([reply])[0].fallback_used
+    out = capsys.readouterr()
+    assert "Zqsaid" not in out.out + out.err + caplog.text and "Zqopening" not in out.out + out.err + caplog.text
 
 
 def test_the_record_of_text_that_stays_says_that_a_later_rewrite_dropped_the_question(switches):

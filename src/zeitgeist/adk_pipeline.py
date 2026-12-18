@@ -1328,6 +1328,7 @@ class ZeitgeistADKOrchestrator:
                             raise ValueError("Same-story photo recovery did not produce a grounded commission")
                         if chosen_link is not None:
                             revised.selected_cluster_id = current.selected_cluster_id
+                            _recount_people(revised, night_links)
                         return revised
                     try:
                         revised = ask(None)
@@ -1805,6 +1806,13 @@ def _keep_fallback_people(commission: Any, reason: str, people_night: people.Nig
     if run_record.run_record_enabled():
         setattr(commission, _DIRECTOR_EVIDENCE_ATTR,
                 {people.RECORD: people.not_answered(reason), _PEOPLE_NIGHT: people_night})
+
+
+def _recount_people(commission: Any, links: Optional[Sequence[Any]]) -> None:
+    """Count the kinds over the whole chosen link: its rewrite was shown one member only. Never raises."""
+    kept = getattr(commission, _DIRECTOR_EVIDENCE_ATTR, None)
+    if isinstance(kept, dict) and people.RECORD in kept:
+        kept[people.RECORD] = people.finish(kept[people.RECORD], commission.selected_cluster_id, (), links)
 
 
 _DIRECTOR_ATTEMPTS_ATTR = "_director_attempts"
@@ -2884,9 +2892,10 @@ def commission_daily_zeitgeist(
                     elif notice_on:
                         reasons = {"status": "skipped", "reason": notice_reason}
                     if night is not None:
-                        answer = people.finish(answer, commission.selected_cluster_id, top_clusters[:5],
+                        # An id that was not shown was mapped to the top group, but the answer is about something else.
+                        answer = people.finish(answer, "" if mapped else commission.selected_cluster_id, top_clusters[:5],
                                                links if use_packet else None, extra_group if use_packet else None)
-                        if answer["status"] == "ok":
+                        if answer["status"] == "ok" and not mapped:
                             night.answer = answer
                     _keep_director_evidence(commission, slate_words, slate_block if slate_sent else block,
                                             slate_prompt if slate_sent else prompt, reasons, answer, night)
