@@ -161,6 +161,7 @@ class Run:
     def __init__(self, day: str, store: Any) -> None:
         self.day, self.store = day, store
         self.record: Dict[str, Any] = {}
+        self.created = False
         self.night: Optional[limits.NightGuard] = None
 
     def start(self, fields: Any) -> bool:
@@ -169,6 +170,7 @@ class Run:
         made = run_record.create_run_record(self.store, run_id(self.day), self.record)
         if made is None:
             raise OSError("record not stored")
+        self.created = made
         return made
 
     def save(self, fields: Any) -> None:
@@ -188,9 +190,9 @@ class Decision:
 def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     """Steps 1 to 7. Raises choice.Stop for a night that ends before the three calls."""
     day = run.day
-    edition = read_edition(run.store, day)
     if run.store.load_run_record(run_id(day)) is not None:
         raise choice.Stop("already_tried")
+    edition = read_edition(run.store, day)
     history = run.store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     try:
         room = limits.month_room(history, day)
@@ -350,9 +352,13 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
     seconds = int(clock() - started)
     if reason not in LOG_ONLY:
         extra = {"error_class": box["error_class"]} if "error_class" in box else {}
-        run_record.write_run_record(store, run_id(day), {
-            "held_usd": [], **run.record, "record_schema": 1, "kind": KIND, "date": day, "reason": reason, "calls": calls,
-            "seconds_total": seconds, "written_at": datetime.now(timezone.utc).isoformat(), **extra})
+        final = {"held_usd": [], **run.record, "record_schema": 1, "kind": KIND, "date": day, "reason": reason,
+                 "calls": calls, "seconds_total": seconds, "written_at": datetime.now(timezone.utc).isoformat(), **extra}
+        # Only the start that made the record may replace it; any other leaves a record that is there alone.
+        if run.created:
+            run_record.write_run_record(store, run_id(day), final)
+        else:
+            run_record.create_run_record(store, run_id(day), final)
     return LINE % (reason, calls, f"{held:.5f}", seconds)
 
 

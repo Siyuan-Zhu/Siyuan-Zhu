@@ -345,6 +345,17 @@ def test_a_link_the_record_does_not_list_is_archive_missing(tmp_path):
     assert reason(line) == "archive_missing"
 
 
+def test_a_second_start_cannot_erase_a_finished_night_even_when_the_archive_cannot_be_read(tmp_path):
+    line, store, made, push = night(tmp_path)
+    before = record(store)
+    for key in list(store._evidence_archive):
+        if key.endswith(":published:0"):
+            del store._evidence_archive[key]
+    made2, factory2 = deps_for()
+    again = cm.run_night(DAY, store, factory2, root=tmp_path, push=push)
+    assert reason(again) == "already_tried" and record(store) == before
+
+
 def test_a_failed_push_is_publish_failed(tmp_path):
     line, store, made, push = night(tmp_path, push=Pushed(ok=False))
     assert reason(line) == "publish_failed" and record(store)["reason"] == "publish_failed"
