@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -214,7 +215,39 @@ def test_when_the_first_model_fails_the_second_one_is_sent_todays_request(switch
     assert on == [people.add(off[0]), off[1]]
     assert attempts == off_attempts  # The archive holds the request that was answered.
     kept = _kept(commission)
-    assert (kept["status"], kept["reason"], kept["published_reply"]) == ("not_answered", "no_director_reply", False)
+    assert (kept["status"], kept["reason"], kept["published_reply"]) == ("not_answered", "asked_request_failed", False)
+
+
+@pytest.mark.parametrize("model, packet", [(mc.HYDROGEN, True), (mc.FLASH, True), (mc.HYDROGEN, False)])
+def test_the_archive_and_the_digest_are_of_the_request_with_the_question(switches, model, packet):
+    switches.setenv(people.SWITCH_ENV, "1")
+    client, attempts = _Client([_reply(candidate_words=_words(), **GIVEN)]), []
+    commission = _commissioned(client, model, packet, attempts_out=attempts)
+    [sent] = client.prompts
+    assert people.PARAGRAPH in sent and [attempt["request_text"] for attempt in attempts] == [sent]
+    assert pipeline.director_evidence(commission)["prompt_sha256"] == hashlib.sha256(sent.encode()).hexdigest()
+
+
+@pytest.mark.parametrize("model, packet", [(mc.HYDROGEN, True), (mc.FLASH, True), (mc.HYDROGEN, False)])
+def test_the_key_list_names_the_two_keys_after_the_theme_and_before_the_word_only_when_asked(switches, model, packet):
+    named = "selected_cluster_id (one of the provided cluster IDs), people, people_posts, word, gloss,"
+    assert "people_posts" not in _run([_reply()], model, packet)[1].prompts[0]
+    switches.setenv(people.SWITCH_ENV, "1")
+    asked, later = _run([CUT, _reply()], model, packet)[1].prompts
+    assert asked.count(named) == 1 and "people_posts" not in later
+
+
+def test_a_reply_without_a_theme_id_counts_the_theme_that_the_night_takes_for_it(switches):
+    switches.setenv(people.SWITCH_ENV, "1")
+    reply = json.loads(_reply(candidate_words=_words(), **GIVEN))
+    del reply["selected_cluster_id"]
+    commission, _ = _run([json.dumps(reply)])
+    # Without an id the night takes cluster_0, as today. It was not shown here, so nothing is counted.
+    assert commission.selected_cluster_id == "cluster_0" and _kept(commission) == {**OK, "kinds": None}
+    shown = _clusters()
+    shown[0].cluster_id = "cluster_0"
+    commission = commission_daily_zeitgeist(shown, HISTORY, llm_callable=lambda prompt: json.dumps(reply))
+    assert commission.selected_cluster_id == "cluster_0" and _kept(commission) == OK
 
 
 def test_when_the_packet_cannot_be_built_the_older_form_is_the_first_request(switches):

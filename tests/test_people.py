@@ -25,9 +25,15 @@ def test_the_switch_is_on_only_for_one(value, expected):
     assert people.enabled(environ) is expected
 
 
-def test_the_paragraph_goes_before_the_return_line_and_nothing_else_moves():
-    head, tail = PROMPT.split("Return JSON with keys")
-    assert people.add(PROMPT) == head + people.PARAGRAPH + "Return JSON with keys" + tail
+def test_the_paragraph_goes_before_the_return_line_its_keys_before_the_word_and_nothing_else_moves():
+    head, tail = PROMPT.split("Return JSON with keys: word")
+    assert people.add(PROMPT) == (
+        head + people.PARAGRAPH + "Return JSON with keys: people, people_posts, word" + tail)
+
+
+def test_a_key_list_without_the_word_is_refused():
+    with pytest.raises(ValueError):
+        people.add("word, gloss in a post\nReturn JSON with keys: other.")
 
 
 def test_the_last_return_line_is_the_one_used_and_a_prompt_without_one_is_refused():

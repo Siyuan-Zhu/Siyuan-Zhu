@@ -26,6 +26,8 @@ MIN_FOUND_BYTES = 10
 # As many words in a row as the check for copies from posts looks at.
 REPEATED_WORDS = 5
 RETURN_LINE = "\nReturn JSON with keys"
+# The two keys stand in the key list where the paragraph wants the answer: before the word.
+FIRST_WORD_KEYS = "word, gloss"
 
 # Approved word for word; a test holds it to the character.
 PARAGRAPH = (
@@ -65,6 +67,8 @@ class Question:
         self._asked, self._open = self._open, False
         if self._asked:
             try:
+                # Stands until the reply is read; a later request of the night is sent without the question.
+                self._answer = not_answered("asked_request_failed")
                 return add(request)
             except Exception:
                 self._asked, self._answer = False, not_answered("not_asked")
@@ -82,17 +86,17 @@ class Question:
 
 
 def add(prompt: str) -> str:
-    """The prompt with the paragraph just before its last "Return JSON with keys" line.
+    """The prompt with the paragraph just before its last "Return JSON with keys" line, and the two keys in that line.
 
     The line comes after the evidence, so the last one is the instruction, and a prompt that the notice
-    instructions changed still ends with their list line. Raises ValueError when there is none, so the caller
-    keeps the prompt it had.
+    instructions changed still ends with their list line. Raises ValueError when there is none or it does not
+    name the word, so the caller keeps the prompt it had.
     """
-    at = prompt.rfind(RETURN_LINE)
-    if at < 0:
-        raise ValueError("the prompt has no return line")
-    at += 1
-    return prompt[:at] + PARAGRAPH + prompt[at:]
+    at = prompt.rfind(RETURN_LINE) + 1
+    keys = prompt.find(FIRST_WORD_KEYS, at)
+    if at == 0 or keys < 0:
+        raise ValueError("the prompt has no return line with the word")
+    return prompt[:at] + PARAGRAPH + prompt[at:keys] + "people, people_posts, " + prompt[keys:]
 
 
 def _plain(text: str) -> str:
