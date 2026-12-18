@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""Ask the Director and the photo judge about past nights again, with each night's themes in a given order.
+
+It helps decide on a rule that reorders the night's themes. A plan names nights and orders in numbers only:
+`2026-11-24=1.2.3.4.5` is that night as it was, `2026-11-24=2.1.3.4.5` shows its second theme first. Whoever
+writes the plan works the orders out elsewhere, so nothing here reads a list of accounts.
+
+Each order takes the path of a private run: the themes are rebuilt from the night's evidence archive, the
+Director's own loop names the word, and the photo path searches, judges and renders into a temporary directory
+that is removed at once. The template is the rotation's; no art director is asked. A night is asked only when
+its archived request can be rebuilt exactly. It publishes nothing. Its one write is a private run record per
+night and order, kind lead_compare, and a stored night and order is never asked again.
+
+Every paid call books its hold in the spend guard as always. --max-usd is a second limit on top, checked on
+the figure the guard reserves for each call. Only counts and public model names are printed.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import dataclasses
+import logging
+import sys
+import tempfile
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
+from io import StringIO
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts.compare_notice import (
+    RETRY_MARK, Budget, CapReached, _client_and_guard, _history, _money, _store, nights,
+)
+from src.zeitgeist import adk_pipeline as pipeline
+from src.zeitgeist import evidence_archive, methodology, run_record, why
+from src.zeitgeist import visual_router as vr
+from src.zeitgeist.model_choice import GEMINI_4, activate, resolve_run_models
+from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client
+
+KIND = "lead_compare"
+MAX_USD = Decimal("9")
+# What one order can reserve: one Director call and two judged batches of photos.
+ORDER_RESERVE_USD = Decimal("0.35")
+SHOWN = 5
+MAX_ORDERS = 60
+RECORD_LIMIT = 5000
+PARTS = ("groups", "intake_rows", "director_attempts")
+PHOTOS_KEPT = 5
+
+COUNTS_LINE = "[compare_lead] orders=%d asked=%d stored=%d skipped=%d stopped=%d calls=%d model=%s"
+REFUSED_LINE = "[compare_lead] refused=%d"
+REFUSE_CAP, REFUSE_PLAN, REFUSE_MODEL, REFUSE_CLIENT = 1, 2, 3, 4
+STOP_CAP, STOP_BLOCKED, STOP_UNSTORED = 1, 2, 3
+
+Order = Tuple[int, ...]
+
+
+class Stop(RuntimeError):
+    """The run ends here; `code` says why."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(str(code))
+        self.code = code
+
+
+def parse_plan(text: str) -> Optional[List[Tuple[str, Order]]]:
+    """The plan's nights and orders, each once and in the order given; None if any entry is malformed."""
+    plan: List[Tuple[str, Order]] = []
+    for entry in text.replace(",", " ").split():
+        day, _, positions = entry.partition("=")
+        try:
+            date.fromisoformat(day)
+            order = tuple(int(part) for part in positions.split("."))
+        except ValueError:
+            return None
+        if len(day) != 10 or len(order) != SHOWN or len(set(order)) != SHOWN or min(order) < 1:
+            return None
+        if (day, order) not in plan:
+            plan.append((day, order))
+    return plan if 0 < len(plan) <= MAX_ORDERS else None
+
+
+def run_id(day: str, order: Order) -> str:
+    return f"{KIND}:{day}:{'.'.join(map(str, order))}"
+
+
+@dataclass(frozen=True)
+class Night:
+    day: str
+    now: str
+    groups: List[Dict[str, Any]]
+    rows: Dict[str, Tuple[int, Dict[str, Any]]]
+    history: List[str]
+    request: str
+
+
+def load_night(store: Any, day: str, meta_id: str) -> Optional[Night]:
+    """The night's groups, posts and first Director request from its archive; None if any of them is missing."""
+    meta = store.load_evidence_archive_doc(meta_id)
+    if not meta:
+        return None
+    chunk_ids = [chunk_id for chunk_id in meta.get("chunk_ids") or () if str(chunk_id).split(":")[-2] in PARTS]
+    documents: Dict[str, Any] = {meta_id: {"parts": {part: {} for part in PARTS}, "chunk_ids": chunk_ids}}
+    for chunk_id in chunk_ids:
+        documents[chunk_id] = store.load_evidence_archive_doc(chunk_id)
+        if documents[chunk_id] is None:
+            return None
+    parts = evidence_archive.assemble(documents, meta_id)
+    request = next((entry["request_text"] for entry in parts["director_attempts"]
+                    if isinstance(entry, dict) and entry.get("pass") == "main" and entry.get("packet") is True
+                    and isinstance(entry.get("request_text"), str) and RETRY_MARK not in entry["request_text"]), None)
+    if request is None or not parts["groups"]:
+        return None
+    rows = {str(row.get("url_hash")): (index, row) for index, row in enumerate(parts["intake_rows"])
+            if isinstance(row, dict)}
+    return Night(day, str(meta.get("written_at") or f"{day}T00:00:00+00:00"), parts["groups"], rows,
+                 _history(request), request)
+
+
+_THEME_FIELDS = {field.name for field in dataclasses.fields(methodology.ScoredCluster)} - {"items"}
+
+
+def themes(night: Night, order: Order) -> List[Any]:
+    """The archived groups at these positions, as the pipeline's own themes. Raises if one cannot be rebuilt."""
+    built = []
+    for position in order:
+        group = night.groups[position - 1]
+        if position < 1 or group.get("rank") != position:
+            raise ValueError("the archive's groups are not in ranked order")
+        items = [pipeline._row_to_cached_item(copy.deepcopy(night.rows[key][1]), night.rows[key][0], night.now)
+                 for key in group["item_hashes"]]
+        if any(item is None for item in items):
+            raise ValueError("a post of the group cannot be rebuilt")
+        fields = {name: value for name, value in group.items() if name in _THEME_FIELDS}
+        fields["unique_sources"] = tuple(fields.get("unique_sources") or ())
+        built.append(methodology.ScoredCluster(items=items, **fields))
+    return built
+
+
+def faithful(night: Night) -> bool:
+    """True when the night as it was gives the archived request back, byte for byte."""
+    try:
+        shown = themes(night, tuple(range(1, SHOWN + 1)))
+    except Exception:
+        return False
+    return any(pipeline._build_packet_director_prompt(shown, night.history, None, night.now, slate=slate)
+               == night.request for slate in (True, False))
+
+
+class Capped:
+    """The spend guard with the run's own cap in front. Once it has stopped, it admits nothing more."""
+
+    def __init__(self, guard: Any, budget: Budget) -> None:
+        self._guard = guard
+        self._budget = budget
+        self.stopped: Optional[int] = None
+
+    def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any) -> Dict[str, Any]:
+        if self.stopped is not None:
+            raise CapReached("the run has stopped")
+        counted = self._guard.counted_genai_admission(operation, bounded, count_tokens)
+        try:
+            self._budget.admit(counted)
+        except CapReached:
+            self.stopped = STOP_CAP
+            raise
+        try:
+            self._budget.before_call()
+        except BaseException:
+            self._budget.release()
+            self.stopped = STOP_UNSTORED
+            raise
+        return counted
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._guard, name)
+
+
+class Settled:
+    """A guarded client whose every reply replaces the reserved cost of its call with what it used."""
+
+    def __init__(self, client: Any, budget: Budget) -> None:
+        self._client = client
+        self.models = _SettledModels(client.models, budget)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+
+class _SettledModels:
+    def __init__(self, models: Any, budget: Budget) -> None:
+        self._models = models
+        self._budget = budget
+
+    def __getattr__(self, name: str) -> Any:
+        target = getattr(self._models, name)
+
+        def invoke(*args: Any, **kwargs: Any) -> Any:
+            reply = target(*args, **kwargs)
+            self._budget.settle(reply)
+            return reply
+
+        return invoke
+
+
+@contextmanager
+def judge_under_cap(capped: Capped, budget: Budget) -> Iterator[None]:
+    """While open, the Gemini clients the photo path makes for itself are under the run's cap too.
+
+    A workaround: visual_router takes no client, so its own wrapper is swapped for this block and put back.
+    """
+    real = vr.guard_genai_client
+
+    def guarded(client: Any, guard: Any = None, **kwargs: Any) -> Any:
+        return Settled(real(client, capped, **kwargs), budget)
+
+    vr.guard_genai_client = guarded
+    try:
+        yield
+    finally:
+        vr.guard_genai_client = real
+
+
+def find_photo(commission: Any, day: str, judge_model: str, history: Sequence[Any]) -> Tuple[Any, List[Dict[str, Any]]]:
+    """The photo path of a private run: (the published plate or None, every photo the judge scored)."""
+    scored: List[Dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as scratch:
+        try:
+            published = vr.select_and_render_pulse_assets(
+                commission=commission, repo_root=Path(scratch), date_str=day, requested_medium="photo",
+                photo_history_30d=list(history), judge_model=judge_model, strict_photo_errors=True,
+                scored_candidates_out=scored, safety_blocked_ids=set())
+        except vr.PhotoSelectionUnavailable:
+            published = None
+    return published, scored
+
+
+def _photo_fields(published: Any, scored: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    best = sorted(scored, key=lambda row: -float(row.get("composite_score") or 0.0))[:PHOTOS_KEPT]
+    fields: Dict[str, Any] = {"photos_scored": len(scored),
+                              "photos": [{name: row.get(name) for name in why.PHOTO_FIELDS} for row in best]}
+    if published is not None:
+        fields["photo"] = {"attribution": published.attribution, "archetype": published.curatorial_archetype,
+                           "text_quadrant": published.text_quadrant, "palette_hex": list(published.palette_hex),
+                           "composite_score": published.composite_critic_score,
+                           "semantic_alignment": published.semantic_alignment_score}
+    return fields
+
+
+def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, order: Order, *,
+        config: Mapping[str, Any], history: Sequence[Any],
+        photo: Optional[Callable[..., Tuple[Any, List[Dict[str, Any]]]]] = None) -> bool:
+    """Ask one order of one night and store its record; True when a record was stored.
+
+    The record is stored before each paid call too, at the cost reserved so far, so a run that dies after a paid
+    reply never pays for that order again. An order that fails before any paid call stores nothing and can be
+    asked again. Raises Stop when the run must end.
+    """
+    run_models = resolve_run_models(config)
+    models = {"director": run_models.current("director"), "judge": run_models.current("judge")}
+    before, calls_before = budget.spent, budget.calls
+
+    def save(status: str, fields: Optional[Mapping[str, Any]] = None) -> None:
+        record = {"record_schema": 1, "kind": KIND, "date": night.day, "order": list(order), "status": status,
+                  "models": models, "written_at": datetime.now(timezone.utc).isoformat(),
+                  "cost_usd": str(budget.spent - before), **(fields or {})}
+        if not run_record.write_run_record(store, run_id(night.day, order), record):
+            raise RuntimeError("record not stored")
+
+    def finish(status: str, fields: Optional[Mapping[str, Any]] = None) -> bool:
+        if budget.calls == calls_before:
+            return False
+        try:
+            save(status, fields)
+        except Exception:
+            raise Stop(STOP_UNSTORED) from None
+        return True
+
+    budget.before_call = lambda: save("interrupted")
+    fields: Dict[str, Any] = {}
+    try:
+        shown = themes(night, order)
+        with activate(run_models):
+            commission = pipeline.commission_daily_zeitgeist(
+                shown, history_words_30d=night.history, genai_client=client, owner_override={},
+                model_name=models["director"], run_models=run_models, evidence_packet=True, now_utc=night.now)
+            ids = [theme.cluster_id for theme in shown]
+            chosen = commission.selected_cluster_id
+            fields = {"word": commission.word, "gloss": commission.gloss, "thesis": commission.commissioned_thesis,
+                      "visual_anchor": commission.visual_anchor, "attempts": commission.attempts_used,
+                      "chosen_position": order[ids.index(chosen)] if chosen in ids else None,
+                      "fallback": bool(commission.fallback_used or run_models.fallback_fired)}
+            if capped.stopped is None and not fields["fallback"]:
+                with judge_under_cap(capped, budget):
+                    published, scored = (photo or find_photo)(commission, night.day, models["judge"], history)
+                fields.update(_photo_fields(published, scored))
+                fields["fallback"] = bool(run_models.fallback_fired)
+    except SpendBlocked:
+        finish("blocked", fields)
+        raise Stop(STOP_BLOCKED) from None
+    except Exception as error:
+        if capped.stopped is None:
+            return finish("failed:" + type(error).__name__, fields)
+    if capped.stopped is not None:
+        finish("stopped", fields)
+        raise Stop(capped.stopped)
+    return finish("no_word" if fields["fallback"] else "ok" if "photo" in fields else "no_photo", fields)
+
+
+def run_plan(store: Any, raw_client: Any, guard: Any, plan: Sequence[Tuple[str, Order]], *, max_usd: Decimal,
+             config: Mapping[str, Any], photo: Optional[Callable[..., Any]] = None) -> Dict[str, int]:
+    """Ask every order of the plan that is not stored yet, within max_usd. Counts only."""
+    counts = {"orders": len(plan), "asked": 0, "stored": 0, "skipped": 0, "stopped": 0, "calls": 0}
+    already = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
+    budget = Budget(max_usd, sum((_money(record.get("cost_usd")) for record in already), Decimal("0")))
+    capped = Capped(guard, budget)
+    client = Settled(guard_genai_client(raw_client, capped), budget)
+    feed = store.load_pulse_feed_history(days=30) if hasattr(store, "load_pulse_feed_history") else []
+    history = list(feed.get("entries", [])) if isinstance(feed, dict) else list(feed or ())
+    metas = dict(nights(store))
+    loaded: Dict[str, Optional[Night]] = {}
+    try:
+        for day, order in plan:
+            if store.load_run_record(run_id(day, order)) is not None:
+                counts["stored"] += 1
+                continue
+            if day not in loaded:
+                night = load_night(store, day, metas[day]) if day in metas else None
+                loaded[day] = night if night is not None and faithful(night) else None
+            if loaded[day] is None or max(order) > len(loaded[day].groups):
+                counts["skipped"] += 1
+                continue
+            if budget.spent + ORDER_RESERVE_USD > budget.cap:
+                raise Stop(STOP_CAP)
+            counts["asked"] += 1
+            counts["stored"] += int(ask(store, client, capped, budget, loaded[day], order, config=config,
+                                        history=history, photo=photo))
+    except Stop as stop:
+        counts["stopped"] = stop.code
+    counts["calls"] = budget.calls
+    return counts
+
+
+def _cap(text: str) -> Optional[Decimal]:
+    try:
+        cap = Decimal(text)
+    except InvalidOperation:
+        return None
+    return cap if cap.is_finite() and Decimal("0") < cap <= MAX_USD else None
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan", required=True, help="nights and orders, as 2026-11-24=2.1.3.4.5 separated by commas")
+    parser.add_argument("--max-usd", required=True)
+    args = parser.parse_args(argv)
+    cap, plan = _cap(args.max_usd), parse_plan(args.plan)
+    config = pipeline.load_orbit_config(ROOT / "config" / "orbit_sources.json")
+    model = resolve_run_models(config).current("director")
+    client, guard = (None, None) if cap is None or plan is None else _client_and_guard()
+    refusal = (REFUSE_CAP if cap is None else REFUSE_PLAN if plan is None else REFUSE_MODEL if model not in GEMINI_4
+               else REFUSE_CLIENT if client is None else None)
+    if refusal is not None:
+        print(REFUSED_LINE % refusal)
+        return 2
+    logging.disable(logging.CRITICAL)
+    try:
+        # The pipeline prints as it goes, and some of that is private text.
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            counts = run_plan(_store(), client, guard, plan, max_usd=cap, config=config)
+    finally:
+        logging.disable(logging.NOTSET)
+    print(COUNTS_LINE % (*(counts[name] for name in ("orders", "asked", "stored", "skipped", "stopped", "calls")), model))
+    return 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
