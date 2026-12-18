@@ -512,17 +512,29 @@ def test_a_rejected_push_is_rebased_and_tried_again_up_to_three_times():
     assert pushed(git) is False and [c[0] for c in git.commands].count("push") == 3
 
 
-REMOTE = {"rev-parse HEAD": b"abc123\n", "rev-parse --abbrev-ref HEAD": b"main\n"}
+REMOTE = {"rev-parse --abbrev-ref HEAD": b"main\n"}
+FETCHED = [["fetch", "origin", "main"], ["merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD"]]
 
 
 def test_a_push_that_timed_out_after_the_remote_took_it_is_not_a_failure():
     timeout = __import__("subprocess").TimeoutExpired("git", 60)
-    git = Git({"diff": 1, "push": timeout}, {**REMOTE, "ls-remote origin refs/heads/main": b"abc123\trefs/heads/main\n"})
+    git = Git({"diff": 1, "push": timeout, "merge-base": [0, 0]}, REMOTE)
     assert pushed(git) is True
+    assert git.commands[-2:] == FETCHED
+
+
+def test_a_late_answer_is_judged_by_whether_our_commit_is_in_the_remote_branch_even_when_it_has_moved_on():
+    git = Git({"diff": 1, "push": 1, "pull": 1, "merge-base": [0, 0]}, REMOTE)
+    assert pushed(git) is True and git.commands[-2:] == FETCHED
 
 
 def test_a_push_that_failed_and_is_not_on_the_remote_is_a_failure():
-    git = Git({"diff": 1, "push": 1}, {**REMOTE, "ls-remote origin refs/heads/main": b"def456\trefs/heads/main\n"})
+    git = Git({"diff": 1, "push": 1, "merge-base": [0, 1]}, REMOTE)
+    assert pushed(git) is False and git.commands[-2:] == FETCHED
+
+
+def test_a_fetch_that_fails_is_not_proof_that_the_push_arrived():
+    git = Git({"diff": 1, "push": 1, "fetch": 1}, REMOTE)
     assert pushed(git) is False
 
 

@@ -282,14 +282,18 @@ def push_files(root: Path, paths: Sequence[str], message: str, *, run: Callable 
         return run(["git", *args], cwd=str(root), capture_output=True, timeout=left).returncode == 0
 
     def on_remote() -> bool:
-        """Whether the remote branch is at our commit: a push can be taken and its answer still come late."""
-        def said(*args: str) -> str:
-            out = run(["git", *args], cwd=str(root), capture_output=True, timeout=REMOTE_CHECK_SECONDS).stdout
-            return (out.decode() if isinstance(out, bytes) else str(out or "")).strip()
+        """Whether our commit is in the remote branch: a push can be taken and its answer still come late.
+
+        The branch is fetched first, and it may have moved on since, so the test is "is an ancestor", not "is equal".
+        """
+        def ran(*args: str) -> Any:
+            return run(["git", *args], cwd=str(root), capture_output=True, timeout=REMOTE_CHECK_SECONDS)
 
         try:
-            head, branch = said("rev-parse", "HEAD"), said("rev-parse", "--abbrev-ref", "HEAD")
-            return bool(head) and said("ls-remote", "origin", f"refs/heads/{branch}").split()[:1] == [head]
+            out = ran("rev-parse", "--abbrev-ref", "HEAD").stdout
+            branch = (out.decode() if isinstance(out, bytes) else str(out or "")).strip()
+            return (bool(branch) and ran("fetch", "origin", branch).returncode == 0
+                    and ran("merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD").returncode == 0)
         except (subprocess.TimeoutExpired, OSError):
             return False
 
