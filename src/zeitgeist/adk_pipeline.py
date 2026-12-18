@@ -2293,6 +2293,8 @@ def _coerce_director_commission(raw: Any) -> DirectorCommission:
         data = raw
     else:
         raise ValueError(f"Unsupported commission payload type: {type(raw)!r}")
+    if not isinstance(data, dict):
+        raise ValueError("The reply is JSON but not an object")
 
     queries = list(data.get("unsplash_queries") or [
         "minimalist architecture",
