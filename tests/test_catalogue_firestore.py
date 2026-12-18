@@ -143,5 +143,6 @@ def test_no_script_opens_a_firestore_client_of_its_own():
 
 def test_the_builder_refuses_a_store_that_is_not_firestore_before_it_lists_anything(monkeypatch, capsys):
     monkeypatch.setattr(state_store, "get_state_store", lambda repo_root=None: InMemoryStateStore())
-    monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: pytest.fail("Jamendo was asked"))
+    monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: object())
+    monkeypatch.setattr(build, "fastembed_function", lambda: pytest.fail("the model was loaded"))
     assert build.main([]) == 2

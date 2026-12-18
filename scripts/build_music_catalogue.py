@@ -93,16 +93,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--collection", default=COLLECTION)
     parser.add_argument("--first-year", type=int, default=FIRST_YEAR)
     args = parser.parse_args(argv)
+    try:
+        client = jamendo.client_from_environment()
+    except jamendo.JamendoError as error:
+        print(error, file=sys.stderr)
+        return 2
     from src.state_store import FirestoreStateStore, get_state_store
 
     state = get_state_store(repo_root=REPO_ROOT)
     if not isinstance(state, FirestoreStateStore):
         print("catalogue not built: the Firestore state store is needed", file=sys.stderr)
-        return 2
-    try:
-        client = jamendo.client_from_environment()
-    except jamendo.JamendoError as error:
-        print(error, file=sys.stderr)
         return 2
     today = datetime.date.today()
     embed, revision = fastembed_function()
