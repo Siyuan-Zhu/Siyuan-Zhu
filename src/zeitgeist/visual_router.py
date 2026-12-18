@@ -324,6 +324,7 @@ import os
 import re
 from typing import Any, Callable, Dict, Iterable, Sequence, Union
 
+from . import listen_handover
 from .judge_calibration import DEFAULT_MARKS
 
 # The photo gate's (meaning, composite) pass marks, or a function the gate calls for them once the
@@ -440,8 +441,11 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
 
 
 def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, history, credit: str,
-                         director: bool = False, thesis: str = "", lettering: str = "v1"):
+                         director: bool = False, thesis: str = "", lettering: str = "v1",
+                         drawn: Optional[dict] = None):
     """Plan and draw the S1 plates; any failure returns None so the current look renders instead.
+
+    A dictionary given as drawn is filled, just before the return, with the plan that drew and what it drew.
 
     With the director on, its plan is tried first; None or a failure to draw it means rotation decides.
     With lettering "v2", a v2 failure falls back to the v1 lettering by rotation before the
@@ -475,6 +479,9 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
                             encoded = [encode_plate(plate) for plate in (light, dark)]
                             logger.info("[edition_lettering] lettering=%s template=%s shaped=%s", plan.lettering, plan.template,
                                         edition_look.shaping_available())
+                            if drawn is not None:
+                                drawn.update(plan=plan, photo=hero_img, word=word, gloss=gloss, date_iso=date_iso,
+                                             credit=credit)
                             return plan.template, encoded[0], encoded[1]
                         except Exception:
                             if index == len(plans) - 1:
@@ -2002,6 +2009,8 @@ def select_and_render_pulse_assets(
         or ("Unsplash Photography" if visual_medium == "PHOTOGRAPHY" else "Editorial Synthesis")
     )
     look_plates = None
+    listen = listen_handover.enabled()
+    drawn: Dict[str, Any] = {}
     if not curatorial_archetype_override and edition_look_enabled(root):
         look_plates = _render_edition_look(
             hero_img,
@@ -2013,6 +2022,7 @@ def select_and_render_pulse_assets(
             director=edition_look_director_enabled(root),
             thesis=thesis,
             lettering=edition_look_lettering(root),
+            **({"drawn": drawn} if listen else {}),
         )
     if look_plates is not None:
         chosen_archetype, light_bytes, dark_bytes = look_plates
@@ -2096,6 +2106,8 @@ def select_and_render_pulse_assets(
     # Keep an injected tracking adapter in memory only. Never invoke it before
     # the canonical/local publication boundary, or serialize it into the feed.
     published._download_ping_callback = download_ping_callback
+    if listen:  # kept in memory only, for the listening page's half; never in the feed or the attribution
+        published._listen_inputs = {"drawn": drawn, "alt": ((chosen_cand or {}).get("_source_detail") or {}).get("alt_description")}
 
     # Rendering updates only the local projection. The orchestrator commits
     # canonical Firestore state after staged assets and README validation.
