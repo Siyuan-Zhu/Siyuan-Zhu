@@ -8,13 +8,18 @@ published and change nothing in it. The log gets one line with a number of posts
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any, Dict, Mapping, Optional, Sequence, Set
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from . import run_record, second_publisher
+from . import own_group, run_record, second_publisher
 
 TRIAL = "ZEITGEIST_RETURNING_LEAD_TRIAL"
 RECORD = "returning_lead"
 NIGHTS = 7
+# The live rule: its own switch, the key of its block in the record, and the time its read of earlier nights may take.
+LIVE = "ZEITGEIST_RETURNING_LEAD"
+LIVE_RECORD = "returning_live"
+READ_SECONDS = 10.0
+READ_THREAD = "returning-live-read"
 
 
 def _published_posts(record: Mapping[str, Any], themes: Sequence[Any] = ()) -> Optional[Set[str]]:
@@ -93,3 +98,54 @@ def line(block: Mapping[str, Any]) -> str:
         return f"This lead shares no post with the leads of the last {NIGHTS} nights ({len(block['earlier_nights'])} found)."
     day, count = max(block["shares"].items(), key=lambda entry: (entry[1], entry[0]))
     return f"This lead shares {count} post{'' if count == 1 else 's'} with the lead of {day}."
+
+
+def read(store: Any, date_iso: str, seconds: Optional[float] = None) -> Dict[str, Optional[Set[str]]]:
+    """The posts behind each earlier lead, read within a time limit. Raises TimeoutError, or what the store raised."""
+    box: Dict[str, Any] = {}
+
+    def look() -> None:
+        try:
+            box["found"] = _earlier_leads(store, date_iso)
+        except Exception as exc:
+            box["error"] = exc
+
+    if not own_group.run_with_budget(look, READ_SECONDS if seconds is None else seconds, name=READ_THREAD):
+        raise TimeoutError("The earlier nights were not read in time")
+    if "error" in box:
+        raise box["error"]
+    return box["found"]
+
+
+def is_new(group: Any, found: Mapping[str, Optional[Set[str]]]) -> bool:
+    """True when a theme, link or extra group has a post that no earlier lead had."""
+    used = set().union(*(posts for posts in found.values() if posts))
+    return not _posts(group) <= used
+
+
+def apply(themes: Sequence[Any], found: Mapping[str, Optional[Set[str]]]) -> Tuple[List[Any], Dict[str, Any]]:
+    """The themes to show, in today's order, and the record's block. When none is new, today's list stays."""
+    shown = [theme for theme in themes if is_new(theme, found)]
+    block: Dict[str, Any] = {
+        "status": "ok", "reason": None, "taken_out": [],
+        "earlier_nights": sorted(day for day, posts in found.items() if posts),
+        "unresolved_nights": sorted(day for day, posts in found.items() if not posts),
+    }
+    if not shown:
+        return list(themes), {**block, "status": "no_new_theme"}
+    block["taken_out"] = [{"cluster_id": str(theme.cluster_id), "rank": rank, "commission_score": float(theme.commission_score)}
+                          for rank, theme in enumerate(themes, 1) if not is_new(theme, found)]
+    return shown, block
+
+
+def failed(exc: BaseException) -> Dict[str, Any]:
+    """The block for a read that failed: today's themes stay, and the type of the error is named."""
+    return {"status": "failed", "reason": type(exc).__name__, "taken_out": [], "earlier_nights": None,
+            "unresolved_nights": None}
+
+
+def live_line(block: Mapping[str, Any]) -> str:
+    """The log's line: a number, or the type of the error. The log is public."""
+    if block["status"] == "failed":
+        return f"returning_live=failed error_class={block['reason']}"
+    return f"returning_live taken_out={len(block['taken_out'])}"
