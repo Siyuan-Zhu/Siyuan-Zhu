@@ -176,7 +176,7 @@ def test_a_carries_reply_not_in_the_asked_shape_is_unreadable(payload):
 # the run
 
 def title(name, *tracks):
-    return SimpleNamespace(title=name, tracks=[SimpleNamespace(track_id=t, maker_id="m" + t) for t in tracks])
+    return {"title": name, "tracks": [{"id": t, "maker_id": "m" + t, "seconds": 200} for t in tracks]}
 
 
 CATALOGUE = [title(f"Title {i}", f"t{i}a", f"t{i}b") for i in range(1, 8)]
@@ -208,8 +208,8 @@ def run(*script, posts=POSTS, catalogue=CATALOGUE, check=lambda track: None, rec
     ticks = iter(range(0, 1000)) if tick is None else tick
     asked = []
 
-    def near(text, count):
-        asked.append((text, count))
+    def near(unsaid, phrase):
+        asked.append((unsaid, phrase))
         return catalogue
 
     outcome = choice.choose(posts, "Kiln", "A small light kept going", client=client, nearest=nearest or near,
@@ -226,7 +226,7 @@ def merged(saved):
 
 def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_times():
     outcome, client, saved, asked = run()
-    assert (outcome.reason, outcome.title, outcome.track.track_id) == ("chosen", "Title 2", "t2a")
+    assert (outcome.reason, outcome.title, outcome.track["id"]) == ("chosen", "Title 2", "t2a")
     assert len(client.prompts) == 3 and all(p["model"] == "gemini-4-hydrogen" for p in client.prompts)
     assert [p["config"]["max_output_tokens"] for p in client.prompts] == [3000, 3500, 3000]
     assert all(p["config"] == {"response_mime_type": "application/json", "max_output_tokens": p["config"]["max_output_tokens"]}
@@ -238,20 +238,13 @@ def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_tim
     assert record["output_tokens"] == {"1": 60, "2": 60, "3": 60} and set(record["seconds"]) >= {"call1", "call2"}
 
 
-def test_the_titles_are_the_250_nearest_the_sentence_then_50_new_ones_nearest_the_phrase():
-    first = [title(f"Near {i}", f"a{i}") for i in range(300)]
-    second = [title("Near 3", "x")] + [title(f"Far {i}", f"b{i}") for i in range(300)]
-    pools = {"People are waiting for something to give.": first, "A small light kept going": second}
-    outcome, client, saved, asked = run(nearest=lambda text, count: pools[text][:count])
-    prompt = client.prompts[1]["contents"]
-    data = json.loads(prompt[prompt.index('{"word"'):])
-    names = [row["title"] for row in data["titles"]]
-    assert len(names) == 300 and names[:250] == [f"Near {i}" for i in range(250)]
-    assert names[250:] == [f"Far {i}" for i in range(50)]
+def test_nearest_is_asked_for_the_sentence_and_the_phrase():
+    outcome, client, saved, asked = run()
+    assert asked == [("People are waiting for something to give.", "A small light kept going")]
 
 
 def test_no_maker_reaches_a_prompt():
-    cat = [SimpleNamespace(title="Plain title", maker="Secret Maker", tracks=[SimpleNamespace(track_id="1", maker_id="m")])]
+    cat = [{"title": "Plain title", "maker": "Secret Maker", "tracks": [{"id": "1", "maker_id": "m"}]}]
     outcome, client, saved, asked = run(catalogue=cat, *[reply(reading()), reply({"titles": [1]}), reply({"carries": True, "why": "ok"})])
     assert "Secret Maker" not in json.dumps([p["contents"] for p in client.prompts])
 
@@ -266,17 +259,17 @@ def test_the_best_title_is_checked_first_and_the_first_pass_ends_the_checks():
     seen = []
 
     def check(track):
-        seen.append(track.track_id)
-        return None if track.track_id == "t1b" else "licence"
+        seen.append(track["id"])
+        return None if track["id"] == "t1b" else "licence"
 
     outcome, client, saved, asked = run(check=check)
-    assert seen == ["t2a", "t2b", "t1a", "t1b"] and outcome.track.track_id == "t1b"
+    assert seen == ["t2a", "t2b", "t1a", "t1b"] and outcome.track["id"] == "t1b"
     assert merged(saved)["refusals"] == [{"title": "Title 2", "why": "licence"}, {"title": "Title 2", "why": "licence"},
                                          {"title": "Title 1", "why": "licence"}]
 
 
 def test_a_check_code_that_is_not_a_plain_code_is_kept_as_check_failed():
-    outcome, client, saved, asked = run(check=lambda track: "Not a code: private text" if track.track_id != "t2b" else None)
+    outcome, client, saved, asked = run(check=lambda track: "Not a code: private text" if track["id"] != "t2b" else None)
     assert merged(saved)["refusals"] == [{"title": "Title 2", "why": "check_failed"}]
 
 
@@ -340,7 +333,7 @@ def test_an_empty_nearest_list_means_no_title_fits_without_a_second_call():
 
 
 def test_anything_else_is_error_with_the_class_name_only():
-    def broken(text, count):
+    def broken(unsaid, phrase):
         raise KeyError("secret detail")
 
     outcome, client, saved, asked = run(nearest=broken)
@@ -353,7 +346,7 @@ def test_a_record_that_cannot_be_written_stops_before_the_next_call():
     def failing(fields):
         raise OSError("store down")
 
-    outcome = choice.choose(POSTS, "Kiln", "Phrase", client=client, nearest=lambda t, c: CATALOGUE,
+    outcome = choice.choose(POSTS, "Kiln", "Phrase", client=client, nearest=lambda u, p: CATALOGUE,
                             check_track=lambda track: None, clock=lambda: 0.0, write_record=failing)
     assert outcome.reason == "error" and outcome.detail == "OSError" and len(client.prompts) <= 1
 
@@ -374,7 +367,7 @@ def guarded(prices, room="4.65"):
 
 
 def run_with(client):
-    return choice.choose(POSTS, "Kiln", "Phrase", client=client, nearest=lambda t, c: CATALOGUE,
+    return choice.choose(POSTS, "Kiln", "Phrase", client=client, nearest=lambda u, p: CATALOGUE,
                          check_track=lambda track: None, clock=lambda: 0.0, write_record=lambda f: None)
 
 

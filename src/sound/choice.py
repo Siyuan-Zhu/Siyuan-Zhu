@@ -246,8 +246,6 @@ def read_carries(reply: Any) -> Tuple[bool, str]:
 
 # the run
 
-NEAR_UNSAID, NEAR_PHRASE = 250, 50
-PHRASE_POOL = 300
 MAX_TRACKS_PER_TITLE = 5
 CODE = re.compile(r"[a-z0-9_]{1,40}")
 CONFIG = {"response_mime_type": "application/json"}
@@ -269,30 +267,13 @@ def _output_tokens(reply: Any) -> Optional[int]:
     return total - prompt if _is_int(prompt) and _is_int(total) and total >= prompt else None
 
 
-def _rank(nearest: Callable[[str, int], Sequence[Any]], unsaid: str, phrase: str) -> List[Tuple[str, Any]]:
-    """The titles to offer: the nearest to the unsaid sentence, then new ones nearest the phrase. One entry a name."""
-    ranked: List[Tuple[str, Any]] = []
-    seen = set()
-    for text, count, room in ((unsaid, NEAR_UNSAID, NEAR_UNSAID), (phrase, PHRASE_POOL, NEAR_PHRASE)):
-        added = 0
-        for entry in nearest(text, count):
-            name = _plain(entry.title)[:TITLE_CHARS]
-            if added == room:
-                break
-            if name and name.casefold() not in seen:
-                seen.add(name.casefold())
-                ranked.append((name, entry))
-                added += 1
-    return ranked
-
-
 def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
-           nearest: Callable[[str, int], Sequence[Any]], check_track: Callable[[Any], Optional[str]],
+           nearest: Callable[[str, str], Sequence[Mapping[str, Any]]], check_track: Callable[[Any], Optional[str]],
            clock: Callable[[], float], write_record: Callable[[Mapping[str, Any]], None]) -> Outcome:
     """Run calls 1, 2 and 3 in order and say how the night ended. Never raises.
 
-    client is the guarded model client. nearest(text, count) gives catalogue titles, nearest first, each with
-    .title and .tracks (each with .track_id and .maker_id). check_track(track) gives None when the track passes,
+    client is the guarded model client. nearest(unsaid, phrase) gives catalogue titles in the order to offer them,
+    each a dict with "title" and "tracks" (dicts with "id" and "maker_id"). check_track(track) gives None when it passes,
     "jamendo_unreachable" when Jamendo did not answer, or a short code for why it failed. write_record(fields)
     merges fields into the night's private record and raises if it cannot.
     """
@@ -329,7 +310,8 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         note(variant="b")
         reading = read_reading(ask(1, reader_prompt(shown)), shown)
         note(unsaid=reading.unsaid, post_numbers=reading.posts)
-        ranked = _rank(nearest, reading.unsaid, phrase)
+        ranked = [(_plain(entry["title"])[:TITLE_CHARS], entry) for entry in nearest(reading.unsaid, phrase)]
+        ranked = [pair for pair in ranked if pair[0]]
         step("rank")
         if not ranked:
             raise Stop("no_title_fits")
@@ -338,7 +320,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         note(titles_named=[name for name, _ in order])
         found, refusals = None, []
         for name, entry in order:
-            for track in list(entry.tracks)[:MAX_TRACKS_PER_TITLE]:
+            for track in list(entry["tracks"])[:MAX_TRACKS_PER_TITLE]:
                 why = check_track(track)
                 if why is None:
                     found = (name, track)
@@ -353,7 +335,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         if found is None:
             raise Stop("none_passed_checks")
         name, track = found
-        note(track_id=str(track.track_id), maker_id=str(track.maker_id))
+        note(track_id=str(track["id"]), maker_id=str(track["maker_id"]))
         try:
             _, why = read_carries(ask(3, carries_prompt(shown, name)))
         except Stop as stop:
