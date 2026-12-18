@@ -1680,9 +1680,9 @@ class _FirestoreRestClient:
         try:
             self.set_document(collection_id, doc_id, data, only_if_absent=True)
         except urllib.error.HTTPError as exc:
-            if exc.code in (409, 412):
+            if exc.code == 412:
                 raise FileExistsError(doc_id) from None
-            if exc.code == 400:
+            if exc.code in (400, 409):
                 try:
                     status = _firestore_error_status(json.loads(exc.read(65537)))
                 except Exception:
