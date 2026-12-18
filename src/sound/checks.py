@@ -16,7 +16,7 @@ TRACK_NIGHTS = 60
 MAKER_NIGHTS = 14
 # Tags that mean a voice sings or speaks.
 SUNG_TAGS = {"rap", "hiphop", "singersongwriter", "song", "vocal", "vocals", "voice", "choir", "chorus", "opera",
-             "spokenword", "acapella", "gospel"}
+             "spokenword", "acapella"}
 SINGER_GENDERS = {"male", "female"}
 
 

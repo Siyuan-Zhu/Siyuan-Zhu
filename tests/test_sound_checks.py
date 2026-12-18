@@ -55,7 +55,7 @@ def test_a_good_track_passes_after_every_check_including_the_stream():
     (live(gender="female"), "may_be_sung"), (live(gender="male"), "may_be_sung"), (live(lang="en"), "may_be_sung"),
     (live(lyrics=True), "may_be_sung"), (live(vocalinstrumental="vocal"), "may_be_sung"),
     (live(vocalinstrumental=""), "may_be_sung"), (live(tags={"ambient", "vocal"}), "may_be_sung"),
-    (live(tags={"gospel"}), "may_be_sung"), (live(loudness=None), "no_loudness"),
+    (live(loudness=None), "no_loudness"),
     (live(stream_url=None), "no_stream"),
 ])
 def test_each_refusal_has_its_fixed_code_and_the_stream_is_not_asked(track, code):
@@ -116,3 +116,9 @@ DOLLAR = chr(36)
 def test_a_maker_with_a_dollar_sign_is_refused_because_the_public_files_may_not_hold_one():
     code, _ = judge(live(maker="Cash" + DOLLAR + "Money"))
     assert code == "maker_name"
+
+
+@pytest.mark.parametrize("tag", ["gospel", "klezmer", "sufi"])
+def test_a_tag_that_names_the_music_of_one_tradition_and_not_a_voice_does_not_refuse_an_instrumental_track(tag):
+    code, _ = judge(live(tags={"ambient", tag}))
+    assert code is None
