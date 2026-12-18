@@ -46,14 +46,15 @@ def _plain(text: Any) -> str:
 
 
 def fit_posts(posts: Sequence[str]) -> List[Tuple[int, str]]:
-    """(number, text) for the posts that fit, numbered from 1 as given. Whole posts are dropped, last first."""
+    """(number, text) for the posts that fit, numbered from 1 as given. A post that does not fit is left out whole."""
     shown: List[Tuple[int, str]] = []
     used = 0
     for number, post in enumerate(posts, 1):
         text = _plain(post)
-        used += len(json.dumps(text, ensure_ascii=False)) + 30
-        if used > POSTS_CHARS:
-            break
+        size = len(json.dumps(text, ensure_ascii=False)) + 30
+        if used + size > POSTS_CHARS:
+            continue
+        used += size
         shown.append((number, text))
     return shown
 
