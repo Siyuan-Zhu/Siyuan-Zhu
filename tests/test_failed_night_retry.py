@@ -164,6 +164,8 @@ def assert_no_later_run_tries_again(night, *, message, alert):
     assert night.claim == before
 
 
+NOTICE_CLASS = {'source_collection': 'owner-act', 'spend_control': 'owner-approve',
+                'unknown': 'watch-on-it', 'photo_provider': 'self-heal'}
 RECONCILE = dict(message='Edition requires existing-work reconciliation, not new inference',
                  alert=('owner-approve', 'claim-needs-reconciliation'))
 
@@ -296,8 +298,8 @@ def test_a_failure_after_generation_started_ends_the_night(night, tmp_path, monk
     assert night.claim['publication_id'] is None
     assert [(hold['status'], hold.get('actual_gross_usd') == '0') for hold in holds(guard)] == expected
     assert all(hold['execution_owner'] == night.claim['owner'] for hold in holds(guard))
-    # The owner is told once, and the receipt's own category does not reach that notice.
-    assert night.alerts == [('watch-on-it', 'unknown')]
+    # The owner is told once, with the typed category of the saved receipt.
+    assert night.alerts == [(NOTICE_CLASS[category], category)]
     assert_no_later_run_tries_again(night, **RECONCILE)
 
 
