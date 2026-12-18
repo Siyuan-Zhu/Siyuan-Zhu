@@ -81,8 +81,9 @@ class Night:
     photographer: str
     profile: str
     photo_page: str
-    piece: Mapping[str, object]
-    audio: str
+    # None, None on a night without music.
+    piece: Mapping[str, object] | None
+    audio: str | None
     seconds: int
     shape: tuple[float, ...] | None
 
@@ -211,9 +212,10 @@ def audio(recording: Mapping, piece: Mapping) -> str:
     else:
         # .../commons/a/ab/NAME, or .../commons/transcoded/a/ab/NAME/NAME.mp3
         credited = unquote(urlsplit(str(piece["url"])).path).removeprefix("/wiki/File:").replace(" ", "_")
+        credited = credited[:1].upper() + credited[1:]
         name = re.fullmatch(r"/wikipedia/commons/(?:[0-9a-f]/[0-9a-f]{2}/([^/]+)|transcoded/[0-9a-f]/[0-9a-f]{2}/([^/]+)/\2\.[a-z0-9]+)",
                             unquote(urlsplit(address).path))
-        if not name or (name[1] or name[2]) != credited:
+        if not name or credited in {".", ".."} or (name[1] or name[2]) != credited:
             raise ValueError("the recording is not the credited file")
     return address
 
@@ -225,6 +227,17 @@ def _shape(recording: Mapping) -> tuple[float, ...] | None:
     if not isinstance(raw, list) or not 40 <= len(raw) <= 240:
         raise ValueError("shape must be 40 to 240 numbers")
     return tuple(_number({"shape": value}, "shape", 0, 1) for value in raw)
+
+
+def _music(record: Mapping, date: str, word: str) -> tuple:
+    """The piece, its address, its length and its loudness. All are empty when the record says that there is no music."""
+    if {"piece", "recording"} <= record.keys() and record["piece"] is None and record["recording"] is None:
+        return None, None, 0, None
+    piece = validate_piece(record.get("piece"))
+    if piece["date"] != date or piece["word"].casefold() != word.casefold():
+        raise ValueError("the piece belongs to another edition")
+    recording = _mapping(record, "recording")
+    return piece, audio(recording, piece), int(_number(recording, "seconds", 10, 3600)), _shape(recording)
 
 
 def read_night(record: object) -> Night:
@@ -239,10 +252,8 @@ def read_night(record: object) -> Night:
         raise ValueError("unknown template")
     word, phrase = _text(record, "word", 60), _text(record, "phrase", 200)
     word_line, phrase_lines = _lettering(record, word, phrase)
-    piece = validate_piece(record.get("piece"))
-    if piece["date"] != date or piece["word"].casefold() != word.casefold():
-        raise ValueError("the piece belongs to another edition")
-    recording, photo = _mapping(record, "recording"), _mapping(record, "photo")
+    photo = _mapping(record, "photo")
+    piece, audio, seconds, shape = _music(record, date, word)
     profile, photo_page = _link(photo, "profile", "unsplash.com"), _link(photo, "page", "unsplash.com")
     if not urlsplit(profile).path.startswith("/@") or not urlsplit(photo_page).path.startswith("/photos/"):
         raise ValueError("the photographer's profile or the photograph's page is something else")
@@ -253,5 +264,5 @@ def read_night(record: object) -> Night:
         word_line=word_line, phrase_lines=phrase_lines, ink=_ink(record) if LAYOUTS[template] == "photo" else None,
         colours=_colours(record), photo_src=_link(photo, "src", PHOTO_HOST), photographer=_text(photo, "name", 120),
         profile=profile, photo_page=photo_page,
-        piece=piece, audio=audio(recording, piece), seconds=int(_number(recording, "seconds", 10, 3600)), shape=_shape(recording),
+        piece=piece, audio=audio, seconds=seconds, shape=shape,
     )

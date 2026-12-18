@@ -128,7 +128,7 @@ def test_jamendo_s_own_mark_may_follow_the_credited_track(ending, allowed):
 @pytest.mark.parametrize("address, allowed", [
     ("a/ab/Sample_Piece_(1).ogg", True), ("a/ab/Sample_Piece_%281%29.ogg", True),
     ("transcoded/a/ab/Sample_Piece_%281%29.ogg/Sample_Piece_%281%29.ogg.mp3", True),
-    ("a/ab/Another_Piece.ogg", False), ("transcoded/a/ab/Another_Piece.ogg/Sample_Piece_%281%29.ogg", False),
+    ("a/ab/sample_Piece_(1).ogg", False), ("a/ab/Another_Piece.ogg", False), ("transcoded/a/ab/Another_Piece.ogg/Sample_Piece_%281%29.ogg", False),
 ])
 def test_a_wikimedia_recording_must_be_the_credited_file(address, allowed):
     record = night()
@@ -146,4 +146,41 @@ def test_the_photographer_s_two_links_cannot_be_exchanged():
     photo = record["photo"]
     photo["profile"], photo["page"] = photo["page"], photo["profile"]
     with pytest.raises(ValueError, match="profile"):
+        read_night(record)
+
+
+@pytest.mark.parametrize("credited, played, allowed", [("sample.ogg", "Sample.ogg", True), ("..", "%2E%2E", False), (".", ".", False)])
+def test_wikimedia_s_first_letter_is_always_large_and_a_dot_is_no_file(credited, played, allowed):
+    record = night()
+    record["piece"] |= {"source": "Wikimedia Commons", "url": "https://commons.wikimedia.org/wiki/File:" + credited}
+    record["recording"]["address"] = "https://upload.wikimedia.org/wikipedia/commons/a/ab/" + played
+    if allowed:
+        assert read_night(record).audio
+    else:
+        with pytest.raises(ValueError):
+            read_night(record)
+
+
+def without_music(record):
+    return record | {"piece": None, "recording": None}
+
+
+def test_an_edition_may_have_no_music():
+    found = read_night(without_music(night()))
+    assert found.piece is None and found.audio is None and found.shape is None
+
+
+@pytest.mark.parametrize("left", ["piece", "recording"])
+def test_a_piece_and_its_recording_come_together_or_not_at_all(left):
+    record = night()
+    record[left] = None
+    with pytest.raises(ValueError):
+        read_night(record)
+
+
+@pytest.mark.parametrize("missing", ["piece", "recording"])
+def test_a_record_must_say_that_it_has_no_music(missing):
+    record = without_music(night())
+    del record[missing]
+    with pytest.raises(ValueError):
         read_night(record)

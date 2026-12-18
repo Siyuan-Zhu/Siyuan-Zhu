@@ -82,10 +82,13 @@ def _on_photograph(name: str, line: Line, height: float, line_height: float, sma
     return f"{selector}{{{';'.join(rules)}}}\n"
 
 
-def _trim(name: str, line: Line, ratio: float) -> str:
+def _trim(name: str, line: Line, ratio: float, hanging: bool = False) -> str:
     """What text-box:trim-both cuts, as negative margins, for browsers that do not know it."""
     half, shift = ratio / 2, (line.ascent - line.descent) / 2 / line.size
     over, under = half + shift - line.cap / line.size, half - shift
+    if hanging:
+        # A block before the first line would take its text-indent away, so the line box itself is moved.
+        return f".{name}{{margin:-{_short(over)}em 0 -{_short(under)}em}}"
     return f".{name}::before{{margin-bottom:-{_short(over)}em}}.{name}::after{{margin-top:-{_short(under)}em}}"
 
 
@@ -116,7 +119,7 @@ def night_css(night: Night) -> str:
     if night.layout == "entry":
         css.append(f'[data-layout="entry"] .phrase{{line-height:{_short(phrase.line_height / phrase.size)}}}\n')
     phrase_ratio = phrase.line_height / phrase.size if night.layout in {"entry", "photo"} else PHRASE_RATIO
-    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio) + "}\n")
+    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio, hanging=night.layout == "entry") + "}\n")
     return "".join(css)
 
 
@@ -201,59 +204,65 @@ def _sound_html(night: Night, bar: int) -> str:
     )
 
 
-def _credits_html(night: Night) -> str:
-    piece = {name: escape(str(value)) for name, value in night.piece.items()}
-    photographer, dated = escape(night.photographer), night.template in DATED
+def _music_credit(raw: Mapping[str, object]) -> str:
+    piece = {name: escape(str(value)) for name, value in raw.items()}
     maker = piece["maker"] if piece["credit"] == "by" else f'{piece["credit"]} {piece["maker"]}'
-    music = (f'<span class="ctitle"><a href="{piece["url"]}">{piece["title"]}</a> · </span><span class="nb">{maker}</span> · '
-             f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> · <a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>')
+    return (f'<span class="ctitle"><a href="{piece["url"]}">{piece["title"]}</a> · </span><span class="nb">{maker}</span> · '
+            f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> · <a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>')
+
+
+def _credits_html(night: Night) -> str:
+    photographer, dated = escape(night.photographer), night.template in DATED
+    music = f'<div><dt class="caps">Music</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
     page = _credit_link(night.photo_page)
     photograph = (f'<a href="{page}" aria-label="Photograph by {photographer}, on Unsplash">on Unsplash</a>' if dated else
                   f'<a href="{_credit_link(night.profile)}">{photographer}</a> · <a href="{page}" aria-label="This photograph on Unsplash">Unsplash</a>')
     date = "" if dated else f'<time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time>'
-    return (f'<footer><div class="cred">{date}<dl id="credits"><div><dt class="caps">Music</dt><dd>{music}</dd></div>'
+    return (f'<footer><div class="cred">{date}<dl id="credits">{music}'
             f'<div><dt class="caps">Photograph</dt><dd>{photograph}</dd></div></dl></div>'
             f'<a id="back" href="{EDITION}">Back to the edition</a></footer>')
 
 
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool) -> str:
     """The whole page. files gives each asset's published path."""
-    bar = 2 if BARS[night.template] == 3 and not night.shape else BARS[night.template]
+    music = night.piece
+    bar = (2 if BARS[night.template] == 3 and not night.shape else BARS[night.template]) if music else 0
     centred = night.layout in {"plate", "photo"} or (night.layout == "bleed" and night.centred)
     state = {"layout": night.layout, "template": night.template, "bar": bar, "state": "rest", "credits": "centre" if centred else "edges",
              "centred": int(night.centred), "slot": int(night.layout == "sleeve" and len(night.phrase_lines) == 2)}
     attributes = "".join(f' data-{name}="{value}"' for name, value in state.items())
-    word, title, folder = escape(night.word), escape(str(night.piece["title"])), f"/{night.date}/"
+    word, folder = escape(night.word), f"/{night.date}/"
+    title = f'{escape(str(music["title"]))} · {word}' if music else f"{word} · {_date_text(night.date)}"
     upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
     date = credit = ""
     if night.template in DATED:
         name = escape(night.photographer)
         date = f'<time class="pdate" datetime="{night.date}">{_date_text(night.date)}</time>'
         credit = f'<a class="pcredit" href="{_credit_link(night.profile)}" aria-label="Photograph by {name}">{name}</a>'
-    sound, inside = _sound_html(night, bar), night.layout in {"wall", "entry"}
+    sound, inside = _sound_html(night, bar) if music else "", night.layout in {"wall", "entry"}
     fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2], SMALL_FONT))
     preload = "".join(f'<link rel="preload" href="{files[name]}" as="font" type="font/woff2" crossorigin>\n' for name in fonts)
     theme = "".join(
         f'<meta name="theme-color" media="(prefers-color-scheme:{name})" content="{night.colours[name]["bg"]}" data-play="{night.colours[name]["bg_play"]}">\n'
         for name in ("light", "dark"))
-    summary = escape(f"{night.word}. {night.phrase} Music: {night.piece['title']}, {night.piece['credit']} {night.piece['maker']}.")
+    summary = escape(f"{night.word}. {night.phrase}" + (f" Music: {music['title']}, {music['credit']} {music['maker']}." if music else ""))
+    scripts = "".join(f'<script src="{files[name]}" defer></script>\n' for name in (("picture.js", "bar.js") if music else ("picture.js",)))
+    status = '<p class="sr" role="status"></p>\n' if music else ""
     return f"""<!doctype html>
 <html lang="en"{attributes}>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-{theme}<title>{title} · {word}</title>
+{theme}<title>{title}</title>
 <meta name="description" content="{summary}">
 <link rel="canonical" href="{SITE}{folder}">
 <link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <link rel="stylesheet" href="{folder}night.css">
-<script src="{files['bar.js']}" defer></script>
-<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{date}{_figure(night, dark_plate)}<p class="phrase"{italic}>{_phrase_html(night)}</p>{sound if inside else ""}{credit}</div></div>{"" if inside else sound}</main>
+{scripts}<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{date}{_figure(night, dark_plate)}<p class="phrase"{italic}>{_phrase_html(night)}</p>{sound if inside else ""}{credit}</div></div>{"" if inside else sound}</main>
 {_credits_html(night)}
-<p class="sr" role="status"></p>
-</html>
+{status}</html>
 """
 
 
@@ -261,17 +270,20 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool) -> str:
 
 
 def _policy(nights: Iterable[Night]) -> str:
-    recordings = " ".join(sorted({"https://" + urlsplit(night.audio).netloc for night in nights}))
+    recordings = " ".join(sorted({"https://" + urlsplit(night.audio).netloc for night in nights if night.audio})) or "'none'"
     return (f"default-src 'self'; img-src 'self' https://{PHOTO_HOST}; media-src {recordings}; object-src 'none'; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def _licences(nights: Iterable[Night]) -> str:
-    rows = ["Music on this site", ""]
+    rows = []
     for night in nights:
-        piece = night.piece
+        if not (piece := night.piece):
+            continue
         rows += [f"{night.date}  {piece['title']}", f"  {piece['credit']} {piece['maker']}, {piece['licence']} {piece['licence_url']}",
                  f"  {piece['source']}: {piece['url']}", ""]
+    if rows:
+        rows = ["Music on this site", "", *rows]
     return "\n".join([*rows, "Photographs: Unsplash, credited on each page.", "Typefaces: SIL Open Font License 1.1, texts in /fonts/.", ""])
 
 
@@ -291,7 +303,7 @@ def _publish_assets(out: Path, assets: Path) -> dict[str, str]:
         publish(name, (assets / "fonts" / name).read_bytes())
         css = css.replace(f"url(fonts/{name})", f"url({files[name]})")
     publish("page.css", css.encode("utf-8"))
-    for name in ("bar.js", "icon.svg"):
+    for name in ("picture.js", "bar.js", "icon.svg"):
         publish(name, (assets / name).read_bytes())
     for path in sorted((assets / "fonts").glob("OFL-*.txt")):
         shutil.copyfile(path, out / "fonts" / path.name)
@@ -318,6 +330,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path)
 
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and, where there is one, DATE-dark.webp."""
+    out = out.resolve()
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
     report, nights = SiteReport(), {}
@@ -328,10 +341,13 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
                 raise ValueError("a second record for this date")
             if not (plates / f"{night.date}.webp").is_file():
                 raise ValueError("the finished plate is missing")
+            for path in plates.glob(f"{night.date}*.webp"):
+                path.read_bytes()
             nights[night.date] = night
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             date = record.get("date") if isinstance(record, dict) else None
-            report.left_out.append((date[:10] if isinstance(date, str) else "?", str(error)))
+            reason = "the finished plate cannot be read" if isinstance(error, OSError) else str(error)
+            report.left_out.append((date[:10] if isinstance(date, str) else "?", reason))
     if not nights:
         raise ValueError("no edition can be shown")
     ordered = [nights[date] for date in sorted(nights, reverse=True)]
@@ -359,7 +375,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     for path in sorted(options.records.glob("*.json")):
         try:
             records.append(json.loads(path.read_text("utf-8")))
-        except (ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
     report = build_site(records, options.plates, options.out)
     print(f"pages: {len(report.nights)}")
