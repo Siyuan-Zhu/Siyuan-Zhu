@@ -57,18 +57,19 @@ jobs:
       FIRESTORE_PROJECT_ID: git-readme-features
       GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
     steps:
-      - name: Refuse at night
-        # It shares the edition's queue and may take 90 minutes, so it starts only from 09:00 to 21:59 in New York.
-        run: |
-          hour=$(TZ=America/New_York date +%H)
-          if [ "$hour" -lt 9 ] || [ "$hour" -gt 21 ]; then
-            echo "too close to the edition"
-            exit 1
-          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Refuse at night
+        # It shares the edition's queue and may take 90 minutes, so it starts only from 09:00 to 21:59 in New York.
+        shell: python
+        run: |
+          import datetime
+          import sys
+          from zoneinfo import ZoneInfo
+          if not 9 <= datetime.datetime.now(ZoneInfo("America/New_York")).hour <= 21:
+              sys.exit("too close to the edition")
       - run: pip install -r requirements.txt
       - run: "pip install --require-hashes --only-binary=:all: --no-deps -r requirements-music.txt"
       - name: Build the title list
@@ -96,9 +97,12 @@ jobs:
           SOUND_REPLAY_DATES: ${{ inputs.nights }}
           MUSIC_MAX_USD: ${{ inputs.max_usd }}
           MUSIC_INVENTED: ${{ inputs.invented }}
+        shell: python
         run: |
-          set -- run --max-usd "$MUSIC_MAX_USD"
-          if [ "$MUSIC_INVENTED" = "true" ]; then
-            set -- "$@" --invented
-          fi
-          python scripts/replay_music_choice.py "$@"
+          import os
+          import subprocess
+          import sys
+          command = [sys.executable, "scripts/replay_music_choice.py", "run", "--max-usd", os.environ["MUSIC_MAX_USD"].strip()]
+          if os.environ["MUSIC_INVENTED"] == "true":
+              command.append("--invented")
+          sys.exit(subprocess.run(command).returncode)

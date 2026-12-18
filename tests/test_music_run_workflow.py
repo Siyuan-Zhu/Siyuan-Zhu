@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import os
+import datetime
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -98,38 +99,61 @@ def test_the_inputs_reach_the_commands_only_through_the_environment():
     for first, part in _steps():
         if "        run:" in part:
             body = part.split("        run:", 1)[1]
-            assert "${{" not in body, first
+            assert chr(36) not in body and "inputs." not in body, first
 
 
-def _shell(part):
+def _run(part, monkeypatch, env=None, hour=12, returncode=0):
+    """The step's own Python, with the clock and the started program replaced."""
+    calls = []
     body = part.split("        run: |\n", 1)[1]
-    return "\n".join(line[10:] for line in body.splitlines()) + "\n"
+    code = "\n".join(line[10:] for line in body.splitlines()) + "\n"
+    for name, value in (env or {}).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(subprocess, "run", lambda command, **kw: calls.append(list(command)) or
+                        subprocess.CompletedProcess(command, returncode))
 
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            assert str(tz) == "America/New_York"
+            return cls(2026, 12, 19, hour, 30, tzinfo=tz)
 
-def _run(tmp_path, part, env):
-    """The step's own shell text with python and date replaced by recorders."""
-    log = tmp_path / "log"
-    (tmp_path / "python").write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "' + str(log) + '"\n')
-    (tmp_path / "date").write_text('#!/bin/sh\necho "$FAKE_HOUR"\n')
-    for name in ("python", "date"):
-        (tmp_path / name).chmod(0o755)
-    done = subprocess.run(["bash", "-e", "-c", _shell(part)], capture_output=True, text=True,
-                          env={"PATH": f"{tmp_path}{os.pathsep}/usr/bin{os.pathsep}/bin", **env})
-    return done.returncode, log.read_text().splitlines() if log.exists() else None
+    monkeypatch.setattr(datetime, "datetime", Clock)
+    try:
+        exec(compile(code, "music_run.yml", "exec"), {"__name__": "__main__"})
+    except SystemExit as stopped:
+        return stopped.code or 0, calls
+    return 0, calls
 
 
 @pytest.mark.parametrize("invented, extra", [("true", ["--invented"]), ("false", []), ("", []), ("True", [])])
-def test_the_replay_gets_its_limit_and_the_invented_days_only_for_true(tmp_path, invented, extra):
-    code, words = _run(tmp_path, _step("Choose music for past nights"), {"MUSIC_MAX_USD": "2.95", "MUSIC_INVENTED": invented})
-    assert code == 0 and words == ["scripts/replay_music_choice.py", "run", "--max-usd", "2.95", *extra]
+def test_the_replay_gets_its_limit_and_the_invented_days_only_for_true(monkeypatch, invented, extra):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": " 2.95 ", "MUSIC_INVENTED": invented})
+    assert code == 0
+    assert calls == [[sys.executable, "scripts/replay_music_choice.py", "run", "--max-usd", "2.95", *extra]]
 
 
-def test_a_limit_with_shell_in_it_stays_one_word(tmp_path):
-    code, words = _run(tmp_path, _step("Choose music for past nights"), {"MUSIC_MAX_USD": "1; echo x $(id)", "MUSIC_INVENTED": ""})
-    assert code == 0 and words == ["scripts/replay_music_choice.py", "run", "--max-usd", "1; echo x $(id)"]
+def test_a_failed_replay_fails_the_job(monkeypatch):
+    code, _ = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": ""}, returncode=3)
+    assert code == 3
 
 
-@pytest.mark.parametrize("hour, code", [("00", 1), ("03", 1), ("08", 1), ("09", 0), ("15", 0), ("21", 0), ("22", 1), ("23", 1)])
-def test_it_refuses_to_start_when_it_could_hold_up_the_night(tmp_path, hour, code):
-    assert _run(tmp_path, _step("Refuse at night"), {"FAKE_HOUR": hour})[0] == code
-    assert "Refuse at night" in _steps()[0][0]
+def test_a_limit_with_shell_in_it_stays_one_word(monkeypatch):
+    _, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1; echo x", "MUSIC_INVENTED": ""})
+    assert calls[0][-1] == "1; echo x"
+
+
+@pytest.mark.parametrize("hour, refused", [(0, True), (3, True), (8, True), (9, False), (15, False), (21, False), (22, True), (23, True)])
+def test_it_refuses_to_start_when_it_could_hold_up_the_night(monkeypatch, hour, refused):
+    code, _ = _run(_step("Refuse at night"), monkeypatch, hour=hour)
+    assert bool(code) is refused
+
+
+def test_the_hour_is_checked_before_anything_is_installed_or_run():
+    names = [part for _, part in _steps()]
+    first_work = next(i for i, part in enumerate(names) if "pip install" in part or "python scripts/" in part)
+    assert next(i for i, part in enumerate(names) if "Refuse at night" in part) < first_work
+
+
+def test_no_dollar_sign_stands_outside_githubs_own_expressions():
+    assert chr(36) not in _text().replace(chr(36) + "{{", "")
