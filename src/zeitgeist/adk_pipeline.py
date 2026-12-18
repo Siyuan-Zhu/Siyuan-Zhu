@@ -78,7 +78,9 @@ from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
-from . import intake, listen_handover, notice, own_group, returning_lead, run_record, second_publisher, why
+from . import (
+    intake, listen_handover, notice, own_group, people, returning_lead, run_record, second_publisher, why,
+)
 from src.spend import ledger as spend_ledger, shadow as spend_shadow
 from . import reflector, source_health
 from .embedding_migration import EmbeddingRun
@@ -1766,6 +1768,7 @@ def _take_candidate_slate(raw: Any) -> Tuple[Any, int, List[Dict[str, str]]]:
 
 
 _DIRECTOR_EVIDENCE_ATTR = "_director_evidence"
+_PEOPLE_ATTR = "_people_answer"
 
 
 def _keep_director_evidence(
@@ -1844,6 +1847,23 @@ def director_evidence(commission: Any) -> Dict[str, Any]:
     }
 
 
+def people_extra(
+    commission: DirectorCommission, main_commission: Optional[DirectorCommission] = None,
+) -> Optional[Dict[str, Any]]:
+    """What the people question adds to a run record's tests; None with its switch off.
+
+    The answer lies beside the main pass's commission, also with the record switch off. `commission` is the published
+    one: a photo rewrite that took another word published no word of the asked reply.
+    """
+    if not people.enabled():
+        return None
+    main = main_commission or commission
+    block = getattr(main, _PEOPLE_ATTR, None) or people.Question(False).answer(False)
+    return {people.RECORD: {
+        **block, "published_reply": block["published_reply"] and commission.word == main.word,
+        "repeats": people.repeats(block, _checked_text(commission))}}
+
+
 def _write_pending_run_record(store: Any, staged: Any) -> bool:
     """Write the record a staged run kept, if any; True only when it was written. Prints and logs nothing.
 
@@ -1891,6 +1911,7 @@ def _write_daily_run_record(
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
             reflector_candidate=reflector_candidate, why=reasons,
+            extra=people_extra(commission, main_commission),
             second_publisher=(second_publisher.trial(all_clusters or clusters, store) if intake.switch_on(second_publisher.TRIAL)
                               else None),
         )
@@ -2641,6 +2662,8 @@ def commission_daily_zeitgeist(
     notice_on = notice.notice_enabled()
     notice_tried = False
     notice_reason = "no_gemini_4_packet_attempt"
+    # The people question is for the main pass only; a rewrite gives `night`.
+    question = people.Question(people.enabled() and night is None)
 
     def shown_mark(commission: DirectorCommission) -> DirectorCommission:
         # Whether any attempt of the loop showed the night's links (a packet attempt, links given).
@@ -2649,6 +2672,8 @@ def commission_daily_zeitgeist(
         setattr(commission, _EXTRA_SHOWN_ATTR, extra_group is not None and packet_attempts > 0)
         if archive_attempts is not None:
             _keep_director_attempts(commission, archive_attempts)
+        if question.on:
+            setattr(commission, _PEOPLE_ATTR, question.answer(not commission.fallback_used))
         return commission
 
     if llm_callable is not None or genai_client is not None:
@@ -2738,24 +2763,28 @@ def commission_daily_zeitgeist(
                         "and the personal note. Do not retain imagery for a different daily word. Never render text in the photograph."
                     )
                 slate_sent = False
+                sent = prompt
                 try:
                     if llm_callable is not None:
+                        sent = question.put(prompt)
                         sig = inspect.signature(llm_callable)
                         if len(sig.parameters) >= 2:
-                            raw_resp = llm_callable(prompt, temperature)
+                            raw_resp = llm_callable(sent, temperature)
                         else:
-                            raw_resp = llm_callable(prompt)
+                            raw_resp = llm_callable(sent)
                     elif run_models is not None:
                         def prompt_for(model: str, prompt: str = prompt) -> str:
-                            nonlocal slate_sent
+                            nonlocal slate_sent, sent
                             slate_sent = slate_prompt is not None and model in GEMINI_4
-                            return slate_prompt if slate_sent else prompt
+                            sent = question.put(slate_prompt if slate_sent else prompt)
+                            return sent
 
                         raw_resp = run_models.call("director", lambda m: genai_client.models.generate_content(
                             model=m, contents=prompt_for(m), config=_director_config(m, temperature)))
                     else:
+                        sent = question.put(prompt)
                         raw_resp = genai_client.models.generate_content(
-                            model=model_name, contents=prompt,
+                            model=model_name, contents=sent,
                             config=({"response_mime_type": "application/json"} if model_name.startswith("gemini-3") else
                                     {"temperature": temperature, "response_mime_type": "application/json"}),
                         )
@@ -2764,11 +2793,14 @@ def commission_daily_zeitgeist(
                             archive_attempts, attempt=attempts_made, packet=bool(use_packet),
                             run_models=None if llm_callable is not None else run_models,
                             model_name=None if llm_callable is not None else model_name,
-                            request=slate_prompt if slate_sent else prompt, reply=raw_resp,
+                            request=sent, reply=raw_resp,
                         )
                     slate_count = 0
                     slate_words: List[Dict[str, str]] = []
                     reasons: Optional[Dict[str, Any]] = None
+                    # Taken out before anything is built from the reply, and kept whether or not the reply is accepted.
+                    raw_resp = question.take(raw_resp, slate_block if slate_sent else block, attempt_clusters,
+                                             links if use_packet else None, extra_group if use_packet else None)
                     if slate_sent and shown_posts is not None:
                         notice_tried, notice_reason = True, "reply_refused"
                         raw_resp, reasons = notice.take_reasons(raw_resp, shown_posts)
@@ -2837,7 +2869,7 @@ def commission_daily_zeitgeist(
                     elif notice_on:
                         reasons = {"status": "skipped", "reason": notice_reason}
                     _keep_director_evidence(commission, slate_words, slate_block if slate_sent else block,
-                                            slate_prompt if slate_sent else prompt, reasons)
+                                            sent, reasons)
                     if archive_attempts is not None:
                         _mark_accepted_attempt(archive_attempts, attempts_made, slate_words,
                                                slate_block if slate_sent else block)

@@ -2043,3 +2043,86 @@ def test_the_private_run_builds_links_from_every_theme_and_then_keeps_those_whos
     _private(monkeypatch, _History(rows=_long_rows(), history=[_lead_of(*old_posts)]), live=True)
     [(everyone, shown)] = seen
     assert old_id in everyone and shown is not None and old_id not in shown
+
+
+# The people question: both record builders keep the paid answer
+
+
+PEOPLE_SAYS = "Invented sentence on what the people are going through."
+
+
+def _people_slate_reply():
+    return _reply(selected_cluster_id="cluster_0", candidate_words=SLATE, people=PEOPLE_SAYS, people_posts=[])
+
+
+def _people_switch(monkeypatch, value):
+    _photo_world(monkeypatch)
+    monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
+    if value is None:
+        monkeypatch.delenv("ZEITGEIST_PEOPLE", raising=False)
+    else:
+        monkeypatch.setenv("ZEITGEIST_PEOPLE", value)
+
+
+@pytest.mark.parametrize("value", [None, "0", "1"])
+def test_the_private_run_record_keeps_the_people_answer_only_with_its_switch_on(monkeypatch, value):
+    _people_switch(monkeypatch, value)
+    store = RecordingStore()
+    result, _ = _run(store, reply=_people_slate_reply())
+    [(_, record)] = store.records
+    if value == "1":
+        assert (record["tests"]["people"]["status"], record["tests"]["people"]["says"]) == ("ok", PEOPLE_SAYS)
+    else:
+        assert record["tests"] == {}
+    assert not any(PEOPLE_SAYS in line for line in result.lines)
+
+
+@pytest.mark.parametrize("value", [None, "1"])
+def test_every_arm_record_keeps_the_people_answer_only_with_its_switch_on(monkeypatch, capsys, value):
+    _people_switch(monkeypatch, value)
+    _, _, everything, store, _ = _arms_main(monkeypatch, capsys, ["--arms", "previous,current", "--repeats", "1"],
+                                            client=ArmClient(_people_slate_reply()))
+    records = [record for _, record in store.records]
+    assert len(records) == 2 and PEOPLE_SAYS not in everything
+    for record in records:
+        if value == "1":
+            assert (record["tests"]["people"]["status"], record["tests"]["people"]["says"]) == ("ok", PEOPLE_SAYS)
+        else:
+            assert record["tests"] == {}
+
+
+def test_the_arm_records_keep_the_people_answer_with_the_record_switch_unset(monkeypatch, capsys):
+    # The arms write their records whatever the edition's record switch says.
+    _people_switch(monkeypatch, "1")
+    monkeypatch.delenv("ZEITGEIST_RUN_RECORD")
+    for reply, status, reason in ((_people_slate_reply(), "ok", None), ("not json", "not_answered", "unreadable_reply")):
+        _, _, _, store, _ = _arms_main(monkeypatch, capsys, ["--arms", "previous", "--repeats", "1"],
+                                       client=ArmClient(reply))
+        [(_, record)] = store.records
+        kept = record["tests"]["people"]
+        assert (kept["status"], kept["reason"]) == (status, reason)
+
+
+def test_the_private_run_record_says_when_every_reply_was_refused(monkeypatch):
+    _people_switch(monkeypatch, "1")
+    store = RecordingStore()
+    result, _ = _run(store, reply="not json")
+    [(_, record)] = store.records
+    kept = record["tests"]["people"]
+    assert result.exit_code == 3
+    assert (kept["status"], kept["reason"], kept["published_reply"]) == ("not_answered", "unreadable_reply", False)
+
+
+def test_the_private_run_record_keeps_the_people_answer_and_the_returning_rule_together(monkeypatch):
+    off = _History(rows=_long_rows())
+    _private(monkeypatch, off, live=False)
+    old = off.records[0][1]["groups"][0]
+    monkeypatch.setenv("ZEITGEIST_PEOPLE", "1")
+    store = _History(rows=_long_rows(), history=[_lead_of(*old["item_hashes"])])
+    _private(monkeypatch, store, live=True)
+    [(_, record)] = store.records
+    assert set(record["tests"]) == {"returning_live", "people"}
+    assert [row["cluster_id"] for row in record["tests"]["returning_live"]["taken_out"]] == [old["cluster_id"]]
+    # The kinds are of the theme the Director was shown and took, not of the one that was taken out.
+    chosen = next(g for g in record["groups"] if g["cluster_id"] == record["chosen_cluster_id"])
+    assert sum(record["tests"]["people"]["kinds"].values()) == len(set(chosen["item_hashes"]))

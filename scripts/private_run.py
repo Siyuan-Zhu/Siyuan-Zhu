@@ -333,7 +333,8 @@ def _write_private_record(store: Any, now: datetime, date_iso: str, run_models: 
             realm_counts=links.realm_counts(commission) if links is not None else None,
             chosen_mapped=pipeline.recorded_chosen_mapping(commission, links.links if links is not None else None),
             reflector_candidate=reflector.candidate_record(candidate, shown=pipeline.extra_group_shown(commission)),
-            extra=None if returning is None else {returning_lead.LIVE_RECORD: returning},
+            extra={**({} if returning is None else {returning_lead.LIVE_RECORD: returning}),
+                   **(pipeline.people_extra(commission) or {})},
         )
         return run_record.write_run_record(store, run_record.make_run_id("private_run", date_iso), record)
     except (KeyboardInterrupt, SystemExit):
@@ -577,6 +578,7 @@ def _arm_repeat(store: ArmStore, *, index: int, name: str, arm: Arm, repeat: int
         links=links.shown(commission), realm_counts=links.realm_counts(commission),
         chosen_mapped=pipeline.recorded_chosen_mapping(commission, links.links),
         reflector_candidate=reflector.candidate_record(candidate, shown=pipeline.extra_group_shown(commission)),
+        extra=pipeline.people_extra(commission),
     )
     run_id = run_record.make_run_id("private_run", date_iso, arm=name, repeat=repeat)
     written = run_record.write_run_record(store, run_id, record)
