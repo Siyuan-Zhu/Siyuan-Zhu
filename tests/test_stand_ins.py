@@ -135,6 +135,16 @@ def test_a_reserve_never_takes_a_link_from_a_chosen_feed(monkeypatch, tmp_path, 
     assert ("paper" in items) is used and "reserve_one" not in items
 
 
+def test_a_reserve_brings_only_posts_from_the_last_four_days(monkeypatch):
+    """A world feed's posts are stored that long. An older link could be one it brought, and nobody would know."""
+    new, old = (_rss("link", at=datetime.now(timezone.utc) - timedelta(hours=hours)) for hours in (94, 96))
+    assert _read(monkeypatch, writer=403, one=new)[0] == ["paper", "reserve_one"]
+    names, log, _ = _read(monkeypatch, writer=403, one=old)
+    assert names == ["paper", "reserve_two"] and log["stand_ins"] == {"reserve_two": "writer"}
+    names, log, _ = _read(monkeypatch, writer=403, one=old, two=old)
+    assert names == ["paper"] and log["stand_ins"] == {}
+
+
 def test_accounts_a_stand_in_mentions_are_not_kept(monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(pipeline, "extract_one_hop_mentions", lambda rows, **_: seen.extend(rows) or {})

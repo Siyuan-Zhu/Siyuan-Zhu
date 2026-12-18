@@ -535,7 +535,7 @@ def _fetch_single_feed(
 ) -> list[dict[str, Any]]:
     """Fetch and parse a single feed configuration into normalized item dicts capped per day.
 
-    `answers_out` is given the reason, by feed id, when the address cannot be read.
+    `answers_out` is given the reason, by feed id, when the address cannot be read or the answer holds no post.
     """
     url = str(feed_cfg.get("url") or feed_cfg.get("uri") or "").strip()
     if not url:
@@ -571,7 +571,12 @@ def _fetch_single_feed(
     else:
         raw_entries = _parse_xml_feed_entries(text, fallback_utc=now_utc)
 
-    return _normalize_feed_entries(raw_entries, feed_cfg, now_utc)
+    items = _normalize_feed_entries(raw_entries, feed_cfg, now_utc)
+    if not items and answers_out is not None:
+        # Tells an empty feed from a page that only looks like an answer, such as a check for robots.
+        kind = response.headers.get("content-type", "no type").partition(";")[0][:40]
+        answers_out[feed_id] = f"empty ({response.status_code}, {kind}, {len(response.content)} bytes)"
+    return items
 
 
 async def _fetch_single_feed_async(
