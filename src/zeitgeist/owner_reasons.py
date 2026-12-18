@@ -111,7 +111,7 @@ REASONS = {
     'cat_embedding_provider': _r('owner-act', 'The text-analysis provider failed',
         'The edition did not finish. Later runs today are refused until the earlier run is cleared by hand.',
         'Check the provider account and key before tomorrow\'s run.'),
-    'cat_photo_provider': _r('self-heal', 'The photo provider failed or was briefly unavailable',
+    'cat_photo_provider': _r('owner-act', 'The photo provider failed or was briefly unavailable',
         'The edition did not finish. Later runs today are refused until the earlier run is cleared by hand.',
         'Check the provider status page. Tomorrow\'s run starts fresh.'),
     'cat_spend_control': _r('owner-approve', 'The spending guard stopped the run mid-way',

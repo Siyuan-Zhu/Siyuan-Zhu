@@ -24,6 +24,11 @@ def test_no_text_names_a_tool_that_does_not_exist(key):
     assert not [phrase for phrase in BANNED if phrase in text]
 
 
+def test_a_failure_after_the_claim_is_never_said_to_fix_itself():
+    """Every later run that night is refused, so no such failure heals before tomorrow."""
+    assert not [key for key, reason in R.REASONS.items() if key.startswith('cat_') and reason.cls == 'self-heal']
+
+
 def test_part_way_through_paid_work_is_not_stated_as_fact():
     assert 'part way through paid work' not in words(R.REASONS['fresh_reconcile'])
 

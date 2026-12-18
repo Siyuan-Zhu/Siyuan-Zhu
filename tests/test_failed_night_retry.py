@@ -165,7 +165,7 @@ def assert_no_later_run_tries_again(night, *, message, alert):
 
 
 NOTICE_CLASS = {'source_collection': 'owner-act', 'spend_control': 'owner-approve',
-                'unknown': 'watch-on-it', 'photo_provider': 'self-heal'}
+                'unknown': 'watch-on-it', 'photo_provider': 'owner-act'}
 RECONCILE = dict(message='Edition requires existing-work reconciliation, not new inference',
                  alert=('owner-approve', 'claim-needs-reconciliation'))
 
