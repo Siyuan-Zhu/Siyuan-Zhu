@@ -696,7 +696,7 @@
     },
     {
       "id": "m2_ap_top_news",
-      "name": "Associated Press Global Civic Wire",
+      "name": "Google News World Headlines",
       "tier": "M2",
       "bucket": "MACRO",
       "origin": "curated_M1_M3",
@@ -1035,6 +1035,13 @@
           "name": "VoxEU",
           "type": "rss",
           "url": "https://cepr.org/rss/vox-content",
+          "category": "macro_institution"
+        },
+        {
+          "id": "reserve_conversable_economist",
+          "name": "Conversable Economist",
+          "type": "rss",
+          "url": "https://conversableeconomist.com/feed/",
           "category": "macro_institution"
         }
       ]

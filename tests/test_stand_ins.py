@@ -198,6 +198,20 @@ def test_the_configured_reserves_are_complete_and_every_feed_has_at_most_one_kin
     assert not {feed["url"] for feed in reserves} & {feed["url"] for feed in config["feeds"]}
 
 
+@pytest.mark.parametrize("down, stand_ins", [
+    (("m2_noahpinion",), {"reserve_voxeu": "m2_noahpinion"}),
+    (("m2_noahpinion", "reserve_voxeu"), {"reserve_conversable_economist": "m2_noahpinion"}),
+    (("m2_noahpinion", "m2_fred_macro"), {"reserve_voxeu": "m2_fred_macro", "reserve_conversable_economist": "m2_noahpinion"}),
+])
+def test_with_the_real_configuration_the_second_economics_reserve_comes_after_the_first(monkeypatch, down, stand_ins):
+    config = json.loads((ROOT / "config/orbit_sources.json").read_text())
+    feeds = [*config["feeds"], *source_health.reserve_feeds(config)]
+    hosts = {feed["id"]: feed["url"].split("/")[2] for feed in feeds}
+    answers = {host: _rss(host) for host in hosts.values()}
+    _, log, _ = _read(monkeypatch, config, **{**answers, **{hosts[name]: 500 for name in down}})
+    assert log["stand_ins"] == stand_ins
+
+
 def test_links_know_the_realm_of_a_reserve(monkeypatch):
     seen = []
     monkeypatch.setattr(pipeline, "source_realm_map", lambda feeds, *rest: seen.append(source_realm_map(feeds, *rest)) or seen[0])
