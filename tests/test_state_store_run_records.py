@@ -239,3 +239,41 @@ def test_firestore_single_read_and_delete_without_client_use_the_fallback(monkey
     assert store.load_run_record(OLDER_ID) == OLDER
     store.delete_run_record(OLDER_ID)
     assert fallback.load_run_records() == []
+
+
+def test_create_makes_a_record_only_when_none_exists(store) -> None:
+    assert store.create_run_record(OLDER_ID, OLDER) is True
+    assert store.create_run_record(OLDER_ID, NEWER) is False
+    assert store.load_run_record(OLDER_ID) == OLDER
+
+
+def test_the_store_protocol_names_the_create_only_write() -> None:
+    assert hasattr(StateStore, "create_run_record")
+
+
+def test_firestore_without_client_creates_through_the_fallback(monkeypatch) -> None:
+    fallback = InMemoryStateStore()
+    store = FirestoreStateStore(project_id="test-proj", fallback_store=fallback)
+    monkeypatch.setattr(store, "_get_client", lambda: None)
+    assert store.create_run_record(OLDER_ID, OLDER) is True
+    assert store.create_run_record(OLDER_ID, OLDER) is False
+
+
+def test_rest_create_asks_for_an_absent_document_and_maps_a_conflict_to_exists(monkeypatch) -> None:
+    import io
+    import urllib.error
+
+    from src import state_store
+
+    client = state_store._FirestoreRestClient("test-proj", "(default)")
+    monkeypatch.setattr(client, "_resolve_token", lambda: "t")
+    seen = []
+
+    def refuse(request, timeout):
+        seen.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 409, "conflict", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(state_store.urllib.request, "urlopen", refuse)
+    with pytest.raises(FileExistsError):
+        client.create_document("run_records", "a:1", {"kind": "x"})
+    assert seen[0].endswith("/run_records/a%3A1?currentDocument.exists=false")
