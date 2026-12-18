@@ -2,11 +2,9 @@
 import copy
 import json
 import os
-import re
 import shutil
 import subprocess
 from datetime import date, timedelta
-from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +16,7 @@ from scripts.refresh_daily_digest import publication_due
 from src.state_store import JsonFileStateStore, compute_voter_hmac
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle, write_publication_manifest
 from src.zeitgeist.publication_commit import PublicationWorkspace, publish_bundle
-from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, line_html, load_piece, validate_piece
+from src.zeitgeist.soundtrack import SOUNDTRACK_PATH, load_piece, validate_piece
 from tests import test_public_export
 
 # The export fixtures, shared with the public export tests.
@@ -183,42 +181,6 @@ def test_another_edition_gets_no_line(date, word, tmp_path, capsys):
     assert capsys.readouterr().err == ""
 
 
-class _Line(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.links, self.text = [], ""
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            self.links.append(dict(attrs)["href"])
-
-    def handle_data(self, data):
-        self.text += data.replace(chr(0xA0), " ")
-
-
-@pytest.mark.parametrize("credit", ["by", "played by"])
-def test_the_line_names_the_piece_its_maker_its_source_and_its_licence(credit):
-    parsed = _Line()
-    parsed.feed(line_html(validate_piece(piece(credit=credit))))
-    assert parsed.text == f"Music: Winter Morning {credit} A. Composer on Jamendo, CC BY 4.0"
-    assert parsed.links == [PIECE["url"], PIECE["licence_url"]]
-
-
-def test_every_value_is_escaped_and_shows_correctly():
-    hostile = piece(
-        title='<b>"Q" & \'x\'</b>',
-        maker="Пётр Чайковский",
-        url="https://archive.org/details/a?x=1&y=<2>",
-    )
-    markup = line_html(hostile)
-    assert "<b>" not in markup and "<2>" not in markup
-    assert markup.count("<a ") == 2
-    parsed = _Line()
-    parsed.feed(markup)
-    assert parsed.text == 'Music: <b>"Q" & \'x\'</b> by Пётр Чайковский on Jamendo, CC BY 4.0'
-    assert parsed.links[0] == hostile["url"]
-
-
 def test_a_committed_soundtrack_file_validates():
     path = ROOT / SOUNDTRACK_PATH
     if path.exists():
@@ -256,14 +218,8 @@ def edition_piece(root, **changes):
     return piece(**{"date": str(state["date"])[:10], "word": str(state["word"]), **changes})
 
 
-def music_block(value):
-    return '\n\n<p align="left"><sub>' + line_html(value) + "</sub></p>"
-
-
 def committed(name):
-    """The committed page without any music line, so the tests hold once a piece is committed."""
-    page = (ROOT / name).read_text(encoding="utf-8")
-    return re.sub(r'\n\n<p align="left"><sub>Music: .*?</sub></p>', "", page, count=1).encode("utf-8")
+    return (ROOT / name).read_bytes()
 
 
 def test_without_a_file_every_page_is_the_committed_page(root):
@@ -274,83 +230,31 @@ def test_without_a_file_every_page_is_the_committed_page(root):
         assert (root / name).read_bytes() == committed(name)
 
 
-def test_the_line_appears_once_in_all_nine_pages_below_the_credit_line(root):
-    value = edition_piece(root)
-    write(root, value)
-    block = music_block(value)
-    written = build_readme.build_all_readmes(root)
-    assert len(written) == 9
-    for name in PAGES:
-        page = (root / name).read_text(encoding="utf-8")
-        assert page.count("Music: ") == 1 and page.count(block) == 1
-        before, after = page.split(block)
-        credit = before.rsplit("\n", 1)[-1]
-        assert credit.startswith('<p align="left"><sub>') and "RESONANCE" in credit
-        assert after.startswith("\n\n---\n")
-        assert page.replace(block, "").encode("utf-8") == committed(name)
+@pytest.mark.parametrize("changes", [{}, {"title": '<i>"Q"</i> & \'x\'', "maker": "Пётр Чайковский"}])
+def test_a_matching_piece_leaves_every_page_byte_for_byte_the_same(changes, root):
+    build_readme.build_all_readmes(root)
+    before = pages(root)
+    write(root, edition_piece(root, **changes))
+    build_readme.build_all_readmes(root)
+    assert pages(root) == before
+    assert not any(b"Music" in page for page in before.values())
     assert build_readme.check_all_readmes(root)
 
 
-def test_a_title_with_markup_and_a_cyrillic_maker_show_correctly(root):
-    value = edition_piece(root, title='<i>"Q"</i> & \'x\'', maker="Пётр Чайковский")
-    write(root, value)
-    build_readme.build_all_readmes(root)
-    for name in PAGES:
-        page = (root / name).read_text(encoding="utf-8")
-        assert "Пётр Чайковский" in page and "<i>\"Q\"</i>" not in page
-        parsed = _Line()
-        parsed.feed(page[page.index("Music: "):].split("</sub>", 1)[0])
-        assert parsed.text == 'Music: <i>"Q"</i> & \'x\' by Пётр Чайковский on Jamendo, CC BY 4.0'
-
-
 @pytest.mark.parametrize("name", ["extra key", "http link"])
-def test_a_damaged_file_gives_a_page_without_a_line(name, root, capsys):
+def test_a_damaged_file_leaves_the_page_unchanged_and_silent(name, root, capsys):
     plain = build_readme.render_profile_markdown(root, write_assets=False)
     write(root, json.dumps(BAD[name]))
     assert build_readme.render_profile_markdown(root, write_assets=False) == plain
-    assert "Music: " not in plain
-    assert capsys.readouterr().err == "[soundtrack] ignored: invalid\n"
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize("change", [{"date": "2026-12-15"}, {"word": "Another"}])
-def test_a_piece_for_another_edition_gives_no_line(change, root, capsys):
+def test_a_piece_for_another_edition_leaves_the_page_unchanged(change, root, capsys):
     plain = build_readme.render_profile_markdown(root, write_assets=False)
     write(root, edition_piece(root, **change))
     assert build_readme.render_profile_markdown(root, write_assets=False) == plain
     assert capsys.readouterr().err == ""
-
-
-def test_the_line_survives_a_re_render_after_a_vote(root):
-    value = edition_piece(root)
-    write(root, value)
-    build_readme.build_all_readmes(root)
-    store = JsonFileStateStore(root)
-    accepted, tally = store.record_mood_vote(value["date"], "spot_on", compute_voter_hmac("198.51.100.7", "Agent/1.0", value["date"]))
-    assert accepted
-    build_readme.build_all_readmes(root)
-    block = music_block(value)
-    for name in PAGES:
-        page = (root / name).read_text(encoding="utf-8")
-        assert page.count(block) == 1
-        assert f"Spot On {tally['spot_on']}" in page
-    assert build_readme.check_all_readmes(root)
-
-
-def test_a_new_edition_does_not_show_the_previous_edition_line(root, capsys):
-    old = edition_piece(root)
-    write(root, old)
-    # Stage the next edition: new date and word, no manifest for it yet.
-    (root / "assets/pulse_manifest.json").unlink()
-    store = JsonFileStateStore(root)
-    state = store.load_pulse_state()
-    state["date"] = state["date_iso"] = "2026-12-17"
-    state["word"] = "Another"
-    store.save_pulse_state(state)
-    page = build_readme.render_profile_markdown(root, write_assets=False)
-    assert "Another" in page and "Music: " not in page
-    assert capsys.readouterr().err == ""
-    write(root, {**old, "date": "2026-12-17", "word": "Another"})
-    assert "Music: " in build_readme.render_profile_markdown(root, write_assets=False)
 
 
 # Public export
@@ -382,21 +286,20 @@ def accepted_edition(accepted):
     return {"date": state["date"][:10], "word": state["word"]}
 
 
-def test_a_valid_piece_is_exported_and_shown_in_the_public_pages(accepted, tmp_path, monkeypatch):
+def test_a_valid_piece_is_exported_and_not_printed_in_the_public_pages(accepted, tmp_path, monkeypatch):
     value = piece(**accepted_edition(accepted))
     export_pinned = pin_piece(accepted, tmp_path, monkeypatch, value)
     report = export_pinned(tmp_path / "out")
     assert json.loads((tmp_path / "out" / SOUNDTRACK_PATH).read_text(encoding="utf-8")) == value
     assert {"data/" + p.name for p in (tmp_path / "out/data").iterdir()} == export.PUBLIC_JSON | {SOUNDTRACK_PATH}
     assert SOUNDTRACK_PATH in report["export_files"] and SOUNDTRACK_PATH in report["source_files"]
-    block = music_block(value)
     names = ["README.md"] + ["variants/" + p.name for p in sorted((tmp_path / "out/variants").glob("*.md"))]
     assert len(names) == 9
     for name in names:
-        assert (tmp_path / "out" / name).read_text(encoding="utf-8").count(block) == 1
+        assert "Music" not in (tmp_path / "out" / name).read_text(encoding="utf-8")
 
 
-def test_a_piece_for_another_edition_is_exported_without_a_line(accepted, tmp_path, monkeypatch):
+def test_a_piece_for_another_edition_is_exported_all_the_same(accepted, tmp_path, monkeypatch):
     value = piece(**{**accepted_edition(accepted), "word": "Another"})
     report = pin_piece(accepted, tmp_path, monkeypatch, value)(tmp_path / "out")
     assert SOUNDTRACK_PATH in report["export_files"]
@@ -450,17 +353,6 @@ def test_a_committed_piece_leaves_the_publication_checks_green(root):
     assert publication_due(root, store, published + timedelta(days=1)) is True
 
 
-def test_removing_the_file_and_rebuilding_restores_the_earlier_pages(root):
-    build_readme.build_all_readmes(root)
-    before = pages(root)
-    write(root, edition_piece(root))
-    build_readme.build_all_readmes(root)
-    assert all(b"Music: " in page for page in pages(root).values())
-    (root / SOUNDTRACK_PATH).unlink()
-    build_readme.build_all_readmes(root)
-    assert pages(root) == before
-
-
 def stage_next_edition(root, workspace):
     """Publish a following edition into the workspace, as the nightly run does."""
     store = JsonFileStateStore(root)
@@ -490,7 +382,7 @@ def stage_next_edition(root, workspace):
     return state, new_date
 
 
-def test_the_next_edition_is_published_without_the_previous_line(root):
+def test_the_next_edition_is_published_after_a_piece_was_committed(root):
     write(root, edition_piece(root))
     build_readme.build_all_readmes(root)
     workspace = PublicationWorkspace(root)
