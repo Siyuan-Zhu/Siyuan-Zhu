@@ -7,8 +7,8 @@
   const shape = (bar.dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
   const chrome = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, rest: meta.content, play: meta.dataset.play}));
   // A reader may have started the plain player before this script came.
-  let started = audio.currentTime > 0, sounding = !audio.paused && audio.readyState > 2, heard = sounding;
-  let wanted = sounding, broken = false, retried = false, lastSecond = -1, frame = 0, stall = 0, retry = 0;
+  let started = audio.currentTime > 0 || !audio.paused, sounding = !audio.paused && audio.readyState > 2, heard = sounding;
+  let wanted = !audio.paused, broken = Boolean(audio.error), retried = false, lastSecond = -1, frame = 0, stall = 0, retry = 0;
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
@@ -104,13 +104,21 @@
 
   audio.addEventListener('play', show);
   audio.addEventListener('playing', () => { clearTimeout(stall); sounding = heard = true; status.textContent = ''; show(); });
-  audio.addEventListener('pause', () => { clearTimeout(stall); sounding = false; show(); });
+  audio.addEventListener('pause', () => {
+    clearTimeout(stall);
+    sounding = false;
+    if (status.textContent === waitingText) status.textContent = '';
+    show();
+  });
   audio.addEventListener('seeked', show);
   // A short wait for data changes nothing on the page.
-  audio.addEventListener('waiting', () => {
+  const waitingText = 'Waiting for the music.';
+  const wait = () => {
     clearTimeout(stall);
-    stall = setTimeout(() => { sounding = false; status.textContent = 'Waiting for the music.'; show(); }, 1500);
-  });
+    stall = setTimeout(() => { sounding = false; status.textContent = waitingText; show(); }, 1500);
+  };
+  audio.addEventListener('waiting', wait);
+  if (wanted && !sounding) wait();
   audio.addEventListener('ended', () => { started = sounding = false; audio.currentTime = 0; show(); });
   audio.addEventListener('error', () => {
     clearTimeout(stall);
@@ -172,13 +180,21 @@
   }
 
   const photograph = $('figure img');
+  let plate = null;
+  // The plate loads first and then takes the place, so that the words never leave before it is there.
   const usePlate = () => {
-    photograph.parentElement.replaceChildren($('.still').content.cloneNode(true));
-    root.dataset.photo = 'plate';
+    if (plate) return;
+    plate = document.importNode($('.still').content, true).firstElementChild;
+    plate.querySelector('img').addEventListener('load', () => {
+      if (photograph.complete && photograph.naturalWidth) return;
+      photograph.replaceWith(plate);
+      root.dataset.photo = 'plate';
+    }, {once: true});
   };
   if (photograph.complete && !photograph.naturalWidth) usePlate(); else photograph.addEventListener('error', usePlate);
-  // An address that never answers raises no error.
-  setTimeout(() => { if (photograph.isConnected && !photograph.naturalWidth) usePlate(); }, 5000);
+  // An address that never answers, or stops halfway, raises no error.
+  setTimeout(() => { if (!photograph.naturalWidth) usePlate(); }, 5000);
+  setTimeout(() => { if (!photograph.complete) usePlate(); }, 12000);
 
   audio.controls = false;
   creditTitle.hidden = true;

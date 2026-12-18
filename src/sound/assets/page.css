@@ -35,7 +35,10 @@ body{--u:calc(var(--plw)/var(--uw,1082));--phrase:clamp(17px,calc(var(--u)*var(-
 .phrase[data-italic]{font-style:italic}
 figure{grid-area:photo;margin:0}
 figure img{display:block;width:100%;height:auto;aspect-ratio:var(--ar);background:color-mix(in srgb,var(--ink) 6%,var(--bg))}
-.pdate,.pcredit{display:none;font:500 var(--small)/1 Darker,system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--quiet);text-decoration:none;white-space:nowrap;text-box:trim-both cap alphabetic}
+.pdate,.pcredit{display:none;font:500 var(--small)/1 Darker,system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--quiet);text-decoration:none;text-box:trim-both cap alphabetic}
+.pdate{white-space:nowrap}
+/* A name of unusual length takes a second line. It never pushes the phrase, the bar or the page. */
+.pcredit{line-height:1.6;text-align:right;overflow-wrap:anywhere}
 a.pcredit:hover{color:var(--ink)}
 /* Plate: the photograph, the word centred under it, the phrase under the word */
 [data-template="S1_PLATE"] .plate-in{grid-template:"photo" auto "word" auto "phrase" auto/minmax(0,1fr);justify-items:center;text-align:center}
@@ -46,7 +49,7 @@ a.pcredit:hover{color:var(--ink)}
 [data-template="S1_SLEEVE"] .word{margin-bottom:calc(var(--phrase)*1)}
 [data-template="S1_SLEEVE"] .pdate{grid-area:pdate;display:block;align-self:end;justify-self:end;margin-right:-.13em;margin-bottom:calc(var(--phrase)*1)}
 [data-template="S1_SLEEVE"] .phrase{margin-top:calc(var(--phrase)*.86)}
-[data-template="S1_SLEEVE"] .pcredit{grid-area:pcredit;display:block;align-self:start;justify-self:end;margin-right:-.13em;margin-top:calc(var(--phrase)*1.49 - var(--small)*.7)}
+[data-template="S1_SLEEVE"] .pcredit{max-width:calc(var(--plw)*.55);grid-area:pcredit;display:block;align-self:start;justify-self:end;margin-right:-.13em;margin-top:calc(var(--phrase)*1.49 - var(--small)*.7)}
 /* Wall: the photograph at the left, the label at its right with its last line near the photograph's foot; date above and name below, flush with the photograph's right edge */
 [data-template="S1_WALL"] .plate-in{grid-template:"pdate ." auto "photo ." 1fr "photo word" auto "photo phrase" auto "photo sound" auto "pcredit ." auto/calc(var(--u)*648) minmax(0,1fr);column-gap:calc(var(--u)*48)}
 [data-template="S1_WALL"] .pdate{grid-area:pdate;display:block;justify-self:end;margin-right:-.13em;margin-bottom:calc(var(--small)*.8)}
@@ -64,7 +67,7 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .mark .pause,.bar[data-state=playing] .mark .play{display:none}.bar[data-state=playing] .mark .pause{display:block}
 .track{grid-area:track;position:relative;height:.5em;padding:18px 0;margin:-18px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
 .track svg{position:absolute;left:0;right:0;top:18px;width:100%;height:.5em;display:block}
-.track .base{color:var(--quiet);opacity:.72}
+.track .base{color:var(--quiet);opacity:.8}
 .track .played{color:var(--ink);clip-path:inset(-2px calc(100% - var(--p)*100%) -2px 0)}
 .track .line,.track .line::before{position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--quiet) 78%,transparent)}
 .track .line::before{content:"";top:-.25px;height:1.5px;right:auto;width:calc(var(--p)*100%);background:var(--accent)}
@@ -82,6 +85,8 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 /* credits */
 footer{display:flex;justify-content:space-between;align-items:end;align-items:last baseline;gap:14px 40px;flex-wrap:wrap;color:var(--quiet)}
 .nb{white-space:nowrap}
+/* A maker's name stays in one piece where it fits, and breaks where the line is shorter than the name. */
+span.nb{display:inline-flex;max-width:100%;white-space:normal}
 dd{overflow-wrap:anywhere}
 .fdate{display:block}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -107,6 +112,8 @@ footer a:hover{color:var(--ink)}
 [data-layout="plate"] .plate{justify-self:center}
 [data-layout="plate"] .sound{justify-self:center;justify-content:center;max-width:var(--plw);margin-top:calc(var(--phrase)*(1.618 + var(--air,.5)))}
 [data-layout="plate"] .title{text-align:center}
+/* The box around this bar is only as wide as the title, so the least width comes from the page. */
+[data-layout="plate"]:not([data-bar="1"]) .bar{min-width:min(var(--cw),15em)}
 @media (max-width:760px){
   [data-layout="plate"] body{grid-template:"." calc(var(--phrase)*2.618) "plate" auto "sound" auto "credits" auto "." 1fr/minmax(0,1fr)}
 }
@@ -138,6 +145,7 @@ footer a:hover{color:var(--ink)}
    On a narrow screen the label goes under the photograph. Spare room divides 1 to 1.618 above and below. */
 [data-layout="wall"] body{--plw:min(var(--cw),calc((100dvh - 230px)*var(--par)),1296px)}
 [data-layout="wall"] .sound{grid-area:sound;margin-top:calc(var(--phrase)*1.618)}
+[data-layout="wall"] .bar{min-width:min(var(--cw),15em)}
 @media (min-width:861px){
   [data-layout="wall"] body{grid-template:". . ." 1fr ". plate ." auto ". credits ." auto ". . ." 1.618fr/minmax(0,1fr) auto minmax(0,1fr)}
   [data-layout="wall"] .plate{width:auto}
@@ -190,7 +198,7 @@ footer a:hover{color:var(--ink)}
 [data-layout="entry"] .word,[data-layout="entry"] .phrase{grid-area:text;align-self:first baseline}
 [data-layout="entry"] .word{justify-self:start}
 [data-layout="entry"] .phrase{padding-left:calc(var(--phrase)*var(--ind,1.1));text-indent:calc(var(--phrase)*var(--hang,3.2))}
-[data-layout="entry"] .pcredit{grid-area:pcredit;display:block;align-self:start;justify-self:end;margin-right:-.13em;margin-top:calc(var(--phrase)*.95)}
+[data-layout="entry"] .pcredit{max-width:calc(var(--plw)*.45);grid-area:pcredit;display:block;align-self:start;justify-self:end;margin-right:-.13em;margin-top:calc(var(--phrase)*.95)}
 [data-layout="entry"] .sound{grid-area:sound;margin-top:calc(var(--phrase)*.95 - .52em);padding-left:calc(var(--phrase)*var(--ind,1.1))}
 [data-layout="entry"] .title{text-align:left}
 @media (max-width:760px){
@@ -219,12 +227,12 @@ footer a:hover{color:var(--ink)}
 [data-bar="1"] .title{text-align:left}
 .mark,.title{position:relative;z-index:1}
 /* Browsers without text-box: night.css gives these two their heights as negative margins, from the night's own faces. */
-@supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}.pdate,.pcredit{line-height:.563;position:relative;top:-.101em}}
+@supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}.pdate,.pcredit{position:relative;top:-.101em}.pdate{line-height:.563}.pcredit{margin-bottom:-.5185em}.pcredit::before{content:"";display:block;margin-bottom:-.5185em}}
 /* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
 [data-photo="plate"] figure img{aspect-ratio:auto}
 [data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* A reader who comes to the photographer's link by keyboard must see it. */
-[data-photo="plate"] .pcredit:focus{width:auto;height:auto;overflow:visible;clip-path:none;z-index:2;background:var(--bg)}
+[data-photo="plate"] .pcredit:focus{width:auto;max-width:min(100%,var(--cw));height:auto;overflow:visible;clip-path:none;white-space:normal;z-index:2;background:var(--bg)}
 /* The reader's own player takes the bar's place when the script does not run: at once where scripts are off, after three seconds where the file is missing. */
 .ready .plain{display:none}
 .plain{width:min(100%,22em,calc(var(--u)*470));min-width:220px;height:0;visibility:hidden;animation:plain 0s 3s forwards}

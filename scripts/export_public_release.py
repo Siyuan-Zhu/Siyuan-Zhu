@@ -207,6 +207,7 @@ def selected_source(path):
         path in STATIC_FILES | WORKFLOWS
         or path in {SOUNDTRACK_PATH, RECORDING_PATH}
         or _listen_night(path) is not None
+        or path.startswith("src/sound/assets/")
         or path.endswith(".py")
         and (
             path.startswith("src/")

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from src.sound.edition import read_night
-from src.sound.listen_page import SITE, build_site, main, night_css, night_html
+from src.sound.listen_page import ASSETS, SITE, build_site, main, night_css, night_html
 from tests.listen_records import TEMPLATES, night
 
 ALLOWED_HOSTS = {"", "readmeproject.app", "github.com", "images.unsplash.com", "unsplash.com", "www.jamendo.com",
@@ -267,6 +267,45 @@ def test_a_browser_keeps_only_files_whose_name_changes_with_their_content(tmp_pa
     assert "ErrorDocument 404 /404.html" in rules
 
 
+def test_a_file_that_cannot_be_read_leaves_out_its_own_night_only(tmp_path, plates, capsys):
+    (plates / "2030-02-04.webp").chmod(0)
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "a.json").write_text(json.dumps(night()), "utf-8")
+    (records / "b.json").write_text(json.dumps(night("S1_FRAME", "2030-02-04")), "utf-8")
+    (records / "c.json").mkdir()
+    try:
+        assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
+    finally:
+        (plates / "2030-02-04.webp").chmod(0o644)
+    printed = capsys.readouterr()
+    assert printed.out == "pages: 1\n" and "c.json" in printed.err and "2030-02-04" in printed.err
+
+
+def test_the_folder_may_be_named_through_a_link_or_as_here(tmp_path, plates, monkeypatch):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    build_site([night()], plates, tmp_path / "link")
+    assert (tmp_path / "real/index.html").is_file() and (tmp_path / "link").is_symlink()
+
+
+def test_the_photograph_keeps_the_edition_s_own_rule_for_the_crop():
+    record = night()
+    record["photo"]["src"] += "&fit=crop&crop=entropy%2Cedges"
+    asked = parse_qs(urlsplit(page(record).all("img")[0]["src"]).query)
+    assert asked["crop"] == ["entropy,edges"]
+
+
+def test_the_history_of_the_folder_is_never_served(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    hidden = re.search(r'RedirectMatch 404 "([^"]+)"', (tmp_path / "site/.htaccess").read_text("utf-8"))[1]
+    for path in ("/.git/", "/.git/config", "/.github/x", "/.gitignore"):
+        assert re.search(hidden, path)
+    for path in ("/", "/2030-02-03/", "/a/page.0123456789.css", "/fonts/OFL-Gloock.txt"):
+        assert not re.search(hidden, path)
+    assert r"RewriteRule (^|/)\.git - [R=404,L]" in (tmp_path / "site/.htaccess").read_text("utf-8")
+
+
 def test_a_file_error_leaves_no_half_built_folder(tmp_path, plates, monkeypatch):
     def fail(*_):
         raise OSError("disk full")
@@ -292,3 +331,13 @@ def test_the_command_reports_what_it_left_out(tmp_path, plates, capsys):
     assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
     printed = capsys.readouterr()
     assert printed.out == "pages: 1\n" and "b.json" in printed.err and "c.json" in printed.err
+
+
+def test_without_text_box_the_phrase_of_an_entry_keeps_its_hanging_indent():
+    # A block before the first line takes the line's text-indent away, and the phrase then runs over the word.
+    entry = night_css(read_night(night("S1_ENTRY")))
+    fallback = entry.split("@supports not (text-box:trim-both cap alphabetic){")[1]
+    assert re.search(r"\.phrase\{margin:-[\d.]+em 0 -[\d.]+em\}", fallback) and ".phrase::" not in fallback
+    assert ".phrase::before{margin-bottom:-" in night_css(read_night(night("S1_SLEEVE")))
+    page_css = (ASSETS / "page.css").read_text("utf-8")
+    assert '[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}' in page_css
