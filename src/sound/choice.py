@@ -212,8 +212,8 @@ def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
 
 # the title list and the second reply
 
-TITLES_RULES = f"""You are given what a day's posts leave unsaid, the word and phrase published for the day, and a
-numbered list of music titles with no makers. Name the titles that by themselves give most of the day's meaning,
+TITLES_RULES = f"""You are given what a day's posts leave unsaid, the tone a piece for the day needs, the word and phrase published for the day,
+and a numbered list of music titles with no makers. Name the titles that by themselves give most of the day's meaning,
 best first: up to {{MAX_NAMED}}, or none. Naming none is a good answer and you lose nothing by giving it.
 
 {DATA_RULE}
@@ -225,7 +225,8 @@ Refuse a title that:
 - is a holiday or a worship name and nothing more;
 - shares only a mood with the day;
 - takes a side;
-- is only words set side by side, as some makers title tracks with random words.
+- is only words set side by side, as some makers title tracks with random words;
+- would sound light, triumphant or sensational to the people the posts are about.
 A title that looks misspelled at its source loses to the next one.
 
 {SAME_RULE}
@@ -238,9 +239,9 @@ MAX_NAMED = 8
 TITLE_CHARS = 120
 
 
-def titles_prompt(word: str, phrase: str, unsaid: str, names: Sequence[str]) -> str:
+def titles_prompt(word: str, phrase: str, unsaid: str, tone: str, names: Sequence[str]) -> str:
     """The prompt of call 2: the day, then the titles numbered from 1."""
-    day = {"word": _plain(word), "phrase": _plain(phrase), "unsaid": unsaid,
+    day = {"word": _plain(word), "phrase": _plain(phrase), "unsaid": unsaid, "tone": tone,
            "titles": [{"n": number, "title": name} for number, name in enumerate(names, 1)]}
     return TITLES_RULES.replace("{MAX_NAMED}", str(MAX_NAMED)) + json.dumps(day, ensure_ascii=False)
 
@@ -366,7 +367,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         step("rank")
         if not ranked:
             raise Stop("no_title_fits")
-        named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, [name for name, _ in ranked])), len(ranked))
+        named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, reading.tone, [name for name, _ in ranked])), len(ranked))
         order = [ranked[number - 1] for number in named]
         note(titles_named=[name for name, _ in order])
         found, refusals = None, []

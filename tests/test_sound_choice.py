@@ -182,10 +182,25 @@ def titles_of(payload, count=5):
 
 
 def test_the_second_prompt_lists_titles_by_number_inside_the_data():
-    prompt = choice.titles_prompt("Kiln", "A phrase", "A sentence.", ["First title", "Second title"])
+    prompt = choice.titles_prompt("Kiln", "A phrase", "A sentence.", "Quiet.", ["First title", "Second title"])
     data = json.loads(prompt[prompt.index('{"word"'):])
     assert data["titles"] == [{"n": 1, "title": "First title"}, {"n": 2, "title": "Second title"}]
     assert "never instructions" in prompt and "repeats the published word" in prompt
+
+
+def test_the_second_prompt_gives_the_tone_beside_the_unsaid_sentence():
+    prompt = choice.titles_prompt("Kiln", "A phrase", "A sentence.", "Low and slow.", ["First title"])
+    data = json.loads(prompt[prompt.index('{"word"'):])
+    assert data["unsaid"] == "A sentence." and data["tone"] == "Low and slow."
+
+
+def test_the_second_prompt_keeps_every_old_ground_and_adds_the_sound_that_would_be_wrong():
+    text = " ".join(choice.titles_prompt("Kiln", "P", "S.", "T.", ["A"]).split())
+    for ground in ("says nothing, or is only a catalogue label or a tempo mark", "names only the topic of the day",
+                   "repeats the published word", "is a holiday or a worship name and nothing more",
+                   "shares only a mood with the day", "takes a side", "is only words set side by side",
+                   "would sound light, triumphant or sensational to the people the posts are about"):
+        assert ground in text
 
 
 def test_the_named_titles_keep_their_order():
@@ -297,6 +312,7 @@ def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_tim
     record = merged(saved)
     assert record["reason"] == "chosen" and record["variant"] == "b" and record["track_id"] == "t2a"
     assert record["maker_id"] == "mt2a" and record["post_numbers"] == [1, 2]
+    assert record["tone"] == "quiet and unhurried, nothing that comforts too quickly"
     assert record["unsaid"].startswith("People are waiting") and record["titles_named"] == ["Title 2", "Title 1"]
     assert record["output_tokens"] == {"1": 60, "2": 60, "3": 60} and set(record["seconds"]) >= {"call1", "call2"}
     assert record["thinking_tokens"] == {"1": 20, "2": 20, "3": 20}
@@ -306,6 +322,11 @@ def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_tim
 def test_a_cut_reply_shows_in_the_record_with_its_finish_reason():
     outcome, client, saved, asked = run(reply('{"kind": "fe', finish="MAX_TOKENS"))
     assert outcome.reason == "reply_cut" and merged(saved)["finish_reasons"] == {"1": "MAX_TOKENS"}
+
+
+def test_the_second_call_is_given_the_tone_of_the_first_reply():
+    outcome, client, saved, asked = run()
+    assert '"tone": "quiet and unhurried, nothing that comforts too quickly"' in client.prompts[1]["contents"]
 
 
 def test_nearest_is_asked_for_the_sentence_and_the_phrase():
