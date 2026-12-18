@@ -274,6 +274,15 @@ def test_without_a_file_every_page_is_the_committed_page(root):
         assert (root / name).read_bytes() == committed(name)
 
 
+def test_a_matching_piece_leaves_every_page_byte_for_byte_the_same(root):
+    build_readme.build_all_readmes(root)
+    before = pages(root)
+    write(root, edition_piece(root))
+    build_readme.build_all_readmes(root)
+    assert pages(root) == before
+    assert not any(b"Music" in page for page in before.values())
+
+
 def test_the_line_appears_once_in_all_nine_pages_below_the_credit_line(root):
     value = edition_piece(root)
     write(root, value)
