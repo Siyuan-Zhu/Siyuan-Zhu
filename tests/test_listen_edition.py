@@ -5,6 +5,7 @@ from src.sound.edition import contrast, read_night
 from tests.listen_records import TEMPLATES, night
 
 DIRECTION_OVERRIDE = chr(0x202E)
+HALF_CHARACTER = chr(0xD800)
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -83,3 +84,66 @@ def test_text_too_weak_to_read_is_refused():
 
 def test_the_contrast_of_black_and_white():
     assert contrast("#000000", "#ffffff") == pytest.approx(21)
+
+
+def _places(value, path=()):
+    """The path of every value in a record, objects and short lists included."""
+    if path:
+        yield path
+    inner = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) and len(value) < 10 else ()
+    for key, each in inner:
+        yield from _places(each, (*path, key))
+
+
+@pytest.mark.parametrize("template", ["S1_PLATE", "S1_FRAME"])
+@pytest.mark.parametrize("wrong", [[], {}, [[]], 10 ** 400, -1, None, "", True, float("inf"), HALF_CHARACTER],
+                         ids=["list", "object", "nested", "huge", "negative", "none", "empty", "true", "infinite", "half"])
+def test_no_value_anywhere_breaks_the_reader(template, wrong):
+    for path in _places(night(template)):
+        record = night(template)
+        target = record
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = wrong
+        try:
+            read_night(record)
+        except ValueError:
+            pass
+
+
+@pytest.mark.parametrize("ending, allowed", [
+    ("", True), ("&from=app-devsite", True), ("&from=nMVdXt%3D%3D%7CKq3P%2FMM", True),
+    ("&from=", False), ("&from=a&from=b", False), ("&from=a&to=b", False), ("&from=" + "a" * 201, False), ("&from=a b", False),
+])
+def test_jamendo_s_own_mark_may_follow_the_credited_track(ending, allowed):
+    record = night()
+    record["recording"]["address"] += ending
+    if allowed:
+        assert read_night(record).audio.endswith(ending)
+    else:
+        with pytest.raises(ValueError):
+            read_night(record)
+
+
+@pytest.mark.parametrize("address, allowed", [
+    ("a/ab/Sample_Piece_(1).ogg", True), ("a/ab/Sample_Piece_%281%29.ogg", True),
+    ("transcoded/a/ab/Sample_Piece_%281%29.ogg/Sample_Piece_%281%29.ogg.mp3", True),
+    ("a/ab/Another_Piece.ogg", False), ("transcoded/a/ab/Another_Piece.ogg/Sample_Piece_%281%29.ogg", False),
+])
+def test_a_wikimedia_recording_must_be_the_credited_file(address, allowed):
+    record = night()
+    record["piece"] |= {"source": "Wikimedia Commons", "url": "https://commons.wikimedia.org/wiki/File:Sample_Piece_(1).ogg"}
+    record["recording"]["address"] = "https://upload.wikimedia.org/wikipedia/commons/" + address.replace("(", "%28").replace(")", "%29")
+    if allowed:
+        assert read_night(record).audio
+    else:
+        with pytest.raises(ValueError, match="not the credited"):
+            read_night(record)
+
+
+def test_the_photographer_s_two_links_cannot_be_exchanged():
+    record = night()
+    photo = record["photo"]
+    photo["profile"], photo["page"] = photo["page"], photo["profile"]
+    with pytest.raises(ValueError, match="profile"):
+        read_night(record)

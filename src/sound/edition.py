@@ -9,11 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime
-import math
 import re
 from typing import Mapping
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from src.zeitgeist.soundtrack import validate_piece
 
@@ -103,8 +102,9 @@ def _text(record: Mapping, name: str, limit: int) -> str:
 
 def _number(record: Mapping, name: str, low: float, high: float) -> float:
     value = record.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a number")
+    # Infinity and not-a-number fail this too.
     if not low <= value <= high:
         raise ValueError(f"{name} is outside {low} to {high}")
     return float(value)
@@ -133,9 +133,9 @@ def _link(record: Mapping, name: str, host: str) -> str:
 def _line(raw: object) -> Line:
     if not isinstance(raw, dict):
         raise ValueError("a line must be an object")
-    if raw.get("font") not in FONTS:
+    if not isinstance(raw.get("font"), str) or raw["font"] not in FONTS:
         raise ValueError("a line uses an unknown font")
-    if raw.get("align") not in {"left", "right", "center"}:
+    if not isinstance(raw.get("align"), str) or raw["align"] not in {"left", "right", "center"}:
         raise ValueError("a line has an unknown alignment")
     return Line(
         text=_text(raw, "text", 200), align=raw["align"], x=_number(raw, "x", 0, GRID), base=_number(raw, "base", 0, 4000),
@@ -193,16 +193,28 @@ def _colours(record: Mapping) -> dict[str, dict[str, str | None]]:
     return {theme: dict(raw) for theme, raw in themes.items()}
 
 
-def _audio(recording: Mapping, piece: Mapping) -> str:
-    """The address the page plays. Jamendo's must be the very track that the credit links to."""
+class NotPlayable(ValueError):
+    """The recording is on a host that is not the piece's named source."""
+
+
+def audio(recording: Mapping, piece: Mapping) -> str:
+    """The address the page plays: the recording's "address", which must be the very recording that the credit links to."""
     host = urlsplit(_text(recording, "address", 600)).netloc
     if RECORDING_HOSTS.get(host) != piece["source"]:
-        raise ValueError("the recording is not on the named source")
+        raise NotPlayable("the recording is not on the named source")
     address = _link(recording, "address", host)
     if host == JAMENDO_HOST:
         track = re.fullmatch(r"/track/([0-9]+)(?:/[^/]*)?", urlsplit(str(piece["url"])).path)
-        if not track or address != f"https://{JAMENDO_HOST}/?trackid={track[1]}&format=mp32":
+        # Jamendo adds a mark of its own to the address it gives out.
+        if not track or not re.fullmatch(rf"https://{re.escape(JAMENDO_HOST)}/\?trackid={track[1]}&format=mp32(?:&from=[A-Za-z0-9%._~-]{{1,200}})?", address):
             raise ValueError("the recording is not the credited track")
+    else:
+        # .../commons/a/ab/NAME, or .../commons/transcoded/a/ab/NAME/NAME.mp3
+        credited = unquote(urlsplit(str(piece["url"])).path).removeprefix("/wiki/File:").replace(" ", "_")
+        name = re.fullmatch(r"/wikipedia/commons/(?:[0-9a-f]/[0-9a-f]{2}/([^/]+)|transcoded/[0-9a-f]/[0-9a-f]{2}/([^/]+)/\2\.[a-z0-9]+)",
+                            unquote(urlsplit(address).path))
+        if not name or (name[1] or name[2]) != credited:
+            raise ValueError("the recording is not the credited file")
     return address
 
 
@@ -231,12 +243,15 @@ def read_night(record: object) -> Night:
     if piece["date"] != date or piece["word"].casefold() != word.casefold():
         raise ValueError("the piece belongs to another edition")
     recording, photo = _mapping(record, "recording"), _mapping(record, "photo")
+    profile, photo_page = _link(photo, "profile", "unsplash.com"), _link(photo, "page", "unsplash.com")
+    if not urlsplit(profile).path.startswith("/@") or not urlsplit(photo_page).path.startswith("/photos/"):
+        raise ValueError("the photographer's profile or the photograph's page is something else")
     return Night(
         date=datetime.date.fromisoformat(date), word=word, phrase=phrase, alt=_text(record, "alt", 400), template=template,
         centred=_flag(record, "centred"), height=_number(record, "height", 200, 4000),
         photo_width=_number(record, "photo_width", 200, GRID), photo_height=_number(record, "photo_height", 100, 2400),
         word_line=word_line, phrase_lines=phrase_lines, ink=_ink(record) if LAYOUTS[template] == "photo" else None,
         colours=_colours(record), photo_src=_link(photo, "src", PHOTO_HOST), photographer=_text(photo, "name", 120),
-        profile=_link(photo, "profile", "unsplash.com"), photo_page=_link(photo, "page", "unsplash.com"),
-        piece=piece, audio=_audio(recording, piece), seconds=int(_number(recording, "seconds", 10, 3600)), shape=_shape(recording),
+        profile=profile, photo_page=photo_page,
+        piece=piece, audio=audio(recording, piece), seconds=int(_number(recording, "seconds", 10, 3600)), shape=_shape(recording),
     )

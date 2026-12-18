@@ -914,18 +914,24 @@ def word_takes_colour(st: Style) -> bool:
     return not (st.key == "corm" and st.upper)
 
 
-def _render_on_photo(photo, word, gloss, date_iso, credit, plan, facts, s=SCALE):
-    pl = plan.placement or place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, word, gloss,
-                                          date_iso, credit, facts)
-    if pl is None:
-        raise ValueError("no calm placement for an on-photo template")
-    base = _fit_photo(photo, (WIDTH * s, 800 * s))
+def _photo_inks(plan, pl, facts):
+    """The ink, the word's fill and the stops' fill (RGB) for an on-photo plate."""
     ink = PHOTO_INK[pl["ink"]]
     colour = facts.colour if plan.colour_on else None
     if colour and not word_takes_colour(pl["lines"][0][1]):
         colour = None
     word_fill = _towards(colour, pl["word_bg"], 7.0) if colour else ink
     stop_fill = _towards(colour, pl.get("stop_bg", pl["word_bg"]), 3.0) if colour else ink
+    return ink, word_fill, stop_fill
+
+
+def _render_on_photo(photo, word, gloss, date_iso, credit, plan, facts, s=SCALE):
+    pl = plan.placement or place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, word, gloss,
+                                          date_iso, credit, facts)
+    if pl is None:
+        raise ValueError("no calm placement for an on-photo template")
+    base = _fit_photo(photo, (WIDTH * s, 800 * s))
+    ink, word_fill, stop_fill = _photo_inks(plan, pl, facts)
 
     def paint(draw):
         for i, line in enumerate(pl["lines"]):

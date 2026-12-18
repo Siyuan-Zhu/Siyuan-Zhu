@@ -68,7 +68,7 @@ from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
-from . import intake, notice, own_group, run_record, second_publisher, why
+from . import intake, listen_handover, notice, own_group, run_record, second_publisher, why
 from src.spend import ledger as spend_ledger, shadow as spend_shadow
 from . import reflector, source_health
 from .embedding_migration import EmbeddingRun
@@ -877,6 +877,8 @@ class ZeitgeistADKOrchestrator:
             # The entry as committed (with its publication id), else the one generated.
             committed = state.get("published_pulse") if isinstance(state, dict) else None
             _archive_evidence(store, archive_inputs, committed if isinstance(committed, dict) else generated_entry)
+        # Then, only with its switch on, the edition's half of the listening page, on its own thread and budget.
+        _listen_half(store, staged, payload)
         # Very last, and only with its switch on: the night's own holds replayed through the new spend guard.
         _spend_shadow(store)
         return result
@@ -1865,6 +1867,20 @@ def _spend_shadow(store: Any) -> None:
         else:
             ledger.close()
             print("spend_shadow=failed error_class=TimeoutError")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:
+        pass
+
+
+def _listen_half(store: Any, staged: Any, payload: Dict[str, Any]) -> None:
+    """With its switch on, keep the listening page's half of the published edition and print one line.
+
+    Nothing here reaches the edition: no failure, no stall. An interrupt or an exit is raised again.
+    """
+    try:
+        if listen_handover.enabled():
+            print(listen_handover.run_half(store, staged.last_published_pulse, payload["publication_id"]))
     except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException:
