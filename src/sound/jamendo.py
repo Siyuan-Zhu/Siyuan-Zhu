@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Callable
 
 API = "https://api.jamendo.com/v3.0/tracks/"
 STREAM = "https://prod-1.storage.jamendo.com/?trackid={id}&format=mp32"
@@ -66,3 +67,133 @@ def loudness(waveform: object) -> list[int] | None:
     step = PEAKS // LOUDNESS_VALUES
     means = (sum(peaks[i : i + step]) / step for i in range(0, PEAKS, step))
     return [min(100, max(0, round(m))) for m in means]
+
+
+def urllib_transport(url: str, headers: dict, timeout: float, limit: int) -> tuple[int, dict, bytes]:
+    """One GET. Returns the status, the lower-cased headers and at most limit + 1 bytes."""
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            return answer.status, {k.lower(): v for k, v in answer.headers.items()}, answer.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        return error.code, {}, b""
+
+
+class Jamendo:
+    """One client, one request at a time, a second apart."""
+
+    def __init__(
+        self,
+        client_id: str,
+        *,
+        transport: Callable = urllib_transport,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        self._client_id = client_id
+        self._transport = transport
+        self._clock = clock
+        self._sleep = sleep
+        self._last: float | None = None
+
+    def __repr__(self) -> str:
+        return "Jamendo()"
+
+    def _get(self, url: str, headers: dict, limit: int) -> tuple[int, dict, bytes]:
+        if self._last is not None:
+            wait = GAP_SECONDS - (self._clock() - self._last)
+            if wait > 0:
+                self._sleep(wait)
+        try:
+            status, answer_headers, body = self._transport(
+                url, {"User-Agent": USER_AGENT, **headers}, REQUEST_SECONDS, limit
+            )
+        except Exception as error:
+            raise JamendoError(f"request failed: {type(error).__name__}") from None
+        finally:
+            self._last = self._clock()
+        if len(body) > limit:
+            raise JamendoError("answer too large")
+        return status, answer_headers, body
+
+    def _results(self, query: dict, limit: int) -> list:
+        url = API + "?" + urllib.parse.urlencode({"client_id": self._client_id, "format": "json", **query})
+        status, _, body = self._get(url, {}, limit)
+        if status != 200:
+            raise JamendoError(f"status {status}")
+        try:
+            answer = json.loads(body)
+            header, results = answer["headers"], answer["results"]
+        except (ValueError, KeyError, TypeError):
+            raise JamendoError("answer is not the expected JSON") from None
+        if not isinstance(header, dict) or header.get("status") != "success" or not isinstance(results, list):
+            code = header.get("code") if isinstance(header, dict) else None
+            raise JamendoError(f"Jamendo refused the request (code {code})")
+        return results
+
+    def list_page(self, year: int, offset: int) -> list[dict]:
+        """Up to 200 instrumental tracks released in a year whose licence needs no share-alike.
+
+        Records that lack an id, a title, a maker or a length are left out.
+        """
+        query = {
+            "vocalinstrumental": "instrumental", "ccnc": "false", "ccnd": "false", "ccsa": "false",
+            "limit": str(PAGE_SIZE), "offset": str(offset), "order": "id", "type": "single albumtrack",
+            "datebetween": f"{year}-01-01_{year}-12-31",
+        }
+        tracks = []
+        for raw in self._results(query, PAGE_BYTES):
+            track = _basic(raw)
+            if track:
+                tracks.append(track)
+        return tracks
+
+    def live_track(self, track_id: str) -> dict | None:
+        """The track as Jamendo shows it now, or None if it is gone."""
+        stream_url(track_id)
+        query = {"id": str(track_id), "include": "musicinfo lyrics", "limit": "1"}
+        for raw in self._results(query, TRACK_BYTES):
+            track = _basic(raw)
+            if not track or track["id"] != str(track_id):
+                continue
+            info = raw.get("musicinfo") if isinstance(raw.get("musicinfo"), dict) else {}
+            tags = info.get("tags") if isinstance(info.get("tags"), dict) else {}
+            return {
+                **track,
+                "maker": plain_title(raw.get("artist_name")),
+                "url": TRACK_PAGE.format(id=track["id"]),
+                "tags": {str(tag) for group in tags.values() if isinstance(group, list) for tag in group},
+                "lang": str(info.get("lang") or ""),
+                "gender": str(info.get("gender") or ""),
+                "lyrics": bool(str(raw.get("lyrics") or "").strip()),
+                "loudness": loudness(raw.get("waveform")),
+            }
+        return None
+
+    def stream_ok(self, track_id: str) -> bool:
+        """True when the stream answers a short range request with 206 and audio/mpeg."""
+        try:
+            status, headers, _ = self._get(stream_url(track_id), {"Range": "bytes=0-2000"}, PROBE_BYTES)
+        except JamendoError:
+            return False
+        return status == 206 and headers.get("content-type", "").split(";")[0].strip().lower() == "audio/mpeg"
+
+
+def _basic(raw: object) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    track_id, maker_id, seconds = str(raw.get("id")), str(raw.get("artist_id")), raw.get("duration")
+    title = plain_title(raw.get("name"))
+    if not (_ID.fullmatch(track_id) and _ID.fullmatch(maker_id) and title and type(seconds) is int):
+        return None
+    return {
+        "id": track_id, "title": title, "maker_id": maker_id, "seconds": seconds,
+        "licence_url": https_licence(raw.get("license_ccurl")),
+    }
+
+
+def client_from_environment() -> Jamendo:
+    client_id = os.environ.get(CLIENT_ID_VARIABLE, "").strip()
+    if not client_id:
+        raise JamendoError(f"{CLIENT_ID_VARIABLE} is not set")
+    return Jamendo(client_id)
