@@ -579,6 +579,31 @@ def test_p7_guard_the_source_bonus_keeps_its_own_choice_among_the_themes_shown(t
     assert [[str(item.url_hash) for item in items] for items in night.spy["bonus"]] == [["seed2"]]
 
 
+# 7b. Which list the other readers of "the themes" take: the shown one.
+SHOWN_IDS = [f"cluster_{n}" for n in range(1, 6)]
+
+
+def test_p7_guard_the_own_group_check_the_reflectors_inputs_and_the_diagnostic_line_take_the_shown_themes(
+        tmp_path, monkeypatch, capsys):
+    seen = {}
+    monkeypatch.setattr(pipeline, "_daily_own_group_check",
+                        lambda store, **kept: seen.__setitem__("own", [c.cluster_id for c in kept["clusters"]]))
+    monkeypatch.setattr(pipeline, "_daily_reflector_inputs",
+                        lambda store, **kept: seen.__setitem__("reflector", [c.cluster_id for c in kept["clusters"]]))
+    real_line = pipeline._print_understanding_line
+    monkeypatch.setattr(pipeline, "_print_understanding_line",
+                        lambda clusters, *given, **kept: (seen.__setitem__("line", [c.cluster_id for c in clusters][:5]),
+                                                          real_line(clusters, *given, **kept)))
+    env = {"ZEITGEIST_OWN_GROUP": "1", "ZEITGEIST_REFLECTOR": "1"}
+    _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), env=env)
+    assert seen["own"][:5] == SHOWN_IDS and seen["reflector"][:5] == SHOWN_IDS and seen["line"] == SHOWN_IDS
+
+
+def test_p7_guard_the_realm_counts_take_the_shown_themes_and_only_the_links_that_remain(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), links=True)
+    assert list(night.record["realm_counts"]["candidates"]) == SHOWN_IDS
+
+
 # 8. The record holds the shown themes and the block; the archive holds every theme in today's order.
 def test_p8_the_record_holds_the_themes_shown_and_the_published_one_is_among_them(tmp_path, monkeypatch, capsys):
     night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
