@@ -391,4 +391,4 @@ def test_a_failed_push_leaves_the_saved_edition_waiting_and_nothing_replays_it(n
     assert night.alerts == [('owner-approve', 'publication')]
     # A later run stops before it reaches the claim: the private edition is newer than the public page.
     assert_no_later_run_tries_again(night, message='Current pulse date does not match publication manifest',
-                                    alert=('owner-act', 'freshness-unclassified'))
+                                    alert=('owner-approve', 'saved-edition-not-public'))

@@ -1,0 +1,34 @@
+"""The fixed owner notices must not promise what today's rules refuse, or name tools that do not exist."""
+import pytest
+
+from src.zeitgeist import owner_reasons as R
+
+MANIFEST_REFUSAL = 'Current pulse date does not match publication manifest'
+BANNED = ('reviewed tool', 'reviewed replay', 'reviewed recovery', 'reviewed reconcile')
+
+
+def words(reason):
+    return ' '.join((reason.headline, reason.tonight, reason.fix))
+
+
+@pytest.mark.parametrize('key', sorted(key for key in R.REASONS if key.startswith('cat_')))
+def test_a_failure_after_the_claim_does_not_promise_a_run_today(key):
+    text = words(R.REASONS[key])
+    assert 'can still publish today' not in text
+    assert 'usually succeeds' not in text
+
+
+@pytest.mark.parametrize('key', sorted(R.REASONS))
+def test_no_text_names_a_tool_that_does_not_exist(key):
+    text = words(R.REASONS[key])
+    assert not [phrase for phrase in BANNED if phrase in text]
+
+
+def test_part_way_through_paid_work_is_not_stated_as_fact():
+    assert 'part way through paid work' not in words(R.REASONS['fresh_reconcile'])
+
+
+def test_the_refusal_after_a_failed_push_is_in_the_table():
+    code, reason = R.resolve(stage='freshness', message=MANIFEST_REFUSAL)
+    assert code == 'saved-edition-not-public' and reason.cls == 'owner-approve'
+    assert 'will not generate another' in reason.tonight
