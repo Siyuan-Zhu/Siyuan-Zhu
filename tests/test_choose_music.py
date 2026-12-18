@@ -435,15 +435,17 @@ def test_the_join_s_reason_is_kept_in_the_private_record(tmp_path):
 
 
 class Git:
-    def __init__(self, answers):
-        self.answers, self.commands = dict(answers), []
+    def __init__(self, answers, outputs=None):
+        self.answers, self.outputs, self.commands = dict(answers), dict(outputs or {}), []
 
     def __call__(self, command, cwd, capture_output, timeout):
         self.commands.append(command[1:])
         key = command[1]
         value = self.answers.get(key, 0)
         code = value.pop(0) if isinstance(value, list) else value
-        return SimpleNamespace(returncode=code)
+        if isinstance(code, BaseException):
+            raise code
+        return SimpleNamespace(returncode=code, stdout=self.outputs.get(" ".join(command[1:]), b""))
 
 
 def pushed(git, **kwargs):
@@ -469,9 +471,29 @@ def test_a_rejected_push_is_rebased_and_tried_again_up_to_three_times():
     assert pushed(git) is False and [c[0] for c in git.commands].count("push") == 3
 
 
+REMOTE = {"rev-parse HEAD": b"abc123\n", "rev-parse --abbrev-ref HEAD": b"main\n"}
+
+
+def test_a_push_that_timed_out_after_the_remote_took_it_is_not_a_failure():
+    timeout = __import__("subprocess").TimeoutExpired("git", 60)
+    git = Git({"diff": 1, "push": timeout}, {**REMOTE, "ls-remote origin refs/heads/main": b"abc123\trefs/heads/main\n"})
+    assert pushed(git) is True
+
+
+def test_a_push_that_failed_and_is_not_on_the_remote_is_a_failure():
+    git = Git({"diff": 1, "push": 1}, {**REMOTE, "ls-remote origin refs/heads/main": b"def456\trefs/heads/main\n"})
+    assert pushed(git) is False
+
+
+def test_an_earlier_commit_that_was_never_pushed_stops_the_push_before_the_commit():
+    git = Git({"diff": 1, "merge-base": 1})
+    assert pushed(git) is False and not any(c[0] in ("add", "commit", "push") for c in git.commands)
+    assert ["merge-base", "--is-ancestor", "HEAD", "@{u}"] in git.commands
+
+
 def test_a_rebase_that_fails_is_abandoned():
     git = Git({"diff": 1, "push": 1, "pull": 1})
-    assert pushed(git) is False and git.commands[-1] == ["rebase", "--abort"]
+    assert pushed(git) is False and ["rebase", "--abort"] in git.commands
 
 
 def test_the_push_stops_at_its_time_limit():

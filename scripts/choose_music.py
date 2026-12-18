@@ -44,6 +44,7 @@ RECORD_LIMIT = 500
 # Steps 1 to 7 together; the push has its own limit.
 TOTAL_SECONDS = 300
 PUSH_SECONDS = 60
+REMOTE_CHECK_SECONDS = 20
 REQUEST_SECONDS = 60
 PIECE_PATH = "data/soundtrack.json"
 RECORDING_PATH = "data/soundtrack_recording.json"
@@ -275,24 +276,42 @@ def push_files(root: Path, paths: Sequence[str], message: str, *, run: Callable 
             raise subprocess.TimeoutExpired("git", seconds)
         return run(["git", *args], cwd=str(root), capture_output=True, timeout=left).returncode == 0
 
+    def on_remote() -> bool:
+        """Whether the remote branch is at our commit: a push can be taken and its answer still come late."""
+        def said(*args: str) -> str:
+            out = run(["git", *args], cwd=str(root), capture_output=True, timeout=REMOTE_CHECK_SECONDS).stdout
+            return (out.decode() if isinstance(out, bytes) else str(out or "")).strip()
+
+        try:
+            head, branch = said("rev-parse", "HEAD"), said("rev-parse", "--abbrev-ref", "HEAD")
+            return bool(head) and said("ls-remote", "origin", f"refs/heads/{branch}").split()[:1] == [head]
+        except (subprocess.TimeoutExpired, OSError):
+            return False
+
     try:
         git("config", "user.name", "github-actions[bot]")
         git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+        # A plain push also sends any commit made before ours, so none may wait to be pushed.
+        if not git("merge-base", "--is-ancestor", "HEAD", "@{u}"):
+            return False
         if not git("add", "--", *paths):
             return False
         if git("diff", "--cached", "--quiet", "--", *paths):
             return True
         if not git("commit", "-m", message, "--", *paths):
             return False
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    try:
         for _ in range(attempts):
             if git("push"):
                 return True
             if not git("pull", "--rebase", "--autostash"):
                 git("rebase", "--abort")
-                return False
+                break
     except (subprocess.TimeoutExpired, OSError):
         pass
-    return False
+    return on_remote()
 
 
 def publish(root: Path, day: str, decision: Decision, run: Run, push: Callable[..., bool]) -> str:
