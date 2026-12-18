@@ -371,6 +371,20 @@ def test_a_second_start_cannot_erase_a_finished_night_even_when_the_archive_cann
     assert reason(again) == "already_tried" and record(store) == before
 
 
+def test_an_edition_whose_word_changed_during_the_choice_writes_nothing_and_ends_stale_edition(tmp_path):
+    store = InMemoryStateStore()
+    seed(store)
+
+    class ChangingJamendo(FakeJamendo):
+        def live_track(self, track_id):
+            seed(store, word="Ember")
+            return super().live_track(track_id)
+
+    line, store, made, push = night(tmp_path, store=store, seeded=False, deps={"jam": ChangingJamendo()})
+    assert reason(line) == "stale_edition" and record(store)["reason"] == "stale_edition"
+    assert push.calls == [] and not (tmp_path / "data").exists()
+
+
 def test_a_failed_push_is_publish_failed(tmp_path):
     line, store, made, push = night(tmp_path, push=Pushed(ok=False))
     assert reason(line) == "publish_failed" and record(store)["reason"] == "publish_failed"

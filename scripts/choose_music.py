@@ -69,6 +69,7 @@ class Edition:
     word: str
     phrase: str
     posts: List[str]
+    run_id: str = ""
 
 
 def _archive_parts(store: Any, meta_id: str) -> Dict[str, List[Any]]:
@@ -120,7 +121,7 @@ def read_edition(store: Any, day: str) -> Edition:
             raise ValueError("no word")
     except Exception:
         raise choice.Stop("archive_missing") from None
-    return Edition(word, phrase, posts)
+    return Edition(word, phrase, posts, str(daily[0]["run_id"]))
 
 
 # the night
@@ -335,6 +336,15 @@ def publish(root: Path, day: str, decision: Decision, run: Run, push: Callable[.
 # the whole night
 
 
+def _unchanged(store: Any, day: str, edition: Edition) -> bool:
+    """Whether the day's published word and run are still what the choice started from."""
+    try:
+        now = read_edition(store, day)
+    except Exception:
+        return False
+    return (now.word, now.run_id) == (edition.word, edition.run_id)
+
+
 def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path = ROOT,
               push: Callable[..., bool] = push_files, clock: Callable[[], float] = time.monotonic,
               total_seconds: float = TOTAL_SECONDS) -> str:
@@ -361,7 +371,8 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
             reason = "timeout" if not finished else decision.reason if decision else box["reason"]
             if reason == "chosen":
                 try:
-                    reason = publish(root, day, decision, run, push)
+                    reason = publish(root, day, decision, run, push) if _unchanged(store, day, decision.edition) \
+                        else "stale_edition"
                 except Exception as error:
                     reason, box["error_class"] = "error", type(error).__name__
     finally:
