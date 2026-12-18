@@ -33,7 +33,7 @@ KNOWN_DEAD = {
     ("src.zeitgeist.adk_pipeline", "route_and_render_visual"):
         "a guard that must never run: imported but not called here, so it bites only on "
         "a call through this module, not on one through visual_router",
-    ("src.zeitgeist.curatorial_compositor", "render_curatorial_plates"):
+    ("src.zeitgeist.plate.curatorial_compositor", "render_curatorial_plates"):
         "a guard that must never run: nothing calls it today, so it bites only on a call "
         "through this module; render_curatorial_plate_pair, patched beside it, is read "
         "when visual_router runs",

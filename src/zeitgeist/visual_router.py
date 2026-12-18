@@ -360,7 +360,7 @@ def edition_look_lettering(root: Path) -> str:
     except (OSError, ValueError):
         return "v1"
     value = str(data.get("lettering", "v1")).strip().lower() if isinstance(data, dict) else "v1"
-    from src.zeitgeist.edition_look import LETTERINGS
+    from src.zeitgeist.plate.edition_look import LETTERINGS
 
     return value if value in LETTERINGS else "v1"
 
@@ -425,7 +425,7 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
     outcome: Dict[str, Any] = {}
     plan = None
     try:
-        from src.zeitgeist import art_director
+        from src.zeitgeist.plate import art_director
 
         plan = art_director.direct_night(
             hero_img, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso, credit=credit,
@@ -447,7 +447,7 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
     current look is used, so a lettering fault never costs the S1 plate.
     """
     try:
-        from src.zeitgeist import edition_look
+        from src.zeitgeist.plate import edition_look
 
         letterings = [lettering, "v1"] if lettering != "v1" else ["v1"]
         for li, lett in enumerate(letterings):
@@ -1668,7 +1668,7 @@ def select_and_render_pulse_assets(
     history, and this phase adds the photos of any batch it sees blocked.
     """
     import os
-    from src.zeitgeist.curatorial_compositor import (
+    from src.zeitgeist.plate.curatorial_compositor import (
         compute_quietest_quadrant,
         render_curatorial_plate_pair,
         resolve_effective_quadrant,

@@ -68,7 +68,7 @@ QUADRANT_BOUNDS_1200X800: dict[str, tuple[int, int, int, int]] = {
     "lower_right": (600, 400, 1200, 800),
 }
 
-_FONT_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
+_FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
 _SERIF_FONT_CANDIDATES = (str(_FONT_DIR / "CormorantGaramond.ttf"),)
 _SERIF_ITALIC_CANDIDATES = (str(_FONT_DIR / "CormorantGaramond-Italic.ttf"),)
 _SANS_FONT_CANDIDATES = (str(_FONT_DIR / "IBMPlexMono-Regular.ttf"),)
@@ -792,7 +792,7 @@ def render_curatorial_plates(
     dark_out_path: Optional[Path] = None,
 ) -> dict[str, Path]:
     """Render both light and dark 1200x800 WebP curatorial plates and return their output Paths."""
-    root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[2]
+    root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[3]
     resolved_light = Path(light_out_path) if light_out_path is not None else (root / "assets" / "daily_pulse_light.webp")
     resolved_dark = Path(dark_out_path) if dark_out_path is not None else (root / "assets" / "daily_pulse_dark.webp")
     render_curatorial_plate_pair(

@@ -19,7 +19,7 @@ from src.state_store import (
     FirestoreStateStore, PublicationOutcomeUnknown, _commit_documents, get_state_store, git_commit_and_push_with_retry,
 )
 from PIL import ImageOps
-from src.zeitgeist.curatorial_compositor import (
+from src.zeitgeist.plate.curatorial_compositor import (
     LITERARY_ART_BOX, _render_literary_journal_plate, replace_studio_monograph_footer,
 )
 from src.zeitgeist.publication import verify_publication_bundle, write_publication_manifest
@@ -84,7 +84,7 @@ def _replate(root: Path, before: dict, attribution: dict, archive: Path) -> dict
     every match is re-checked down to the lowest gloss top among the matches, and the survivors must agree.
     """
     from dataclasses import replace
-    from src.zeitgeist import edition_look as L
+    from src.zeitgeist.plate import edition_look as L
     from src.zeitgeist.visual_router import _edition_credit
     if not L.shaping_available():
         raise ValueError('Shaped text unavailable; refusing an unkerned re-render')

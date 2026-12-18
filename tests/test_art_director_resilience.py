@@ -12,7 +12,7 @@ import pytest
 from google.genai import errors, types
 from PIL import Image
 
-from src.zeitgeist import art_director as AD
+from src.zeitgeist.plate import art_director as AD
 from src.zeitgeist.spend_guard import guard_genai_client
 from tests.test_hydrogen_admission_allowance import counter
 from tests.test_neon_compatibility import NEON_MODEL, neon_guard
@@ -127,7 +127,7 @@ def test_other_spend_blocks_are_still_never_retried():
 _EXIT = """
 import sys, time
 sys.path.insert(0, {root!r})
-from src.zeitgeist import art_director as AD
+from src.zeitgeist.plate import art_director as AD
 from tests.test_art_director import CREDIT, DAY, GLOSS, THESIS, WORD, FakeClient, _happy, _photo
 AD.BUDGET_SECONDS, AD.CALL_SECONDS, AD.EXIT_GRACE_SECONDS = 1.0, 0.1, {grace}
 client = FakeClient(_happy()[4])

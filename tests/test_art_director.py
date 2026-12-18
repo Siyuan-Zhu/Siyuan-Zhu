@@ -11,8 +11,8 @@ from PIL import Image, ImageDraw
 
 from src.zeitgeist.spend_guard import SpendBlocked
 
-from src.zeitgeist import art_director as AD
-from src.zeitgeist import edition_look as L
+from src.zeitgeist.plate import art_director as AD
+from src.zeitgeist.plate import edition_look as L
 
 CREDIT = "Photograph by Test Photographer"
 GLOSS = "Mythmaking woven through modern real-life drama."
@@ -615,7 +615,7 @@ def test_the_critic_starts_with_exactly_a_call_left() -> None:
 _EXIT_SCRIPT = """
 import sys, time
 sys.path.insert(0, {root!r})
-from src.zeitgeist import art_director as AD
+from src.zeitgeist.plate import art_director as AD
 from tests.test_art_director import CREDIT, DAY, GLOSS, THESIS, WORD, FakeClient, _happy, _photo
 AD.BUDGET_SECONDS, AD.CALL_SECONDS, AD.EXIT_GRACE_SECONDS = 1.0, 0.1, 1.0
 client = FakeClient(_happy()[4])

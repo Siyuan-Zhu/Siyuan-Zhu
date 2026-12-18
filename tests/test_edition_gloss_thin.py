@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from src.zeitgeist import edition_look as L
+from src.zeitgeist.plate import edition_look as L
 
 SYSTEMS = tuple(L.FONT_SETS)
 # the shipped Caslon Text gloss (Libre Caslon Text italic 400, 40 px), measured 29 Nov 2026 with the helper below;

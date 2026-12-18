@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from src.game.engine import create_initial_game_state, render_board_svg, render_readme_game_section
-from src.zeitgeist.curatorial_compositor import ALL_ARCHETYPES, render_curatorial_plate_pair
+from src.zeitgeist.plate.curatorial_compositor import ALL_ARCHETYPES, render_curatorial_plate_pair
 from src.zeitgeist.visual_router import select_and_render_pulse_assets, update_svg_mood_vote_bar
 
 
@@ -30,7 +30,7 @@ def test_editorial_game_controls_preserve_turn_lock_and_accessibility():
 
 @pytest.mark.parametrize("archetype", ALL_ARCHETYPES)
 def test_every_archetype_renders_both_themes_with_bundled_fonts(archetype, tmp_path):
-    from src.zeitgeist.curatorial_compositor import _load_font, _SERIF_FONT_CANDIDATES
+    from src.zeitgeist.plate.curatorial_compositor import _load_font, _SERIF_FONT_CANDIDATES
     font = _load_font(_SERIF_FONT_CANDIDATES, 48)
     assert "assets/fonts/CormorantGaramond" in str(font.path)
     light, dark = render_curatorial_plate_pair(

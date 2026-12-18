@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CODE_FILES = ('scripts/refresh_studio_footer.py', 'scripts/build_readme.py',
     'src/zeitgeist/media_correction.py', 'src/zeitgeist/media_provenance.py',
     'src/zeitgeist/publication.py', 'src/zeitgeist/publication_commit.py',
-    'src/zeitgeist/public_schema.py', 'src/zeitgeist/curatorial_compositor.py',
+    'src/zeitgeist/public_schema.py', 'src/zeitgeist/plate/curatorial_compositor.py',
     'src/state_store.py', '.github/workflows/daily_zeitgeist.yml',
     'requirements.txt', 'requirements-ci.lock',
     'assets/fonts/IBMPlexMono-Regular.ttf')

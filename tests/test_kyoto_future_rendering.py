@@ -8,7 +8,7 @@ from PIL import Image
 import pytest
 
 from src import state_store
-from src.zeitgeist import curatorial_compositor as compositor
+from src.zeitgeist.plate import curatorial_compositor as compositor
 from src.zeitgeist.publication import verify_publication_bundle
 
 ROOT = Path(__file__).resolve().parents[1]

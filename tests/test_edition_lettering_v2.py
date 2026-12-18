@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from src.zeitgeist import edition_look as L
+from src.zeitgeist.plate import edition_look as L
 
 CREDIT = "Photograph by Anne Nygård"
 GLOSS = "Watchful stillness before a promised arrival."
@@ -149,7 +149,7 @@ def test_v2_tracked_glyphs_keep_their_kerning_in_place() -> None:
 
 
 def test_caesura_word_style_follows_the_lettering() -> None:
-    from src.zeitgeist import caesura as C
+    from src.zeitgeist.plate import caesura as C
     with L.use_lettering("v2"):
         v2 = C.word_style("wide", "Vigil")
     v1 = C.word_style("wide", "Vigil")
@@ -158,7 +158,7 @@ def test_caesura_word_style_follows_the_lettering() -> None:
 
 
 def test_art_director_plans_carry_the_current_lettering() -> None:
-    from src.zeitgeist import art_director as AD
+    from src.zeitgeist.plate import art_director as AD
     opt = AD.Option("sleeve.italic.standard", "S1_SLEEVE", "italic", "roman", "standard", False, None)
     with L.use_lettering("v2"):
         plan = AD.to_plan(opt, colour_on=False, device="none")
@@ -255,7 +255,7 @@ def test_font_systems_leave_v1_alone() -> None:
 
 @pytest.mark.parametrize("lett", ["v2", "v2+caslon-roman"])
 def test_art_director_options_draw_under_the_new_lettering(lett: str) -> None:
-    from src.zeitgeist import art_director as AD
+    from src.zeitgeist.plate import art_director as AD
     with L.use_lettering(lett):
         options, _required = AD.build_options(_photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso="2026-11-28",
                                               credit=CREDIT, history=[])
@@ -392,7 +392,7 @@ def test_every_v2_system_draws_small_lines_in_the_quiet_grey(lett: str) -> None:
 
 
 def test_director_options_carry_the_nights_system() -> None:
-    from src.zeitgeist import art_director as AD
+    from src.zeitgeist.plate import art_director as AD
     day = "2026-12-01"
     with L.use_lettering("v2+rotate"):
         options, _req = AD.build_options(_photo("dark"), word="Prolepsis", gloss=GLOSS, date_iso=day, credit=CREDIT,

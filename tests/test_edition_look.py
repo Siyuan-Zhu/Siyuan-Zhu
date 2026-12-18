@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFilter
 
-from src.zeitgeist import edition_look as L
+from src.zeitgeist.plate import edition_look as L
 
 
 def _photo(kind: str) -> Image.Image:
@@ -166,7 +166,7 @@ def test_small_hero_still_renders() -> None:
 
 
 def test_scaled_style_keeps_its_face_and_tracking() -> None:
-    from src.zeitgeist import caesura as C
+    from src.zeitgeist.plate import caesura as C
 
     for st in (L.voice_style("wide"), L.voice_style("condensed"), L.gloss_style("sans"), L.col_style(),
                C.word_style("wide", "Solastalgia"), C.word_style("italic", "RELIC")):
@@ -524,7 +524,7 @@ def _live(monkeypatch) -> None:
 
 
 def _fake_director(monkeypatch, result=None, error=None, outcome=None):
-    from src.zeitgeist import art_director
+    from src.zeitgeist.plate import art_director
 
     calls = []
 

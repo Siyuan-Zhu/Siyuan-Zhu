@@ -8,7 +8,7 @@ from PIL import Image, ImageChops, ImageOps
 import pytest
 
 from scripts import refresh_studio_footer as footer
-from src.zeitgeist import curatorial_compositor as compositor
+from src.zeitgeist.plate import curatorial_compositor as compositor
 from src.zeitgeist.publication import write_publication_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
