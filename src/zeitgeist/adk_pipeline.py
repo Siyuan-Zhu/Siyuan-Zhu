@@ -421,6 +421,9 @@ def collect_96h_signals(
         fetch_options, select_options = {}, {}
         private_wanted = intake.switch_on(intake.PRIVATE_ORBIT)
         private_list = intake.private_accounts(active_store) if private_wanted else None
+        list_source = "private" if private_list is not None else "public-after-failure" if private_wanted else "public"
+        if list_source == "public-after-failure" and (last_good := intake.last_good_accounts(active_store)):
+            list_source, private_list = f"copy of {last_good[0]}", (last_good[1], blocklist_set)
         if private_list is not None:
             curated_ig_handles, blocklist_set = private_list
             select_options = {"chosen_limit": intake.ACCOUNTS_A_NIGHT,
@@ -541,8 +544,7 @@ def collect_96h_signals(
             intake.log_night(
                 active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles, posts=ig_items,
                 failed=ig_failed, rows=intake.as_world(active_rows.values()), health=health, reason=ig_reason,
-                source="private" if private_list is not None else "public-after-failure" if private_wanted else "public",
-                feeds=feed_health)
+                source=list_source, feeds=feed_health)
             source_health.tell_owner(active_store)
         require_live_coverage(active_rows.values())
         if embedding_run is not None:
