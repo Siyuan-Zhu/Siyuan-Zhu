@@ -18,6 +18,7 @@ RedirectMatch 404 "/\.git"
 </IfModule>
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  RewriteRule (^|/)\.git - [R=404,L]
   RewriteCond %{HTTP_HOST} ^www\.readmeproject\.app$ [NC]
   RewriteRule ^(.*)$ https://readmeproject.app/$1 [R=301,L]
 </IfModule>

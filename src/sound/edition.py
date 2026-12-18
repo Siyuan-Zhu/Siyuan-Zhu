@@ -207,9 +207,10 @@ def _audio(recording: Mapping, piece: Mapping) -> str:
     else:
         # .../commons/a/ab/NAME, or .../commons/transcoded/a/ab/NAME/NAME.mp3
         credited = unquote(urlsplit(str(piece["url"])).path).removeprefix("/wiki/File:").replace(" ", "_")
+        credited = credited[:1].upper() + credited[1:]
         name = re.fullmatch(r"/wikipedia/commons/(?:[0-9a-f]/[0-9a-f]{2}/([^/]+)|transcoded/[0-9a-f]/[0-9a-f]{2}/([^/]+)/\2\.[a-z0-9]+)",
                             unquote(urlsplit(address).path))
-        if not name or (name[1] or name[2]) != credited:
+        if not name or credited in {".", ".."} or (name[1] or name[2]) != credited:
             raise ValueError("the recording is not the credited file")
     return address
 

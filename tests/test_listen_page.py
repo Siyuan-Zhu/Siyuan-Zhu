@@ -267,6 +267,35 @@ def test_a_browser_keeps_only_files_whose_name_changes_with_their_content(tmp_pa
     assert "ErrorDocument 404 /404.html" in rules
 
 
+def test_a_file_that_cannot_be_read_leaves_out_its_own_night_only(tmp_path, plates, capsys):
+    (plates / "2030-02-04.webp").chmod(0)
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "a.json").write_text(json.dumps(night()), "utf-8")
+    (records / "b.json").write_text(json.dumps(night("S1_FRAME", "2030-02-04")), "utf-8")
+    (records / "c.json").mkdir()
+    try:
+        assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
+    finally:
+        (plates / "2030-02-04.webp").chmod(0o644)
+    printed = capsys.readouterr()
+    assert printed.out == "pages: 1\n" and "c.json" in printed.err and "2030-02-04" in printed.err
+
+
+def test_the_folder_may_be_named_through_a_link_or_as_here(tmp_path, plates, monkeypatch):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    build_site([night()], plates, tmp_path / "link")
+    assert (tmp_path / "real/index.html").is_file() and (tmp_path / "link").is_symlink()
+
+
+def test_the_photograph_keeps_the_edition_s_own_rule_for_the_crop():
+    record = night()
+    record["photo"]["src"] += "&fit=crop&crop=entropy%2Cedges"
+    asked = parse_qs(urlsplit(page(record).all("img")[0]["src"]).query)
+    assert asked["crop"] == ["entropy,edges"]
+
+
 def test_the_history_of_the_folder_is_never_served(tmp_path, plates):
     build_site([night()], plates, tmp_path / "site")
     hidden = re.search(r'RedirectMatch 404 "([^"]+)"', (tmp_path / "site/.htaccess").read_text("utf-8"))[1]
@@ -274,6 +303,7 @@ def test_the_history_of_the_folder_is_never_served(tmp_path, plates):
         assert re.search(hidden, path)
     for path in ("/", "/2030-02-03/", "/a/page.0123456789.css", "/fonts/OFL-Gloock.txt"):
         assert not re.search(hidden, path)
+    assert r"RewriteRule (^|/)\.git - [R=404,L]" in (tmp_path / "site/.htaccess").read_text("utf-8")
 
 
 def test_a_file_error_leaves_no_half_built_folder(tmp_path, plates, monkeypatch):

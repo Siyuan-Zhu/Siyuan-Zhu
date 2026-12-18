@@ -64,7 +64,7 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .mark .pause,.bar[data-state=playing] .mark .play{display:none}.bar[data-state=playing] .mark .pause{display:block}
 .track{grid-area:track;position:relative;height:.5em;padding:18px 0;margin:-18px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
 .track svg{position:absolute;left:0;right:0;top:18px;width:100%;height:.5em;display:block}
-.track .base{color:var(--quiet);opacity:.72}
+.track .base{color:var(--quiet);opacity:.8}
 .track .played{color:var(--ink);clip-path:inset(-2px calc(100% - var(--p)*100%) -2px 0)}
 .track .line,.track .line::before{position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--quiet) 78%,transparent)}
 .track .line::before{content:"";top:-.25px;height:1.5px;right:auto;width:calc(var(--p)*100%);background:var(--accent)}

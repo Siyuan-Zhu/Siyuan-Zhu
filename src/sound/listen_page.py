@@ -318,6 +318,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path)
 
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and, where there is one, DATE-dark.webp."""
+    out = out.resolve()
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
     report, nights = SiteReport(), {}
@@ -328,10 +329,13 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
                 raise ValueError("a second record for this date")
             if not (plates / f"{night.date}.webp").is_file():
                 raise ValueError("the finished plate is missing")
+            for path in plates.glob(f"{night.date}*.webp"):
+                path.read_bytes()
             nights[night.date] = night
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             date = record.get("date") if isinstance(record, dict) else None
-            report.left_out.append((date[:10] if isinstance(date, str) else "?", str(error)))
+            reason = "the finished plate cannot be read" if isinstance(error, OSError) else str(error)
+            report.left_out.append((date[:10] if isinstance(date, str) else "?", reason))
     if not nights:
         raise ValueError("no edition can be shown")
     ordered = [nights[date] for date in sorted(nights, reverse=True)]
@@ -359,7 +363,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     for path in sorted(options.records.glob("*.json")):
         try:
             records.append(json.loads(path.read_text("utf-8")))
-        except (ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
     report = build_site(records, options.plates, options.out)
     print(f"pages: {len(report.nights)}")
