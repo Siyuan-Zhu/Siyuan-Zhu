@@ -42,6 +42,13 @@ def test_each_night_is_stored_with_every_calls_tokens_and_finish_reason():
     assert record["finish_reasons"] == {"1": "STOP", "2": "STOP", "3": "STOP"}
 
 
+def test_a_stored_night_keeps_the_tone_the_candidates_and_the_reason_for_the_owner_to_read():
+    store = fresh(D1)
+    replay(store, deps(good()), [D1])
+    row = rp.export_rows(store)[0]
+    assert row["tone"] and row["candidates"] and row["pick_why"] == "ok" and "carries_why" not in row
+
+
 def test_a_cut_reply_shows_in_the_stored_night():
     store = fresh(D1)
     replay(store, deps([reply('{"kind": "fe', finish="MAX_TOKENS")]), [D1])

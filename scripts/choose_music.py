@@ -156,6 +156,10 @@ class Remembering:
     def stream_ok(self, track_id: str) -> bool:
         return self._jamendo.stream_ok(track_id)
 
+    def facts(self, track: Any) -> Any:
+        """What the source says about a track that was checked, as it was read."""
+        return (self.live.get(str(track["id"])) or {}).get("facts")
+
 
 class Run:
     """The night's private record: every save writes the whole record and raises if it was not kept."""
@@ -221,7 +225,7 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
         check_track=lambda track: checks.judge_track(track, seen, used_tracks, used_makers),
-        clock=deps.clock, write_record=run.save)
+        clock=deps.clock, write_record=run.save, describe=seen.facts)
     if outcome.detail:
         run.save({"error_class": outcome.detail})
     reason = outcome.reason

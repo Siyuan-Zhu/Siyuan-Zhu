@@ -72,7 +72,9 @@ def live(track_id="1", **changes):
             "maker": "A Maker", "url": f"https://www.jamendo.com/track/{track_id}", "tags": {"ambient"}, "lang": "",
             "gender": "", "lyrics": False, "vocalinstrumental": "instrumental",
             "stream_url": f"https://prod-1.storage.jamendo.com/?trackid={track_id}&format=mp32&from=Ab%2Bc-d",
-            "loudness": [10] * 120}
+            "loudness": [10] * 120,
+            "facts": {"speed": "low", "acoustic": "acoustic", "genres": ["driftgenre"], "instruments": ["cellofact"],
+                      "moods": ["mournfulmood"]}}
     return {**base, **changes}
 
 
@@ -204,6 +206,30 @@ def test_nothing_public_holds_post_text_a_reply_or_a_secret(tmp_path):
     text = " ".join(path.read_text() for path in tmp_path.rglob("*.json")) + line
     for forbidden in ("stayed lit", "Sale on lamps", "People are waiting", "It fits"):
         assert forbidden not in text.replace("Kiln", "")
+
+
+def test_what_the_source_says_about_each_candidate_reaches_call_3_and_the_private_record_only(tmp_path):
+    line, store, made, push = night(tmp_path)
+    third = made.raw_client.prompts[2]
+    assert "driftgenre" in third and "cellofact" in third and "mournfulmood" in third and '"speed": "low"' in third
+    assert "driftgenre" not in made.raw_client.prompts[0] and "driftgenre" not in made.raw_client.prompts[1]
+    private = record(store)
+    assert private["tone"] and private["candidates"][0]["facts"]["genres"] == ["driftgenre"]
+
+
+def test_the_tone_the_facts_and_the_reasons_never_reach_a_public_file_or_the_line(tmp_path):
+    line, store, made, push = night(tmp_path)
+    text = " ".join(path.read_text() for path in tmp_path.rglob("*")if path.is_file()) + line
+    for private in ("quiet and unhurried", "driftgenre", "cellofact", "mournfulmood", "acoustic", "It fits", "ok"):
+        assert private not in text.replace("soundtrack", "")
+
+
+def test_a_null_pick_is_silence_no_file_no_push_and_the_reason_none_fits(tmp_path):
+    script = [reply(reading()), reply({"titles": [1]}), reply({"pick": None, "why": "Too bright for the day."})]
+    line, store, made, push = night(tmp_path, deps={"script": script})
+    assert reason(line) == "none_fits" and push.calls == [] and not (tmp_path / "data").exists()
+    private = record(store)
+    assert private["pick_why"] == "Too bright for the day." and "track_id" not in private
 
 
 def test_the_switch_is_off_by_default_and_nothing_happens(tmp_path, monkeypatch, capsys):

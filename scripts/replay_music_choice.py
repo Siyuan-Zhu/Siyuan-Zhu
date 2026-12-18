@@ -53,7 +53,7 @@ LOCK_ID = "soundtrack_replay_lock"
 # What forget leaves behind: the sum already held, so the hard total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
 FIELDS = ("date", "reason", "title", "unsaid", "post_numbers", "titles_named", "refusals", "track_id", "maker_id",
-          "carries_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
+          "tone", "candidates", "pick_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
           "catalogue", "error_class", "written_at")
 
 
@@ -93,7 +93,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
         check_track=lambda track: night.checks.judge_track(track, seen, used_tracks, used_makers),
-        clock=deps.clock, write_record=save)
+        clock=deps.clock, write_record=save, describe=seen.facts)
     clean = not guard.digests or limits.holds_clean(deps.base_guard, guard.digests)
     save({"title": outcome.title, "clean": clean, **({"error_class": outcome.detail} if outcome.detail else {})})
     return record
