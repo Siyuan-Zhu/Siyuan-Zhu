@@ -177,10 +177,20 @@ def _is_int(value: Any) -> bool:
     return type(value) is int
 
 
+def _private_char(char: str) -> bool:
+    """Whether a character may stay in a private line of a reply: printable, or a format character (category Cf).
+
+    Format characters are the joiners and direction marks that Persian, Sinhala, Malayalam and Hebrew need, soft
+    hyphens, and the joiners of emoji. Controls, line breaks and unassigned characters are still refused. Names and
+    titles that go public follow the listening page's stricter rule, not this one.
+    """
+    return char.isprintable() or unicodedata.category(char) == "Cf"
+
+
 def _line(value: Any, limit: int) -> str:
     """A one-line text of 1 to limit characters with no control character."""
     if (not isinstance(value, str) or not 1 <= len(value.strip()) <= limit
-            or not all(char.isprintable() for char in value)):
+            or not all(_private_char(char) for char in value)):
         raise Stop("reply_unreadable")
     return value.strip()
 
@@ -354,7 +364,7 @@ def read_pick(reply: Any, count: int) -> Tuple[int, str]:
     pick = data["pick"]
     if not isinstance(data["why"], str) or not (pick is None or (_is_int(pick) and 1 <= pick <= count)):
         raise Stop("reply_unreadable")
-    why = "".join(char for char in _plain(data["why"]) if char.isprintable())[:WHY_CHARS]
+    why = "".join(char for char in _plain(data["why"]) if _private_char(char))[:WHY_CHARS]
     if pick is None:
         raise Stop("none_fits", why)
     return pick, why

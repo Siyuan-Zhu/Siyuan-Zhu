@@ -751,3 +751,29 @@ def test_a_quote_that_is_not_in_the_posts_still_stops_the_day_in_any_language():
     first, second, living = REWORDED["korean"]
     payload = reading(posts=[1, 2], quotes=["이 말은 어디에도 없다", second[:4]], living=living, kind="feeling")
     assert refused(read, payload, [(1, first), (2, second)]) == "quote_not_found"
+
+
+# Joiners and marks that some scripts need in a private line. Invented sentences only.
+JOINER_LINES = {
+    "persian": "آن‌ها می‌خواهند بخوابند",
+    "sinhala": "ශ්‍රී ලංකාවේ වැසි",
+    "hebrew_with_direction_mark": "הגשם ירד" + chr(0x200F) + " כל הלילה",
+    "german_soft_hyphen": "Die Nacht war un" + chr(0xAD) + "ruhig",
+    "family_emoji": "Alle zusammen " + chr(0x1F468) + chr(0x200D) + chr(0x1F469) + chr(0x200D) + chr(0x1F467) + " im Haus",
+}
+
+
+@pytest.mark.parametrize("name", sorted(JOINER_LINES))
+def test_a_private_line_may_hold_joiners_and_direction_marks(name):
+    line = JOINER_LINES[name]
+    assert read(reading(living=line, unsaid=line)).living == line
+
+
+@pytest.mark.parametrize("name", sorted(JOINER_LINES))
+def test_the_why_of_a_pick_keeps_joiners_and_direction_marks(name):
+    assert pick_of({"pick": 1, "why": JOINER_LINES[name]})[1] == JOINER_LINES[name]
+
+
+@pytest.mark.parametrize("bad", [chr(0), chr(7), chr(0x2028), chr(0x2029), chr(0xE000), chr(0xD800), chr(0x378)])
+def test_a_private_line_still_refuses_controls_line_breaks_and_unassigned_characters(bad):
+    assert refused(read, reading(living="night " + bad + "line")) == "reply_unreadable"
