@@ -47,6 +47,7 @@ INVENTED_LINE = "[replay_music_choice] nights=%d calls=%d stopped=%d invented=%d
 PAIRS_LINE = "[replay_music_choice] pairs=%d same_choice=%d named_ground=%d"
 MONTH_LINE = "[replay_music_choice] month_usd=%s"
 ASKED_LINE = "[replay_music_choice] asked=%d pieces=%d silent=%d"
+UNCHECKED_LINE = "[replay_music_choice] living_unchecked=%d"
 SILENT_LINE = "[replay_music_choice] silent_by_reason %s"
 REFUSED_LINE = "[replay_music_choice] refused=%d"
 FAILED_LINE = "[replay_music_choice] failed=1"
@@ -337,7 +338,9 @@ def report(store: Any, ids: Sequence[str]) -> Tuple[int, int, Dict[str, int]]:
 def report_lines(store: Any, ids: Sequence[str]) -> List[str]:
     asked, pieces, silent = report(store, ids)
     reasons = " ".join(f"{reason}={count}" for reason, count in sorted(silent.items())) or "none"
-    return [ASKED_LINE % (asked, pieces, asked - pieces), SILENT_LINE % reasons]
+    stored = (store.load_run_record(replay_id(day)) for day in ids)
+    unchecked = sum(1 for record in stored if record is not None and record.get("living_checked") is False)
+    return [ASKED_LINE % (asked, pieces, asked - pieces), SILENT_LINE % reasons, UNCHECKED_LINE % unchecked]
 
 
 def export_rows(store: Any) -> List[Dict[str, Any]]:

@@ -29,10 +29,8 @@ KINDS = ("tension", "feeling", "none")
 CONFIDENCE = ("low", "medium", "high")
 UNSAID_CHARS = 300
 LIVING_CHARS = 200
-# A word of this many letters, in a script with cased letters and spaces, or this many in a row in any other script.
-LIVING_CASED_LETTERS = 5
-LIVING_OTHER_LETTERS = 3
-CASED_SCRIPTS = ("LATIN", "GREEK", "CYRILLIC")
+# The run of letters the living line shares with the posts for living_checked.
+LIVING_RUN = 3
 QUOTE_CHARS = (3, 200)
 QUOTES_MAX = 6
 
@@ -200,37 +198,14 @@ def _words(text: str) -> List[str]:
     return words + ([run] if run else [])
 
 
-def _cased(word: str) -> bool:
-    """Whether every letter of the word is Latin, Greek or Cyrillic."""
-    letters = [char for char in word if unicodedata.category(char)[0] == "L"]
-    return bool(letters) and all(unicodedata.name(char, "").split(" ")[0] in CASED_SCRIPTS for char in letters)
+def _living_checked(living: str, posts: Sequence[str]) -> bool:
+    """Whether the sentence shares a run of three letters, marks included, with the posts it names.
 
-
-def _vietnamese(text: str) -> bool:
-    """Whether the text has a letter that only Vietnamese sets in Latin script (the Latin Extended Additional block)."""
-    return any(0x1EA0 <= ord(char) <= 0x1EF9 for char in unicodedata.normalize("NFC", text))
-
-
-def _living_in_posts(living: str, posts: Sequence[str]) -> Optional[bool]:
-    """Whether the sentence shares words with the posts it names, by one rule for every script.
-
-    True when it does: in Latin, Greek and Cyrillic one whole word of five letters or more; in any other script, where
-    words are not set apart by spaces and vowel signs are marks, three letters in a row; in Vietnamese, whose words
-    are short, one whole word of three letters or more. False when it shares none and the check can tell: a sentence
-    in Latin, Greek or Cyrillic. None when it shares none and the check cannot tell; the line is let through.
+    One plain rule for every script. It only feeds the record: a line it cannot confirm is kept, never refused, and
+    a True is a weak sign that the line is about these posts, not proof.
     """
-    shared = {word for post in posts for word in _words(post)}
     joined = unicodedata.normalize("NFC", " ".join(posts)).casefold()
-    short_words = _vietnamese(joined) or _vietnamese(living)
-    cased_words = False
-    for word in _words(living):
-        if _cased(word):
-            if len(word) >= (3 if short_words else LIVING_CASED_LETTERS) and word in shared:
-                return True
-            cased_words = True
-        elif any(word[i:i + LIVING_OTHER_LETTERS] in joined for i in range(len(word) - LIVING_OTHER_LETTERS + 1)):
-            return True
-    return False if cased_words and not short_words else None
+    return any(word[i:i + LIVING_RUN] in joined for word in _words(living) for i in range(len(word) - LIVING_RUN + 1))
 
 
 def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
@@ -257,10 +232,7 @@ def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     if not all(homes) or (kind == "tension" and not any(len(a | b) >= 2 for i, a in enumerate(homes)
                                                          for b in homes[i + 1:])):
         raise Stop("quote_not_found")
-    found = _living_in_posts(living, [text[n] for n in posts])
-    if found is False:
-        raise Stop("living_not_found")
-    return Reading(kind, unsaid, list(posts), data["confidence"], living, found is True)
+    return Reading(kind, unsaid, list(posts), data["confidence"], living, _living_checked(living, [text[n] for n in posts]))
 
 
 # the title list and the second reply

@@ -177,6 +177,7 @@ def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_
         "[replay_music_choice] pairs=3 same_choice=3 named_ground=0",
         "[replay_music_choice] asked=6 pieces=6 silent=0",
         "[replay_music_choice] silent_by_reason none",
+        "[replay_music_choice] living_unchecked=0",
         "[replay_music_choice] month_usd=0"]
 
 
@@ -406,7 +407,8 @@ def test_the_report_lines_hold_numbers_and_reason_codes_and_no_text(monkeypatch,
     store = fresh(D1)
     replay(store, deps(good()), [D1])
     assert rp.report_lines(store, [D1]) == ["[replay_music_choice] asked=1 pieces=1 silent=0",
-                                            "[replay_music_choice] silent_by_reason none"]
+                                            "[replay_music_choice] silent_by_reason none",
+                                            "[replay_music_choice] living_unchecked=0"]
     store.save_run_record(rp.replay_id(D2), {"kind": rp.KIND, "date": D2, "reason": "a secret sentence of words"})
     assert rp.report_lines(store, [D2])[1] == "[replay_music_choice] silent_by_reason other=1"
 
@@ -452,3 +454,11 @@ def test_a_run_that_stopped_early_exits_1_so_the_job_is_not_green(monkeypatch, c
     monkeypatch.setattr(rp.night, "real_deps", stand_in(deps(good() + good(), prices=("0.03",) * 6)))
     assert rp.main(["run", "--max-usd", "0.15", D1, D2]) == 1
     assert capsys.readouterr().out.splitlines()[0] == "[replay_music_choice] nights=1 calls=3 stopped=%d" % rp.STOP_CAP
+
+
+def test_the_report_counts_the_days_whose_living_line_could_not_be_checked():
+    store = firestore()
+    for day, checked in ((D1, False), (D2, True)):
+        rp.run_record.write_run_record(store, rp.replay_id(day), {"kind": rp.KIND, "date": day, "reason": "chosen",
+                                                                   "held_usd": [], "living_checked": checked})
+    assert rp.report_lines(store, [D1, D2])[2] == "[replay_music_choice] living_unchecked=1"

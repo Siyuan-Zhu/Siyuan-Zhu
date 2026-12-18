@@ -129,14 +129,7 @@ def test_a_living_of_200_characters_with_a_word_of_the_posts_is_kept():
     assert read(reading(living=living)).living == living
 
 
-@pytest.mark.parametrize("living", [
-    "Selling lamps cheaply.",                      # the word is in a post that was not named
-    "They are all so tired of it.",                # no word of five letters or more
-    "Hardship everywhere, with ringing bells.",    # words that are in no post
-    "The kiln was lit",                            # "kiln" has four letters
-])
-def test_a_living_with_no_word_of_five_letters_or_more_in_the_posts_named_is_refused(living):
-    assert refused(read, reading(living=living)) == "living_not_found"
+
 
 
 def test_a_word_of_a_post_that_is_named_is_found_whatever_its_case_and_ending_punctuation():
@@ -686,11 +679,6 @@ def test_a_fair_sentence_that_reuses_the_words_of_the_posts_passes_in_every_scri
     assert read(payload, posts).living == LANGUAGES[name][2]
 
 
-def test_an_invented_sentence_that_shares_nothing_with_the_posts_is_refused_where_the_check_can_tell():
-    payload, posts = language_day("spanish", LANGUAGES["spanish"][3])
-    assert refused(read, payload, posts) == "living_not_found"
-
-
 # Posts and a fair sentence that rewords them, in scripts whose words are short or not set apart. Invented.
 REWORDED = {
     "chinese": ("连着下了三天雨，路都淹了，我们哪也去不了。", "大家一起守着屋子。", "人们被大雨困在家里，出不了门。"),
@@ -718,20 +706,9 @@ def test_a_sentence_in_the_posts_own_words_is_marked_as_checked():
         assert read(payload, posts).living_checked is True, name
 
 
-def test_a_sentence_in_a_cased_script_with_a_long_word_that_the_posts_lack_is_still_refused_among_posts_of_another_script():
-    first, second, _ = REWORDED["korean"]
-    payload = reading(posts=[1, 2], quotes=[first[:8], second[:4]], living="They are shut in by the storm.", kind="feeling")
-    assert refused(read, payload, [(1, first), (2, second)]) == "living_not_found"
-
-
 def test_an_accent_sent_as_a_separate_character_still_matches_the_post():
     payload, posts = language_day("spanish", "Ya durmio" + chr(0x301) + " tarde.")
     assert read(payload, posts).living.startswith("Ya")
-
-
-def test_a_sentence_in_another_language_than_the_posts_is_refused():
-    payload, posts = language_day("spanish", "They are afraid the roof will leak all night.")
-    assert refused(read, payload, posts) == "living_not_found"
 
 
 def test_posts_that_reach_us_with_the_accent_as_a_separate_character_still_match_a_sentence_with_it_whole():
@@ -744,3 +721,33 @@ def test_a_word_made_of_a_letter_and_its_vowel_signs_counts_as_shared():
     posts = [(1, "सब लोग घर में हैं"), (2, "सब चुप हैं")]
     payload = reading(posts=[1, 2], quotes=["सब लोग", "सब चुप"], living="वहाँ हैं", kind="feeling")
     assert read(payload, posts).living_checked is True
+
+
+@pytest.mark.parametrize("name", ["spanish", "hindi", "chinese"])
+def test_an_english_line_over_posts_in_another_language_is_kept_and_marked_as_not_checked(name):
+    payload, posts = language_day(name, "They are afraid the roof will leak all night.")
+    result = read(payload, posts)
+    assert result.living.startswith("They are afraid") and result.living_checked is False
+
+
+def test_an_english_line_over_korean_posts_is_kept_and_marked_as_not_checked():
+    first, second, _ = REWORDED["korean"]
+    payload = reading(posts=[1, 2], quotes=[first[:8], second[:4]], living="They are shut in by the storm.", kind="feeling")
+    result = read(payload, [(1, first), (2, second)])
+    assert result.living_checked is False
+
+
+def test_a_spanish_line_over_spanish_posts_is_marked_as_checked():
+    payload, posts = language_day("spanish", LANGUAGES["spanish"][2])
+    assert read(payload, posts).living_checked is True
+
+
+@pytest.mark.parametrize("living", ["Selling lamps cheaply.", "Hardship everywhere, with ringing bells."])
+def test_a_line_that_shares_nothing_with_the_posts_never_costs_the_day_its_music(living):
+    assert read(reading(living=living)).living_checked is False
+
+
+def test_a_quote_that_is_not_in_the_posts_still_stops_the_day_in_any_language():
+    first, second, living = REWORDED["korean"]
+    payload = reading(posts=[1, 2], quotes=["이 말은 어디에도 없다", second[:4]], living=living, kind="feeling")
+    assert refused(read, payload, [(1, first), (2, second)]) == "quote_not_found"
