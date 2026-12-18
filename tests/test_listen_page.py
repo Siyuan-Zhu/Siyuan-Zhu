@@ -371,17 +371,129 @@ OUTSIDE = {"github.com", "unsplash.com", "images.unsplash.com", "www.jamendo.com
            "upload.wikimedia.org", "creativecommons.org", "readmeproject.app", "openfontlicense.org", "scripts.sil.org", "www.w3.org"}
 
 
+PROFILE = "https://unsplash.com/@averyexample?utm_source=siyuan_zhu_profile&utm_medium=referral"
+PHOTO_PAGE = "https://unsplash.com/photos/exampleid?utm_source=siyuan_zhu_profile&utm_medium=referral"
+EDITION_LINK = "https://github.com/Siyuan-Zhu"
+TRACK = "https://www.jamendo.com/track/1000001/the-door-left-open"
+LICENCE = "https://creativecommons.org/licenses/by/3.0/"
+DATED_TEMPLATES = {"S1_SLEEVE", "S1_WALL", "S1_ENTRY"}
+
+
+def expected_links(template, music):
+    """Every link of a page, in order. Only a night with music has a link to a recording's source or a licence."""
+    credit = [PHOTO_PAGE] if template in DATED_TEMPLATES else [PROFILE, PHOTO_PAGE]
+    return ([PROFILE] if template in DATED_TEMPLATES else []) + ([TRACK, TRACK, LICENCE] if music else []) + credit + [EDITION_LINK]
+
+
+# What each page says besides the night's own words, which are shown here as {word}, {title} and so on.
+RECORD_WORDS = [("The Door Left Open", "{title}"), ("Sample Ensemble", "{maker}"), ("Avery Example", "{photographer}"), ("3 February 2030", "{date}"),
+                ("A light kept for whoever comes late", "{phrase}"), ("A light kept", "{phrase}"), ("for whoever comes late", "{phrase}"),
+                ("Lantern", "{word}"), ("3′43″", "{length}")]
+FIXED_WORDS = {
+    (True, False): [".", "0 seconds of 3 minutes 43 seconds", "Back to the edition", "CC BY 3.0", "Jamendo", "Music", "Music for this edition",
+                    "Photograph", "Play “{title}” by {maker}", "Position in the piece", "This photograph on Unsplash", "Unsplash",
+                    "{title} · {word}", "{word}. {phrase}. Music: {title}, by {maker}.", "·", "·", "·", "·",
+                    "“{title}” by {maker}", "“{title}” by {maker}"],
+    (True, True): [".", "0 seconds of 3 minutes 43 seconds", "Back to the edition", "CC BY 3.0", "Jamendo", "Music", "Music for this edition",
+                   "Photograph", "Photograph by {photographer}", "Photograph by {photographer}, on Unsplash", "Play “{title}” by {maker}",
+                   "Position in the piece", "on Unsplash", "{title} · {word}", "{word}. {phrase}. Music: {title}, by {maker}.", "·", "·", "·",
+                   "“{title}” by {maker}", "“{title}” by {maker}"],
+    (False, False): [".", "Back to the edition", "Photograph", "This photograph on Unsplash", "Unsplash", "{word} · {date}", "{word}. {phrase}.", "·"],
+    (False, True): [".", "Back to the edition", "Photograph", "Photograph by {photographer}", "Photograph by {photographer}, on Unsplash",
+                    "on Unsplash", "{word} · {date}", "{word}. {phrase}."],
+}
+
+
+def fixed_words(record):
+    built = Page(night_html(read_night(record), Files(), False))
+    found = [text.strip() for text in built.text if text.strip()]
+    for tag, attributes in built.tags:
+        found += [attributes[name] for name in ("aria-label", "data-name", "aria-valuetext") if attributes.get(name)]
+        if tag == "meta" and attributes.get("name") == "description":
+            found.append(attributes["content"])
+    words = []
+    for text in found:
+        for real, token in RECORD_WORDS:
+            text = text.replace(real, token)
+        if not re.fullmatch(r"\{\w+\}", text):
+            words.append(text)
+    return sorted(words)
+
+
+@pytest.mark.parametrize("music", [True, False])
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_page_links_only_where_it_should_and_says_only_what_it_should(template, music):
+    record = night(template) if music else silent(template)
+    built = page(record)
+    assert [attributes["href"] for attributes in built.all("a")] == expected_links(template, music)
+    assert fixed_words(record) == sorted(FIXED_WORDS[music, template in DATED_TEMPLATES])
+
+
+def test_the_not_found_page_has_one_link_and_these_words():
+    built = Page((ASSETS / "404.html").read_text("utf-8"))
+    assert [attributes["href"] for attributes in built.all("a")] == ["/"]
+    assert [text.strip() for text in built.text if text.strip()] == ["Page not found", "There is no page here.", "Go to the latest edition"]
+
+
+REFUSED = r"mailto:|sendBeacon|fetch\(|XMLHttpRequest|Set-Cookie"
+
+
 def test_the_site_sells_nothing_offers_nothing_and_counts_nobody(tmp_path, plates):
     records = [(silent if number % 2 else night)(template, f"2030-03-{number:02d}") for number, template in enumerate(TEMPLATES, 1)]
     for record in records:
         (plates / (record["date"] + ".webp")).write_bytes((plates / "2030-02-03.webp").read_bytes())
     build_site(records, plates, tmp_path / "site")
-    pages = [path for path in (tmp_path / "site").rglob("*") if path.suffix in {".html", ".js", ".css"} or path.name == "LICENCES.txt"]
+    pages = [path for path in (tmp_path / "site").rglob("*") if path.suffix in {".html", ".js", ".css", ".svg"} or path.name in {"LICENCES.txt", ".htaccess"}]
     assert len([path for path in pages if path.name == "index.html"]) == len(records) + 1
+    assert {path.suffix for path in pages} >= {".html", ".js", ".css", ".svg", ".txt", ""}
     for path in pages:
         text = path.read_text("utf-8")
         assert not re.search(OFFERS, text, re.I), path
-        assert {urlsplit(address).netloc for address in re.findall(r"https?://[^\s\"'<>)]+", text)} <= OUTSIDE, path
+        assert not re.search(REFUSED, text, re.I), path
+        assert {urlsplit(address).netloc for address in re.findall(r"https?://[^\s\"'<>);]+", text)} <= OUTSIDE, path
+    for record in records:
+        built = Page((tmp_path / "site" / record["date"] / "index.html").read_text("utf-8"))
+        assert [attributes["href"] for attributes in built.all("a")] == expected_links(record["template"], bool(record["piece"]))
+    front = Page((tmp_path / "site/index.html").read_text("utf-8"))
+    assert [attributes["href"] for attributes in front.all("a")] == expected_links(records[-1]["template"], bool(records[-1]["piece"]))
+
+
+def test_a_front_page_without_music_still_allows_the_recording_of_an_older_night(tmp_path, plates):
+    build_site([night(), silent("S1_FRAME", "2030-02-04")], plates, tmp_path / "site")
+    policy = re.search(r'Content-Security-Policy "([^"]+)"', (tmp_path / "site/.htaccess").read_text("utf-8"))[1]
+    assert "media-src https://prod-1.storage.jamendo.com;" in policy and "media-src 'none'" not in policy
+    assert "<audio" not in (tmp_path / "site/index.html").read_text("utf-8")
+
+
+def test_an_empty_piece_with_an_empty_recording_is_not_a_night_without_music(tmp_path, plates):
+    record = night() | {"piece": {}, "recording": {}}
+    with pytest.raises(ValueError):
+        read_night(record)
+    with pytest.raises(ValueError, match="no edition can be shown"):
+        build_site([record], plates, tmp_path / "site")
+    report = build_site([record, silent("S1_FRAME", "2030-02-04")], plates, tmp_path / "site")
+    assert report.nights == ["2030-02-04"] and [date for date, _ in report.left_out] == ["2030-02-03"]
+
+
+@pytest.mark.parametrize("music", [True, False])
+@pytest.mark.parametrize("template", ["S1_PLATE", "S1_SLEEVE"])
+def test_the_footer_says_exactly_this(template, music):
+    html = night_html(read_night(night(template) if music else silent(template)), Files(), False)
+    footer = re.search(r"<footer>(.*?)</footer>", html, re.S)[1]
+    text = " ".join(re.sub(r"<[^>]+>", " ", footer).split())
+    dated = template in DATED_TEMPLATES
+    expected = [] if dated else ["3 February 2030"]
+    expected += ["Music The Door Left Open · Sample Ensemble · Jamendo · CC BY 3.0"] if music else []
+    expected += ["Photograph on Unsplash" if dated else "Photograph Avery Example · Unsplash", "Back to the edition"]
+    assert text == " ".join(expected)
+
+
+@pytest.mark.parametrize("number,name", list(enumerate(["January", "February", "March", "April", "May", "June", "July", "August",
+                                                        "September", "October", "November", "December"], 1)))
+def test_each_month_is_named_in_full(number, name):
+    for record in (night("S1_PLATE", f"2030-{number:02d}-05"), silent("S1_PLATE", f"2030-{number:02d}-05")):
+        html = night_html(read_night(record), Files(), False)
+        assert f"<time class=\"fdate caps\" datetime=\"2030-{number:02d}-05\">5 {name} 2030</time>" in html
 
 
 def _split_media(css):
@@ -434,6 +546,12 @@ def test_every_page_shows_its_date_once_where_a_reader_sees_it(template, music):
     body = re.sub(r"<template.*?</template>", "", html.split("<main>")[1], flags=re.S)
     assert re.sub(r"<[^>]+>", " ", body).count("3 February 2030") == 1
     assert "readmeproject.app/2030-02" not in body and not re.search(r"yesterday|earlier|previous|archive", body, re.I)
+
+
+def test_the_opening_note_does_not_say_that_every_edition_has_music():
+    from src.sound import listen_page
+    note = " ".join(listen_page.__doc__.split())
+    assert "without music" in note and "that has a piece of music" not in note
 
 
 def test_the_front_page_is_the_newest_night_also_without_music(tmp_path, plates):
