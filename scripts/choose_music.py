@@ -223,7 +223,7 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     if outcome.detail:
         run.save({"error_class": outcome.detail})
     reason = outcome.reason
-    if night.digests and not limits.holds_clean(deps.base_guard, night.digests, sent=len(night.digests)):
+    if night.digests and not limits.holds_clean(deps.base_guard, night.digests):
         run.save({"tell_owner": True})
         reason = "ledger_not_clean"
     live = seen.live.get(str(outcome.track["id"])) if reason == "chosen" else None

@@ -93,7 +93,7 @@ def test_the_requests_are_the_three_shapes_the_guard_admits():
 def test_every_hold_settles_cleanly_in_the_ledger_after_the_calls():
     guard, watched, raw, client, saved = night()
     run(client)
-    assert len(set(watched.digests)) == 3 and limits.holds_clean(guard, watched.digests, sent=3) is True
+    assert len(set(watched.digests)) == 3 and limits.holds_clean(guard, watched.digests) is True
 
 
 def test_a_fourth_call_is_refused_before_it_is_sent():

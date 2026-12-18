@@ -155,3 +155,55 @@ def test_a_guard_refusal_stops_the_replay_and_does_not_use_up_the_nights():
     later = real_deps()
     again = rp.run_replay(store, later, DAYS, max_usd=D("1.25"), today=TODAY)
     assert again == {"nights": 3, "calls": 9, "stopped": 0} and len(later.raw_client.sent) == 9
+
+
+def one_night(tmp_path, made):
+    store = InMemoryStateStore()
+    seed(store)
+    line = cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed())
+    return line, store
+
+
+def test_a_provider_error_on_the_first_call_stays_call_failed_on_the_real_guard(tmp_path):
+    made = real_deps(raw=StepRaw(error=RuntimeError("503")))
+    line, store = one_night(tmp_path, made)
+    assert line.split()[0] == "soundtrack=call_failed" and "tell_owner" not in record(store)
+
+
+class RefusingAtReservation:
+    """The real guard, except that the reservation itself is refused after the admission."""
+
+    def __init__(self, guard):
+        self._guard = guard
+
+    def invoke_prepared_genai(self, *args, **kwargs):
+        from src.zeitgeist.spend_guard import SpendBlocked
+        raise SpendBlocked("no room")
+
+    def __getattr__(self, name):
+        return getattr(self._guard, name)
+
+
+def test_a_refusal_at_the_reservation_stays_spend_refused_on_the_real_guard(tmp_path):
+    made = real_deps(guard=RefusingAtReservation(real_guard()))
+    line, store = one_night(tmp_path, made)
+    assert line.split()[:2] == ["soundtrack=spend_refused", "calls=1"] and "tell_owner" not in record(store)
+
+
+class FreezingJamendo(FakeJamendo):
+    """Freezes the ledger between the second call and the third, as a reply that used more than admitted does."""
+
+    def __init__(self, guard):
+        super().__init__()
+        self.guard = guard
+
+    def live_track(self, track_id):
+        self.guard.ledger.mutate(lambda document: document.update(reconciliation_required=True) or True)
+        return super().live_track(track_id)
+
+
+def test_a_frozen_ledger_is_still_ledger_not_clean_on_the_real_guard(tmp_path):
+    guard = real_guard()
+    made = real_deps(guard=guard, jamendo=FreezingJamendo(guard))
+    line, store = one_night(tmp_path, made)
+    assert line.split()[0] == "soundtrack=ledger_not_clean" and record(store)["tell_owner"] is True

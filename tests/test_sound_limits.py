@@ -180,28 +180,29 @@ def test_the_admission_remembers_the_identity_of_each_request():
 
 def test_clean_holds_each_settle_at_or_below_the_hold():
     guard = ledger_guard(settled("a"), settled("b"))
-    assert limits.holds_clean(guard, ["a", "b"], sent=2) is True
+    assert limits.holds_clean(guard, ["a", "b"]) is True
 
 
 @pytest.mark.parametrize("reservation", [
-    {"status": "reserved", "request_sha256": "a", "max_gross_usd": "0.03"},
     settled("a", actual="0.04"),
     settled("a", reconciliation_required=True),
     settled("a", usage_receipt={"prompt_tokens_over_admitted": True}),
 ])
-def test_a_hold_that_is_open_over_or_flagged_is_not_clean(reservation):
-    assert limits.holds_clean(ledger_guard(reservation), ["a"], sent=1) is False
+def test_a_settlement_that_is_over_or_flagged_is_not_clean(reservation):
+    assert limits.holds_clean(ledger_guard(reservation), ["a"]) is False
 
 
-def test_a_frozen_ledger_or_a_missing_or_doubled_hold_is_not_clean():
-    assert limits.holds_clean(ledger_guard(settled("a"), reconciliation_required=True), ["a"], sent=1) is False
-    assert limits.holds_clean(ledger_guard(), ["a"], sent=1) is False
-    assert limits.holds_clean(ledger_guard(settled("a"), settled("a")), ["a"], sent=1) is False
+def test_a_frozen_ledger_or_a_doubled_hold_is_not_clean():
+    assert limits.holds_clean(ledger_guard(settled("a"), reconciliation_required=True), ["a"]) is False
+    assert limits.holds_clean(ledger_guard(settled("a"), settled("a")), ["a"]) is False
 
 
-def test_a_call_refused_before_it_was_sent_has_no_hold_to_find():
-    assert limits.holds_clean(ledger_guard(settled("a")), ["a", "b"], sent=1) is True
+def test_a_call_that_failed_or_was_refused_leaves_an_open_or_no_hold_and_that_is_not_a_ledger_fault():
+    open_hold = {"status": "reserved", "request_sha256": "a", "max_gross_usd": "0.03"}
+    assert limits.holds_clean(ledger_guard(open_hold), ["a"]) is True
+    assert limits.holds_clean(ledger_guard(), ["a"]) is True
+    assert limits.holds_clean(ledger_guard(settled("a")), ["a", "b"]) is True
 
 
 def test_a_ledger_that_cannot_be_read_is_not_clean():
-    assert limits.holds_clean(object(), ["a"], sent=1) is False
+    assert limits.holds_clean(object(), ["a"]) is False

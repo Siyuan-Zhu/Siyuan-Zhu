@@ -90,21 +90,27 @@ class FakeJamendo:
 
 
 class LedgerGuard(FakeGuard):
-    """Prices each call at its figure and leaves a settled reservation for it, as the real guard does."""
+    """Prices each call at its figure, reserves it at admission and settles it only when the call is answered.
+
+    A call that raises leaves its reservation open, as the real guard does. clean=False settles over the hold.
+    """
 
     def __init__(self, *prices, clean=True):
         super().__init__(*prices)
         self.ledger = FakeLedger({"reservations": {}})
-        self.clean = clean
+        self.clean, self.open = clean, None
 
     def counted_genai_admission(self, operation, bounded, count_tokens, **audio):
         counted = super().counted_genai_admission(operation, bounded, count_tokens, **audio)
-        if self.clean:
-            digest = request_digest({"operation": operation, "request": bounded})
-            self.ledger.document["reservations"][digest[:8]] = {
-                "request_sha256": digest, "status": "settled", "max_gross_usd": counted["maximum"],
-                "actual_gross_usd": "0.01"}
+        digest = request_digest({"operation": operation, "request": bounded})
+        self.open = self.ledger.document["reservations"][digest[:8]] = {
+            "request_sha256": digest, "status": "reserved", "max_gross_usd": counted["maximum"]}
         return counted
+
+    def call(self, provider, operation, maximum, send, expected_reference=None):
+        reply = super().call(provider, operation, maximum, send, expected_reference)
+        self.open.update(status="settled", actual_gross_usd="0.01" if self.clean else "9")
+        return reply
 
 
 class Raw:

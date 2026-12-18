@@ -94,7 +94,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
         nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
         check_track=lambda track: night.checks.judge_track(track, seen, used_tracks, used_makers),
         clock=deps.clock, write_record=save)
-    clean = not guard.digests or limits.holds_clean(deps.base_guard, guard.digests, sent=len(guard.digests))
+    clean = not guard.digests or limits.holds_clean(deps.base_guard, guard.digests)
     save({"title": outcome.title, "clean": clean, **({"error_class": outcome.detail} if outcome.detail else {})})
     return record
 

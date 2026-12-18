@@ -105,26 +105,29 @@ class NightGuard:
         return getattr(self._guard, name)
 
 
-def holds_clean(guard: Any, digests: Sequence[str], *, sent: int) -> bool:
-    """Whether the first `sent` requests each hold one reservation that settled at or below its hold.
+def holds_clean(guard: Any, digests: Sequence[str]) -> bool:
+    """False for a frozen ledger or a bad settlement of one of these requests; otherwise True. Never raises.
 
-    The ledger must not ask for a reconciliation, and no reply may have used more prompt tokens than were admitted.
-    A request after the first `sent` was refused before it went out and has no reservation. Never raises.
+    A bad settlement is one that asks for a reconciliation, passed its hold, or used more prompt tokens than were
+    admitted. A request that was refused, or that failed with no answer, is an ordinary end of the night: it has no
+    reservation or an open one, and it is not a ledger fault.
     """
     def read(document: Dict[str, Any]) -> bool:
         if document.get("reconciliation_required"):
             return False
         reservations = list((document.get("reservations") or {}).values())
-        for digest in digests[:sent]:
+        for digest in digests:
             found = [item for item in reservations if item.get("request_sha256") == digest]
-            if len(found) != 1:
+            if len(found) > 1:
                 return False
-            item = found[0]
-            if (item.get("status") != "settled" or "actual_gross_usd" not in item or item.get("reconciliation_required")
-                    or Decimal(str(item["actual_gross_usd"])) > Decimal(str(item["max_gross_usd"]))
-                    or (item.get("usage_receipt") or {}).get("prompt_tokens_over_admitted")):
-                return False
-        return not any(item.get("request_sha256") in digests[sent:] for item in reservations)
+            for item in found:
+                if item.get("status") != "settled":
+                    continue
+                if ("actual_gross_usd" not in item or item.get("reconciliation_required")
+                        or Decimal(str(item["actual_gross_usd"])) > Decimal(str(item["max_gross_usd"]))
+                        or (item.get("usage_receipt") or {}).get("prompt_tokens_over_admitted")):
+                    return False
+        return True
 
     try:
         return bool(guard.ledger.mutate(read))
