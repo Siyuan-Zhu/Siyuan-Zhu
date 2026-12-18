@@ -1,0 +1,91 @@
+"""The night's entry and the replay on the repository's real guard with a memory ledger. Fakes only."""
+from __future__ import annotations
+
+import threading
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import choose_music as cm
+from src.state_store import InMemoryStateStore
+from src.zeitgeist.own_group import ClosableStore
+from tests.test_choose_music import DAY, FakeJamendo, Pushed, catalogue_store, embed, record, seed
+from tests.test_sound_choice import reading
+from tests.test_sound_night_guard import Raw as GuardRaw
+from tests.test_sound_night_guard import answer, real_guard
+
+D = Decimal
+
+
+class StepRaw(GuardRaw):
+    """A raw client that answers each of the three calls by its prompt, whatever order the starts reach it."""
+
+    def __init__(self, error=None):
+        super().__init__([])
+        self.error = error
+        self._lock = threading.Lock()
+
+    def generate_content(self, **kwargs):
+        with self._lock:
+            self.sent.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        text = kwargs["contents"]
+        if "numbered list of music titles" in text:
+            return answer({"titles": [1]}, 4500)
+        if "one music title" in text:
+            return answer({"carries": True, "why": "ok"})
+        return answer(reading())
+
+
+def real_deps(raw=None, guard=None, day=DAY, jamendo=None):
+    guard = guard or real_guard()
+    return SimpleNamespace(raw_client=raw or StepRaw(), base_guard=guard, catalogue_store=catalogue_store(day),
+                           embed=embed, model="m", revision="r", jamendo=jamendo or FakeJamendo(),
+                           join=lambda d: "no_join", clock=lambda: 0.0)
+
+
+class MeetingStore(InMemoryStateStore):
+    """Holds each reader of one record until both have read it, so two starts see the record absent together."""
+
+    def __init__(self, watched):
+        super().__init__()
+        self.watched, self.gate = watched, threading.Barrier(2)
+
+    def load_run_record(self, run_id):
+        found = super().load_run_record(run_id)
+        if run_id == self.watched:
+            try:
+                self.gate.wait(2)
+            except threading.BrokenBarrierError:
+                pass
+        return found
+
+
+def test_two_starts_at_once_make_three_calls_and_the_month_counts_them_once(tmp_path):
+    store = MeetingStore(cm.run_id(DAY))
+    seed(store)
+    made = real_deps()
+    lines = []
+
+    def start():
+        lines.append(cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed()))
+
+    threads = [threading.Thread(target=start) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    reasons = sorted(line.split()[0] for line in lines)
+    stored = [D(hold) for r in store.load_run_records(kind="soundtrack", limit=50) for hold in r["held_usd"]]
+    reserved = made.base_guard.ledger.mutate(lambda document: len(document["reservations"]))
+    assert len(made.raw_client.sent) == 3 and reserved == 3 and len(stored) == 3 and sum(stored) <= D("0.15")
+    assert reasons == ["soundtrack=already_tried", "soundtrack=chosen"]
+
+
+def test_an_abandoned_worker_cannot_create_the_record_after_the_store_is_closed():
+    store = ClosableStore(InMemoryStateStore())
+    store.close()
+    with pytest.raises(RuntimeError):
+        store.create_run_record(cm.run_id(DAY), {"kind": "soundtrack"})

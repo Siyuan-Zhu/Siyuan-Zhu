@@ -154,6 +154,14 @@ class Run:
         self.record: Dict[str, Any] = {}
         self.night: Optional[limits.NightGuard] = None
 
+    def start(self, fields: Any) -> bool:
+        """Make the record with a create-only write; False when one is already there. Raises if it was not kept."""
+        self.record.update(fields)
+        made = run_record.create_run_record(self.store, run_id(self.day), self.record)
+        if made is None:
+            raise OSError("record not stored")
+        return made
+
     def save(self, fields: Any) -> None:
         self.record.update(fields)
         if not run_record.write_run_record(self.store, run_id(self.day), self.record):
@@ -182,8 +190,9 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     if room < sum(limits.CALL_USD, Decimal("0")):
         # Start no night that cannot finish: a call sent and then refused is money spent for nothing.
         raise choice.Stop("month_limit")
-    run.save({"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": [],
-              "written_at": datetime.now(timezone.utc).isoformat()})
+    if not run.start({"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": [],
+                      "written_at": datetime.now(timezone.utc).isoformat()}):
+        raise choice.Stop("already_tried")
     deps = make_deps()
     try:
         made = catalogue.load(deps.catalogue_store, today=date.fromisoformat(day), model=deps.model,
