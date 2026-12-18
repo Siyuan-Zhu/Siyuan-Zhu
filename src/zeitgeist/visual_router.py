@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit, quote
 
 from .methodology import WeightedOrbitAnalysis
-from . import model_choice
+from . import intake, model_choice
 from .spend_guard import (
     SpendBlocked, get_spend_guard, guard_genai_client, refused_before_dispatch, sampling_controls_supported,
 )
@@ -143,9 +143,10 @@ def render_isobaric_blueprint_svg(
     """Topographic horizon SVG with no text overlay."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     word = escape(analysis.word_of_the_day)
+    claim = intake.public_words("40% PERSONAL ORBIT · ")
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 300" width="100%" role="img" aria-label="Daily Sentiment Pulse: {word}">
-  <desc>40% PERSONAL ORBIT · Topographic contour field from 4-lens scores ({word})</desc>
+  <desc>{claim}Topographic contour field from 4-lens scores ({word})</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#0d1117"/>

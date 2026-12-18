@@ -390,6 +390,8 @@ def collect_96h_signals(
                 if isinstance(r, dict):
                     key = str(r.get("url_hash") or r.get("url_sha256") or f"cache_{idx}")
                     existing_cache_map[key] = dict(r)
+    without_instagram = intake.switch_on(intake.WITHOUT_INSTAGRAM)
+    existing_cache_map = {key: row for key, row in existing_cache_map.items() if not intake.left_out(row)}
     hold(existing_cache_map.values())
 
     if raw_signals is not None:
@@ -436,7 +438,7 @@ def collect_96h_signals(
                       orbit_source_count=len({source(r) for r in orbit}),
                       macro_source_count=len({source(r) for r in macro}),
                       instagram_fetched_successfully=health.get("instagram") in {"live","empty"})
-        feeds_moved = intake.switch_on(intake.FEEDS_AS_WORLD)
+        feeds_moved = intake.switch_on(intake.FEEDS_AS_WORLD) and not without_instagram
         accounts = {str(r.get("source_id")) for r in orbit if "_ig_" in str(r.get("source_id", ""))}
         nonsocial_orbit = [r for r in orbit if "_ig_" not in str(r.get("source_id", ""))
                            and (not feeds_moved or fresh(r, 96))
@@ -448,13 +450,14 @@ def collect_96h_signals(
         macro_tiers = {str(r.get("tier") or r.get("source_tier")) for r in nonsocial_macro}
         health.update(nonsocial_orbit_source_count=len(orbit_sources), nonsocial_macro_source_count=len(macro_sources),
                       required_coverage=requirements, reference_time=now_utc.isoformat())
-        if (not instagram or (feeds_moved and len(accounts) < requirements["min_orbit_sources"])
+        if ((not instagram and not without_instagram) or (feeds_moved and len(accounts) < requirements["min_orbit_sources"])
                 or len(orbit_sources) < requirements["min_orbit_sources"]
                 or len(macro_sources) < requirements["min_macro_sources"]
                 or not set(requirements["required_orbit_tiers"]).issubset(orbit_tiers)
                 or not set(requirements["required_macro_tiers"]).issubset(macro_tiers)):
             health["publishable"]=False
-            raise IngestionUnavailable("Required diverse ORBIT, MACRO and Instagram coverage unavailable; retain last publication",
+            required = "ORBIT and MACRO" if without_instagram else "ORBIT, MACRO and Instagram"
+            raise IngestionUnavailable(f"Required diverse {required} coverage unavailable; retain last publication",
                 public_diagnostics={"code": "required-source-coverage-unavailable"}, collection_health=health)
         if final:
             health["publishable"]=True
@@ -518,19 +521,24 @@ def collect_96h_signals(
         if fall_back or intake.switch_on(intake.LOG):
             fetch_options["failed_out"] = ig_failed
         try:
-            if not apify_token or not combined_ig_handles:
-                raise IngestionUnavailable("Required Instagram credentials or source handles missing")
-            ig_items = fetch_instagram_batch(
-                combined_ig_handles,
-                apify_token=apify_token,
-                tier_map=tier_map,
-                health=health,
-                **fetch_options,
-            )
-            if not isinstance(ig_items, list):
-                raise IngestionUnavailable("Instagram did not return a confirmed batch result")
-            health["apify_batch_succeeded"] = True
-            health["instagram"] = "live" if ig_items else "empty"
+            if without_instagram:
+                combined_ig_handles, apify_token, ig_reason = [], "", run_record.FEEDS_ONLY
+                logger.warning("Instagram is switched off: %s%s", run_record.FEEDS_ONLY,
+                               "; ZEITGEIST_FEEDS_AS_WORLD is ignored" if intake.switch_on(intake.FEEDS_AS_WORLD) else "")
+            else:
+                if not apify_token or not combined_ig_handles:
+                    raise IngestionUnavailable("Required Instagram credentials or source handles missing")
+                ig_items = fetch_instagram_batch(
+                    combined_ig_handles,
+                    apify_token=apify_token,
+                    tier_map=tier_map,
+                    health=health,
+                    **fetch_options,
+                )
+                if not isinstance(ig_items, list):
+                    raise IngestionUnavailable("Instagram did not return a confirmed batch result")
+                health["apify_batch_succeeded"] = True
+                health["instagram"] = "live" if ig_items else "empty"
         except (IngestionUnavailable, SpendBlocked) as exc:
             if isinstance(exc, SpendBlocked) and not (fall_back and refused_before_dispatch(exc)):
                 raise
@@ -2461,7 +2469,7 @@ def _deterministic_fallback_commission(
         candidate = DirectorCommission(
             word=clean_word,
             gloss=vocab_gloss,
-            commissioned_thesis=(
+            commissioned_thesis=intake.public_words(
                 f"Cross-lens synthesis connects personal orbit craft and macro velocity through {clean_word.lower()}."
             ),
             visual_anchor=vocab_anchor,
@@ -2486,7 +2494,7 @@ def _deterministic_fallback_commission(
         candidate = DirectorCommission(
             word=candidate_word,
             gloss=f"Emergent synthesis across {', '.join(str(k) for k in keywords[:2]) or 'independent feeds'}.",
-            commissioned_thesis=(
+            commissioned_thesis=intake.public_words(
                 f"Convergent personal orbit and macro velocity signals center on {candidate_word.lower()}."
             ),
             visual_anchor=f"Architectural study of {candidate_word.lower()} in natural light",

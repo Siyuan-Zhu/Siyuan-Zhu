@@ -191,7 +191,7 @@ def run_private(store: Any, *, genai_client: Any, now: datetime, run_models: Run
     try:
         with activate(run_models):
             cached = store.load_ingestion_cache(now)
-            rows = list(cached.values()) if isinstance(cached, dict) else list(cached or ())
+            rows = _rows(cached)
             items = _items(rows, now)
             grouping = _cluster_stored(store, rows, items, now)
             # The same switch and the same function as the edition's: the Director is shown what the edition's would be.
@@ -510,6 +510,12 @@ class ArmNotReady(RuntimeError):
     """An arm on the second embedding model without its own vectors and an accepted calibration."""
 
 
+def _rows(cached: Any) -> List[Any]:
+    """The stored rows this run reads: the ones the nightly run would read under the same switches."""
+    rows = cached.values() if isinstance(cached, dict) else cached or ()
+    return [row for row in rows if not pipeline.intake.left_out(row)]
+
+
 def _items(rows: List[Any], now: datetime) -> List[Any]:
     return [item for item in (pipeline._row_to_cached_item(row, index, now.isoformat())
                               for index, row in enumerate(pipeline.intake.as_world(rows))) if item is not None]
@@ -617,7 +623,7 @@ def run_arms(store: Any, *, genai_client: Any, now: datetime, names: List[str], 
     try:
         reads = ArmStore(store)
         cached = reads.load_ingestion_cache(now)
-        rows = list(cached.values()) if isinstance(cached, dict) else list(cached or ())
+        rows = _rows(cached)
         digest = intake_hash(rows)
         history = reads.load_pulse_feed_history(days=30)
         entries = list(history.get("entries", [])) if isinstance(history, dict) else list(history or ())
