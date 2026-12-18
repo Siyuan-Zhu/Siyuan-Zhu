@@ -35,12 +35,6 @@ def test_title_is_unescaped_once():
     assert jamendo.plain_title("Rock \x26amp; Roll \x26quot;Two\x26quot;") == 'Rock \x26 Roll "Two"'
     assert jamendo.plain_title("  Dawn \x26#39;s Dusk ") == "Dawn 's Dusk"
 
-def test_stream_address_holds_no_client_id_and_refuses_a_bad_id():
-    assert jamendo.stream_url("123") == "https://prod-1.storage.jamendo.com/?trackid=123\x26format=mp32"
-    with pytest.raises(ValueError):
-        jamendo.stream_url("12/../3")
-
-
 SECRET = "sekrit-client-id"
 
 
@@ -169,15 +163,74 @@ def test_live_track_is_none_when_the_track_is_gone_and_refuses_a_bad_id():
     assert len(transport.asked) == 1
 
 
-def test_stream_check_wants_206_and_audio_mpeg_and_never_sends_the_client_id():
+ADDRESS = "https://prod-1.storage.jamendo.com/?trackid=7\x26format=mp32\x26from=Ab%2Bc_d-e.f~g"
+
+
+def test_stream_check_wants_206_and_audio_mpeg_probes_the_address_jamendo_gave_and_never_sends_the_client_id():
     good = (206, {"content-type": "audio/mpeg"}, b"x")
-    made, transport, _ = client(good, (200, {"content-type": "audio/mpeg"}, b"x"), (206, {"content-type": "text/html"}, b"x"), OSError("down"))
+    made, transport, _ = client(reply([live(audio=ADDRESS)]), good, (200, {"content-type": "audio/mpeg"}, b"x"),
+                                (206, {"content-type": "text/html"}, b"x"), OSError("down"))
+    made.live_track("7")
     assert made.stream_ok("7") is True
     assert made.stream_ok("7") is False
     assert made.stream_ok("7") is False
     assert made.stream_ok("7") is False
-    url, headers, timeout, limit = transport.asked[0]
-    assert url == jamendo.stream_url("7") and SECRET not in url and headers["Range"] == "bytes=0-2000" and limit <= 4096
+    url, headers, timeout, limit = transport.asked[1]
+    assert url == ADDRESS and SECRET not in url and headers["Range"] == "bytes=0-2000" and limit <= 4096
+
+
+def test_a_stream_nobody_gave_an_address_for_is_not_probed():
+    made, transport, _ = client()
+    assert made.stream_ok("7") is False and transport.asked == []
+
+
+def test_live_track_keeps_the_stream_address_exactly_as_given_or_none():
+    made, _, _ = client(reply([live(audio=ADDRESS)]), reply([live(audio="http://prod-1.storage.jamendo.com/?trackid=7\x26format=mp32")]),
+                        reply([live()]))
+    assert made.live_track("7")["stream_url"] == ADDRESS
+    assert made.live_track("7")["stream_url"] is None
+    assert made.stream_ok("7") is False
+    assert made.live_track("7")["stream_url"] is None
+
+
+HOST = "https://prod-1.storage.jamendo.com/"
+
+
+@pytest.mark.parametrize("address", [
+    "http://prod-1.storage.jamendo.com/?trackid=7\x26format=mp32",
+    "https://prod-2.storage.jamendo.com/?trackid=7\x26format=mp32",
+    "https://user@prod-1.storage.jamendo.com/?trackid=7\x26format=mp32",
+    "https://prod-1.storage.jamendo.com:8443/?trackid=7\x26format=mp32",
+    "https://prod-1.storage.jamendo.com/a?trackid=7\x26format=mp32",
+    "https://prod-1.storage.jamendo.com?trackid=7\x26format=mp32",
+    HOST + "?trackid=7\x26format=mp32\x26x=1",
+    HOST + "?trackid=7",
+    HOST + "?format=mp32",
+    HOST + "?trackid=7\x26format=mp31",
+    HOST + "?trackid=8\x26format=mp32",
+    HOST + "?trackid=7\x26trackid=7\x26format=mp32",
+    HOST + "?trackid=7\x26format=mp32\x26from=a\x26from=b",
+    HOST + "?trackid=7\x26format=mp32\x26from=",
+    HOST + "?trackid=7\x26format=mp32\x26from=" + "a" * 201,
+    HOST + "?trackid=7\x26format=mp32\x26from=a b",
+    HOST + "?trackid=7\x26format=mp32\x26from=a/b",
+    HOST + "?trackid=7\x26format=mp32\x26from=a\n",
+    HOST + "?trackid=7\x26format=mp32#frag",
+    HOST + "?trackid=7\x26format=mp32\x26",
+    HOST + "?trackid=7\x26format=mp32\x26from=" + SECRET,
+    HOST + "?trackid=7\x26format=mp32\x26from=" + SECRET.replace("-", "%2D"),
+    HOST + "?trackid=7\x26format=mp32\x26from=%73ekrit-client-id",
+    HOST + "?trackid=7\x26format=mp32\x26from=%2573ekrit-client-id",
+    None, 7, "",
+])
+def test_a_stream_address_outside_the_accepted_shape_is_refused(address):
+    assert jamendo.checked_stream(address, "7", SECRET) is None
+
+
+def test_the_longest_accepted_mark_is_200_characters():
+    address = HOST + "?trackid=7\x26format=mp32\x26from=" + "a" * 200
+    assert jamendo.checked_stream(address, "7", SECRET) == address
+    assert jamendo.checked_stream(HOST + "?trackid=7\x26format=mp32", "7", SECRET) == HOST + "?trackid=7\x26format=mp32"
 
 
 def test_client_id_comes_from_the_environment(monkeypatch):

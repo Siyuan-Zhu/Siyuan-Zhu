@@ -13,7 +13,8 @@ TODAY = datetime.date(2026, 12, 19)
 def live(**changes):
     base = {"id": "7", "title": "Slow Tide", "maker_id": "70", "seconds": 200, "licence_url": BY4, "maker": "A Maker",
             "url": "https://www.jamendo.com/track/7", "tags": {"ambient"}, "lang": "", "gender": "", "lyrics": False,
-            "vocalinstrumental": "instrumental", "loudness": [10] * 120}
+            "vocalinstrumental": "instrumental",
+            "stream_url": "https://prod-1.storage.jamendo.com/?trackid=7&format=mp32&from=mark", "loudness": [10] * 120}
     return {**base, **changes}
 
 
@@ -55,6 +56,7 @@ def test_a_good_track_passes_after_every_check_including_the_stream():
     (live(lyrics=True), "may_be_sung"), (live(vocalinstrumental="vocal"), "may_be_sung"),
     (live(vocalinstrumental=""), "may_be_sung"), (live(tags={"ambient", "vocal"}), "may_be_sung"),
     (live(tags={"gospel"}), "may_be_sung"), (live(loudness=None), "no_loudness"),
+    (live(stream_url=None), "no_stream"),
 ])
 def test_each_refusal_has_its_fixed_code_and_the_stream_is_not_asked(track, code):
     if track is None:

@@ -71,6 +71,7 @@ def live(track_id="1", **changes):
     base = {"id": track_id, "title": "Quiet Harbour 0", "maker_id": "101", "seconds": 200, "licence_url": BY4,
             "maker": "A Maker", "url": f"https://www.jamendo.com/track/{track_id}", "tags": {"ambient"}, "lang": "",
             "gender": "", "lyrics": False, "vocalinstrumental": "instrumental",
+            "stream_url": f"https://prod-1.storage.jamendo.com/?trackid={track_id}&format=mp32&from=Ab%2Bc-d",
             "loudness": [10] * 120}
     return {**base, **changes}
 
@@ -178,7 +179,7 @@ def test_a_good_night_writes_two_files_pushes_them_and_logs_one_line(tmp_path):
     assert set(recording) == {"schema_version", "date", "url", "stream_url", "seconds", "loudness"}
     assert recording["url"] == piece["url"] and len(recording["loudness"]) == 120
     track_id = piece["url"].rsplit("/", 1)[1]
-    assert recording["stream_url"] == f"https://prod-1.storage.jamendo.com/?trackid={track_id}&format=mp32"
+    assert recording["stream_url"] == f"https://prod-1.storage.jamendo.com/?trackid={track_id}&format=mp32&from=Ab%2Bc-d"
     assert record(store)["reason"] == "chosen" and record(store)["held_usd"] == ["0.03", "0.03", "0.03"]
 
 

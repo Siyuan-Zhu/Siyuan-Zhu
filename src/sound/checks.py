@@ -64,6 +64,8 @@ def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str],
             return "track_recent"
         if str(live["maker_id"]) in used_makers or str(listed["maker_id"]) in used_makers:
             return "maker_recent"
+        if not live.get("stream_url"):
+            return "no_stream"
         return None if jamendo.stream_ok(track_id) else "no_stream"
     except JamendoError:
         return "jamendo_unreachable"

@@ -246,7 +246,7 @@ def build_files(day: str, edition: Edition, live: Dict[str, Any]) -> Tuple[dict,
             and all(type(value) is int and 0 <= value <= 100 for value in loudness)):
         raise ValueError("loudness must be 120 whole numbers from 0 to 100")
     recording = {"schema_version": 1, "date": day, "url": piece["url"],
-                 "stream_url": jamendo_api.stream_url(live["id"]), "seconds": live["seconds"], "loudness": loudness}
+                 "stream_url": live["stream_url"], "seconds": live["seconds"], "loudness": loudness}
     return piece, recording
 
 

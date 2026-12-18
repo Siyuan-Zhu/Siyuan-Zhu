@@ -17,7 +17,7 @@ import urllib.request
 from typing import Callable
 
 API = "https://api.jamendo.com/v3.0/tracks/"
-STREAM = "https://prod-1.storage.jamendo.com/?trackid={id}&format=mp32"
+STREAM_HOST = "prod-1.storage.jamendo.com"
 TRACK_PAGE = "https://www.jamendo.com/track/{id}"
 CLIENT_ID_VARIABLE = "JAMENDO_CLIENT_ID"
 USER_AGENT = "Mozilla/5.0"
@@ -32,6 +32,7 @@ PEAKS = 960
 LOUDNESS_VALUES = 120
 
 _ID = re.compile(r"\d{1,12}")
+_MARK = re.compile(r"[A-Za-z0-9%_.~-]{1,200}")
 
 
 class JamendoError(Exception):
@@ -48,10 +49,34 @@ def plain_title(name: object) -> str:
     return html.unescape(name).strip() if isinstance(name, str) else ""
 
 
-def stream_url(track_id: str) -> str:
+def checked_stream(address: object, track_id: str, client_id: str = "") -> str | None:
+    """The stream address exactly as Jamendo gave it, or None if it is not the one shape we accept.
+
+    The shape: https, our host, path "/", the parameters trackid (this track) and format=mp32 once each and at most
+    one "from" mark of 1 to 200 safe characters. An address that holds the client id, plain or percent-coded, is refused.
+    """
+    if not isinstance(address, str) or not address.isascii() or not address.isprintable() or " " in address:
+        return None
     if not _ID.fullmatch(str(track_id)):
-        raise ValueError("track id must be digits")
-    return STREAM.format(id=track_id)
+        return None
+    if client_id:
+        decoded = urllib.parse.unquote(address)
+        if any(client_id.lower() in text.lower() for text in (address, decoded, urllib.parse.unquote(decoded))):
+            return None
+    parts = urllib.parse.urlsplit(address)
+    if (parts.scheme, parts.netloc, parts.path, parts.fragment) != ("https", STREAM_HOST, "/", ""):
+        return None
+    found: dict[str, str] = {}
+    for pair in parts.query.split("&"):
+        key, equals, value = pair.partition("=")
+        if not equals or key in found or key not in ("trackid", "format", "from"):
+            return None
+        found[key] = value
+    if found.get("trackid") != str(track_id) or found.get("format") != "mp32":
+        return None
+    if "from" in found and not _MARK.fullmatch(found["from"]):
+        return None
+    return address
 
 
 def loudness(waveform: object) -> list[int] | None:
@@ -95,6 +120,8 @@ class Jamendo:
         self._clock = clock
         self._sleep = sleep
         self._last: float | None = None
+        # The stream address each live track came with, to probe it as given.
+        self._streams: dict[str, str] = {}
 
     def __repr__(self) -> str:
         return "Jamendo()"
@@ -147,7 +174,8 @@ class Jamendo:
 
     def live_track(self, track_id: str) -> dict | None:
         """The track as Jamendo shows it now, or None if it is gone."""
-        stream_url(track_id)
+        if not _ID.fullmatch(str(track_id)):
+            raise ValueError("track id must be digits")
         query = {"id": str(track_id), "include": "musicinfo lyrics", "limit": "1"}
         for raw in self._results(query, TRACK_BYTES):
             track = _basic(raw)
@@ -155,10 +183,16 @@ class Jamendo:
                 continue
             info = raw.get("musicinfo") if isinstance(raw.get("musicinfo"), dict) else {}
             tags = info.get("tags") if isinstance(info.get("tags"), dict) else {}
+            address = checked_stream(raw.get("audio"), track["id"], self._client_id)
+            if address:
+                self._streams[track["id"]] = address
+            else:
+                self._streams.pop(track["id"], None)
             return {
                 **track,
                 "maker": plain_title(raw.get("artist_name")),
                 "url": TRACK_PAGE.format(id=track["id"]),
+                "stream_url": address,
                 "tags": {str(tag) for group in tags.values() if isinstance(group, list) for tag in group},
                 "lang": str(info.get("lang") or ""),
                 "gender": str(info.get("gender") or ""),
@@ -170,8 +204,11 @@ class Jamendo:
 
     def stream_ok(self, track_id: str) -> bool:
         """True when the stream answers a short range request with 206 and audio/mpeg."""
+        address = self._streams.get(str(track_id))
+        if not address:
+            return False
         try:
-            status, headers, _ = self._get(stream_url(track_id), {"Range": "bytes=0-2000"}, PROBE_BYTES)
+            status, headers, _ = self._get(address, {"Range": "bytes=0-2000"}, PROBE_BYTES)
         except JamendoError:
             return False
         return status == 206 and headers.get("content-type", "").split(";")[0].strip().lower() == "audio/mpeg"
