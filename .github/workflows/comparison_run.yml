@@ -133,6 +133,7 @@ jobs:
           ZEITGEIST_SPEND_SHADOW: ${{ vars.ZEITGEIST_SPEND_SHADOW || '0' }}
           ZEITGEIST_NOTICE: ${{ vars.ZEITGEIST_NOTICE || '0' }}
           ZEITGEIST_NOTICE_PHOTOS: ${{ vars.ZEITGEIST_NOTICE_PHOTOS || '0' }}
+          ZEITGEIST_GRAVE_DAY: ${{ vars.ZEITGEIST_GRAVE_DAY || '0' }}
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
           STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
           FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}

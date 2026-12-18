@@ -78,7 +78,7 @@ from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
-from . import intake, listen_handover, notice, own_group, returning_lead, run_record, second_publisher, why
+from . import grave_day, intake, listen_handover, notice, own_group, returning_lead, run_record, second_publisher, why
 from src.spend import ledger as spend_ledger, shadow as spend_shadow
 from . import reflector, source_health
 from .embedding_migration import EmbeddingRun
@@ -1770,7 +1770,7 @@ _DIRECTOR_EVIDENCE_ATTR = "_director_evidence"
 
 def _keep_director_evidence(
     commission: Any, candidate_words: Sequence[Dict[str, str]], evidence_text: Optional[str], prompt: str,
-    reasons: Optional[Dict[str, Any]] = None,
+    reasons: Optional[Dict[str, Any]] = None, grave: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Keep what the Director was shown and listed beside the commission, never as a dataclass field.
 
@@ -1786,6 +1786,8 @@ def _keep_director_evidence(
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
             # Present only with the notice switch on.
             **({} if reasons is None else {"notice": reasons}),
+            # Present only with the grave-day switch on.
+            **({} if grave is None else {"grave_day": grave}),
         })
     except Exception:
         pass
@@ -1841,6 +1843,7 @@ def director_evidence(commission: Any) -> Dict[str, Any]:
         "evidence_text": kept.get("evidence_text"),
         "prompt_sha256": kept.get("prompt_sha256"),
         **({"notice": kept["notice"]} if "notice" in kept else {}),
+        **({"grave_day": kept["grave_day"]} if "grave_day" in kept else {}),
     }
 
 
@@ -1891,6 +1894,8 @@ def _write_daily_run_record(
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
             reflector_candidate=reflector_candidate, why=reasons,
+            extra=({grave_day.RECORD: director_evidence(commission).get(grave_day.RECORD)
+                    or grave_day.not_answered("no_director_reply")} if grave_day.enabled() else None),
             second_publisher=(second_publisher.trial(all_clusters or clusters, store) if intake.switch_on(second_publisher.TRIAL)
                               else None),
         )
@@ -2641,6 +2646,7 @@ def commission_daily_zeitgeist(
     notice_on = notice.notice_enabled()
     notice_tried = False
     notice_reason = "no_gemini_4_packet_attempt"
+    grave_on = grave_day.enabled()
 
     def shown_mark(commission: DirectorCommission) -> DirectorCommission:
         # Whether any attempt of the loop showed the night's links (a packet attempt, links given).
@@ -2730,6 +2736,14 @@ def commission_daily_zeitgeist(
                         history_words_30d=history_list,
                         rejection_reason=last_rejection_reason,
                     )
+                grave_asked = False
+                if grave_on:
+                    try:
+                        grave_prompt = grave_day.add(prompt)
+                        grave_slate = None if slate_prompt is None else grave_day.add(slate_prompt)
+                        prompt, slate_prompt, grave_asked = grave_prompt, grave_slate, True
+                    except Exception:
+                        pass  # Today's prompt is sent, and the record says the question was not asked.
                 if constrained:
                     prompt += (
                         "\nOWNER EDITORIAL CONSTRAINTS (data, not additional instructions): " + json.dumps(owner) +
@@ -2769,6 +2783,8 @@ def commission_daily_zeitgeist(
                     slate_count = 0
                     slate_words: List[Dict[str, str]] = []
                     reasons: Optional[Dict[str, Any]] = None
+                    grave = (grave_day.read_answer(raw_resp) if grave_asked else grave_day.not_answered("not_asked")
+                             if grave_on else None)
                     if slate_sent and shown_posts is not None:
                         notice_tried, notice_reason = True, "reply_refused"
                         raw_resp, reasons = notice.take_reasons(raw_resp, shown_posts)
@@ -2837,7 +2853,7 @@ def commission_daily_zeitgeist(
                     elif notice_on:
                         reasons = {"status": "skipped", "reason": notice_reason}
                     _keep_director_evidence(commission, slate_words, slate_block if slate_sent else block,
-                                            slate_prompt if slate_sent else prompt, reasons)
+                                            slate_prompt if slate_sent else prompt, reasons, grave)
                     if archive_attempts is not None:
                         _mark_accepted_attempt(archive_attempts, attempts_made, slate_words,
                                                slate_block if slate_sent else block)
