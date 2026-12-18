@@ -869,8 +869,8 @@ class ZeitgeistADKOrchestrator:
                         night = returning_inputs["date_iso"]
                         run_id = run_record.make_run_id("daily_run", night)
                         block = returning_lead.check(returning_inputs["clusters"], checked, night, run_id)
-                        run_record.add_test_numbers(checked, run_id, returning_lead.RECORD, block)
-                        returning.append(block)
+                        stored = run_record.add_test_numbers(checked, run_id, returning_lead.RECORD, block)
+                        returning.append(block if stored else {"status": "failed", "reason": "NotStored"})
 
                 if not own_group.run_with_budget(after_publication, own_group.BUDGET_SECONDS):
                     # The abandoned steps may still finish; they store nothing.

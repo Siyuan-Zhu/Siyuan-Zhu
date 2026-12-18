@@ -17,26 +17,38 @@ RECORD = "returning_lead"
 NIGHTS = 7
 
 
-def _published_lead(record: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """The group of the record that the published word came from."""
-    return next((group for group in record.get("groups") or ()
-                 if group["cluster_id"] == record.get("chosen_cluster_id")), None)
+def _published_posts(record: Mapping[str, Any], themes: Sequence[Any] = ()) -> Optional[Set[str]]:
+    """The posts behind the published word: those of its theme, or of every theme of its link. None when one is missing.
+
+    A record stores five themes. Tonight `themes` gives the others, and the posts found are stored for later nights.
+    """
+    stored = ((record.get("tests") or {}).get(RECORD) or {}).get("published_posts")
+    if stored:
+        return set(stored)
+    posts = {group["cluster_id"]: {*group["item_hashes"], *group["instagram_item_hashes"]}
+             for group in record.get("groups") or ()}
+    posts.update((str(theme.cluster_id), _posts(theme)) for theme in themes)
+    chosen = record.get("chosen_cluster_id")
+    members = next((link["member_ids"] for link in record.get("links") or () if link["link_id"] == chosen), [chosen])
+    return set().union(*(posts[member] for member in members)) if members and all(m in posts for m in members) else None
 
 
-def _posts(group: Mapping[str, Any]) -> Set[str]:
-    return {*group["item_hashes"], *group["instagram_item_hashes"]}
+def _posts(theme: Any) -> Set[str]:
+    return {str(item.url_hash) for item in theme.items}
 
 
-def _earlier_leads(store: Any, date_iso: str) -> Dict[str, Set[str]]:
-    """The posts behind the published lead of each of the last seven nights. Of several runs on a night, the last counts."""
+def _earlier_leads(store: Any, date_iso: str) -> Dict[str, Optional[Set[str]]]:
+    """The posts behind the published word of each of the last seven nights, or None where they cannot be told.
+
+    Of several runs on a night, only the last counts.
+    """
     night = date.fromisoformat(date_iso[:10])
     days = {(night - timedelta(days=back)).isoformat() for back in range(1, NIGHTS + 1)}
-    leads: Dict[str, Set[str]] = {}
+    last: Dict[str, Mapping[str, Any]] = {}
     for record in store.load_run_records(kind="daily_run", limit=run_record.PRUNE_LOAD_LIMIT):  # newest first
-        lead = _published_lead(record) if record.get("date") in days else None
-        if lead:
-            leads.setdefault(record["date"], _posts(lead))
-    return leads
+        if record.get("date") in days:
+            last.setdefault(record["date"], record)
+    return {day: _published_posts(record) for day, record in last.items()}
 
 
 def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str) -> Dict[str, Any]:
@@ -47,28 +59,30 @@ def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str) -> Dict
     """
     try:
         tonight = store.load_run_record(run_id)
-        published = _published_lead(tonight)
+        published = _published_posts(tonight, themes)
         if published is None:
-            raise LookupError("The record does not hold the published lead")
-        earlier = _earlier_leads(store, date_iso)
+            raise LookupError("The record does not say which theme was published")
+        found = _earlier_leads(store, date_iso)
+        earlier = {day: posts for day, posts in found.items() if posts}
         used = set().union(*earlier.values())
-        new = next((theme for theme in themes if not {str(item.url_hash) for item in theme.items} <= used), None)
+        new = next((theme for theme in themes if not _posts(theme) <= used), None)
         lead = themes[0] if new is None else new
-        shared = {day: len(_posts(published) & posts) for day, posts in earlier.items()}
+        shared = {day: len(published & posts) for day, posts in earlier.items()}
         two = (tonight.get("second_publisher") or {}).get("rule") or {}
         once = (tonight["tests"].get(second_publisher.ONCE) or {}).get("lead") or {}
         return {
             "status": "ok", "reason": None, "changed": lead is not themes[0],
             "why": "no_new_theme" if new is None else "same_theme" if new is themes[0] else "nothing_new",
-            "earlier_nights": sorted(earlier), "shares": {day: count for day, count in shared.items() if count},
+            "earlier_nights": sorted(earlier), "unresolved_nights": sorted(set(found) - set(earlier)),
+            "published_posts": sorted(published), "shares": {day: count for day, count in shared.items() if count},
             "lead": run_record._group(next(rank for rank, theme in enumerate(themes, 1) if theme is lead), lead),
-            "leads": {"published": published["cluster_id"], "today": str(themes[0].cluster_id),
+            "leads": {"published": tonight["chosen_cluster_id"], "today": str(themes[0].cluster_id),
                       "returning_lead": str(lead.cluster_id), "second_publisher": two.get("cluster_id"),
                       second_publisher.ONCE: once.get("cluster_id")},
         }
     except Exception as exc:
         return {"status": "failed", "reason": type(exc).__name__, "changed": None, "why": None, "earlier_nights": None,
-                "shares": None, "lead": None, "leads": None}
+                "unresolved_nights": None, "published_posts": None, "shares": None, "lead": None, "leads": None}
 
 
 def line(block: Mapping[str, Any]) -> str:

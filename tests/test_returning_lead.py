@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -72,8 +73,38 @@ def test_only_the_theme_behind_the_word_was_a_lead():
 
 def test_of_two_runs_on_one_night_the_last_one_counts():
     runs = [_record("2026-12-20", OLD, at="08:00"), _record("2026-12-20", NEW, at="09:30")]
-    assert _check([OLD, NEW], *runs)["changed"] is False
-    assert _check([OLD, NEW], *reversed(runs))["changed"] is False
+    for order in (runs, runs[::-1]):
+        block = _check([OLD, NEW], *order)
+        assert (block["why"], block["shares"]) == ("same_theme", {})
+
+
+LINK = {"links": [{"link_id": "link_1", "member_ids": ["old", "other"]}], "chosen_cluster_id": "link_1"}
+OTHER = _theme("other", "m1_six")
+
+
+def test_a_night_led_by_a_link_used_the_posts_of_all_its_themes():
+    block = _check([OLD, NEW], _record("2026-12-20", OLD, OTHER, **LINK))
+    assert (block["why"], block["shares"], block["lead"]["cluster_id"]) == ("nothing_new", {"2026-12-20": 2}, "new")
+
+
+def test_tonights_lead_can_be_a_link():
+    block = _check([OLD, NEW, OTHER], _record("2026-12-20", OTHER), **LINK)
+    assert block["status"] == "ok" and block["shares"] == {"2026-12-20": 1}
+    assert block["leads"]["published"] == "link_1" and block["published_posts"] == ["old0", "old1", "other0"]
+
+
+def test_a_lead_outside_the_stored_groups_is_kept_for_later_nights():
+    tonight = _check([OLD, NEW, OTHER], chosen_cluster_id="other")
+    assert tonight["published_posts"] == ["other0"]
+    earlier = _record("2026-12-20", OLD, chosen_cluster_id="other", tests={rule.RECORD: tonight})
+    assert _check([OTHER, NEW], earlier)["shares"] == {"2026-12-20": 1}
+
+
+def test_a_last_run_whose_lead_cannot_be_read_is_named_and_no_older_run_stands_in():
+    runs = [_record("2026-12-20", OLD, at="08:00"), _record("2026-12-20", NEW, at="09:30", chosen_cluster_id="link_9")]
+    block = _check([OLD, NEW], *runs)
+    assert (block["why"], block["earlier_nights"], block["unresolved_nights"]) == ("same_theme", [], ["2026-12-20"])
+    assert _check([OLD, NEW])["unresolved_nights"] == []
 
 
 def test_when_every_theme_is_old_the_first_one_stays():
@@ -117,7 +148,7 @@ def test_the_line_names_a_failure_by_its_type():
     assert rule.line({"status": "failed", "reason": "TimeoutError"}) == "returning_lead=failed error_class=TimeoutError"
 
 
-def _night(tmp_path, monkeypatch, capsys, value, history=lambda **_: []):
+def _night(tmp_path, monkeypatch, capsys, value, history=lambda **_: [], save=None):
     tmp_path.mkdir()
     _, events = _edition_setup(tmp_path, monkeypatch, switch="1")
     monkeypatch.setenv(rule.TRIAL, value)
@@ -125,6 +156,8 @@ def _night(tmp_path, monkeypatch, capsys, value, history=lambda **_: []):
     _seed_exact(store)
     store.load_run_record = lambda run_id: copy.deepcopy(dict(store.records)[run_id])
     store.load_run_records = history
+    if save is not None:
+        monkeypatch.setattr(store, "save_run_record", save(store.save_run_record))
     pipeline.ZeitgeistADKOrchestrator(tmp_path, state_store=store).run("2026-11-21", "blueprint", offline_demo=True)
     edition = _platform_stable(_untimed(store.load_pulse_state()["published_pulse"]))
     return edition, store.records[-1][1], capsys.readouterr().out
@@ -136,7 +169,7 @@ def test_the_edition_is_the_same_and_only_the_record_and_one_line_are_new(tmp_pa
     on, on_record, on_out = _night(tmp_path / "on", monkeypatch, capsys, "1", lambda **_: before)
     assert on == off and off_record["tests"] == {}
     block = on_record["tests"][rule.RECORD]
-    count = len(rule._posts(rule._published_lead(on_record)))
+    count = len(block["published_posts"])
     assert block["status"] == "ok" and block["shares"] == {"2026-11-20": count}
     assert [line for line in on_out.splitlines() if line not in off_out.splitlines()] == [rule.line(block)]
     changed = {key for key in on_record if on_record[key] != off_record.get(key)}
@@ -146,9 +179,42 @@ def test_the_edition_is_the_same_and_only_the_record_and_one_line_are_new(tmp_pa
 def test_a_stalled_read_holds_up_nothing_and_is_named(tmp_path, monkeypatch, capsys):
     released = threading.Event()
     monkeypatch.setattr(pipeline.own_group, "BUDGET_SECONDS", 0.3)
-    _, record, out = _night(tmp_path / "night", monkeypatch, capsys, "1", lambda **_: released.wait(30) and [])
+    saves, off = [], _night(tmp_path / "off", monkeypatch, capsys, "0")[0]
+    late = threading.Event()
+
+    def watched(real):
+        return lambda *given: (saves.append(given[0]), real(*given))
+
+    def slow(**_):
+        released.wait(30)
+        late.set()
+        return []
+
+    started = time.monotonic()
+    edition, record, out = _night(tmp_path / "night", monkeypatch, capsys, "1", slow, watched)
+    assert time.monotonic() - started < 20 and edition == off
     released.set()
-    assert record["tests"] == {} and "returning_lead=failed error_class=TimeoutError" in out.splitlines()
+    assert late.wait(5)
+    for thread in threading.enumerate():
+        if thread.name == "own-group-check":
+            thread.join(5)
+    assert len(saves) == 1 and record["tests"] == {}
+    assert "returning_lead=failed error_class=TimeoutError" in out.splitlines()
+
+
+def test_the_line_does_not_report_what_was_not_stored(tmp_path, monkeypatch, capsys):
+    def only_once(real):
+        saves = []
+
+        def save(*given):
+            saves.append(given)
+            if len(saves) > 1:
+                raise ConnectionError("synthetic")
+            return real(*given)
+        return save
+
+    _, record, out = _night(tmp_path / "night", monkeypatch, capsys, "1", save=only_once)
+    assert record["tests"] == {} and "returning_lead=failed error_class=NotStored" in out.splitlines()
 
 
 @pytest.mark.parametrize("name", ["daily_zeitgeist.yml", "private_run.yml", "comparison_run.yml"])
