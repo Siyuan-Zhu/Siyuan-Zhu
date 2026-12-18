@@ -1,6 +1,7 @@
 """A private field planted in every input of the listening page never reaches a public file, an answer or a printed line."""
 import base64
 import copy
+import hashlib
 import json
 import struct
 
@@ -242,6 +243,11 @@ def test_a_text_at_the_end_of_a_picture_is_refused_unless_the_record_names_that_
     root = make_root(tmp_path / "join")
     (root / "assets/daily_pulse_light.webp").write_bytes(plate)
     assert not join_and_look(root, store_with(), capsys, monkeypatch)
+    # A picture still decodes with a text behind its last pixel. Only the checksum stops it, so a manifest and a record
+    # that both name this file let it through: the edition makes its own plates, nobody hands them in.
+    digest = hashlib.sha256(plate).hexdigest()
+    files = listen_files(plates={**PLATES, "light": digest})
+    assert check(tmp_path / "join", {**files, f"data/listen/{DAY}.webp": plate}) == {}
 
 
 # What still passes, said openly: each line is a way for a text to reach the public record.
@@ -251,6 +257,9 @@ STILL_PASSES = {
     "the photographer's name in the address": (("photo", "profile"), f"https://unsplash.com/@{HIDDEN_TEXT}"),
     "the photograph's id": (("photo", "page"), f"https://unsplash.com/photos/{HIDDEN_TEXT}"),
     "a text without spaces in the photograph's mark": (("photo", "src"), f"{PHOTO}?ixid={mark_of(HIDDEN_TEXT)}"),
+    "a joiner that the spelling may hold": (("alt",), "می" + chr(0x200C) + "خواهم"),
+    "a colour": (("colours", "light", "bg"), "#fffffe"),
+    "a number": (("height",), listen_record()["height"] + 0.0007),
     "Jamendo's own mark": (("recording", "address"), f"https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32&from={HIDDEN_TEXT}"),
 }
 

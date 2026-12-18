@@ -254,9 +254,19 @@ def test_a_piece_whose_address_holds_more_than_the_track_is_left_out(tmp_path):
     assert check(tmp_path, {SOUNDTRACK_PATH: json.dumps(piece)}, piece=False) == {"piece": "wrong_file"}
 
 
-def test_a_link_in_place_of_the_piece_is_left_out(tmp_path):
-    inventory = tree(tmp_path, {})
-    inventory[SOUNDTRACK_PATH] = {"mode": "120000"}
+def test_a_link_in_place_of_the_piece_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(export, "STATIC_FILES", set())
+    monkeypatch.setattr(export, "WORKFLOWS", set())
+    (tmp_path / "data").mkdir()
+    (tmp_path / "other.json").write_text(json.dumps(PIECE), encoding="utf-8")
+    (tmp_path / SOUNDTRACK_PATH).symlink_to("../other.json")
+    git = ["git", "-C", str(tmp_path), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+           "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"]
+    for args in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "A link")):
+        subprocess.run(git + list(args), check=True, capture_output=True)
+    head = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
+    inventory = export.source_inventory(tmp_path, head)
+    assert list(inventory) == [SOUNDTRACK_PATH]
     assert export.check_listening_files(tmp_path, inventory, {}) == {"piece": "wrong_file"}
 
 

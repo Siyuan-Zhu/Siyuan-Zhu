@@ -56,8 +56,15 @@ def _picture(number, size):
 
 
 def _fake_photo_world(monkeypatch, raw_query):
-    """Unsplash and the photo judge, faked at the edge; the photograph's address carries raw_query."""
-    def photo(photo_id):
+    """Unsplash and the photo judge, faked at the edge; the photograph's address carries raw_query.
+
+    As at Unsplash, a search result has no exif and its address a mark with the words that were searched for."""
+    def found(photo_id):
+        item = photo(photo_id, "ixid=" + base64.urlsafe_b64encode(b"3|0000|0|1|search|7|lantern||0").decode("ascii").rstrip("="))
+        del item["exif"]
+        return item
+
+    def photo(photo_id, raw_query=raw_query):
         return {"id": photo_id, "urls": {"small": f"https://images.unsplash.com/{photo_id}_small",
                                          "raw": f"https://images.unsplash.com/photo-{photo_id[3:]:0>13}-0123456789ab?{raw_query}"},
                 "links": {"html": f"https://unsplash.com/photos/{photo_id}",
@@ -68,7 +75,7 @@ def _fake_photo_world(monkeypatch, raw_query):
     def get(client, url, *, params=None, **kwargs):
         if url.endswith("/search/photos"):
             number = sum(map(ord, params["query"])) % 50
-            return SimpleNamespace(status_code=200, json=lambda: {"results": [photo(f"pic{number + i:05d}") for i in range(6)]})
+            return SimpleNamespace(status_code=200, json=lambda: {"results": [found(f"pic{number + i:05d}") for i in range(6)]})
         if "images.unsplash.com" in url:
             number = int(re.search("(?:pic|photo-)([0-9]+)", url)[1])
             return SimpleNamespace(status_code=200, content=_picture(number, (2400, 1600) if "/photo-" in url else (400, 267)))
