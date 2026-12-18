@@ -38,6 +38,38 @@ class Stop(Exception):
         self.detail = detail
 
 
+# what the source says about a recording
+
+FACT_WORDS = 12
+FACT_WORD_CHARS = 24
+_FACT_WORD = re.compile(r"[^\W_]+(?:[-'][^\W_]+)*")
+
+
+def _fact_words(value: Any) -> List[str]:
+    """The plain words of a list of tags: a word that is not letters or digits, or is too long, is dropped whole."""
+    words: List[str] = []
+    for tag in value if isinstance(value, list) else ():
+        for word in tag.split() if isinstance(tag, str) else ():
+            if len(word) <= FACT_WORD_CHARS and _FACT_WORD.fullmatch(word) and word.casefold() not in words:
+                words.append(word.casefold())
+    return words
+
+
+def clean_facts(raw: Any) -> Dict[str, Any]:
+    """What a source says about a recording, as plain words: one word for speed and for acoustic or electric, and
+    at most FACT_WORDS words in all for genres, instruments and moods. It is strangers' data: nothing else gets through.
+    """
+    info = raw if isinstance(raw, Mapping) else {}
+    one = {name: next(iter(_fact_words([info.get(name)])), "") if len(str(info.get(name)).split()) == 1 else ""
+           for name in ("speed", "acoustic")}
+    room = FACT_WORDS
+    lists: Dict[str, List[str]] = {}
+    for name in ("genres", "instruments", "moods"):
+        lists[name] = [word for word in _fact_words(info.get(name))][:room]
+        room -= len(lists[name])
+    return {**one, **lists}
+
+
 # posts
 
 
