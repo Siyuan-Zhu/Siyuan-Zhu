@@ -17,6 +17,7 @@ from scripts import build_music_catalogue as build
 from src import state_store
 from src.sound import catalogue
 from src.state_store import FirestoreStateStore, InMemoryStateStore, get_state_store
+from tests.test_choose_music import Bytes
 from tests.test_sound_catalogue import track
 
 DAY = datetime.date(2026, 12, 18)
@@ -114,7 +115,12 @@ def test_two_thousand_titles_are_saved_in_parts_and_loaded_again_through_the_sta
     catalogue.save(build.FirestoreStore(state, build.COLLECTION), made, DAY)
     assert len(wire.docs) > 3 and set(wire.hosts) == HOSTS
     assert all(path.startswith("pre_" + build.COLLECTION + "/") for path in wire.paths)
-    loaded = catalogue.load(build.FirestoreStore(state, build.COLLECTION), today=DAY, model="m", revision="r")
+    reference = Bytes()
+    catalogue.save(reference, made, DAY)
+    store = build.FirestoreStore(state, build.COLLECTION)
+    assert set(reference.data) == {path.split("/", 1)[1] for path in wire.docs}
+    assert all(store.get(key) == blob for key, blob in reference.data.items())
+    loaded = catalogue.load(store, today=DAY, model="m", revision="r")
     assert loaded.rows == made.rows and np.array_equal(loaded.vectors, made.vectors)
 
 
