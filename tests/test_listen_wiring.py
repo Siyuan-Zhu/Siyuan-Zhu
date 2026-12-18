@@ -180,7 +180,26 @@ def test_an_error_while_building_is_a_reason_not_a_failure(monkeypatch) -> None:
         raise RuntimeError("synthetic")
 
     monkeypatch.setattr("src.zeitgeist.plate.page_colours.page_colours", fail)
-    assert H.half_document(_pulse(_drawn_night()), "a" * 20)["reason"] == "error"
+    assert H.half_document(_pulse(_drawn_night()), "a" * 20)["reason"] == "failed"
+
+
+def test_a_reason_is_read_only_from_the_half_s_own_stops(monkeypatch) -> None:
+    class Foreign(Exception):
+        reason = "text from another library"
+
+    def fail(*args, **kwargs):
+        raise Foreign()
+
+    monkeypatch.setattr("src.zeitgeist.plate.page_colours.page_colours", fail)
+    assert H.half_document(_pulse(_drawn_night()), "a" * 20)["reason"] == "failed"
+
+
+def test_a_fault_outside_the_half_is_named_failed(monkeypatch) -> None:
+    def fail(*args, **kwargs):
+        raise RuntimeError("synthetic")
+
+    monkeypatch.setattr(H.own_group, "run_with_budget", fail)
+    assert H.run_half(_Store(), _pulse(_drawn_night()), "a" * 20) == "listen_page=failed"
 
 
 # Saving it

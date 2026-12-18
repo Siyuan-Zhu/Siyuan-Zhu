@@ -90,7 +90,7 @@ def enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
 
 
 def _half(pulse: Any, access_key: str) -> dict:
-    from .plate.edition_lines import measure_with_colour
+    from .plate.edition_lines import Unmeasurable, measure_with_colour
     from .plate.page_colours import page_colours
 
     if pulse.visual_medium != "PHOTOGRAPHY":
@@ -100,21 +100,27 @@ def _half(pulse: Any, access_key: str) -> dict:
     if "plan" not in drawn:
         raise NoHalf("no_template")
     facts = photo_facts(pulse.visual_medium, pulse.attribution, inputs.get("alt"), drawn["word"], access_key)
-    part, colour = measure_with_colour(drawn["plan"], drawn["photo"], drawn["word"], drawn["gloss"],
-                                       drawn["date_iso"], drawn["credit"])
+    try:
+        part, colour = measure_with_colour(drawn["plan"], drawn["photo"], drawn["word"], drawn["gloss"],
+                                           drawn["date_iso"], drawn["credit"])
+    except Unmeasurable as stop:
+        raise NoHalf(stop.reason) from stop
     return {"schema_version": 1, "date": drawn["date_iso"], "word": drawn["word"], "phrase": drawn["gloss"],
             "alt": facts["alt"], **part, "colours": page_colours(drawn["photo"], colour),
             "photo": {name: facts[name] for name in ("src", "name", "profile", "page")}}
 
 
 def half_document(pulse: Any, publication_id: str, access_key: str = "") -> dict:
-    """The private record of a night: its half of the listening page, or the reason there is none. Never raises."""
+    """The private record of a night: its half of the listening page, or the reason there is none. Never raises.
+
+    Only a NoHalf gives its own reason; any other fault is "failed", so that no foreign text reaches the log.
+    """
     document = {"kind": KIND, "date": pulse.date, "publication_id": publication_id,
                 "written_at": datetime.now(timezone.utc).isoformat(), "half": None, "reason": None}
     try:
         document["half"] = _half(pulse, access_key)
     except Exception as stop:
-        document["reason"] = getattr(stop, "reason", "error")
+        document["reason"] = stop.reason if isinstance(stop, NoHalf) else "failed"
     return document
 
 
@@ -137,8 +143,8 @@ def run_half(store: Any, pulse: Any, publication_id: str, seconds: Optional[floa
     except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException:
-        return "listen_page=error"
+        return "listen_page=failed"
     if not finished:
         checked.close()
         return "listen_page=timeout"
-    return outcome.get("line", "listen_page=error")
+    return outcome.get("line", "listen_page=failed")
