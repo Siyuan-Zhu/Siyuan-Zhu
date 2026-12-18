@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import os
+import re
 import unicodedata
 from typing import Any, Mapping, Optional
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
@@ -22,6 +23,11 @@ ALT_LIMIT = 400
 SIZE_VALUES = frozenset({"w", "h", "q", "fm"})
 _BLANKS = {"Cc", "Zl", "Zp"}
 _HIDDEN = {"Cf", "Cs"}
+NAME_LIMIT = 120
+PHRASE_LIMIT = 200
+WORD_LIMIT = 60
+# The page's reader refuses what these refuse; it is not loaded here, and a test holds the two together.
+_LINK_CHARACTERS = re.compile(r"[A-Za-z0-9:/?&=%@._~+,!-]+")
 
 
 class NoHalf(ValueError):
@@ -38,6 +44,20 @@ def clean_text(value: object) -> str:
         return ""
     kept = (" " if unicodedata.category(c) in _BLANKS else "" if unicodedata.category(c) in _HIDDEN else c for c in value)
     return " ".join("".join(kept).split())
+
+
+def _plain(value: object, limit: int) -> bool:
+    """A text of 1 to limit characters, with no outer space and no hidden character."""
+    return (isinstance(value, str) and 0 < len(value) <= limit and value == value.strip()
+            and not any(unicodedata.category(c) in _BLANKS | _HIDDEN for c in value))
+
+
+def _link(value: object, host: str) -> bool:
+    """A plain https address of 600 characters or fewer on exactly this host (no fragment: its characters leave out #)."""
+    if not _plain(value, 600):
+        return False
+    parts = urlsplit(value)
+    return parts.scheme == "https" and parts.netloc == host and _LINK_CHARACTERS.fullmatch(value) is not None
 
 
 def _cut(text: str, limit: int) -> str:
@@ -67,6 +87,8 @@ def _address(raw: object, access_key: str) -> str:
     address = urlunsplit(parts._replace(query=query, fragment=""))
     if access_key and (_holds(raw, access_key) or _holds(address, access_key)):
         raise NoHalf("no_address")
+    if not _link(address, "images.unsplash.com"):
+        raise NoHalf("no_address")
     return address
 
 
@@ -78,7 +100,7 @@ def photo_facts(medium: Optional[str], attribution: Mapping[str, Any], alt: obje
     src = _address(attribution.get("raw_crop_url"), access_key)
     name = clean_text(attribution.get("photographer_name"))
     profile, page = attribution.get("photographer_url"), attribution.get("unsplash_url")
-    if not name or not isinstance(profile, str) or not isinstance(page, str):
+    if not _plain(name, NAME_LIMIT) or not _link(profile, "unsplash.com") or not _link(page, "unsplash.com"):
         raise NoHalf("no_credit")
     text = _cut(clean_text(alt), ALT_LIMIT) or f"The photograph for {clean_text(word)}, by {name}."
     return {"src": src, "name": name, "profile": profile, "page": page, "alt": text}
@@ -99,12 +121,17 @@ def _half(pulse: Any, access_key: str) -> dict:
     drawn = inputs.get("drawn") or {}
     if "plan" not in drawn:
         raise NoHalf("no_template")
+    if not _plain(drawn["word"], WORD_LIMIT) or not _plain(drawn["gloss"], PHRASE_LIMIT):
+        raise NoHalf("no_text")
     facts = photo_facts(pulse.visual_medium, pulse.attribution, inputs.get("alt"), drawn["word"], access_key)
     try:
         part, colour = measure_with_colour(drawn["plan"], drawn["photo"], drawn["word"], drawn["gloss"],
                                            drawn["date_iso"], drawn["credit"])
     except Unmeasurable as stop:
         raise NoHalf(stop.reason) from stop
+    if part["lines"]["word"]["text"] != drawn["word"] or " ".join(
+            line["text"] for line in part["lines"]["phrase"]) != drawn["gloss"]:
+        raise NoHalf("no_text")
     return {"schema_version": 1, "date": drawn["date_iso"], "word": drawn["word"], "phrase": drawn["gloss"],
             "alt": facts["alt"], **part, "colours": page_colours(drawn["photo"], colour),
             "photo": {name: facts[name] for name in ("src", "name", "profile", "page")}}

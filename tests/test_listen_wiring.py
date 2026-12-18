@@ -170,6 +170,22 @@ def test_five_phrase_lines_have_no_half() -> None:
     assert H.half_document(_pulse(drawn), "a" * 20)["reason"] == "too_many_lines"
 
 
+def _document_for(**changes) -> dict:
+    drawn = _drawn_night()
+    drawn.update(changes)
+    return H.half_document(_pulse(drawn), "a" * 20)
+
+
+@pytest.mark.parametrize("field, value", [
+    ("gloss", GLOSS + " "), ("gloss", " " + GLOSS), ("word", " " + WORD), ("word", WORD + " "),
+    ("word", WORD[:3] + chr(0x200B) + WORD[3:]), ("gloss", GLOSS[:7] + chr(0x2028) + GLOSS[7:]),
+    ("word", "L" * 61), ("gloss", "A light " + "kept " * 40), ("gloss", "A light  kept for whoever comes late."),
+])
+def test_a_word_or_phrase_the_page_would_refuse_gives_no_half(field, value) -> None:
+    document = _document_for(**{field: value})
+    assert (document["half"], document["reason"]) == (None, "no_text")
+
+
 def test_an_address_that_cannot_be_used_has_no_half() -> None:
     attribution = {**ATTRIBUTION, "raw_crop_url": "https://example.com/a?w=1"}
     assert H.half_document(_pulse(_drawn_night(), attribution=attribution), "a" * 20)["reason"] == "no_address"
