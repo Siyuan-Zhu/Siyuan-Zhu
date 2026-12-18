@@ -44,7 +44,8 @@ _DULL = re.compile(
 )
 # Words and shapes of a working title: mixes, loops, catalogue numbers.
 _WORKING = re.compile(
-    r"\b(remix|mix|loop|jingle|version|edit|karaoke|ringtone|demo|bpm|sample|beat|remaster(ed)?|vol|op|no|opus)\b\.?"
+    r"\b(remix|mix|loop|jingle|version|edit|karaoke|ringtone|demo|bpm|sample|beat|remaster(ed)?|vol)\b\.?"
+    r"|\b(op|no|opus)\.?\s*\d"
     r"|\d{3,}|_",
     re.I,
 )

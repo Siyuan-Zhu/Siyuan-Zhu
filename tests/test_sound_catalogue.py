@@ -231,3 +231,13 @@ def test_a_part_fits_in_one_document():
     store = MemoryStore()
     catalogue.save(store, big_catalogue(2500), DAY)
     assert max(len(v) for v in store.data.values()) < 1_000_000
+
+
+@pytest.mark.parametrize("title", ["No Rain", "Op the Hill", "Say No More", "Magnum Opus"])
+def test_no_and_op_are_words_not_work_numbers_unless_a_number_follows(title):
+    assert catalogue.shown_title(track(title)) == title
+
+
+@pytest.mark.parametrize("title", ["Sonata No. 3", "Nocturne Op 12", "Etude no.4", "Prelude Opus 7", "Sonata NO 3"])
+def test_a_work_number_still_marks_a_working_title(title):
+    assert catalogue.shown_title(track(title)) is None
