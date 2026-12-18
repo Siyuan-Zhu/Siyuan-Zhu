@@ -168,6 +168,8 @@ def _listening_night_reason(root, day, files, feed, check_record, piece):
         return "incomplete"
     try:
         record = _checked_json(root, files[".json"])
+        if not record["publication_id"]:
+            return "stale_edition"
         if check_record(record).date.isoformat() != day:
             return "wrong_file"
         if not all(is_webp((root / files[suffix]).read_bytes()) for suffix in (".webp", "-dark.webp")):
@@ -436,6 +438,7 @@ def export_release(
         if SOUNDTRACK_PATH in inventory:
             # Optional file: absent is fine, but a present one must be valid.
             read_piece(candidate / SOUNDTRACK_PATH)
+            _checked_json(candidate, SOUNDTRACK_PATH)
         feed = {entry.get("date"): entry.get("publication_id") for entry in public["data/pulse_feed.json"]["entries"]}
         _leave_out(candidate, inventory, check_listening_files(candidate, inventory, feed))
         _write_checked(candidate, inventory)

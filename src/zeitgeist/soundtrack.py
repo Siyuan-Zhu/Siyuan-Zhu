@@ -66,8 +66,11 @@ def listen_night(name: str) -> str | None:
 
 
 def is_webp(raw: bytes) -> bool:
-    """True for a whole WebP file: the header says WEBP and the length in it is the length of the file."""
-    return len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and int.from_bytes(raw[4:8], "little") + 8 == len(raw)
+    """True for a whole WebP file that holds one picture and nothing else: no second part, which could carry a text."""
+    if raw[:4] != b"RIFF" or raw[8:16] not in (b"WEBPVP8 ", b"WEBPVP8L"):
+        return False
+    picture = int.from_bytes(raw[16:20], "little")
+    return int.from_bytes(raw[4:8], "little") + 8 == len(raw) == 20 + picture + picture % 2
 
 
 def known_query(address: str) -> bool:

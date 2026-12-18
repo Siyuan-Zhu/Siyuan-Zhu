@@ -110,7 +110,7 @@ def test_a_feed_that_has_dropped_the_date_keeps_the_night(tmp_path):
     ("record that is not JSON", {**listen_files(), f"data/listen/{DAY}.json": "{"}, "wrong_file"),
     ("record too deep", {**listen_files(), f"data/listen/{DAY}.json": "[" * 20000}, "wrong_file"),
     ("record of another date", listen_files(date="2030-02-04"), "wrong_file"),
-    ("record without an id", listen_files(publication_id=""), "wrong_file"),
+    ("record without an id", listen_files(publication_id=""), "stale_edition"),
     ("record without its record", without(listen_files(), ".json"), "incomplete"),
     ("record without its light plate", {key: value for key, value in listen_files().items() if key != f"data/listen/{DAY}.webp"}, "incomplete"),
     ("record without its dark plate", without(listen_files(), "-dark.webp"), "incomplete"),
@@ -233,6 +233,10 @@ def test_the_export_keeps_whole_nights_and_leaves_a_wrong_one_out_without_stoppi
     link = {f"data/listen/{linked}.json": Path(f"{DAY}.json"), f"data/listen/{linked}.webp": PLATE, f"data/listen/{linked}-dark.webp": PLATE}
     silent = json.dumps({**listen_records.night("S1_PLATE", "2030-02-06"), "piece": None, "recording": None, "publication_id": "b" * 20})
     quiet = {"data/listen/2030-02-06.json": silent, "data/listen/2030-02-06.webp": PLATE, "data/listen/2030-02-06-dark.webp": PLATE}
+    # In two parts, because this very file is exported too.
+    planted = "planted" + "-in-a-name"
+    link |= {f"data/listen/{DAY}-{planted}.json": json.dumps(planted), f"data/listen/{planted}.txt": planted,
+             f"data/listen/{planted}/{DAY}.json": planted, f"data/soundtrack_{planted}.json": json.dumps(planted)}
     good = {SOUNDTRACK_PATH: json.dumps(PIECE), RECORDING_PATH: json.dumps(recording()), **listen_files(), **quiet}
     report = pin(accepted, tmp_path, monkeypatch, {**good, **wrong, **link})(tmp_path / "out")
     for relative, content in good.items():
@@ -246,6 +250,9 @@ def test_the_export_keeps_whole_nights_and_leaves_a_wrong_one_out_without_stoppi
     for relative in {**wrong, **link}:
         assert relative not in report["export_files"] and relative not in report["source_files"]
         assert not (tmp_path / "out" / relative).exists()
+    everything = [path for path in (tmp_path / "out").rglob("*") if path.is_file()]
+    assert not [path for path in everything if planted in str(path) or planted.encode() in path.read_bytes()]
+    assert planted not in json.dumps(report)
     assert capsys.readouterr().err.splitlines() == [f"left out listening night {day}: wrong_file" for day in (other, linked)]
 
 

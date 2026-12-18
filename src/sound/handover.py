@@ -1,7 +1,7 @@
 """The join of the listening page: the edition's private half, the piece and the recording become the public record.
 
-The nightly choice calls join(date) after it has written the piece and the recording, or after it has stored that the
-night has no music. The answer is the list of public files that changed or went, or one short reason why there is no
+Call join(date) after the piece and the recording are written, or after the night's choice is stored with a reason that
+means no music. The answer is the list of public files that changed or went, or one short reason why there is no
 record, with the files that went.
 """
 

@@ -338,6 +338,13 @@ def test_a_private_path_in_a_piece_stops_the_export(accepted, tmp_path, monkeypa
         pin_piece(accepted, tmp_path, monkeypatch, value)(tmp_path / "out")
 
 
+def test_a_private_path_written_with_escapes_in_a_piece_stops_the_export(accepted, tmp_path, monkeypatch):
+    value = json.dumps(piece(**{**accepted_edition(accepted), "word": "Another"}, title="/home/someone/track"))
+    slash = chr(92) + "u002f"
+    with pytest.raises(ValueError, match="Private path"):
+        pin_piece(accepted, tmp_path, monkeypatch, value.replace("/home/", slash + "home" + slash))(tmp_path / "out")
+
+
 def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, monkeypatch):
     report = pin_piece(accepted, tmp_path, monkeypatch, None)(tmp_path / "out")
     assert SOUNDTRACK_PATH not in report["export_files"]
