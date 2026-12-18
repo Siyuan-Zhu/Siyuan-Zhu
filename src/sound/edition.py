@@ -81,8 +81,9 @@ class Night:
     photographer: str
     profile: str
     photo_page: str
-    piece: Mapping[str, object]
-    audio: str
+    # None, None on a night without music.
+    piece: Mapping[str, object] | None
+    audio: str | None
     seconds: int
     shape: tuple[float, ...] | None
 
@@ -224,6 +225,17 @@ def _shape(recording: Mapping) -> tuple[float, ...] | None:
     return tuple(_number({"shape": value}, "shape", 0, 1) for value in raw)
 
 
+def _music(record: Mapping, date: str, word: str) -> tuple:
+    """The piece, its address, its length and its loudness. All are empty when the record says that there is no music."""
+    if {"piece", "recording"} <= record.keys() and record["piece"] is None and record["recording"] is None:
+        return None, None, 0, None
+    piece = validate_piece(record.get("piece"))
+    if piece["date"] != date or piece["word"].casefold() != word.casefold():
+        raise ValueError("the piece belongs to another edition")
+    recording = _mapping(record, "recording")
+    return piece, _audio(recording, piece), int(_number(recording, "seconds", 10, 3600)), _shape(recording)
+
+
 def read_night(record: object) -> Night:
     """The checked edition behind one page. Raises ValueError with the reason."""
     if not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION:
@@ -236,10 +248,8 @@ def read_night(record: object) -> Night:
         raise ValueError("unknown template")
     word, phrase = _text(record, "word", 60), _text(record, "phrase", 200)
     word_line, phrase_lines = _lettering(record, word, phrase)
-    piece = validate_piece(record.get("piece"))
-    if piece["date"] != date or piece["word"].casefold() != word.casefold():
-        raise ValueError("the piece belongs to another edition")
-    recording, photo = _mapping(record, "recording"), _mapping(record, "photo")
+    photo = _mapping(record, "photo")
+    piece, audio, seconds, shape = _music(record, date, word)
     profile, photo_page = _link(photo, "profile", "unsplash.com"), _link(photo, "page", "unsplash.com")
     if not urlsplit(profile).path.startswith("/@") or not urlsplit(photo_page).path.startswith("/photos/"):
         raise ValueError("the photographer's profile or the photograph's page is something else")
@@ -250,5 +260,5 @@ def read_night(record: object) -> Night:
         word_line=word_line, phrase_lines=phrase_lines, ink=_ink(record) if LAYOUTS[template] == "photo" else None,
         colours=_colours(record), photo_src=_link(photo, "src", PHOTO_HOST), photographer=_text(photo, "name", 120),
         profile=profile, photo_page=photo_page,
-        piece=piece, audio=_audio(recording, piece), seconds=int(_number(recording, "seconds", 10, 3600)), shape=_shape(recording),
+        piece=piece, audio=audio, seconds=seconds, shape=shape,
     )

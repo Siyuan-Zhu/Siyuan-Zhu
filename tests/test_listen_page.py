@@ -1,4 +1,5 @@
 """The listening page: one night to HTML and style, and the folder that is uploaded."""
+from html import escape
 from html.parser import HTMLParser
 import json
 import re
@@ -132,7 +133,7 @@ def test_words_from_outside_cannot_become_markup():
     record["photo"]["name"] = "<script>run()</script>"
     record["alt"] = '"><script>run()</script>'
     built = page(record)
-    assert len(built.all("img")) == 2 and len(built.all("script")) == 1
+    assert len(built.all("img")) == 2 and [script.get("src") for script in built.all("script")] == ["/a/picture.js", "/a/bar.js"]
     assert '<img src=x onerror="run()">' in "".join(built.text)
 
 
@@ -331,3 +332,53 @@ def test_the_command_reports_what_it_left_out(tmp_path, plates, capsys):
     assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
     printed = capsys.readouterr()
     assert printed.out == "pages: 1\n" and "b.json" in printed.err and "c.json" in printed.err
+
+
+def silent(template="S1_PLATE", date="2030-02-03"):
+    return night(template, date) | {"piece": None, "recording": None}
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_night_without_music_is_a_whole_page_that_does_not_speak_of_music(template):
+    record = silent(template)
+    html = night_html(read_night(record), Files(), False)
+    assert not re.search(r"music|audio|player|jamendo|wikimedia|class=\"(sound|bar|title|ctitle)|role=\"status|bar\.js", html, re.I)
+    assert escape(record["word"]) in html and escape(record["photo"]["name"]) in html and "Back to the edition" in html
+    assert "/a/picture.js" in html and "<title>" + escape(record["word"]) + " · 3 February 2030</title>" in html
+
+
+def test_the_script_of_the_bar_comes_only_with_music():
+    with_music = night_html(read_night(night()), Files(), False)
+    assert with_music.index("/a/picture.js") < with_music.index("/a/bar.js")
+
+
+def test_a_site_without_music_allows_no_sound_host_and_credits_no_piece(tmp_path, plates):
+    build_site([silent()], plates, tmp_path / "site")
+    assert "media-src 'none'" in (tmp_path / "site/.htaccess").read_text("utf-8")
+    assert "Music" not in (tmp_path / "site/LICENCES.txt").read_text("utf-8")
+
+
+def test_only_the_nights_with_music_are_in_the_licences(tmp_path, plates):
+    build_site([night(), silent("S1_FRAME", "2030-02-04")], plates, tmp_path / "site")
+    licences = (tmp_path / "site/LICENCES.txt").read_text("utf-8")
+    assert "2030-02-03" in licences and "2030-02-04" not in licences and (tmp_path / "site/2030-02-04/index.html").is_file()
+
+
+# The site is a personal and unpaid page. These words would make it something else.
+OFFERS = (r"advert|sponsor|affiliate|donat|\bbuy\b|\bshop\b|\bprices?\b|\bhire\b|available for|\bcontact\b|r[ée]sum[ée]\b|\bcv\b|"
+          r"portfolio|capstone|subscribe|sign up|analytics|gtag|cookie|<form|<iframe")
+OUTSIDE = {"github.com", "unsplash.com", "images.unsplash.com", "www.jamendo.com", "prod-1.storage.jamendo.com", "commons.wikimedia.org",
+           "upload.wikimedia.org", "creativecommons.org", "readmeproject.app", "openfontlicense.org", "scripts.sil.org", "www.w3.org"}
+
+
+def test_the_site_sells_nothing_offers_nothing_and_counts_nobody(tmp_path, plates):
+    records = [(silent if number % 2 else night)(template, f"2030-03-{number:02d}") for number, template in enumerate(TEMPLATES, 1)]
+    for record in records:
+        (plates / (record["date"] + ".webp")).write_bytes((plates / "2030-02-03.webp").read_bytes())
+    build_site(records, plates, tmp_path / "site")
+    pages = [path for path in (tmp_path / "site").rglob("*") if path.suffix in {".html", ".js", ".css"} or path.name == "LICENCES.txt"]
+    assert len([path for path in pages if path.name == "index.html"]) == len(records) + 1
+    for path in pages:
+        text = path.read_text("utf-8")
+        assert not re.search(OFFERS, text, re.I), path
+        assert {urlsplit(address).netloc for address in re.findall(r"https?://[^\s\"'<>)]+", text)} <= OUTSIDE, path

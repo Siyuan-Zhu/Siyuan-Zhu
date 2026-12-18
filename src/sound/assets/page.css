@@ -99,6 +99,7 @@ footer a:hover{color:var(--ink)}
 /* Credits on a centred page meet on the page's centre line, as a film sets them: what it is at the left of the line, who made it at the right. */
 [data-credits="centre"] footer{display:block;text-align:center}
 [data-credits="centre"] dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:.9em}
+[data-credits="centre"][data-bar="0"] dl{grid-template-columns:auto auto;justify-content:center}
 [data-credits="centre"] dt{text-align:right}[data-credits="centre"] dd{text-align:left}
 [data-credits="centre"] .fdate{margin-bottom:calc(var(--phrase)*.382)}
 [data-credits="centre"] #back{display:inline-block;margin-top:calc(var(--phrase)*.618)}
