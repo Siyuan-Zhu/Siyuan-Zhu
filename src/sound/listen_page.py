@@ -236,6 +236,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool) -> str:
 {theme}<title>{title} · {word}</title>
 <meta name="description" content="{summary}">
 <link rel="canonical" href="{SITE}{folder}">
+<link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <link rel="stylesheet" href="{folder}night.css">
 <script src="{files['bar.js']}" defer></script>
@@ -280,7 +281,8 @@ def _publish_assets(out: Path, assets: Path) -> dict[str, str]:
         publish(name, (assets / "fonts" / name).read_bytes())
         css = css.replace(f"url(fonts/{name})", f"url({files[name]})")
     publish("page.css", css.encode("utf-8"))
-    publish("bar.js", (assets / "bar.js").read_bytes())
+    for name in ("bar.js", "icon.svg"):
+        publish(name, (assets / name).read_bytes())
     for path in sorted((assets / "fonts").glob("OFL-*.txt")):
         shutil.copyfile(path, out / "fonts" / path.name)
     return files

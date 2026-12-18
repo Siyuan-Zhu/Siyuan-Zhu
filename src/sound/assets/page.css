@@ -215,8 +215,9 @@ footer a:hover{color:var(--ink)}
   [data-layout="photo"] .sound,[data-layout="photo"] footer{width:100%;max-width:none;padding-inline:var(--edge)}
 }
 
-/* The one-line bar starts with its title at the left in every layout. */
+/* The one-line bar starts with its title at the left in every layout. Its slider lies under this line, so the button and the title stay above the slider's tall touch area. */
 [data-bar="1"] .title{text-align:left}
+[data-bar="1"] .mark,[data-bar="1"] .title{position:relative;z-index:1}
 /* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
 [data-photo="plate"] figure img{aspect-ratio:auto}
 [data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

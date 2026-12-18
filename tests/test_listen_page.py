@@ -120,6 +120,11 @@ def test_a_recording_without_loudness_gets_the_plain_bar():
     assert "data-shape" not in built.classed("bar")[0]
 
 
+def test_the_page_names_its_icon_so_that_no_browser_asks_for_a_missing_one():
+    icon, = [link for link in page(night()).all("link") if link["rel"] == "icon"]
+    assert icon == {"rel": "icon", "type": "image/svg+xml", "href": "/a/icon.svg"}
+
+
 def test_the_slider_says_what_it_is_before_the_script_runs():
     slider, = [attrs for _, attrs in page(night()).tags if attrs.get("role") == "slider"]
     assert slider["aria-valuemax"] == "223" and slider["aria-valuenow"] == "0"
