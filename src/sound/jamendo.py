@@ -16,8 +16,9 @@ import urllib.parse
 import urllib.request
 from typing import Callable
 
+from src.sound.edition import audio
+
 API = "https://api.jamendo.com/v3.0/tracks/"
-STREAM_HOST = "prod-1.storage.jamendo.com"
 TRACK_PAGE = "https://www.jamendo.com/track/{id}"
 CLIENT_ID_VARIABLE = "JAMENDO_CLIENT_ID"
 USER_AGENT = "Mozilla/5.0"
@@ -32,7 +33,6 @@ PEAKS = 960
 LOUDNESS_VALUES = 120
 
 _ID = re.compile(r"\d{1,12}")
-_MARK = re.compile(r"[A-Za-z0-9%_.~-]{1,200}")
 
 
 class JamendoError(Exception):
@@ -50,31 +50,19 @@ def plain_title(name: object) -> str:
 
 
 def checked_stream(address: object, track_id: str, client_id: str = "") -> str | None:
-    """The stream address exactly as Jamendo gave it, or None if it is not the one shape we accept.
+    """The stream address exactly as Jamendo gave it, or None if the listening page's own rule refuses it.
 
-    The shape: https, our host, path "/", the parameters trackid (this track) and format=mp32 once each and at most
-    one "from" mark of 1 to 200 safe characters. An address that holds the client id, plain or percent-coded, is refused.
+    That rule is src.sound.edition.audio; an address that holds the client id, plain or percent-coded, is refused too.
     """
-    if not isinstance(address, str) or not address.isascii() or not address.isprintable() or " " in address:
-        return None
-    if not _ID.fullmatch(str(track_id)):
+    if not isinstance(address, str) or not _ID.fullmatch(str(track_id)):
         return None
     if client_id:
         decoded = urllib.parse.unquote(address)
         if any(client_id.lower() in text.lower() for text in (address, decoded, urllib.parse.unquote(decoded))):
             return None
-    parts = urllib.parse.urlsplit(address)
-    if (parts.scheme, parts.netloc, parts.path, parts.fragment) != ("https", STREAM_HOST, "/", ""):
-        return None
-    found: dict[str, str] = {}
-    for pair in parts.query.split("&"):
-        key, equals, value = pair.partition("=")
-        if not equals or key in found or key not in ("trackid", "format", "from"):
-            return None
-        found[key] = value
-    if found.get("trackid") != str(track_id) or found.get("format") != "mp32":
-        return None
-    if "from" in found and not _MARK.fullmatch(found["from"]):
+    try:
+        audio({"address": address}, {"source": "Jamendo", "url": TRACK_PAGE.format(id=track_id)})
+    except ValueError:
         return None
     return address
 

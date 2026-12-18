@@ -260,3 +260,32 @@ def test_live_track_keeps_what_jamendo_now_says_about_voices():
     assert made.live_track("7")["vocalinstrumental"] == "vocal"
     made, _, _ = client(reply([live(musicinfo={"lang": "", "gender": "", "tags": {}})]))
     assert made.live_track("7")["vocalinstrumental"] == ""
+
+
+@pytest.mark.parametrize("address", [
+    "HTTPS://prod-1.storage.jamendo.com/?trackid=7\x26format=mp32",
+    "https://prod-1.storage.jamendo.com/?format=mp32\x26trackid=7",
+    "https://prod-1.storage.jamendo.com/?trackid=7\x26from=ab\x26format=mp32",
+    "https://prod-1.storage.jamendo.com/?trackid=7\x26format=mp32\x26from=ab#",
+])
+def test_the_stream_address_follows_the_listening_page_s_order_and_lower_case_scheme(address):
+    assert jamendo.checked_stream(address, "7", SECRET) is None
+
+
+def test_the_stream_rule_is_the_listening_page_s_rule_for_every_address_in_the_table():
+    from src.sound.edition import audio
+
+    piece = {"source": "Jamendo", "url": "https://www.jamendo.com/track/7"}
+    for address in [HOST + "?trackid=7\x26format=mp32", HOST + "?trackid=7\x26format=mp32\x26from=Ab%2Bc-d",
+                    HOST + "?trackid=8\x26format=mp32", HOST + "?format=mp32\x26trackid=7"]:
+        try:
+            audio({"address": address}, piece)
+            accepted = True
+        except ValueError:
+            accepted = False
+        assert (jamendo.checked_stream(address, "7", SECRET) == address) == accepted
+
+
+def test_a_track_id_of_more_than_twelve_digits_is_refused():
+    assert jamendo.checked_stream(HOST + "?trackid=1234567890123\x26format=mp32", "1234567890123", SECRET) is None
+    assert jamendo.checked_stream(HOST + "?trackid=123456789012\x26format=mp32", "123456789012", SECRET) is not None
