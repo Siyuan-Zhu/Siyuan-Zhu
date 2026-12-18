@@ -19,8 +19,9 @@ from src.zeitgeist.spend_guard import HYDROGEN_MODEL, SpendBlocked
 
 # What each call may write at most, so its hold fits its limit in limits.py.
 OUTPUT_TOKENS = (4500, 4500, 4500)
-# A cautious size, in UTF-8 bytes of the JSON text so that no script is cut sooner than another, for the posts of call 1 and call 3 (the guarded client cannot count tokens for us); the guard's own
-# count and our limit still decide whether the call goes out.
+# A cautious size, in UTF-8 bytes of the JSON text, for the posts of call 1 and call 3 (the guarded client cannot count
+# tokens for us). The same number of bytes is the same cost in every script, so scripts that need more bytes per
+# character fit fewer posts. The guard's own count and our limit still decide whether the call goes out.
 POSTS_BYTES = 16000
 # The whole of call 2's prompt, in bytes. The title list is cut from its far end to fit.
 TITLES_BYTES = 14000
