@@ -159,7 +159,7 @@ def test_p10_the_read_is_held_to_ten_seconds():
 # ---------------------------------------------------------------- whole editions through the existing fakes
 
 
-def _tagged(monkeypatch):
+def _tagged(monkeypatch, legacy_best=None):
     """Every theme gets its own score, velocity, orbit figure and keyword, so the request shows which one led."""
     seen = {}
 
@@ -171,6 +171,8 @@ def _tagged(monkeypatch):
                 cluster.velocity = 20.0 + rank
                 cluster.orbit_resonance = 0.5 + rank / 10
                 cluster.cluster_keywords = [f"kw{rank}"]
+                if legacy_best is not None:  # the older score, which the source bonus reads
+                    cluster.legacy_commission_score = 5.0 + (2.0 if rank == legacy_best else 0.0)
             seen["all"] = list(out)
             return out
         return run
@@ -181,9 +183,9 @@ def _tagged(monkeypatch):
 
 
 def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, director_fails=False, env=None,
-             bonus=False, trial=False, archive=False, links=False, extra_group=False):
+             bonus=False, trial=False, archive=False, links=False, extra_group=False, legacy_best=None, second=False):
     tmp_path.mkdir(parents=True, exist_ok=True)
-    for name in (LIVE, "ZEITGEIST_RETURNING_LEAD_TRIAL"):
+    for name in (LIVE, "ZEITGEIST_RETURNING_LEAD_TRIAL", "ZEITGEIST_SECOND_PUBLISHER_TRIAL"):
         monkeypatch.delenv(name, raising=False)
     if live is not None:
         monkeypatch.setenv(LIVE, live)
@@ -196,7 +198,7 @@ def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, dire
     for name, real in REAL.items():
         monkeypatch.setattr(pipeline, name, real)
     client, events = _edition_setup(tmp_path, monkeypatch, switch="1")
-    seen = _tagged(monkeypatch)
+    seen = _tagged(monkeypatch, legacy_best)
     spy = {"reads": 0, "render": [], "bonus": []}
 
     def generate(*, model, contents, config):
@@ -230,6 +232,9 @@ def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, dire
     store = _ArchiveStore(tmp_path, events)
     _seed_exact(store)
     store.load_run_record = lambda run_id: copy.deepcopy(dict(store.records)[run_id])
+    if second:
+        monkeypatch.setenv("ZEITGEIST_SECOND_PUBLISHER_TRIAL", "1")
+        store.load_calibration = lambda name: {"shared_publishers": {"one": ["@pub_a", "@pub_b"]}}
 
     def load(**kept):
         spy["reads"] += 1
@@ -374,6 +379,11 @@ def test_p7_the_source_bonus_goes_to_the_first_theme_shown(tmp_path, monkeypatch
     assert [[str(item.url_hash) for item in items] for items in night.spy["bonus"]] == [["seed1"]]
 
 
+def test_p7_guard_the_source_bonus_keeps_its_own_choice_among_the_themes_shown(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), bonus=True, legacy_best=2)
+    assert [[str(item.url_hash) for item in items] for items in night.spy["bonus"]] == [["seed2"]]
+
+
 # 8. The record holds the shown themes and the block; the archive holds every theme in today's order.
 def test_p8_the_record_holds_the_themes_shown_and_the_published_one_is_among_them(tmp_path, monkeypatch, capsys):
     night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
@@ -408,6 +418,13 @@ def test_p9_the_trial_record_is_made_against_todays_order(tmp_path, monkeypatch,
     trial = night.record["tests"]["returning_lead"]
     assert trial["status"] == "ok"
     assert (trial["leads"]["published"], trial["leads"]["today"]) == ("cluster_1", "cluster_0")
+
+
+def test_p9_the_two_publisher_records_are_made_against_todays_order(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), second=True)
+    assert night.record["chosen_cluster_id"] == "cluster_1"
+    assert night.record["second_publisher"]["today"]["cluster_id"] == "cluster_0"
+    assert night.record["tests"]["counts_once"]["lead"]["cluster_id"] == "cluster_0"
 
 
 # 10. Earlier nights cannot be read, or take too long: today's five, the error type, one log line.
