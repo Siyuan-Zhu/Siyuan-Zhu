@@ -448,9 +448,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     day = args.date or datetime.now(NEW_YORK).date().isoformat()
     out = sys.stdout
     try:
-        from src.state_store import get_state_store
+        from src.state_store import FirestoreStateStore, get_state_store
 
         store = get_state_store(repo_root=ROOT)
+        if not isinstance(store, FirestoreStateStore):
+            # Only the shared store keeps the month's holds across runners.
+            print(LINE % ("wrong_store", 0, "0.00000", 0), file=out)
+            return 0
         line = run_night(day, store, lambda: real_deps(store))
     except BaseException:
         line = LINE % ("error", 0, "0.00000", 0)

@@ -16,7 +16,8 @@ import pytest
 
 from scripts import choose_music as cm
 from src.sound import catalogue, jamendo, limits
-from src.state_store import InMemoryStateStore
+from src.state_store import FirestoreStateStore, InMemoryStateStore
+from tests.test_firestore_store import _RecordingFirestoreClient
 from src.zeitgeist import evidence_archive, run_record
 from src.zeitgeist.automatic_guard import request_digest
 from tests.test_sound_choice import POSTS, reading, reply
@@ -245,6 +246,8 @@ def test_the_switch_is_off_by_default_and_nothing_happens(tmp_path, monkeypatch,
 
 def test_with_the_switch_on_an_error_still_exits_0_with_one_line(monkeypatch, capsys):
     monkeypatch.setenv(cm.SWITCH, "1")
+    monkeypatch.setattr("src.state_store.get_state_store", lambda repo_root: FirestoreStateStore(
+        client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True))
     monkeypatch.setattr(cm, "run_night", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("secret text")))
     assert cm.main(["--date", DAY]) == 0
     out = capsys.readouterr().out
@@ -305,7 +308,7 @@ def test_a_guard_refusal_is_spend_refused(tmp_path):
 
 
 def test_a_call_above_its_limit_is_call_limit_and_nothing_is_sent(tmp_path):
-    line, store, made, push = night(tmp_path, deps={"prices": ("0.04",)})
+    line, store, made, push = night(tmp_path, deps={"prices": ("0.06",)})
     assert reason(line) == "call_limit" and made.raw_client.prompts == [] and " calls=0 " in line
 
 
@@ -589,7 +592,8 @@ def test_after_a_timeout_the_output_stays_off_and_a_night_that_ended_in_time_tur
 def test_the_line_goes_to_the_stream_that_was_there_before_the_night_even_when_the_night_left_the_output_off(
         monkeypatch, capsys):
     monkeypatch.setenv(cm.SWITCH, "1")
-    monkeypatch.setattr("src.state_store.get_state_store", lambda repo_root: InMemoryStateStore())
+    monkeypatch.setattr("src.state_store.get_state_store", lambda repo_root: FirestoreStateStore(
+        client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True))
 
     def leaves_it_off(*args, **kwargs):
         sys.stdout = io.StringIO()
@@ -638,3 +642,11 @@ def test_a_withdrawal_of_another_track_and_maker_changes_nothing(tmp_path):
     withdrawn(store, "2026-11-01", "https://www.jamendo.com/track/99/x", "Someone Else")
     line, *_ = night(tmp_path, store=store)
     assert reason(line) == "chosen"
+
+
+def test_the_nightly_job_refuses_every_store_but_firestore_before_it_builds_anything(monkeypatch, capsys):
+    monkeypatch.setenv(cm.SWITCH, "1")
+    monkeypatch.setattr("src.state_store.get_state_store", lambda repo_root: InMemoryStateStore())
+    monkeypatch.setattr(cm, "run_night", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran")))
+    assert cm.main(["--date", DAY]) == 0
+    assert capsys.readouterr().out.split()[0] == "soundtrack=wrong_store"

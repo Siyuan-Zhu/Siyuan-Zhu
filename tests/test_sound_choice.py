@@ -419,7 +419,7 @@ def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_tim
     outcome, client, saved, asked = run()
     assert (outcome.reason, outcome.title, outcome.track["id"]) == ("chosen", "Title 2", "t2a")
     assert len(client.prompts) == 3 and all(p["model"] == "gemini-4-hydrogen" for p in client.prompts)
-    assert [p["config"]["max_output_tokens"] for p in client.prompts] == [3000, 3500, 3000]
+    assert [p["config"]["max_output_tokens"] for p in client.prompts] == [4500, 4500, 4500]
     assert all(p["config"] == {"response_mime_type": "application/json", "max_output_tokens": p["config"]["max_output_tokens"]}
                for p in client.prompts)
     record = merged(saved)
@@ -645,5 +645,5 @@ def test_a_month_without_room_ends_the_night_with_month_limit_and_no_call():
 
 
 def test_a_hold_above_the_limit_ends_the_night_with_call_limit_and_no_call():
-    client, holds = guarded(["0.0381"])
+    client, holds = guarded(["0.0505"])
     assert run_with(client).reason == "call_limit" and holds == []

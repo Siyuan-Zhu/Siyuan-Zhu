@@ -33,11 +33,12 @@ sys.path.insert(0, str(ROOT))
 from scripts import choose_music as night
 from scripts.compare_arms_local import _inside_git_checkout, _write_private
 from src.sound import catalogue, choice, limits
+from src.state_store import FirestoreStateStore
 from src.zeitgeist import run_record
 from src.zeitgeist.spend_guard import guard_genai_client
 
 KIND = "soundtrack_replay"
-MAX_USD = Decimal("2.30")
+MAX_USD = Decimal("2.95")
 MAX_NIGHTS = 14
 RECORD_LIMIT = 500
 DATES_ENV = "SOUND_REPLAY_DATES"
@@ -51,7 +52,7 @@ FAILED_LINE = "[replay_music_choice] failed=1"
 EXPORT_LINE = "[replay_music_choice] nights=%d"
 FORGET_LINE = "[replay_music_choice] forgotten=%d"
 UNLOCK_LINE = "[replay_music_choice] unlocked=%d"
-REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED = range(1, 8)
+REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_LOCKED, REFUSE_STORE = range(1, 9)
 # Why a run stopped early: the cap, a record not stored, a hold that did not settle cleanly, another replay running,
 # a guard refusal, a reply cut off by its output cap, two nights in a row whose call failed.
 STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FAILED = 1, 2, 3, 4, 5, 6, 7
@@ -354,12 +355,15 @@ def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -
         return [REFUSED_LINE % REFUSE_CAP], 2
     if days is None:
         return [REFUSED_LINE % REFUSE_DATES], 2
+    store = _store()
+    if not isinstance(store, FirestoreStateStore):
+        # Only the shared store keeps the total across starts: a runner's own files would forget it.
+        return [REFUSED_LINE % REFUSE_STORE], 2
     try:
-        deps = night.real_deps()
+        deps = night.real_deps(store)
     except Exception:
         return [REFUSED_LINE % REFUSE_CLIENT], 2
     today = datetime.now(night.NEW_YORK).date()
-    store = _store()
     counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else ())
     code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 0
     asked = [*days, *(item["id"] for item in INVENTED_DAYS if with_invented)]

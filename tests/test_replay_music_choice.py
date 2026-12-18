@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
 from decimal import Decimal
 
 import pytest
 
 from scripts import replay_music_choice as rp
-from src.state_store import InMemoryStateStore
+from scripts import choose_music as cm
+from src.state_store import FirestoreStateStore, InMemoryStateStore
 from tests.test_choose_music import Raw, deps_for, good, seed
+from tests.test_firestore_store import _RecordingFirestoreClient
 from tests.test_sound_choice import reading, reply
 
 TODAY = datetime.date(2026, 12, 19)
@@ -25,6 +28,19 @@ def fresh(*days):
 
 def deps(script, day=TODAY.isoformat(), **kwargs):
     return deps_for(script, day=day, **kwargs)[0]
+
+
+def firestore():
+    return FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
+
+
+def stand_in(result=None, error=None):
+    """A stand-in for real_deps that takes the same arguments as the real function."""
+    def real_deps(store, root=None):
+        if error is not None:
+            raise error
+        return result
+    return real_deps
 
 
 def replay(store, made, days, cap="1.25"):
@@ -72,8 +88,8 @@ def run_invented(store, script, max_usd="1.95"):
     return rp.run_replay(store, many(script), [], max_usd=Decimal(max_usd), today=TODAY, invented=rp.INVENTED_DAYS)
 
 
-def test_the_replay_money_is_2_30_and_pays_for_fourteen_past_nights_and_the_six_invented_days():
-    assert rp.MAX_USD == Decimal("2.30") and rp.MAX_NIGHTS == 14 and len(rp.INVENTED_DAYS) == 6
+def test_the_replay_money_is_2_95_and_pays_for_fourteen_past_nights_and_the_six_invented_days():
+    assert rp.MAX_USD == Decimal("2.95") and rp.MAX_NIGHTS == 14 and len(rp.INVENTED_DAYS) == 6
     assert (14 + len(rp.INVENTED_DAYS)) * sum(rp.limits.CALL_USD) <= rp.MAX_USD
 
 
@@ -153,9 +169,9 @@ def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_
                   invented=rp.INVENTED_DAYS)
     rows = rp.export_rows(store)
     assert [(r["date"], r["invented"]) for r in rows] == [(D1, None)] + [(d["id"], True) for d in rp.INVENTED_DAYS]
-    monkeypatch.setattr(rp.night, "real_deps", lambda: many(invented_script()))
-    monkeypatch.setattr(rp, "_store", lambda: InMemoryStateStore())
-    assert rp.main(["run", "--max-usd", "2.30", "--invented"]) == 0
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(many(invented_script())))
+    monkeypatch.setattr(rp, "_store", firestore)
+    assert rp.main(["run", "--max-usd", "2.95", "--invented"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "[replay_music_choice] nights=6 calls=18 stopped=0 invented=6",
         "[replay_music_choice] pairs=3 same_choice=3 named_ground=0",
@@ -164,7 +180,8 @@ def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_
 
 
 def test_with_no_date_and_no_invented_flag_the_run_is_refused(monkeypatch, capsys):
-    monkeypatch.setattr(rp.night, "real_deps", lambda: (_ for _ in ()).throw(RuntimeError("no key")))
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(error=RuntimeError("no key")))
+    monkeypatch.setattr(rp, "_store", firestore)
     assert rp.main(["run", "--max-usd", "1"]) == 2
     assert rp.main(["run", "--max-usd", "1", "--invented"]) == 2
     assert capsys.readouterr().out.splitlines() == [rp.REFUSED_LINE % rp.REFUSE_DATES, rp.REFUSED_LINE % rp.REFUSE_CLIENT]
@@ -226,7 +243,7 @@ def test_a_night_whose_holds_were_not_clean_stops_the_run():
 
 
 def test_the_cap_is_required_positive_and_at_most_the_replay_money(capsys):
-    for bad in ("0", "-1", "abc", "2.31", "nan"):
+    for bad in ("0", "-1", "abc", "2.96", "nan"):
         assert rp.main(["run", "--max-usd", bad, D1]) == 2
     assert capsys.readouterr().out == (rp.REFUSED_LINE % rp.REFUSE_CAP + "\n") * 5
     with pytest.raises(SystemExit):
@@ -234,7 +251,8 @@ def test_the_cap_is_required_positive_and_at_most_the_replay_money(capsys):
 
 
 def test_dates_come_from_the_command_line_or_the_environment_and_must_be_dates(monkeypatch, capsys):
-    monkeypatch.setattr(rp.night, "real_deps", lambda: (_ for _ in ()).throw(RuntimeError("no key")))
+    monkeypatch.setattr(rp, "_store", firestore)
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(error=RuntimeError("no key")))
     assert rp.main(["run", "--max-usd", "1", "not-a-date"]) == 2
     assert rp.main(["run", "--max-usd", "1"]) == 2
     monkeypatch.setenv(rp.DATES_ENV, D1 + "," + D2)
@@ -390,3 +408,16 @@ def test_the_report_lines_hold_numbers_and_reason_codes_and_no_text(monkeypatch,
                                             "[replay_music_choice] silent_by_reason none"]
     store.save_run_record(rp.replay_id(D2), {"kind": rp.KIND, "date": D2, "reason": "a secret sentence of words"})
     assert rp.report_lines(store, [D2])[1] == "[replay_music_choice] silent_by_reason other=1"
+
+
+def test_the_stand_ins_take_the_same_arguments_as_the_real_function():
+    assert list(inspect.signature(stand_in()).parameters) == list(inspect.signature(cm.real_deps).parameters)
+
+
+def test_run_refuses_every_store_but_firestore_before_it_builds_anything(monkeypatch, capsys):
+    built = []
+    monkeypatch.setattr(rp.night, "real_deps", lambda store, root=None: built.append(store))
+    for plain in (InMemoryStateStore(),):
+        monkeypatch.setattr(rp, "_store", lambda plain=plain: plain)
+        assert rp.main(["run", "--max-usd", "1", D1]) == 2
+    assert capsys.readouterr().out.splitlines() == [rp.REFUSED_LINE % rp.REFUSE_STORE] and built == []

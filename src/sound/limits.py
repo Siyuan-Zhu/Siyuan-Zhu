@@ -14,8 +14,9 @@ from src.zeitgeist.spend_guard import SpendBlocked
 
 NIGHT_USD = Decimal("0.15")
 MONTH_USD = Decimal("4.65")
-# The three calls read text only. Each limit is the call's expected hold plus the 10% the guard may add to a price.
-CALL_USD = (Decimal("0.0380"), Decimal("0.0372"), Decimal("0.0380"))
+# The three calls read text only, each with an output cap of 4,500 tokens. Each limit is the call's expected hold plus
+# the 10% the guard may add to a price, and the three together stay inside the night's limit.
+CALL_USD = (Decimal("0.0504"), Decimal("0.0454"), Decimal("0.0504"))
 
 
 class LimitRefused(SpendBlocked):

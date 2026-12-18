@@ -18,7 +18,7 @@ import itertools
 D = Decimal
 IDS = itertools.count(1)
 # Counted input tokens (in Raw) that make each call's input exactly 8,000, 5,000 and 8,000 with the guard's 256 allowance.
-EXPECTED = [D("0.03450"), D("0.03375"), D("0.03450")]
+EXPECTED = [D("0.04575"), D("0.04125"), D("0.04575")]
 
 
 def answer(payload, prompt=7000):
@@ -75,8 +75,8 @@ def run(client):
 def test_at_the_installed_prices_the_three_calls_hold_what_the_spec_says_and_stay_under_the_night():
     guard, watched, raw, client, saved = night()
     assert run(client).reason == "chosen"
-    assert watched.held == EXPECTED and sum(watched.held) == D("0.10275") < limits.NIGHT_USD
-    assert [kw["config"]["max_output_tokens"] for kw in raw.sent] == [3000, 3500, 3000]
+    assert watched.held == EXPECTED and sum(watched.held) == D("0.13275") < limits.NIGHT_USD
+    assert [kw["config"]["max_output_tokens"] for kw in raw.sent] == [4500, 4500, 4500]
     assert [[D(x) for x in holds] for holds in saved] == [EXPECTED[:n] for n in (1, 2, 3)]
 
 
@@ -115,6 +115,6 @@ def test_a_price_above_the_installed_one_is_refused_by_the_guard_for_hydrogen_an
 
 def test_a_call_of_more_input_than_its_limit_allows_is_refused_by_us_and_never_sent():
     guard, watched, raw, client, saved = night()
-    raw.counted["first"] = 10200
+    raw.counted["first"] = 11200
     outcome = run(client)
     assert outcome.reason == "call_limit" and raw.sent == [] and saved == []

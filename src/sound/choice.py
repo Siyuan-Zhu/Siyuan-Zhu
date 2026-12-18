@@ -18,7 +18,7 @@ from src.sound.limits import LimitRefused
 from src.zeitgeist.spend_guard import HYDROGEN_MODEL, SpendBlocked
 
 # What each call may write at most, so its hold fits its limit in limits.py.
-OUTPUT_TOKENS = (3000, 3500, 3000)
+OUTPUT_TOKENS = (4500, 4500, 4500)
 # A cautious size, in UTF-8 bytes of the JSON text so that no script is cut sooner than another, for the posts of call 1 and call 3 (the guarded client cannot count tokens for us); the guard's own
 # count and our limit still decide whether the call goes out.
 POSTS_BYTES = 16000

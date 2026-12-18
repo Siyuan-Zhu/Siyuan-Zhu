@@ -82,14 +82,14 @@ def ask(client):
 
 
 def test_three_calls_at_ten_percent_above_the_expected_holds_all_pass():
-    client, guard, sdk, watched, saved = night("0.03795", "0.037125", "0.03795")
+    client, guard, sdk, watched, saved = night("0.0503", "0.0453", "0.0503")
     for _ in range(3):
         assert ask(client) == "reply"
-    assert sdk.calls == 3 and watched.held == [D("0.03795"), D("0.037125"), D("0.03795")]
+    assert sdk.calls == 3 and watched.held == [D("0.0503"), D("0.0453"), D("0.0503")]
 
 
-@pytest.mark.parametrize("prices,failing", [(("0.03801",), 0), (("0.0380", "0.03721"), 1),
-                                            (("0.0380", "0.0372", "0.03801"), 2)])
+@pytest.mark.parametrize("prices,failing", [(("0.05041",), 0), (("0.0504", "0.04541"), 1),
+                                            (("0.0504", "0.0454", "0.05041"), 2)])
 def test_a_call_above_its_limit_is_refused_before_it_is_sent(prices, failing):
     client, guard, sdk, watched, saved = night(*prices)
     for _ in range(failing):
