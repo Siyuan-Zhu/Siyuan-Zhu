@@ -107,13 +107,17 @@ class Reading:
     confidence: str
 
 
+def _finish_reason(reply: Any) -> Optional[str]:
+    try:
+        reason = reply.candidates[0].finish_reason
+        return None if reason is None else str(getattr(reason, "name", reason))
+    except Exception:
+        return None
+
+
 def _json_reply(reply: Any, keys: Sequence[str]) -> dict:
     """The reply as a dict with exactly these keys; a cut-off reply is named before anything is parsed."""
-    try:
-        finish = str(getattr(reply.candidates[0].finish_reason, "name", reply.candidates[0].finish_reason))
-    except Exception:
-        finish = ""
-    if "MAX_TOKENS" in finish:
+    if "MAX_TOKENS" in (_finish_reason(reply) or ""):
         raise Stop("reply_cut")
     try:
         text = reply.text
@@ -278,11 +282,14 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
     merges fields into the night's private record and raises if it cannot.
     """
     tokens: Dict[str, Optional[int]] = {}
+    thinking: Dict[str, Optional[int]] = {}
+    finish: Dict[str, Optional[str]] = {}
     seconds: Dict[str, float] = {}
     lap = [clock()]
 
     def note(**fields: Any) -> None:
-        write_record({**fields, "output_tokens": dict(tokens), "seconds": dict(seconds)})
+        write_record({**fields, "output_tokens": dict(tokens), "thinking_tokens": dict(thinking),
+                      "finish_reasons": dict(finish), "seconds": dict(seconds)})
 
     def step(name: str) -> None:
         now = clock()
@@ -300,6 +307,9 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         except Exception:
             raise Stop("call_failed") from None
         tokens[str(number)] = _output_tokens(reply)
+        thought = getattr(getattr(reply, "usage_metadata", None), "thoughts_token_count", None)
+        thinking[str(number)] = thought if _is_int(thought) else None
+        finish[str(number)] = _finish_reason(reply)
         step(f"call{number}")
         return reply
 

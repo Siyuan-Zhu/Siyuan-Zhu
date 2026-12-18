@@ -14,7 +14,7 @@ POSTS = ["The kiln stayed lit all night.\nNobody went to bed.", "Rain again. The
 
 def reply(payload, finish="STOP", usage=(100, 160)):
     text = payload if isinstance(payload, str) else json.dumps(payload)
-    meta = SimpleNamespace(prompt_token_count=usage[0], total_token_count=usage[1])
+    meta = SimpleNamespace(prompt_token_count=usage[0], total_token_count=usage[1], thoughts_token_count=20)
     return SimpleNamespace(text=text, candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name=finish))],
                            usage_metadata=meta)
 
@@ -236,6 +236,13 @@ def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_tim
     assert record["maker_id"] == "mt2a" and record["post_numbers"] == [1, 2]
     assert record["unsaid"].startswith("People are waiting") and record["titles_named"] == ["Title 2", "Title 1"]
     assert record["output_tokens"] == {"1": 60, "2": 60, "3": 60} and set(record["seconds"]) >= {"call1", "call2"}
+    assert record["thinking_tokens"] == {"1": 20, "2": 20, "3": 20}
+    assert record["finish_reasons"] == {"1": "STOP", "2": "STOP", "3": "STOP"}
+
+
+def test_a_cut_reply_shows_in_the_record_with_its_finish_reason():
+    outcome, client, saved, asked = run(reply('{"kind": "fe', finish="MAX_TOKENS"))
+    assert outcome.reason == "reply_cut" and merged(saved)["finish_reasons"] == {"1": "MAX_TOKENS"}
 
 
 def test_nearest_is_asked_for_the_sentence_and_the_phrase():
