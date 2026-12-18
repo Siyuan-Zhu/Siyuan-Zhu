@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from src.sound.edition import read_night
-from src.sound.listen_page import SITE, build_site, main, night_css, night_html
+from src.sound.listen_page import ASSETS, SITE, build_site, main, night_css, night_html
 from tests.listen_records import TEMPLATES, night
 
 ALLOWED_HOSTS = {"", "readmeproject.app", "github.com", "images.unsplash.com", "unsplash.com", "www.jamendo.com",
@@ -331,3 +331,13 @@ def test_the_command_reports_what_it_left_out(tmp_path, plates, capsys):
     assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site")]) == 0
     printed = capsys.readouterr()
     assert printed.out == "pages: 1\n" and "b.json" in printed.err and "c.json" in printed.err
+
+
+def test_without_text_box_the_phrase_of_an_entry_keeps_its_hanging_indent():
+    # A block before the first line takes the line's text-indent away, and the phrase then runs over the word.
+    entry = night_css(read_night(night("S1_ENTRY")))
+    fallback = entry.split("@supports not (text-box:trim-both cap alphabetic){")[1]
+    assert re.search(r"\.phrase\{margin:-[\d.]+em 0 -[\d.]+em\}", fallback) and ".phrase::" not in fallback
+    assert ".phrase::before{margin-bottom:-" in night_css(read_night(night("S1_SLEEVE")))
+    page_css = (ASSETS / "page.css").read_text("utf-8")
+    assert '[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}' in page_css

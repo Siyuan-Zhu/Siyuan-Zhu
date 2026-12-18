@@ -82,10 +82,13 @@ def _on_photograph(name: str, line: Line, height: float, line_height: float, sma
     return f"{selector}{{{';'.join(rules)}}}\n"
 
 
-def _trim(name: str, line: Line, ratio: float) -> str:
+def _trim(name: str, line: Line, ratio: float, hanging: bool = False) -> str:
     """What text-box:trim-both cuts, as negative margins, for browsers that do not know it."""
     half, shift = ratio / 2, (line.ascent - line.descent) / 2 / line.size
     over, under = half + shift - line.cap / line.size, half - shift
+    if hanging:
+        # A block before the first line would take its text-indent away, so the line box itself is moved.
+        return f".{name}{{margin:-{_short(over)}em 0 -{_short(under)}em}}"
     return f".{name}::before{{margin-bottom:-{_short(over)}em}}.{name}::after{{margin-top:-{_short(under)}em}}"
 
 
@@ -116,7 +119,7 @@ def night_css(night: Night) -> str:
     if night.layout == "entry":
         css.append(f'[data-layout="entry"] .phrase{{line-height:{_short(phrase.line_height / phrase.size)}}}\n')
     phrase_ratio = phrase.line_height / phrase.size if night.layout in {"entry", "photo"} else PHRASE_RATIO
-    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio) + "}\n")
+    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio, hanging=night.layout == "entry") + "}\n")
     return "".join(css)
 
 
