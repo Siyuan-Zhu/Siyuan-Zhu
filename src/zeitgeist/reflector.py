@@ -328,17 +328,13 @@ def _may_supply_pointer(record: Mapping[str, Any], result: Mapping[str, Any]) ->
 def _newest_records(store: Any) -> list:
     """The newest POINTER_LOAD_LIMIT records of every kind, besides the listening page's, which take no place.
 
-    A night without one is read once, as before; with n of them the read is made again for n more records.
+    One read: the store goes through all its records for any limit.
     """
-    from . import listen_handover
+    from . import listen_handover, run_record
 
-    limit = POINTER_LOAD_LIMIT
-    while True:
-        records = list(store.load_run_records(limit=limit) or ())
-        held = sum(1 for record in records if isinstance(record, dict) and record.get("kind") == listen_handover.KIND)
-        if limit >= POINTER_LOAD_LIMIT + held:
-            return records
-        limit = POINTER_LOAD_LIMIT + held
+    records = store.load_run_records(limit=run_record.PRUNE_LOAD_LIMIT) or ()
+    return [record for record in records
+            if not (isinstance(record, dict) and record.get("kind") == listen_handover.KIND)][:POINTER_LOAD_LIMIT]
 
 
 def _find_pointer(store: Any, now: datetime, max_age_hours: float) -> Optional[Dict[str, Any]]:

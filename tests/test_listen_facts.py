@@ -133,6 +133,19 @@ def test_a_name_of_120_characters_is_kept_and_one_of_121_gives_no_half() -> None
     assert caught.value.reason == "no_credit"
 
 
+@pytest.mark.parametrize("field, part, value", [
+    ("photographer_url", "profile", "https://unsplash.com/averyexample"),
+    ("photographer_url", "profile", "https://unsplash.com/photos/averyexample"),
+    ("unsplash_url", "page", "https://unsplash.com/@averyexample"),
+    ("unsplash_url", "page", "https://unsplash.com/"),
+])
+def test_a_link_to_another_kind_of_page_gives_no_half(field, part, value) -> None:
+    assert not _page_reads(**{part: value})
+    with pytest.raises(NoHalf) as caught:
+        _facts(attribution={**ATTRIBUTION, field: value})
+    assert caught.value.reason == "no_credit"
+
+
 def _reader_takes_text(word: str, phrase: str) -> bool:
     record = night("S1_PLATE")
     record["word"] = record["piece"]["word"] = record["lines"]["word"]["text"] = word
