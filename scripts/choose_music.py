@@ -434,7 +434,7 @@ def real_deps(store: Any, root: Path = ROOT) -> Deps:
 
     embed, revision = fastembed_function()
     return Deps(raw_client=genai.Client(api_key=key), base_guard=get_spend_guard(credential_keys={"gemini": key}),
-                catalogue_store=FirestoreStore(COLLECTION), embed=embed, model=MODEL, revision=revision,
+                catalogue_store=FirestoreStore(store, COLLECTION), embed=embed, model=MODEL, revision=revision,
                 jamendo=jamendo_api.client_from_environment(), join=join_for(store, root))
 
 

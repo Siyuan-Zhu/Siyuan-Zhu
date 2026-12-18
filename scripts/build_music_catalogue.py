@@ -4,7 +4,8 @@
 Lists Jamendo's instrumental tracks year by year (about 170 requests, one a second), keeps the
 ones we may offer, embeds their titles on this machine and writes the set to the private
 Firestore collection. The client id is read from JAMENDO_CLIENT_ID and is never printed.
-Needs the fastembed package, which only this script imports.
+Needs the fastembed package, which only this script and the nightly chooser import. It reaches Firestore through
+the state store, so the job needs the same sign-in as the edition.
 """
 
 from __future__ import annotations
@@ -59,22 +60,32 @@ def fastembed_function():
 
 
 class FirestoreStore:
-    """The store of src.sound.catalogue on one Firestore collection."""
+    """The store of src.sound.catalogue on one collection of the edition's own Firestore store.
 
-    def __init__(self, collection: str):
-        from google.cloud import firestore
+    It uses that store's client, project, database and collection prefix, so it signs in the way the edition does
+    (workload identity in a job) and opens no client of its own. Any other store is refused.
+    """
 
-        self._collection = firestore.Client().collection(collection)
+    def __init__(self, state_store, collection: str):
+        from src.state_store import FirestoreStateStore
+
+        if not isinstance(state_store, FirestoreStateStore):
+            raise TypeError("the catalogue is kept only in the Firestore state store")
+        self._state = state_store
+        self._name = collection
+
+    def _collection(self):
+        return self._state._get_client().collection(self._state._col(self._name))
 
     def put(self, key: str, data: bytes) -> None:
-        self._collection.document(key).set({"data": data})
+        self._collection().document(key).set({"data": data})
 
     def get(self, key: str) -> bytes | None:
-        snapshot = self._collection.document(key).get()
+        snapshot = self._collection().document(key).get()
         return snapshot.to_dict()["data"] if snapshot.exists else None
 
     def delete(self, key: str) -> None:
-        self._collection.document(key).delete()
+        self._collection().document(key).delete()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -82,6 +93,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--collection", default=COLLECTION)
     parser.add_argument("--first-year", type=int, default=FIRST_YEAR)
     args = parser.parse_args(argv)
+    from src.state_store import FirestoreStateStore, get_state_store
+
+    state = get_state_store(repo_root=REPO_ROOT)
+    if not isinstance(state, FirestoreStateStore):
+        print("catalogue not built: the Firestore state store is needed", file=sys.stderr)
+        return 2
     try:
         client = jamendo.client_from_environment()
     except jamendo.JamendoError as error:
@@ -91,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     embed, revision = fastembed_function()
     try:
         summary = run(
-            client, embed, FirestoreStore(args.collection), range(args.first_year, today.year + 1), today,
+            client, embed, FirestoreStore(state, args.collection), range(args.first_year, today.year + 1), today,
             model=MODEL, revision=revision,
         )
     except jamendo.JamendoError as error:

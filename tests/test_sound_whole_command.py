@@ -84,7 +84,7 @@ def test_the_whole_command_runs_14_dates_and_the_invented_days_in_60_calls_and_e
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.setenv("ZEITGEIST_LIVE_LLM", "1")
     monkeypatch.setattr(genai, "Client", lambda api_key: raw)
-    monkeypatch.setattr(build_music_catalogue, "FirestoreStore", lambda collection: blobs)
+    monkeypatch.setattr(build_music_catalogue, "FirestoreStore", lambda state, collection: blobs)
     monkeypatch.setattr(build_music_catalogue, "fastembed_function", lambda: (embed, "r"))
     monkeypatch.setattr(spend_guard, "get_spend_guard", lambda credential_keys=None: guard)
     monkeypatch.setattr(cm.jamendo_api, "client_from_environment", lambda: FakeJamendo())
