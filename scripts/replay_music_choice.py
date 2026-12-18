@@ -168,11 +168,12 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
                               night_usd=limits.NIGHT_USD - _held({"held_usd": carried}))
     client = guard_genai_client(deps.raw_client, guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen = night.Remembering(deps.jamendo)
+    taken_down = night.checks.withdrawn_marks(store.load_run_records(kind=night.WITHDRAWN_KIND, limit=RECORD_LIMIT))
     used_tracks, used_makers = night.checks.recently_used(earlier, date.today() if invented else date.fromisoformat(day))
     outcome = choice.choose(
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
-        check_track=lambda track: night.checks.judge_track(track, seen, used_tracks, used_makers),
+        check_track=lambda track: night.checks.judge_track(track, seen, used_tracks, used_makers, taken_down),
         clock=deps.clock, write_record=save, describe=seen.facts)
     clean = guard.clean()
     save({"title": outcome.title, "clean": clean, **({"error_class": outcome.detail} if outcome.detail else {})})

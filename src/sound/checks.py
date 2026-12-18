@@ -6,6 +6,7 @@ Each refusal is a short fixed code. The catalogue is a week old at most, so ever
 from __future__ import annotations
 
 import datetime
+import re
 from typing import Any, Iterable, Mapping, Optional, Set, Tuple
 
 from src.sound.catalogue import DOLLAR, LICENCES, MAX_SECONDS, MIN_SECONDS, shown_title, title_key
@@ -37,9 +38,27 @@ def recently_used(records: Iterable[Mapping[str, Any]], today: datetime.date) ->
     return tracks, makers
 
 
-def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str],
-                used_makers: Set[str]) -> Optional[str]:
+_TRACK_PAGE = re.compile(r"/track/([0-9]{1,12})(?:/|$)")
+
+
+def withdrawn_marks(records: Iterable[Mapping[str, Any]]) -> Tuple[Set[str], Set[str]]:
+    """The track ids and the maker names (folded) of the pieces taken down. Never used again, however long ago."""
+    tracks: Set[str] = set()
+    makers: Set[str] = set()
+    for record in records:
+        page = _TRACK_PAGE.search(str(record.get("track") or ""))
+        if page:
+            tracks.add(page[1])
+        if isinstance(record.get("maker"), str) and record["maker"].strip():
+            makers.add(record["maker"].strip().casefold())
+    return tracks, makers
+
+
+def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str], used_makers: Set[str],
+                taken_down: Tuple[Set[str], Set[str]] = (set(), set())) -> Optional[str]:
     """None when the track may be offered, else why not. listed holds the catalogue track and its "title".
+
+    taken_down is withdrawn_marks: the track ids and maker names that may not be offered at all.
 
     jamendo needs live_track(id) and stream_ok(id). The stream is asked last, so a refusal costs no extra request.
     """
@@ -58,6 +77,8 @@ def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str],
         if (live["tags"] & SUNG_TAGS or live["lang"] or live["gender"] in SINGER_GENDERS or live["lyrics"]
                 or live.get("vocalinstrumental") != "instrumental"):
             return "may_be_sung"
+        if track_id in taken_down[0] or str(live.get("maker") or "").strip().casefold() in taken_down[1]:
+            return "withdrawn"
         if DOLLAR in str(live.get("maker") or ""):
             return "maker_name"
         if not live["loudness"]:

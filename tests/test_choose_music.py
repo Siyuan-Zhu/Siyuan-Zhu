@@ -602,3 +602,39 @@ def test_the_line_goes_to_the_stream_that_was_there_before_the_night_even_when_t
     finally:
         sys.stdout = shown
     assert capsys.readouterr().out == "soundtrack=timeout calls=0 held=0.00000 seconds=0\n"
+
+
+def withdrawn(store, day, track, maker):
+    store.save_run_record(f"withdrawn:{day}", {"kind": "music_withdrawn", "date": day, "track": track, "maker": maker,
+                                               "at": f"{day}T09:00:00+00:00"})
+
+
+def test_a_start_for_a_withdrawn_date_ends_as_withdrawn_before_any_call_and_stores_nothing(tmp_path):
+    store = InMemoryStateStore()
+    seed(store)
+    withdrawn(store, DAY, "https://www.jamendo.com/track/9/x", "Someone")
+    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    assert reason(line) == "withdrawn" and " calls=0 " in line and made.raw_client.prompts == []
+    assert record(store) is None and push.calls == []
+
+
+def test_a_withdrawn_track_is_not_offered_again_on_any_other_night(tmp_path):
+    store = InMemoryStateStore()
+    for n in range(1, 7):
+        withdrawn(store, f"2026-11-0{n}", f"https://www.jamendo.com/track/{n}/the-name", "Someone Else")
+    line, store, made, push = night(tmp_path, store=store)
+    assert reason(line) == "none_passed_checks" and record(store)["refusals"][0]["why"] == "withdrawn"
+
+
+def test_a_withdrawn_maker_is_not_offered_again_whatever_the_case_of_the_name(tmp_path):
+    store = InMemoryStateStore()
+    withdrawn(store, "2026-11-01", "https://www.jamendo.com/track/99/x", " a MAKER ")
+    line, store, made, push = night(tmp_path, store=store)
+    assert reason(line) == "none_passed_checks" and record(store)["refusals"][0]["why"] == "withdrawn"
+
+
+def test_a_withdrawal_of_another_track_and_maker_changes_nothing(tmp_path):
+    store = InMemoryStateStore()
+    withdrawn(store, "2026-11-01", "https://www.jamendo.com/track/99/x", "Someone Else")
+    line, *_ = night(tmp_path, store=store)
+    assert reason(line) == "chosen"

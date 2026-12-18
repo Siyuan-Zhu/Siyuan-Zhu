@@ -51,7 +51,8 @@ RECORDING_PATH = "data/soundtrack_recording.json"
 MAX_JOINED_FILES = 3
 LINE = "soundtrack=%s calls=%d held=%s seconds=%d"
 # Reasons that leave no record: the night was not attempted.
-LOG_ONLY = ("no_new_edition", "already_tried")
+LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn")
+WITHDRAWN_KIND = "music_withdrawn"
 LICENCE_NAMES = {url: name for name, url in (("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
                                             ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"))}
 NEW_YORK = ZoneInfo("America/New_York")
@@ -198,6 +199,8 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     day = run.day
     if run.store.load_run_record(run_id(day)) is not None:
         raise choice.Stop("already_tried")
+    if run.store.load_run_record(f"withdrawn:{day}") is not None:
+        raise choice.Stop("withdrawn")
     edition = read_edition(run.store, day)
     history = run.store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
     try:
@@ -220,11 +223,12 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     night = run.night = limits.NightGuard(deps.base_guard, lambda holds: run.save({"held_usd": holds}), room)
     client = guard_genai_client(deps.raw_client, night, request_timeout_seconds=REQUEST_SECONDS)
     used_tracks, used_makers = checks.recently_used(history, date.fromisoformat(day))
+    taken_down = checks.withdrawn_marks(run.store.load_run_records(kind=WITHDRAWN_KIND, limit=RECORD_LIMIT))
     seen = Remembering(deps.jamendo)
     outcome = choice.choose(
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
-        check_track=lambda track: checks.judge_track(track, seen, used_tracks, used_makers),
+        check_track=lambda track: checks.judge_track(track, seen, used_tracks, used_makers, taken_down),
         clock=deps.clock, write_record=run.save, describe=seen.facts)
     if outcome.detail:
         run.save({"error_class": outcome.detail})
