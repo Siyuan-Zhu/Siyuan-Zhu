@@ -688,3 +688,73 @@ def test_a_second_start_after_model_files_is_allowed_and_a_second_start_after_an
     assert reason(line) == "chosen" and record(store)["reason"] == "chosen"
     again, store, made, push = night(tmp_path, store=store, seeded=False)
     assert reason(again) == "already_tried" and made.raw_client.prompts == []
+
+
+GOOD_LINE = "soundtrack=chosen calls=3 held=0.09000 seconds=1\n"
+
+
+def main_with(monkeypatch, line=GOOD_LINE, rebuild=None, seconds=None, switch="1"):
+    store = FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
+    monkeypatch.setenv(cm.SWITCH, switch)
+    monkeypatch.setattr("src.state_store.get_state_store", lambda repo_root: store)
+    order = []
+
+    def ran(day, st, make):
+        order.append("night")
+        st.save_run_record(cm.run_id(day), {"reason": "chosen"})
+        return line.strip()
+
+    def rebuilt(st, today):
+        order.append("rebuild")
+        assert st.load_run_record(cm.run_id(DAY)) == {"reason": "chosen"}
+        return rebuild() if rebuild else "rebuilt"
+
+    monkeypatch.setattr(cm, "run_night", ran)
+    monkeypatch.setattr(cm, "rebuild_catalogue", rebuilt)
+    if seconds:
+        monkeypatch.setattr(cm, "REBUILD_SECONDS", seconds)
+    return store, order
+
+
+def test_an_old_title_list_is_rebuilt_only_after_the_nights_result_is_stored(monkeypatch, capsys):
+    store, order = main_with(monkeypatch)
+    assert cm.main(["--date", DAY]) == 0
+    assert order == ["night", "rebuild"]
+    assert capsys.readouterr().out == GOOD_LINE + "catalogue=rebuilt\n"
+
+
+def test_a_fresh_list_adds_no_line(monkeypatch, capsys):
+    store, order = main_with(monkeypatch, rebuild=lambda: "fresh")
+    assert cm.main(["--date", DAY]) == 0 and capsys.readouterr().out == GOOD_LINE
+
+
+def test_a_rebuild_that_fails_leaves_the_night_its_line_and_its_exit_code(monkeypatch, capsys):
+    def boom():
+        raise RuntimeError("secret text")
+    store, order = main_with(monkeypatch, rebuild=boom)
+    assert cm.main(["--date", DAY]) == 0
+    assert capsys.readouterr().out == GOOD_LINE + "catalogue=failed\n"
+    assert store.load_run_record(cm.run_id(DAY)) == {"reason": "chosen"}
+
+
+def test_a_rebuild_that_hangs_is_cut_by_its_own_time_limit_and_the_night_is_unchanged(monkeypatch, capsys):
+    release = threading.Event()
+    store, order = main_with(monkeypatch, rebuild=lambda: release.wait(5) and "rebuilt", seconds=0.05)
+    try:
+        assert cm.main(["--date", DAY]) == 0
+    finally:
+        release.set()
+    assert capsys.readouterr().out == GOOD_LINE + "catalogue=timeout\n"
+    assert store.load_run_record(cm.run_id(DAY)) == {"reason": "chosen"}
+
+
+@pytest.mark.parametrize("word", ["error", "timeout", "wrong_store", "source_withdrawn"])
+def test_no_rebuild_after_a_night_that_did_not_reach_its_record_or_after_the_source_was_withdrawn(monkeypatch, capsys, word):
+    store, order = main_with(monkeypatch, line=f"soundtrack={word} calls=0 held=0.00000 seconds=0\n")
+    assert cm.main(["--date", DAY]) == 0
+    assert order == ["night"] and capsys.readouterr().out.count("catalogue=") == 0
+
+
+def test_no_rebuild_with_the_switch_off(monkeypatch, capsys):
+    store, order = main_with(monkeypatch, switch="0")
+    assert cm.main(["--date", DAY]) == 0 and order == [] and capsys.readouterr().out == ""

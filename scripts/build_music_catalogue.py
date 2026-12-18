@@ -146,6 +146,31 @@ class FirestoreStore:
         self._collection().document(key).delete()
 
 
+def _build_all(state, today: datetime.date) -> None:
+    embed, revision = fastembed_function()
+    run(jamendo.client_from_environment(), embed, FirestoreStore(state, COLLECTION), range(FIRST_YEAR, today.year + 1),
+        today, model=MODEL, revision=revision)
+
+
+def rebuild_if_old(state, today: datetime.date, *, after_days: int = 7, build=_build_all) -> str:
+    """Build the list again when its header is older than after_days (or unreadable). Returns one word, never raises.
+
+    The words are fresh, source_withdrawn, rebuilt, model_files and failed. A build that fails leaves the old list.
+    """
+    try:
+        if state.load_run_record("withdrawn:all-jamendo") is not None:
+            return "source_withdrawn"
+        age = catalogue.header_age_days(FirestoreStore(state, COLLECTION), today)
+        if age is not None and age <= after_days:
+            return "fresh"
+        build(state, today)
+    except ModelFilesError:
+        return "model_files"
+    except Exception:
+        return "failed"
+    return "rebuilt"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collection", default=COLLECTION)

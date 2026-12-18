@@ -269,3 +269,13 @@ def test_a_single_title_too_big_for_a_part_is_refused_before_anything_is_written
     with pytest.raises(ValueError):
         catalogue.save(store, made, DAY)
     assert store.puts == []
+
+
+def test_header_age_is_the_days_since_the_stored_date_and_none_for_a_missing_or_damaged_header():
+    store = MemoryStore()
+    assert catalogue.header_age_days(store, DAY) is None
+    catalogue.save(store, heavy_catalogue(titles=2, tracks_each=3), DAY)
+    assert catalogue.header_age_days(store, DAY) == 0
+    assert catalogue.header_age_days(store, DAY + datetime.timedelta(days=9)) == 9
+    store.data["header"] = b"{not json"
+    assert catalogue.header_age_days(store, DAY) is None

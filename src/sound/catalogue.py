@@ -197,6 +197,14 @@ def _old_parts(store) -> list[str]:
         return []
 
 
+def header_age_days(store, today: datetime.date) -> int | None:
+    """The days since the stored header's date, or None when there is no readable header."""
+    try:
+        return (today - datetime.date.fromisoformat(json.loads(store.get(HEADER_KEY) or b"")["date"])).days
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def load(store, *, today: datetime.date, model: str, revision: str) -> Catalogue:
     """The stored set, or a CatalogueError: missing (absent, half-written, damaged) or stale (old or another model)."""
     try:

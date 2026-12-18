@@ -67,3 +67,50 @@ def test_without_a_client_id_the_script_stops_and_says_which_variable(monkeypatc
     monkeypatch.delenv("JAMENDO_CLIENT_ID", raising=False)
     assert build.main([]) == 2
     assert "JAMENDO_CLIENT_ID" in capsys.readouterr().err
+
+
+class _Calls:
+    def __init__(self, error=None):
+        self.n, self.error = 0, error
+
+    def __call__(self, state, today):
+        self.n += 1
+        if self.error:
+            raise self.error
+
+
+def _state_with_header(age, withdrawn=False):
+    from src.state_store import FirestoreStateStore
+    from tests.test_firestore_store import _RecordingFirestoreClient
+    import datetime as dt
+
+    state = FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
+    if age is not None:
+        store = build.FirestoreStore(state, build.COLLECTION)
+        store.put("header", ('{"date":"%s"}' % (dt.date(2026, 11, 20) - dt.timedelta(days=age)).isoformat()).encode())
+    if withdrawn:
+        state.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    return state
+
+
+@pytest.mark.parametrize("age,expected,calls", [(7, "fresh", 0), (8, "rebuilt", 1), (None, "rebuilt", 1)])
+def test_the_list_is_rebuilt_only_when_its_header_is_older_than_7_days_or_missing(age, expected, calls):
+    import datetime as dt
+
+    spy = _Calls()
+    assert build.rebuild_if_old(_state_with_header(age), dt.date(2026, 11, 20), build=spy) == expected and spy.n == calls
+
+
+def test_no_rebuild_while_all_jamendo_is_withdrawn():
+    import datetime as dt
+
+    spy = _Calls()
+    assert build.rebuild_if_old(_state_with_header(30, withdrawn=True), dt.date(2026, 11, 20), build=spy) == "source_withdrawn"
+    assert spy.n == 0
+
+
+@pytest.mark.parametrize("error,word", [(RuntimeError("x"), "failed"), (build.ModelFilesError("model_files"), "model_files")])
+def test_a_failed_rebuild_is_one_word(error, word):
+    import datetime as dt
+
+    assert build.rebuild_if_old(_state_with_header(30), dt.date(2026, 11, 20), build=_Calls(error)) == word

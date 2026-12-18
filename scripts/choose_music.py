@@ -450,6 +450,35 @@ def real_deps(store: Any, root: Path = ROOT) -> Deps:
                 jamendo=jamendo_api.client_from_environment(), join=join_for(store, root))
 
 
+# The title list is rebuilt after the night when its header is older than this many days; the build has its own limit.
+REBUILD_AFTER_DAYS = 7
+REBUILD_SECONDS = 2400.0
+NO_REBUILD = ("error", "timeout", "wrong_store", "source_withdrawn")
+
+
+def rebuild_catalogue(store: Any, today: date) -> str:
+    from scripts.build_music_catalogue import rebuild_if_old
+
+    return rebuild_if_old(store, today, after_days=REBUILD_AFTER_DAYS)
+
+
+def refresh_catalogue(store: Any, line: str, today: date, seconds: float) -> Optional[str]:
+    """After the night's result is stored: rebuild an old title list, with its own time limit.
+
+    Returns one word, or None when nothing was asked. It never raises and never changes the night's line or exit code;
+    a build that fails or hangs leaves the old list in force.
+    """
+    if line.split()[0].split("=")[1] in NO_REBUILD:
+        return None
+    box: Dict[str, str] = {}
+    try:
+        finished = run_with_budget(lambda: box.update(word=rebuild_catalogue(store, today)), seconds, name="catalogue")
+    except Exception:
+        return "failed"
+    word = box.get("word", "failed") if finished else "timeout"
+    return None if word == "fresh" else word
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     if os.environ.get(SWITCH) != "1":
         return 0
@@ -463,6 +492,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     day = args.date or datetime.now(NEW_YORK).date().isoformat()
     out = sys.stdout
+    shared = None
     try:
         from src.state_store import FirestoreStateStore, get_state_store
 
@@ -472,9 +502,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(LINE % ("wrong_store", 0, "0.00000", 0), file=out)
             return 0
         line = run_night(day, store, lambda: real_deps(store))
+        shared = store
     except BaseException:
         line = LINE % ("error", 0, "0.00000", 0)
     print(line, file=out)
+    if shared is not None:
+        word = refresh_catalogue(shared, line, datetime.now(NEW_YORK).date(), REBUILD_SECONDS)
+        if word:
+            print(f"catalogue={word}", file=out)
     return 0
 
 
