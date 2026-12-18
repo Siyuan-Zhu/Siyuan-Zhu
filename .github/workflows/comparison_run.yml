@@ -5,7 +5,9 @@ name: Comparison Run
 # and repeat, the spend ledger refresh through maintain_spend_control.py --apply, and the spend holds its paid calls
 # write. The arm list and the repeat count reach the script only through the environment, and the script checks them
 # against its fixed list. With notice_max_usd set, scripts/compare_notice.py then asks the new word instructions on the
-# past nights of its first test, up to that many dollars, and stores one private record per call. With reflect set to "true"
+# past nights of its first test, up to that many dollars, and stores one private record per call. With listen_max_usd
+# set, scripts/neon_listens.py then asks Gemini 4 Neon the listening questions stored by its load mode, up to that many
+# dollars (2 at most over all its starts), and stores one private record per call. With reflect set to "true"
 # the reflector then runs on the newest record of the named arm and stores its numbers on that record. The log carries
 # numbers and public model names only.
 on:
@@ -46,6 +48,11 @@ on:
         type: string
         required: false
         default: ""
+      listen_max_usd:
+        description: "Ask Neon the stored listening questions, up to this many dollars (2 at most); empty skips it"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: readme-state-writer
@@ -62,7 +69,7 @@ jobs:
       github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
       (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.notice_max_usd != '' && 60 || 25 }}
+    timeout-minutes: ${{ (inputs.notice_max_usd != '' || inputs.listen_max_usd != '') && 60 || 25 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -129,6 +136,7 @@ jobs:
           REFLECT_MODEL: ${{ inputs.reflect_model }}
           REFLECT_ALLOW_SAME_MODEL: ${{ inputs.reflect_allow_same_model }}
           NOTICE_MAX_USD: ${{ inputs.notice_max_usd }}
+          LISTEN_MAX_USD: ${{ inputs.listen_max_usd }}
         shell: python
         run: |
           import os
@@ -145,6 +153,10 @@ jobs:
               notice = [sys.executable, "scripts/compare_notice.py", "run", "--max-usd", os.environ.get("NOTICE_MAX_USD", "").strip()]
               notice_code = subprocess.run(notice).returncode
               code = code or notice_code
+          if os.environ.get("LISTEN_MAX_USD", "").strip():
+              listen = [sys.executable, "scripts/neon_listens.py", "run", "--max-usd", os.environ.get("LISTEN_MAX_USD", "").strip()]
+              listen_code = subprocess.run(listen).returncode
+              code = code or listen_code
           if os.environ.get("REFLECT", "") == "true":
               reflect = [sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", os.environ.get("REFLECT_ARM", "")]
               if os.environ.get("REFLECT_MODEL", "").strip():
