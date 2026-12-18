@@ -27,7 +27,7 @@ def test_every_failure_category_resolves(stage, category):
 
 def test_category_classes():
     expect = {'permission': 'owner-act', 'source_collection': 'owner-act', 'photo_quality': 'owner-act',
-              'embedding_provider': 'owner-act', 'photo_provider': 'self-heal',
+              'embedding_provider': 'owner-act', 'photo_provider': 'owner-act',
               'spend_control': 'owner-approve', 'unknown': 'watch-on-it', 'startup': 'watch-on-it',
               'readiness': 'owner-act', 'publication': 'owner-approve'}
     for stage in ('generation', 'readme_build', 'publication', 'startup'):

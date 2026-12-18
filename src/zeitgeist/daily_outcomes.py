@@ -49,7 +49,8 @@ _ENUMS = {
     'canonical_commit':{'unknown','not_attempted','not_required','not_committed','committed'},
     'git_publication':{'not_started','not_required','published','failed','unknown'},
     'failure_category':{'unknown','readiness','spend_control','photo_quality','photo_provider',
-                        'source_collection','embedding_provider','permission','publication','startup'},
+                        'source_collection','embedding_provider','permission','publication','startup',
+                        'source_copy','source_check'},
 }
 
 
@@ -90,6 +91,10 @@ def save_outcome(path, outcome):
         code=outcome.get('failure_code')
         clean['failure_code'] = code if isinstance(code,str) and code in INGESTION_FAILURE_CODES else 'source-collection-unavailable'
         clean['collection_health'] = public_collection_health(outcome.get('collection_health'))
+    if clean['failure_category'] in {'source_copy','source_check'}:
+        from .understanding import SOURCE_STOP_CODES
+        code=outcome.get('failure_code')
+        clean['failure_code']=code if isinstance(code,str) and code in SOURCE_STOP_CODES else None
     if clean['failure_category'] == 'spend_control':
         from .owner_reasons import SPEND_CODES, SPEND_ERROR_TYPES, TRANSIENT_SPEND_CODES
         code, kind = outcome.get('failure_code'), outcome.get('failure_error_type')
@@ -212,6 +217,7 @@ def record_failure(root, path, outcome, error, *, store=None):
     if outcome['stage']=='spend_maintenance':
         outcome.update(failure_category='spend_control',recovery_action='inspect_spend_control')
     save_outcome(path, outcome)
+    return outcome
 
 
 def record_generation_failure(root, error, env):
@@ -228,11 +234,17 @@ def record_generation_failure(root, error, env):
     from .visual_router import PhotoSelectionUnavailable, PhotoSearchUnavailable, PhotoCriticUnavailable
     from .collectors import IngestionUnavailable
     from .spend_guard import SpendBlocked
+    from .understanding import SOURCE_STOP_CODES, SourceTextRefused
     from urllib.error import HTTPError
     category='unknown'
     known_precommit=False
     if isinstance(error,PhotoSelectionUnavailable):
         category='photo_quality';known_precommit=True
+    elif isinstance(error,SourceTextRefused):
+        # The edition's own text was held back; only the fixed code travels, never the text.
+        category='source_copy' if error.code==SOURCE_STOP_CODES[0] else 'source_check'
+        outcome['failure_code']=error.code
+        known_precommit=True
     elif isinstance(error,(PhotoSearchUnavailable,PhotoCriticUnavailable)):
         category='photo_provider';known_precommit=True
     elif isinstance(error,IngestionUnavailable):
@@ -250,7 +262,7 @@ def record_generation_failure(root, error, env):
     journal=observe_journal(root,outcome)
     if not journal and known_precommit:
         outcome.update(canonical_commit='not_committed',
-            recovery_action='retain_last_digest' if category=='photo_quality' else
+            recovery_action='retain_last_digest' if category in {'photo_quality','source_copy','source_check'} else
                             'inspect_spend_control' if category=='spend_control' else 'inspect_provider')
     save_outcome(path,outcome)
 
