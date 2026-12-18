@@ -68,7 +68,7 @@ from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
 from . import judge_calibration
-from . import intake, listen_handover, notice, own_group, run_record, second_publisher, why
+from . import intake, listen_handover, notice, own_group, returning_lead, run_record, second_publisher, why
 from src.spend import ledger as spend_ledger, shadow as spend_shadow
 from . import reflector, source_health
 from .embedding_migration import EmbeddingRun
@@ -846,8 +846,11 @@ class ZeitgeistADKOrchestrator:
             reflector_inputs = staged._reflector_inputs if written else None
             # The trial's second line goes on that record too, last, so that it takes no time from the others.
             trial_inputs = staged._run_record_inputs if written and intake.switch_on(second_publisher.TRIAL) else None
-            if own_group_inputs is not None or reflector_inputs is not None or trial_inputs is not None:
+            # The check for a returning lead comes after it, because it also names that line's theme.
+            returning_inputs = staged._run_record_inputs if written and intake.switch_on(returning_lead.TRIAL) else None
+            if any(inputs is not None for inputs in (own_group_inputs, reflector_inputs, trial_inputs, returning_inputs)):
                 checked = own_group.ClosableStore(store)
+                returning: List[Dict[str, Any]] = []
 
                 def after_publication() -> None:
                     if own_group_inputs is not None:
@@ -862,10 +865,18 @@ class ZeitgeistADKOrchestrator:
                         run_record.add_test_numbers(
                             checked, run_record.make_run_id("daily_run", night), second_publisher.ONCE,
                             second_publisher.once(trial_inputs["clusters"], checked, night))
+                    if returning_inputs is not None:
+                        night = returning_inputs["date_iso"]
+                        run_id = run_record.make_run_id("daily_run", night)
+                        block = returning_lead.check(returning_inputs["clusters"], checked, night, run_id)
+                        stored = run_record.add_test_numbers(checked, run_id, returning_lead.RECORD, block)
+                        returning.append(block if stored else {"status": "failed", "reason": "NotStored"})
 
                 if not own_group.run_with_budget(after_publication, own_group.BUDGET_SECONDS):
                     # The abandoned steps may still finish; they store nothing.
                     checked.close()
+                if returning_inputs is not None:
+                    print(returning_lead.line(returning[0] if returning else {"status": "failed", "reason": "TimeoutError"}))
         except (KeyboardInterrupt, SystemExit):
             raise
         except BaseException:
