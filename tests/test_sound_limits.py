@@ -1,0 +1,150 @@
+"""The limits of the nightly music choice: each call, the night and the month. Fakes only."""
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from src.sound import limits
+from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
+
+D = Decimal
+
+
+def record(day, *holds):
+    return {"date": day, "held_usd": list(holds)}
+
+
+def test_month_room_is_the_limit_less_the_holds_of_this_month_only():
+    records = [record("2026-12-01", "0.1000", "0.0500"), record("2026-11-30", "9"), record("2026-12-02")]
+    assert limits.month_room(records, "2026-12-19") == D("4.65") - D("0.15")
+
+
+def test_month_room_refuses_a_figure_it_cannot_read():
+    for bad in ({"date": "2026-12-01"}, {"date": "2026-12-01", "held_usd": "0.1"},
+                {"date": "2026-12-01", "held_usd": ["lots"]}, {"date": "2026-12-01", "held_usd": ["-1"]},
+                {"date": "2026-12-01", "held_usd": ["NaN"]}):
+        with pytest.raises(limits.LimitRefused) as stopped:
+            limits.month_room([bad], "2026-12-19")
+        assert stopped.value.reason == "record_unreadable"
+
+
+def test_month_room_never_goes_below_zero():
+    assert limits.month_room([record("2026-12-01", "5")], "2026-12-19") == 0
+
+
+class FakeGuard:
+    """Stands in for the spend guard: prices every call at the next figure of its list."""
+
+    def __init__(self, *prices):
+        self.prices = list(prices)
+        self.sent = []
+        self.other = "kept"
+
+    def bounded_genai_request(self, operation, kwargs, **narrowing):
+        return kwargs
+
+    def counted_genai_admission(self, operation, bounded, count_tokens, **audio):
+        return {"maximum": self.prices.pop(0), "reference": "ref"}
+
+    def call(self, provider, operation, maximum, send, expected_reference=None):
+        self.sent.append(maximum)
+        return send()
+
+
+class FakeSdk:
+    def __init__(self):
+        self.models = self
+        self.count_tokens = None
+        self.calls = 0
+
+    def generate_content(self, **kwargs):
+        self.calls += 1
+        return "reply"
+
+
+def night(*prices, room=D("4.65"), saved=None, fail_save=False):
+    guard = FakeGuard(*prices)
+    log = [] if saved is None else saved
+
+    def save(holds):
+        if fail_save:
+            raise OSError("store down")
+        log.append(list(holds))
+
+    sdk = FakeSdk()
+    watched = limits.NightGuard(guard, save, room)
+    return guard_genai_client(sdk, watched), guard, sdk, watched, log
+
+
+def ask(client):
+    return client.models.generate_content(model="gemini-4-hydrogen", contents="x")
+
+
+def test_three_calls_at_ten_percent_above_the_expected_holds_all_pass():
+    client, guard, sdk, watched, saved = night("0.03795", "0.037125", "0.03795")
+    for _ in range(3):
+        assert ask(client) == "reply"
+    assert sdk.calls == 3 and watched.held == [D("0.03795"), D("0.037125"), D("0.03795")]
+
+
+@pytest.mark.parametrize("prices,failing", [(("0.03801",), 0), (("0.0380", "0.03721"), 1),
+                                            (("0.0380", "0.0372", "0.03801"), 2)])
+def test_a_call_above_its_limit_is_refused_before_it_is_sent(prices, failing):
+    client, guard, sdk, watched, saved = night(*prices)
+    for _ in range(failing):
+        ask(client)
+    with pytest.raises(limits.LimitRefused) as stopped:
+        ask(client)
+    assert stopped.value.reason == "call_limit" and refused_before_dispatch(stopped.value)
+    assert sdk.calls == failing and len(watched.held) == failing
+
+
+def test_a_fourth_call_is_refused():
+    client, guard, sdk, watched, saved = night("0.03", "0.03", "0.03", "0.03")
+    for _ in range(3):
+        ask(client)
+    with pytest.raises(limits.LimitRefused) as stopped:
+        ask(client)
+    assert stopped.value.reason == "call_limit" and sdk.calls == 3
+
+
+def test_a_price_the_guard_did_not_give_is_refused():
+    client, guard, sdk, watched, saved = night(None)
+    with pytest.raises(limits.LimitRefused) as stopped:
+        ask(client)
+    assert stopped.value.reason == "call_limit" and sdk.calls == 0
+
+
+def test_the_night_is_summed_at_the_full_hold():
+    watched = limits.NightGuard(FakeGuard("0.1", "0.1"), lambda holds: None, D("4.65"), call_usd=(D("0.1"),) * 3)
+    watched.counted_genai_admission("op", {}, None)
+    with pytest.raises(limits.LimitRefused) as stopped:
+        watched.counted_genai_admission("op", {}, None)
+    assert stopped.value.reason == "call_limit" and watched.held == [D("0.1")]
+
+
+def test_a_month_without_room_refuses_with_its_own_code():
+    client, guard, sdk, watched, saved = night("0.03", room=D("0.02"))
+    with pytest.raises(limits.LimitRefused) as stopped:
+        ask(client)
+    assert stopped.value.reason == "month_limit" and sdk.calls == 0
+
+
+def test_the_hold_is_saved_before_the_call_is_sent():
+    seen = []
+    client, guard, sdk, watched, saved = night("0.03")
+    sdk.generate_content = lambda **kw: seen.append(list(saved)) or "reply"
+    ask(client)
+    assert seen == [[["0.03"]]]
+
+
+def test_a_hold_that_cannot_be_saved_sends_nothing():
+    client, guard, sdk, watched, saved = night("0.03", fail_save=True)
+    with pytest.raises(limits.LimitRefused) as stopped:
+        ask(client)
+    assert stopped.value.reason == "error" and sdk.calls == 0 and watched.held == []
+
+
+def test_every_limit_is_a_spend_refusal_so_the_guard_marks_it_unsent():
+    assert issubclass(limits.LimitRefused, SpendBlocked)

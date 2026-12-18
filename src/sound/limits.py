@@ -1,0 +1,101 @@
+"""What the nightly music choice may spend: one limit for each call, one for the night, one for the month.
+
+The limits sit on the figure the spend guard itself reserves for a call, so a call that could cost more is never
+sent. A call's hold is saved before the call goes out and is never lowered afterwards, whatever the reply used.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+
+from src.zeitgeist.spend_guard import SpendBlocked
+
+NIGHT_USD = Decimal("0.15")
+MONTH_USD = Decimal("4.65")
+# The three calls read text only. Each limit is the call's expected hold plus the 10% the guard may add to a price.
+CALL_USD = (Decimal("0.0380"), Decimal("0.0372"), Decimal("0.0380"))
+
+
+class LimitRefused(SpendBlocked):
+    """A call that would pass a limit of ours, or a record we cannot trust. reason is the fixed code for it."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _usd(value: Any) -> Decimal:
+    """A non-negative finite amount from text; anything else raises InvalidOperation."""
+    if type(value) is not str and not isinstance(value, Decimal):
+        raise InvalidOperation("not an amount")
+    amount = Decimal(value)
+    if not amount.is_finite() or amount < 0:
+        raise InvalidOperation("not an amount")
+    return amount
+
+
+def month_room(records: Sequence[Mapping[str, Any]], day: str, limit: Decimal = MONTH_USD) -> Decimal:
+    """What is left of the month's limit once the holds saved in its night records are counted (never below 0).
+
+    The month is the first seven characters of the date (the edition's date). A record of that month whose holds
+    cannot be read stops the choice, because the room is then unknown.
+    """
+    spent = Decimal("0")
+    for record in records:
+        if str(record.get("date", ""))[:7] != day[:7]:
+            continue
+        holds = record.get("held_usd")
+        if not isinstance(holds, list):
+            raise LimitRefused("record_unreadable")
+        try:
+            spent += sum((_usd(hold) for hold in holds), Decimal("0"))
+        except (InvalidOperation, ValueError):
+            raise LimitRefused("record_unreadable") from None
+    return max(limit - spent, Decimal("0"))
+
+
+class NightGuard:
+    """The spend guard with our limits checked on its reserved figure, and each hold saved before its call.
+
+    save_hold gets the list of holds so far, as text, and must raise if it could not keep them. room is
+    month_room, read before the first call.
+    """
+
+    def __init__(self, guard: Any, save_hold: Callable[[List[str]], None], room: Decimal, *,
+                 call_usd: Sequence[Decimal] = CALL_USD, night_usd: Decimal = NIGHT_USD) -> None:
+        self._guard = guard
+        self._save = save_hold
+        self._room = room
+        self._call_usd = tuple(call_usd)
+        self._night_usd = night_usd
+        self.held: List[Decimal] = []
+
+    def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **audio: Any) -> Dict[str, Any]:
+        counted = self._guard.counted_genai_admission(operation, bounded, count_tokens, **audio)
+        hold = self._hold(counted.get("maximum"))
+        if hold > self._room - sum(self.held, Decimal("0")):
+            raise LimitRefused("month_limit")
+        holds = [*self.held, hold]
+        try:
+            self._save([str(item) for item in holds])
+        except Exception:
+            raise LimitRefused("error") from None
+        self.held = holds
+        return counted
+
+    def _hold(self, maximum: Optional[Any]) -> Decimal:
+        """The guard's figure for this call, once it fits this call's limit and the night's."""
+        call = len(self.held)
+        try:
+            hold = _usd(str(maximum) if maximum is not None else None)
+        except (InvalidOperation, ValueError):
+            raise LimitRefused("call_limit") from None
+        if call >= len(self._call_usd) or hold > self._call_usd[call]:
+            raise LimitRefused("call_limit")
+        if sum(self.held, Decimal("0")) + hold > self._night_usd:
+            raise LimitRefused("call_limit")
+        return hold
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._guard, name)
