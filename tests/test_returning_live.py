@@ -785,7 +785,12 @@ def test_p12_the_log_has_one_new_line_with_how_many_themes_were_taken_out(tmp_pa
 
 
 # 1 and 10, the workflows: the switch is passed once, default off. The daily workflow is left to the main session.
-@pytest.mark.parametrize("name", ["private_run.yml", "comparison_run.yml"])
+def test_the_comparison_workflow_does_not_pass_the_live_switch():
+    text = (Path(__file__).resolve().parents[1] / ".github/workflows/comparison_run.yml").read_text()
+    assert "ZEITGEIST_RETURNING_LEAD:" not in text  # its arms reorder through candidate_order and do not use the rule
+
+
+@pytest.mark.parametrize("name", ["private_run.yml", "daily_zeitgeist.yml"])
 def test_the_workflows_pass_the_live_switch_once_and_default_to_off(name):
     lines = [line.strip() for line in (Path(__file__).resolve().parents[1] / ".github/workflows" / name)
              .read_text().splitlines()]

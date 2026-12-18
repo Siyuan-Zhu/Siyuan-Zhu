@@ -31,7 +31,7 @@ import random
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
@@ -46,6 +46,7 @@ from src.zeitgeist import embedding_migration as em  # noqa: E402
 from src.zeitgeist import judge_calibration as jc  # noqa: E402
 from src.zeitgeist import own_group  # noqa: E402
 from src.zeitgeist import reflector  # noqa: E402
+from src.zeitgeist import returning_lead  # noqa: E402
 from src.zeitgeist import run_record  # noqa: E402
 from src.zeitgeist import visual_router as vr  # noqa: E402
 from src.zeitgeist.model_choice import (  # noqa: E402
@@ -193,6 +194,12 @@ def run_private(store: Any, *, genai_client: Any, now: datetime, run_models: Run
             rows = list(cached.values()) if isinstance(cached, dict) else list(cached or ())
             items = _items(rows, now)
             grouping = _cluster_stored(store, rows, items, now)
+            # The same switch and the same function as the edition's: the Director is shown what the edition's would be.
+            returning = None
+            if pipeline.intake.switch_on(returning_lead.LIVE):
+                shown, returning = returning_lead.live(store, grouping.clusters, date_iso)
+                grouping = replace(grouping, clusters=shown)
+                lines += [returning_lead.live_line(returning), returning_lead.read_line(returning)]
             clusters = grouping.clusters
             history = store.load_pulse_feed_history(days=30)
             entries = list(history.get("entries", [])) if isinstance(history, dict) else list(history or ())
@@ -219,7 +226,7 @@ def run_private(store: Any, *, genai_client: Any, now: datetime, run_models: Run
                                           int(run_models.fallback_fired), len(items), len(clusters)))
             if run_record.run_record_enabled():
                 written = _write_private_record(store, now, date_iso, run_models, grouping, commission, links,
-                                                candidate)
+                                                candidate, returning)
                 lines.append(RECORD_LINE % int(written))
                 extra = candidate["group"] if candidate is not None else None
                 if written and director_ok and not run_models.fallback_fired and own_group.own_group_enabled():
@@ -303,7 +310,8 @@ def _candidate_for(enabled: bool, store: Any, clusters: Sequence[Any], now: date
 
 def _write_private_record(store: Any, now: datetime, date_iso: str, run_models: RunModels,
                           grouping: Grouping, commission: Any, links: Optional[NightLinks] = None,
-                          candidate: Optional[Dict[str, Any]] = None) -> bool:
+                          candidate: Optional[Dict[str, Any]] = None,
+                          returning: Optional[Dict[str, Any]] = None) -> bool:
     """The private run record after the Director step; True when it was written. Prints and logs nothing.
 
     Any failure is swallowed (False), except an interrupt or an exit, which end the run as any interrupt does.
@@ -320,6 +328,7 @@ def _write_private_record(store: Any, now: datetime, date_iso: str, run_models: 
             realm_counts=links.realm_counts(commission) if links is not None else None,
             chosen_mapped=pipeline.recorded_chosen_mapping(commission, links.links if links is not None else None),
             reflector_candidate=reflector.candidate_record(candidate, shown=pipeline.extra_group_shown(commission)),
+            extra=None if returning is None else {returning_lead.LIVE_RECORD: returning},
         )
         return run_record.write_run_record(store, run_record.make_run_id("private_run", date_iso), record)
     except (KeyboardInterrupt, SystemExit):
