@@ -117,7 +117,7 @@ def test_a_changed_or_missing_file_ends_with_one_fixed_reason_and_fastembed_is_n
 
 def test_a_night_with_changed_model_files_ends_as_model_files_before_any_call(monkeypatch, tmp_path):
     from tests.test_choose_music import night, reason, seed
-    assert "model_files" in cm.LOG_ONLY
+    assert "model_files" not in cm.LOG_ONLY  # the night's record must end with this reason, so that a second start may try again
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.setenv("ZEITGEIST_LIVE_LLM", "1")
     monkeypatch.setattr(build, "fastembed_function", lambda: (_ for _ in ()).throw(build.ModelFilesError()))
