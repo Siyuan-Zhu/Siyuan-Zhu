@@ -1002,16 +1002,9 @@ class ZeitgeistADKOrchestrator:
         _reach(capture, "director", clusters=scored_clusters)
         # With its switch on, the themes that led within seven nights and have no new post leave what the Director
         # sees. Records of the trials and the archive keep all_clusters, today's order.
-        all_clusters, returning_found, returning_block = scored_clusters, None, None
+        all_clusters, returning_block = scored_clusters, None
         if intake.switch_on(returning_lead.LIVE):
-            read_stats: Dict[str, Any] = {}
-            try:
-                found = returning_lead.read(store, date_iso, stats=read_stats)
-                scored_clusters, returning_block = returning_lead.apply(all_clusters, found)
-                returning_found = found if returning_block["status"] == "ok" else None
-            except Exception as exc:
-                returning_block = returning_lead.failed(exc)
-            returning_block = {**returning_block, "read_seconds": read_stats.get("seconds"), "records": read_stats.get("records")}
+            scored_clusters, returning_block = returning_lead.live(store, all_clusters, date_iso)
             print(returning_lead.live_line(returning_block))
             print(returning_lead.read_line(returning_block))
 
@@ -1078,7 +1071,7 @@ class ZeitgeistADKOrchestrator:
         night_links: Optional[List[Any]] = None
         realm_map: Any = None
         if links_enabled():
-            night_links, realm_map = _night_links(store, config, all_clusters, returning_found)
+            night_links, realm_map = _night_links(store, config, all_clusters, scored_clusters if returning_block else None)
             commission_kwargs["links"] = night_links
         # The group the reflector pointed to, offered as one more candidate on the packet path. With its switch or
         # the keyword repair off nothing is read and no thread starts. The lookup is held to its own budget, and
@@ -1088,8 +1081,6 @@ class ZeitgeistADKOrchestrator:
         if understanding_v1 and reflector.candidate_enabled():
             reflector_candidate = _reflector_candidate(store, scored_clusters)
             extra_group = reflector_candidate.get("group")
-            if returning_found is not None and extra_group is not None and not returning_lead.is_new(extra_group, returning_found):
-                extra_group, reflector_candidate = None, {**reflector_candidate, "offered": False}
             if extra_group is not None:
                 commission_kwargs["extra_group"] = extra_group
         if capture is not None:
@@ -2087,10 +2078,10 @@ def _reflector_candidate(store: Any, clusters: Sequence[Any]) -> Dict[str, Any]:
     return reflector._no_candidate(reflector.LOOKUP_FAILED)
 
 
-def _night_links(store: Any, config: Any, clusters: Sequence[Any], found: Any = None) -> Tuple[List[Any], Any]:
+def _night_links(store: Any, config: Any, clusters: Sequence[Any], shown: Any = None) -> Tuple[List[Any], Any]:
     """The night's links and its realm map, from the feeds, the private realm map and the roster.
 
-    With `found` (the posts behind earlier leads), only links with a post no earlier lead had are kept.
+    With `shown` (the themes the live rule left), only links whose themes are all among them are kept.
 
     No private map, an unreadable one or a failing read: the defaults. Never raises, prints or logs.
     """
@@ -2109,8 +2100,9 @@ def _night_links(store: Any, config: Any, clusters: Sequence[Any], found: Any = 
         return [], None
     try:
         links = link_candidates(clusters, realm_map)
-        if found is not None:
-            links = [link for link in links if returning_lead.is_new(link, found)]
+        if shown is not None:
+            ids = {str(theme.cluster_id) for theme in shown}
+            links = [link for link in links if set(map(str, link.member_ids)) <= ids]
     except Exception:
         links = []
     return links, realm_map

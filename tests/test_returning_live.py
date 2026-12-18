@@ -11,6 +11,7 @@ import dataclasses
 import re
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -245,7 +246,7 @@ def _tagged(monkeypatch, legacy_best=None):
 
 
 def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, director_fails=False, env=None,
-             bonus=False, trial=False, archive=False, links=False, extra_group=False, legacy_best=None, second=False):
+             bonus=False, trial=False, archive=False, links=False, legacy_best=None, second=False):
     tmp_path.mkdir(parents=True, exist_ok=True)
     for name in (LIVE, "ZEITGEIST_RETURNING_LEAD_TRIAL", "ZEITGEIST_SECOND_PUBLISHER_TRIAL"):
         monkeypatch.delenv(name, raising=False)
@@ -280,15 +281,6 @@ def _edition(tmp_path, monkeypatch, capsys, *, live, history=(), read=None, dire
     if links:
         monkeypatch.setenv("ZEITGEIST_LINKS", "1")
         monkeypatch.setattr(pipeline, "link_candidates", _fake_link_candidates)
-    if extra_group:
-        monkeypatch.setenv("ZEITGEIST_REFLECTOR_CANDIDATE", "1")
-        monkeypatch.setenv("ZEITGEIST_CHOSEN_GROUP_FIELDS", "1")
-
-        def candidate(store, clusters):
-            group = seen["all"][5]  # the sixth theme of the night, wherever the edition's own list puts it
-            return dict(reflector._no_candidate(), offered=True, matched_cluster_id=group.cluster_id, group=group)
-
-        monkeypatch.setattr(pipeline, "_reflector_candidate", candidate)
 
     monkeypatch.setattr(pipeline, "select_and_render_pulse_assets", render)
     store = _ArchiveStore(tmp_path, events)
@@ -396,7 +388,7 @@ def test_p5_the_record_says_nothing_was_taken_out(tmp_path, monkeypatch, capsys)
     assert _block(night)["earlier_nights"] == ["2026-11-20"]
 
 
-# 6. A link stays when it holds a new post; the reflector's extra group goes when it has none.
+# 6. A link is shown only when all its themes are shown; a theme that was taken out is no pointed group either.
 def _fake_link_candidates(clusters, realm_map):
     """One link between the first and the third theme of the list it is given (it needs both)."""
     by_id = {cluster.cluster_id: cluster for cluster in clusters}
@@ -407,9 +399,20 @@ def _fake_link_candidates(clusters, realm_map):
                           mean_link_similarity=0.5, members=tuple(by_id[name] for name in wanted))]
 
 
-def test_p6_guard_a_link_holding_a_new_post_stays(tmp_path, monkeypatch, capsys):
+def test_p6_a_link_with_a_taken_out_theme_is_left_out_also_when_it_holds_a_new_post(tmp_path, monkeypatch, capsys):
     night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), links=True)
-    assert "link_1" in night.prompt
+    assert "link_1" not in night.prompt and "cluster_0" not in night.prompt
+
+
+def test_p6_guard_a_link_whose_themes_are_all_shown_stays(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed5"), links=True)
+    assert "link_1" in night.prompt and "cluster_5" not in night.prompt
+
+
+def test_p6_guard_a_link_stays_on_a_night_on_which_no_theme_is_new(tmp_path, monkeypatch, capsys):
+    old = _led("seed0", "seed1", "seed2", "seed3", "seed4", "seed5")
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=old, links=True)
+    assert "link_1" in night.prompt and _block(night)["status"] == "no_new_theme"
 
 
 def test_p6_a_link_without_a_new_post_is_left_out(tmp_path, monkeypatch, capsys):
@@ -417,11 +420,15 @@ def test_p6_a_link_without_a_new_post_is_left_out(tmp_path, monkeypatch, capsys)
     assert "link_1" not in night.prompt
 
 
-def test_p6_the_reflectors_extra_group_without_a_new_post_is_left_out(tmp_path, monkeypatch, capsys):
-    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None, extra_group=True)
-    assert "cluster_5" in today.prompt  # control: today the extra group is offered
-    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", history=_led("seed5"), extra_group=True)
-    assert "cluster_5" not in night.prompt
+def test_p6_the_reflectors_pointed_group_is_not_offered_when_it_was_taken_out(tmp_path, monkeypatch, capsys):
+    """The real lookup gets the shown themes, so a theme that was taken out cannot be matched: no filter of its own."""
+    pointed = {**_lead("2026-11-20", "seed5"), "written_at": datetime.now(timezone.utc).isoformat(),
+               "tests": {"reflector": {"status": "pointer", "same_model": False, "pointer_item_hashes": ["seed5"]}}}
+    env = {"ZEITGEIST_REFLECTOR_CANDIDATE": "1", "ZEITGEIST_CHOSEN_GROUP_FIELDS": "1"}
+    today = _edition(tmp_path / "today", monkeypatch, capsys, live=None, history=[pointed], env=env)
+    assert "cluster_5" in today.prompt  # control: today the pointed theme is offered as one more
+    night = _edition(tmp_path / "night", monkeypatch, capsys, live="1", history=[pointed], env=env)
+    assert "cluster_5" not in night.prompt and night.record["reflector_candidate"]["shown"] is False
 
 
 # 7. Everything that takes "the first theme" takes the first theme shown.

@@ -179,6 +179,16 @@ def apply(themes: Sequence[Any], found: Mapping[str, Optional[Set[str]]]) -> Tup
     return shown, block
 
 
+def live(store: Any, themes: Sequence[Any], date_iso: str) -> Tuple[List[Any], Dict[str, Any]]:
+    """The themes to show tonight and the block for the record. Never raises; on a failed read today's themes stay."""
+    stats: Dict[str, Any] = {}
+    try:
+        shown, block = apply(themes, read(store, date_iso, stats=stats))
+    except Exception as exc:
+        shown, block = list(themes), failed(exc)
+    return shown, {**block, "read_seconds": stats.get("seconds"), "records": stats.get("records")}
+
+
 def remember(block: Dict[str, Any], record: Mapping[str, Any], themes: Sequence[Any]) -> Dict[str, Any]:
     """The block with the posts behind the published lead, which the next nights read. None when they cannot be told."""
     try:
