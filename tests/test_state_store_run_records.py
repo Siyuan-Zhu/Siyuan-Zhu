@@ -337,3 +337,12 @@ def test_any_other_conflict_answer_is_an_error_not_an_existing_record(monkeypatc
     store, _ = _rest_store(monkeypatch, [(409, body)])
     with pytest.raises(urllib.error.HTTPError):
         store.create_run_record(OLDER_ID, OLDER)
+
+
+def test_a_half_written_record_in_the_json_store_does_not_stop_the_others(tmp_path) -> None:
+    store = JsonFileStateStore(repo_root=tmp_path)
+    store.save_run_record(OLDER_ID, OLDER)
+    store.save_run_record(NEWER_ID, NEWER)
+    broken = next(store.run_records_dir.glob("daily_run*.json"))
+    broken.write_text('{"record_schema": 1, "kind": "dai', encoding="utf-8")
+    assert [record["run_id"] if "run_id" in record else record["kind"] for record in store.load_run_records()] == ["private_run"]

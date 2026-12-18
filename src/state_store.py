@@ -1237,10 +1237,12 @@ class JsonFileStateStore:
     ) -> list[dict[str, Any]]:
         if not self.run_records_dir.is_dir():
             return []
-        documents = [
-            json.loads(path.read_text(encoding="utf-8"))
-            for path in sorted(self.run_records_dir.glob("*.json"))
-        ]
+        documents = []
+        for path in sorted(self.run_records_dir.glob("*.json")):
+            try:
+                documents.append(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue  # a half-written record must not hide the others
         return _newest_run_records(documents, kind=kind, limit=limit)
 
     def save_evidence_archive_doc(self, doc_id: str, document: dict[str, Any]) -> None:
