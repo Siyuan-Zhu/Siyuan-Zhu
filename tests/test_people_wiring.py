@@ -481,7 +481,7 @@ def test_no_public_file_or_log_line_holds_the_answer(tmp_path, monkeypatch, caps
     assert "Zqsaid" not in out.out + out.err and "Zqopening" not in out.out + out.err
 
 
-@pytest.mark.parametrize("name", ["private_run.yml", "comparison_run.yml"])
+@pytest.mark.parametrize("name", ["daily_zeitgeist.yml", "private_run.yml", "comparison_run.yml"])
 def test_the_workflows_pass_the_switch_once_and_default_to_off(name):
     lines = [line.strip() for line in (Path(__file__).resolve().parents[1] / ".github/workflows" / name)
              .read_text().splitlines()]
