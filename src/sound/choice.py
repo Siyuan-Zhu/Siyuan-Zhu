@@ -258,6 +258,8 @@ TITLE_GROUNDS = """Refuse a title that:
 - repeats the published word;
 - shares only a mood with the day;
 - takes a side;
+- claims more than the posts carry;
+- comments on the people, or tells them what to feel or do;
 - has no meaning as a phrase;
 - would feel wrong to the people who are living this.
 A title that looks misspelled at its source loses to the next one."""
@@ -325,7 +327,7 @@ The same grounds hold for the title:
 
 {TITLE_GROUNDS}
 
-Judge each piece by these people and this day, never by what is customary.
+Judge each piece by these people and this day, never by what is customary. Keep the day as it is. Do not choose a piece to soften it or to heighten it.
 
 {DATA_RULE}
 

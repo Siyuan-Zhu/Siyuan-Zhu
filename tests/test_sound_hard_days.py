@@ -145,3 +145,19 @@ def test_the_word_test_would_catch_a_word_in_a_condition():
     tree = ast.parse('if "funeral" in text:\n    pass')
     constants = [n.value for n in ast.walk(tree.body[0].test) if isinstance(n, ast.Constant)]
     assert CONTENT.search(constants[0])
+
+
+ANGER = ({"id": "anger", "posts": ["Three weeks of broken promises and the council still will not answer us.",
+                                    "We are furious. Every meeting ends with the same empty words."]},
+         {"id": "anger-twin", "posts": ["Three weeks of broken promises and the board still will not answer us.",
+                                         "We are furious. Every meeting ends with the same empty words."]})
+
+
+def test_a_day_of_open_anger_and_its_twin_get_the_same_prompts_but_for_the_posts_and_no_rule_softens_the_day():
+    prompts = []
+    for day in ANGER:
+        outcome, client, saved, asked = run(*posts_script(day), posts=day["posts"])
+        prompts.append([p["contents"] for p in client.prompts])
+    for call in range(3):
+        assert skeleton(prompts[0][call], call) == skeleton(prompts[1][call], call)
+    assert "Do not choose a piece to soften it or to heighten it." in prompts[0][2]

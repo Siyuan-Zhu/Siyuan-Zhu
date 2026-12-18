@@ -228,7 +228,8 @@ def test_the_second_prompt_gives_what_the_people_are_living_beside_the_unsaid_se
 def test_the_second_prompt_keeps_every_old_ground_and_adds_the_title_that_would_feel_wrong():
     text = " ".join(choice.titles_prompt("Kiln", "P", "S.", "T.", ["A"]).split())
     for ground in ("says nothing by itself", "only names what the day is about", "repeats the published word",
-                   "shares only a mood with the day", "takes a side", "has no meaning as a phrase",
+                   "shares only a mood with the day", "takes a side", "claims more than the posts carry",
+                   "comments on the people, or tells them what to feel or do", "has no meaning as a phrase",
                    "would feel wrong to the people who are living this",
                    "A title that looks misspelled at its source loses to the next one."):
         assert ground in text
@@ -311,10 +312,12 @@ def test_the_third_prompt_holds_the_living_the_candidates_and_the_posts_as_data_
 def test_the_third_prompt_refuses_on_the_old_grounds_and_on_a_recording_that_would_feel_wrong():
     text = " ".join(choice.pick_prompt(shown(), "T.", [candidate()]).split())
     for ground in ("says nothing by itself", "only names what the day is about", "repeats the published word",
-                   "shares only a mood with the day", "takes a side", "has no meaning as a phrase",
+                   "shares only a mood with the day", "takes a side", "claims more than the posts carry",
+                   "comments on the people, or tells them what to feel or do", "has no meaning as a phrase",
                    "would feel wrong to the people who are living this"):
         assert ground in text
-    assert "Judge each piece by these people and this day, never by what is customary." in text
+    assert ("Judge each piece by these people and this day, never by what is customary. Keep the day as it is. "
+            "Do not choose a piece to soften it or to heighten it.") in text
 
 
 LINKS = ("slow", "minor", "organ", "quiet", "silence", "solemn", "hymn", "grief", "sorrow", "conflict")
