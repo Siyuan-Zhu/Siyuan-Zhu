@@ -33,6 +33,8 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 BARS = {"S1_PLATE": 3, "S1_WALL": 3, "S1_BLEED": 3, "S1_SLEEVE": 2, "S1_ENTRY": 1, "S1_FRAME": 1, "S1_SUBTITLE": 1, "S1_CAESURA": 1}
 # These templates print the date and the photographer's name on the plate, so the credits leave them out.
 DATED = {"S1_SLEEVE", "S1_WALL", "S1_ENTRY"}
+# Line heights of the word and the phrase in page.css.
+WORD_RATIO, PHRASE_RATIO = 1.04, 1.28
 # The photograph's greatest width on the page, in CSS pixels.
 SHOWN_WIDTH = {"plate": 1040, "entry": 1040, "sleeve": 980, "wall": 800, "bleed": 1296, "photo": 1296}
 
@@ -68,19 +70,21 @@ def _theme(colours: Mapping[str, str | None]) -> str:
 
 def _on_photograph(name: str, line: Line, height: float, line_height: float, smallest: int | None, colour: str) -> str:
     """A line where the edition measured it, as a share of the photograph, so that it scales with it."""
-    def top(value: float) -> str:
-        return f"top:{_short(value / height * 100)}%"
-
     size = f"calc(var(--u)*{_short(line.size)})"
     side, distance = ("right", GRID - line.x) if line.align == "right" else ("left", line.x)
-    rules = [top(line.base - line.cap), f"{side}:{_short(distance / GRID * 100)}%", f"color:{colour}", f"text-align:{line.align}",
+    rules = [f"top:{_short((line.base - line.cap) / height * 100)}%", f"{side}:{_short(distance / GRID * 100)}%", f"color:{colour}", f"text-align:{line.align}",
              f"font-size:max({smallest}px,{size})" if smallest else f"font-size:{size}", f"line-height:{_short(line_height / line.size)}"]
     if line.align == "center":
         rules.append("transform:translateX(-50%)")
     selector = f'[data-layout="photo"] .{name}'
-    # Browsers that cannot trim a text box place the whole line box instead of the capitals.
-    untrimmed = top(line.base - line_height / 2 - (line.ascent - line.descent) / 2)
-    return f"{selector}{{{';'.join(rules)}}}\n@supports not (text-box:trim-both cap alphabetic){{{selector}{{{untrimmed}}}}}\n"
+    return f"{selector}{{{';'.join(rules)}}}\n"
+
+
+def _trim(name: str, line: Line, ratio: float) -> str:
+    """What text-box:trim-both cuts, as negative margins, for browsers that do not know it."""
+    half, shift = ratio / 2, (line.ascent - line.descent) / 2 / line.size
+    over, under = half + shift - line.cap / line.size, half - shift
+    return f".{name}::before{{margin-bottom:-{_short(over)}em}}.{name}::after{{margin-top:-{_short(under)}em}}"
 
 
 def night_css(night: Night) -> str:
@@ -102,11 +106,13 @@ def night_css(night: Night) -> str:
     if night.ink:
         word_ink, phrase_ink, stop_ink = night.ink
         # A centred phrase may stop shrinking at 15 px, because it grows evenly from its own middle.
-        css += [_on_photograph("word", word, night.height, word.size * 1.04, None, word_ink),
+        css += [_on_photograph("word", word, night.height, word.size * WORD_RATIO, None, word_ink),
                 _on_photograph("phrase", phrase, night.height, phrase.line_height, 15 if phrase.align == "center" else None, phrase_ink),
                 f'[data-layout="photo"] .stop{{color:{stop_ink}}}\n']
     if night.layout == "entry":
         css.append(f'[data-layout="entry"] .phrase{{line-height:{_short(phrase.line_height / phrase.size)}}}\n')
+    phrase_ratio = phrase.line_height / phrase.size if night.layout in {"entry", "photo"} else PHRASE_RATIO
+    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio) + "}\n")
     return "".join(css)
 
 

@@ -139,6 +139,13 @@ def test_lettering_on_the_photograph_keeps_its_measured_place():
     assert "left:50%" in phrase and "max(15px," in phrase and "color:#fafafa" in phrase
 
 
+def test_a_browser_that_cannot_trim_a_text_box_gets_the_same_gaps():
+    css = night_css(read_night(night()))
+    fallback = css.split("@supports not (text-box:trim-both cap alphabetic)")[1]
+    assert ".word::before{margin-bottom:-0.21em}" in fallback and ".word::after{margin-top:-0.2em}" in fallback
+    assert ".phrase::before{margin-bottom:-0.3291em}" in fallback and ".phrase::after{margin-top:-0.3204em}" in fallback
+
+
 def test_the_night_s_colours_follow_the_reader_s_theme():
     css = night_css(read_night(night()))
     light, dark = css.split("@media (prefers-color-scheme:dark)")

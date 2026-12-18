@@ -7,9 +7,10 @@
 @font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Marc;src:url(fonts/marcellus.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap}
-:root{--bg:#121212;--bg2:#0a0a0a;--ink:#e8e8e8;--quiet:#8a8a8a;--accent:#8a8a8a;--word:var(--ink);--ar:1.5;
+:root{--bg:#f7f7f7;--bg2:#e8e8e8;--ink:#1c1c1c;--quiet:#5f5f5f;--accent:#5f5f5f;--word:var(--ink);--ar:1.5;
   --edge:clamp(20px,4.4vw,72px);--pad:max(var(--edge),calc((100vw - 1480px)/2));--cw:calc(100vw - 2*var(--pad));
   }
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--bg2:#0a0a0a;--ink:#e8e8e8;--quiet:#8a8a8a;--accent:#8a8a8a}}
 *{box-sizing:border-box}
 html{background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%}
 html.ready{transition:background-color 1.6s cubic-bezier(.3,0,.15,1)}
@@ -218,12 +219,14 @@ footer a:hover{color:var(--ink)}
 /* The one-line bar starts with its title at the left in every layout. Its slider lies under this line, so the button and the title stay above the slider's tall touch area. */
 [data-bar="1"] .title{text-align:left}
 [data-bar="1"] .mark,[data-bar="1"] .title{position:relative;z-index:1}
+/* Browsers without text-box: night.css gives these two their heights as negative margins, from the night's own faces. */
+@supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}.pdate,.pcredit{line-height:.563;position:relative;top:-.101em}}
 /* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
 [data-photo="plate"] figure img{aspect-ratio:auto}
 [data-photo="plate"] .word,[data-photo="plate"] .phrase,[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The reader's own player takes the bar's place when the script does not run: at once where scripts are off, after three seconds where the file is missing. */
 .ready .plain{display:none}
-.plain{width:min(100%,22em);height:0;visibility:hidden;animation:plain 0s 3s forwards}
+.plain{width:min(100%,22em,calc(var(--u)*470));min-width:220px;height:0;visibility:hidden;animation:plain 0s 3s forwards}
 html:not(.ready) .bar{animation:gone 0s 3s forwards}
 @keyframes plain{to{height:54px;visibility:visible}}
 @keyframes gone{to{position:absolute;visibility:hidden}}
