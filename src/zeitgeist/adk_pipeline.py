@@ -1330,6 +1330,7 @@ class ZeitgeistADKOrchestrator:
                 "main_commission": original_commission, "commission": commission, "revisions": photo_revisions,
                 "photo_phases": photo_phases, "published": published,
                 "recovery_trace": getattr(self, "last_photo_recovery", None),
+                "shown_ranks": [row["rank"] for row in (returning_block or {}).get("shown") or ()] or None,
             }
         if run_record.run_record_enabled() and own_group.own_group_enabled():
             self._own_group_inputs = {
@@ -1799,7 +1800,7 @@ def _evidence_archive_parts(
     *, date_iso: str, rows: Optional[Sequence[Dict[str, Any]]], items: Sequence[Any], clusters: Sequence[Any],
     main_commission: DirectorCommission, commission: DirectorCommission,
     revisions: Optional[Sequence[DirectorCommission]], photo_phases: Optional[Sequence[Sequence[Dict[str, Any]]]],
-    published: Any, recovery_trace: Any, published_entry: Any,
+    published: Any, recovery_trace: Any, published_entry: Any, shown_ranks: Optional[Sequence[int]] = None,
 ) -> Tuple[Dict[str, List[Any]], Dict[str, Any]]:
     """The night's evidence as archive parts, and the meta document's own fields. Prints and logs nothing.
 
@@ -1821,6 +1822,8 @@ def _evidence_archive_parts(
     extra = {
         "intake_source": "stored_rows" if rows else "items",
         **_archive_meta_fields(),
+        # With the live returning-story rule on, the ranks (in `groups`) of the themes the Director was shown.
+        **({} if shown_ranks is None else {"shown_ranks": list(shown_ranks)}),
     }
     return parts, extra
 

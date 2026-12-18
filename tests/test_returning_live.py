@@ -619,6 +619,16 @@ def test_p8_guard_the_archive_holds_every_theme_in_todays_order(tmp_path, monkey
     assert [group["cluster_id"] for group in groups] == [f"cluster_{n}" for n in range(6)]
 
 
+def test_p8_the_archive_meta_names_the_ranks_that_were_shown(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), archive=True)
+    assert night.store.archive[META_ID]["shown_ranks"] == [2, 3, 4, 5, 6]
+
+
+def test_p8_guard_with_the_switch_off_the_archive_meta_has_no_such_key(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live=None, history=_led("seed0"), archive=True)
+    assert "shown_ranks" not in night.store.archive[META_ID]
+
+
 def test_p8_the_archive_still_holds_the_old_theme_while_it_is_taken_out(tmp_path, monkeypatch, capsys):
     night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"), archive=True)
     groups = evidence_archive.assemble(night.store.archive, META_ID)["groups"]
