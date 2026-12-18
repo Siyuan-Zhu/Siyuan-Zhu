@@ -1771,13 +1771,12 @@ def _take_candidate_slate(raw: Any) -> Tuple[Any, int, List[Dict[str, str]]]:
 
 
 _DIRECTOR_EVIDENCE_ATTR = "_director_evidence"
-_PEOPLE_NIGHT = "people_night"
+_PEOPLE_ATTR = "_people_answer"
 
 
 def _keep_director_evidence(
     commission: Any, candidate_words: Sequence[Dict[str, str]], evidence_text: Optional[str], prompt: str,
-    reasons: Optional[Dict[str, Any]] = None, answer: Optional[Dict[str, Any]] = None,
-    people_night: Optional[people.Night] = None,
+    reasons: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Keep what the Director was shown and listed beside the commission, never as a dataclass field.
 
@@ -1793,18 +1792,18 @@ def _keep_director_evidence(
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
             # Present only with the notice switch on.
             **({} if reasons is None else {"notice": reasons}),
-            # Present only with the people switch on.
-            **({} if answer is None else {people.RECORD: answer, _PEOPLE_NIGHT: people_night}),
         })
     except Exception:
         pass
 
 
-def _keep_fallback_people(commission: Any, reason: str, people_night: people.Night) -> None:
-    """Keep why a fallback has no answer. It has no other evidence, and gets none here."""
-    if run_record.run_record_enabled():
-        setattr(commission, _DIRECTOR_EVIDENCE_ATTR,
-                {people.RECORD: people.not_answered(reason), _PEOPLE_NIGHT: people_night})
+def _kept_people(commission: Any) -> Dict[str, Any]:
+    """The people answer kept beside the commission with its switch on, whatever the record switch says; else empty.
+
+    `dropped_at` is read from the night, since a later rewrite can drop the question after this reply was accepted.
+    """
+    answer, night = getattr(commission, _PEOPLE_ATTR, (None, None))
+    return {} if answer is None else {people.RECORD: {**answer, "dropped_at": night.dropped_at}}
 
 
 _DIRECTOR_ATTEMPTS_ATTR = "_director_attempts"
@@ -1851,15 +1850,13 @@ def director_evidence(commission: Any) -> Dict[str, Any]:
     """The candidate words, the candidate block and the prompt digest of the accepted Director reply."""
     kept = getattr(commission, _DIRECTOR_EVIDENCE_ATTR, None) if commission is not None else None
     if not isinstance(kept, dict):
-        return {"candidate_words": [], "evidence_text": None, "prompt_sha256": None}
+        return {"candidate_words": [], "evidence_text": None, "prompt_sha256": None, **_kept_people(commission)}
     return {
         "candidate_words": [dict(entry) for entry in kept.get("candidate_words") or ()],
         "evidence_text": kept.get("evidence_text"),
         "prompt_sha256": kept.get("prompt_sha256"),
         **({"notice": kept["notice"]} if "notice" in kept else {}),
-        # Read from the night, since a later rewrite can drop the question after this reply was accepted.
-        **({people.RECORD: {**kept[people.RECORD], "dropped_at": kept[_PEOPLE_NIGHT].dropped_at}}
-           if people.RECORD in kept else {}),
+        **_kept_people(commission),
     }
 
 
@@ -2686,7 +2683,8 @@ def commission_daily_zeitgeist(
         if archive_attempts is not None:
             _keep_director_attempts(commission, archive_attempts)
         if people_night is not None and commission.fallback_used:
-            _keep_fallback_people(commission, "replies_refused" if replies else "no_director_reply", people_night)
+            reason = "replies_refused" if replies else "no_director_reply"
+            setattr(commission, _PEOPLE_ATTR, (people.not_answered(reason), people_night))
         return commission
 
     if llm_callable is not None or genai_client is not None:
@@ -2902,8 +2900,9 @@ def commission_daily_zeitgeist(
                                                links if use_packet else None, extra_group if use_packet else None)
                         if answer["status"] == "ok" and not mapped:
                             people_night.answer = answer
+                        setattr(commission, _PEOPLE_ATTR, (answer, people_night))
                     _keep_director_evidence(commission, slate_words, slate_block if slate_sent else block,
-                                            slate_prompt if slate_sent else prompt, reasons, answer, people_night)
+                                            slate_prompt if slate_sent else prompt, reasons)
                     if archive_attempts is not None:
                         _mark_accepted_attempt(archive_attempts, attempts_made, slate_words,
                                                slate_block if slate_sent else block)

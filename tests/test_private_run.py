@@ -2091,6 +2091,18 @@ def test_every_arm_record_keeps_the_people_answer_only_with_its_switch_on(monkey
             assert record["tests"] == {}
 
 
+def test_the_arm_records_keep_the_people_answer_with_the_record_switch_unset(monkeypatch, capsys):
+    # The arms write their records whatever the edition's record switch says.
+    _people_switch(monkeypatch, "1")
+    monkeypatch.delenv("ZEITGEIST_RUN_RECORD")
+    for reply, status, reason in ((_people_slate_reply(), "ok", None), ("not json", "not_answered", "replies_refused")):
+        _, _, _, store, _ = _arms_main(monkeypatch, capsys, ["--arms", "previous", "--repeats", "1"],
+                                       client=ArmClient(reply))
+        [(_, record)] = store.records
+        kept = record["tests"]["people"]
+        assert (kept["status"], kept["reason"]) == (status, reason)
+
+
 def test_the_private_run_record_says_when_every_reply_was_refused(monkeypatch):
     _people_switch(monkeypatch, "1")
     store = RecordingStore()

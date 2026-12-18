@@ -667,6 +667,13 @@ def test_nothing_of_the_answer_is_printed(monkeypatch, capsys):
     assert PEOPLE_SAYS not in out.out + out.err
 
 
+def test_the_paid_people_answer_is_stored_with_the_record_switch_unset(monkeypatch):
+    monkeypatch.setenv("ZEITGEIST_PEOPLE", "1")
+    store = _store()
+    _run(store, client=FakeClient(_people_reply))
+    assert [record["people"]["says"] for record in _stored(store).values()] == [PEOPLE_SAYS] * 2
+
+
 def _archived_request():
     return cl.load_night(_store(), DAY, dict(cl.nights(_store()))[DAY]).request
 
