@@ -383,16 +383,69 @@ def test_a_night_whose_request_is_the_same_as_an_earlier_one_is_judged_on_its_ow
     assert [store.load_run_record(rp.replay_id(day))["clean"] for day in DAYS[:2]] == [True, True]
 
 
-def test_a_night_refused_at_the_reservation_is_not_done_and_its_hold_stays_in_the_sum():
+def test_a_night_refused_at_the_reservation_with_nothing_sent_runs_again_and_keeps_no_old_hold():
     store = InMemoryStateStore()
     seed(store, DAYS[0])
     refused = real_deps(guard=RefusingAtReservation(real_guard()))
     first = rp.run_replay(store, refused, DAYS[:1], max_usd=D("1.25"), today=TODAY)
     stored = store.load_run_record(rp.replay_id(DAYS[0]))
     assert first == {"nights": 1, "calls": 1, "stopped": rp.STOP_REFUSED} and stored["reason"] == "spend_refused"
-    hold = D(stored["held_usd"][0])
     later = real_deps()
     again = rp.run_replay(store, later, DAYS[:1], max_usd=D("1.25"), today=TODAY)
     final = store.load_run_record(rp.replay_id(DAYS[0]))
     assert again["nights"] == 1 and len(later.raw_client.sent) == 3 and final["reason"] == "chosen"
-    assert len(final["held_usd"]) == 4 and D(final["held_usd"][0]) == hold
+    assert len(final["held_usd"]) == 3
+
+
+class RefusingTheSecondReservation(RefusingAtReservation):
+    """The first call goes through; the reservation of the second is refused."""
+
+    def __init__(self, guard):
+        super().__init__(guard)
+        self.invoked = 0
+
+    def invoke_prepared_genai(self, *args, **kwargs):
+        self.invoked += 1
+        if self.invoked == 2:
+            return super().invoke_prepared_genai(*args, **kwargs)
+        return self._guard.invoke_prepared_genai(*args, **kwargs)
+
+
+def test_a_day_whose_first_call_was_answered_is_not_sent_again_after_a_refusal_at_the_second():
+    store = InMemoryStateStore()
+    seed(store, DAYS[0])
+    first_made = real_deps(guard=RefusingTheSecondReservation(real_guard()))
+    first = rp.run_replay(store, first_made, DAYS[:1], max_usd=D("1.25"), today=TODAY)
+    stored = store.load_run_record(rp.replay_id(DAYS[0]))
+    assert first["stopped"] == rp.STOP_REFUSED and stored["reason"] == "spend_refused" and len(first_made.raw_client.sent) == 1
+    again_made = real_deps()
+    again = rp.run_replay(store, again_made, DAYS[:1], max_usd=D("1.25"), today=TODAY)
+    assert again["nights"] == 0 and again_made.raw_client.sent == []
+
+
+class FreezingAfterTheFirstReply(StepRaw):
+    """The first reply uses more than was admitted: the ledger asks for a reconciliation."""
+
+    def __init__(self, guard):
+        super().__init__()
+        self.guard = guard
+
+    def generate_content(self, **kwargs):
+        reply = super().generate_content(**kwargs)
+        if len(self.sent) == 1:
+            self.guard.ledger.mutate(lambda document: document.update(reconciliation_required=True) or True)
+        return reply
+
+
+def test_a_day_that_ended_with_a_frozen_ledger_is_not_sent_again_after_the_ledger_is_settled():
+    store = InMemoryStateStore()
+    seed(store, DAYS[0])
+    guard = real_guard()
+    frozen = real_deps(raw=FreezingAfterTheFirstReply(guard), guard=guard)
+    first = rp.run_replay(store, frozen, DAYS[:1], max_usd=D("1.25"), today=TODAY)
+    stored = store.load_run_record(rp.replay_id(DAYS[0]))
+    assert stored["reason"] == "spend_refused" and stored["clean"] is False and first["stopped"] == rp.STOP_HOLD
+    guard.ledger.mutate(lambda document: document.update(reconciliation_required=False) or True)
+    again_made = real_deps(guard=guard)
+    again = rp.run_replay(store, again_made, DAYS[:1], max_usd=D("1.25"), today=TODAY)
+    assert again["nights"] == 0 and again_made.raw_client.sent == []

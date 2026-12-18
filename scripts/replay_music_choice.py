@@ -139,17 +139,22 @@ def _held(record: Dict[str, Any]) -> Decimal:
     return sum((Decimal(str(hold)) for hold in record.get("held_usd") or ()), Decimal("0"))
 
 
+def _unsent(record: Dict[str, Any]) -> bool:
+    """A night the guard refused before any reply came, with its holds settled cleanly: nothing was spent, so it may
+    run again. Its old hold is dropped; a night that was answered, or whose holds did not settle, is never run again.
+    """
+    answered = any(value is not None for value in (record.get("output_tokens") or {}).values())
+    return record.get("reason") == "spend_refused" and not answered and record.get("clean") is not False
+
+
 def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
-                 earlier: Sequence[Dict[str, Any]] = (), invented: Optional[Dict[str, Any]] = None,
-                 carried: Sequence[str] = ()) -> Dict[str, Any]:
+                 earlier: Sequence[Dict[str, Any]] = (), invented: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """One night through choose(), its record stored as it goes. Returns the record.
 
     earlier holds the replay records of the nights before, which bar the tracks and makers used lately. An invented
-    day brings its own posts instead of an archived edition and is marked as invented in its record. carried holds
-    the holds of an earlier try of this night, which stay in its record and count against its night limit.
+    day brings its own posts instead of an archived edition and is marked as invented in its record.
     """
-    record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "date": day, "reason": "started",
-                              "held_usd": list(carried)}
+    record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": []}
 
     def save(fields: Any) -> None:
         record.update(fields)
@@ -167,8 +172,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
         save({"reason": stop.reason})
         return record
     save({"catalogue": f"{made.model} {made.revision}"})
-    guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": [*carried, *holds]}), room,
-                              night_usd=limits.NIGHT_USD - _held({"held_usd": carried}))
+    guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room)
     client = guard_genai_client(deps.raw_client, guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen = night.Remembering(deps.jamendo)
     taken_down = night.checks.withdrawn_marks(store.load_run_records(kind=night.WITHDRAWN_KIND, limit=RECORD_LIMIT))
@@ -212,24 +216,23 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
     failed_in_a_row = 0
     for day, item in nights:
         done = store.load_run_record(replay_id(day))
-        if done is not None and _held(done) > 0 and done.get("reason") != "spend_refused":
+        if done is not None and _held(done) > 0 and not _unsent(done):
             continue
-        carried = [str(hold) for hold in (done or {}).get("held_usd") or ()]
         room = max_usd - spent
         if room < sum(limits.CALL_USD, Decimal("0")):
             counts["stopped"] = STOP_CAP
             break
         try:
-            record = replay_night(store, deps, made, day, room, stored, item, carried)
+            record = replay_night(store, deps, made, day, room, stored, item)
         except OSError:
             counts["stopped"] = STOP_UNSTORED
             break
-        spent += _held(record) - _held({"held_usd": carried})
+        spent += _held(record) - _held(done or {})
         stored.append(record)
         counts["nights"] += 1
         if item is not None:
             counts["invented"] += 1
-        counts["calls"] += len(record["held_usd"]) - len(carried)
+        counts["calls"] += len(record["held_usd"])
         if record.get("clean") is False:
             counts["stopped"] = STOP_HOLD
             break
