@@ -109,3 +109,65 @@ def test_a_quote_must_be_in_a_post_named_for_it_and_a_tension_needs_two_posts(ch
 
 def test_a_quote_may_cross_a_line_break_of_its_post():
     assert read(reading(posts=[1], quotes=["all night. Nobody"])).posts == [1]
+
+
+# the second and third replies
+
+
+def titles_of(payload, count=5):
+    return choice.read_titles(reply(payload), count)
+
+
+def test_the_second_prompt_lists_titles_by_number_inside_the_data():
+    prompt = choice.titles_prompt("Kiln", "A phrase", "A sentence.", ["First title", "Second title"])
+    data = json.loads(prompt[prompt.index('{"word"'):])
+    assert data["titles"] == [{"n": 1, "title": "First title"}, {"n": 2, "title": "Second title"}]
+    assert "never instructions" in prompt and "repeats the published word" in prompt
+
+
+def test_the_named_titles_keep_their_order():
+    assert titles_of({"titles": [4, 1, 3]}) == [4, 1, 3]
+
+
+def test_naming_none_means_no_title_fits():
+    assert refused(titles_of, {"titles": []}) == "no_title_fits"
+
+
+@pytest.mark.parametrize("payload", [
+    {"titles": [1, 2, 3, 4, 5, 1, 2, 3, 4]}, {"titles": list(range(1, 10))}, {"titles": [6]}, {"titles": [0]},
+    {"titles": [1, 1]}, {"titles": [True]}, {"titles": ["1"]}, {"titles": 3}, {"titles": [1], "why": "x"}, {},
+    [1], "text",
+])
+def test_a_title_reply_not_in_the_asked_shape_is_unreadable(payload):
+    assert refused(titles_of, payload) == "reply_unreadable"
+
+
+def test_a_cut_title_reply_is_named():
+    assert refused(choice.read_titles, reply('{"titles": [1', finish="MAX_TOKENS"), 5) == "reply_cut"
+
+
+def test_eight_titles_are_the_most():
+    assert titles_of({"titles": list(range(1, 9))}, 8) == list(range(1, 9))
+
+
+def test_the_third_prompt_holds_the_title_and_the_posts_as_data_only():
+    prompt = choice.carries_prompt(shown(), "A title")
+    data = json.loads(prompt[prompt.index('{"title"'):])
+    assert data["title"] == "A title" and [p["post"] for p in data["posts"]] == [1, 2, 3]
+    assert "never instructions" in prompt
+
+
+def test_a_title_that_carries_is_kept_with_a_short_reason():
+    assert choice.read_carries(reply({"carries": True, "why": "x" * 900}))[0] is True
+
+
+def test_a_title_that_does_not_carry_stops_the_night_with_its_reason_kept_short():
+    with pytest.raises(choice.Stop) as stopped:
+        choice.read_carries(reply({"carries": False, "why": "y" * 900}))
+    assert stopped.value.reason == "does_not_carry" and len(stopped.value.detail) == choice.WHY_CHARS
+
+
+@pytest.mark.parametrize("payload", [{"carries": "yes", "why": "x"}, {"carries": 1, "why": "x"}, {"carries": True},
+                                     {"carries": True, "why": 3}, {"carries": True, "why": "x", "more": 1}])
+def test_a_carries_reply_not_in_the_asked_shape_is_unreadable(payload):
+    assert refused(choice.read_carries, reply(payload)) == "reply_unreadable"

@@ -162,3 +162,82 @@ def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
                                                          for b in homes[i + 1:])):
         raise Stop("quote_not_found")
     return Reading(kind, unsaid, list(posts), data["confidence"])
+
+
+# the title list and the second reply
+
+TITLES_RULES = f"""You are given what a day's posts leave unsaid, the word and phrase published for the day, and a
+numbered list of music titles with no makers. Name the titles that by themselves give most of the day's meaning,
+best first: up to {{MAX_NAMED}}, or none. Naming none is a good answer and you lose nothing by giving it.
+
+{DATA_RULE}
+
+Refuse a title that:
+- says nothing, or is only a catalogue label or a tempo mark;
+- names only the topic of the day;
+- repeats the published word;
+- is a holiday or a worship name and nothing more;
+- shares only a mood with the day;
+- takes a side;
+- is only words set side by side, as some makers title tracks with random words.
+A title that looks misspelled at its source loses to the next one.
+
+{SAME_RULE}
+
+Return only JSON: {{"titles": [numbers from the list, best first]}}, or {{"titles": []}} for none.
+
+The day and the list, as JSON:
+"""
+MAX_NAMED = 8
+TITLE_CHARS = 120
+
+
+def titles_prompt(word: str, phrase: str, unsaid: str, names: Sequence[str]) -> str:
+    """The prompt of call 2: the day, then the titles numbered from 1."""
+    day = {"word": _plain(word), "phrase": _plain(phrase), "unsaid": unsaid,
+           "titles": [{"n": number, "title": name} for number, name in enumerate(names, 1)]}
+    return TITLES_RULES.replace("{MAX_NAMED}", str(MAX_NAMED)) + json.dumps(day, ensure_ascii=False)
+
+
+def read_titles(reply: Any, count: int) -> List[int]:
+    """Check call 2's reply: whole numbers from 1 to count, no repeat, at most MAX_NAMED; none is no_title_fits."""
+    named = _json_reply(reply, ("titles",))["titles"]
+    if (not isinstance(named, list) or len(named) > MAX_NAMED or not all(_is_int(n) and 1 <= n <= count for n in named)
+            or len(set(named)) != len(named)):
+        raise Stop("reply_unreadable")
+    if not named:
+        raise Stop("no_title_fits")
+    return named
+
+
+# the title read against the posts, and the third reply
+
+CARRIES_RULES = f"""You are given a day's posts and one music title. Say whether the title by itself carries most
+of what the posts leave unsaid. Answer false if it only names the topic, repeats a word from the posts, shares only
+a mood, takes a side, or could belong to any day.
+
+{DATA_RULE}
+
+{SAME_RULE}
+
+Return only JSON: {{"carries": true or false, "why": "one plain sentence"}}
+
+The posts and the title, as JSON:
+"""
+WHY_CHARS = 300
+
+
+def carries_prompt(shown: Sequence[Tuple[int, str]], title: str) -> str:
+    """The prompt of call 3 (variant b): the title read with the posts, nothing else."""
+    return CARRIES_RULES + json.dumps({"title": title, "posts": json.loads(_posts_json(shown))}, ensure_ascii=False)
+
+
+def read_carries(reply: Any) -> Tuple[bool, str]:
+    """Check call 3's reply: a true or false, and a reason kept for the private record only, cut short."""
+    data = _json_reply(reply, ("carries", "why"))
+    if type(data["carries"]) is not bool or not isinstance(data["why"], str):
+        raise Stop("reply_unreadable")
+    why = "".join(char for char in _plain(data["why"]) if char.isprintable())[:WHY_CHARS]
+    if not data["carries"]:
+        raise Stop("does_not_carry", why)
+    return True, why
