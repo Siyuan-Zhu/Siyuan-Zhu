@@ -1,7 +1,7 @@
 """The nightly music choice: three model calls, each reply checked strictly, and the run that joins them.
 
 Call 1 reads the day's posts and says what they leave unsaid. Call 2 picks titles from a numbered list. Call 3 reads
-the first title that passed the track checks, once, with the posts. Posts and titles come from strangers: they go
+up to three titles that passed the track checks, with what the source says about each recording, once, with the posts. Posts and titles come from strangers: they go
 into a prompt only as JSON data, and nothing a model wrote reaches a public file except as a number that picks a
 catalogue entry. Everything outside (model client, nearest titles, track check, clock, record writer) is passed in.
 """
@@ -257,37 +257,61 @@ def read_titles(reply: Any, count: int) -> List[int]:
     return named
 
 
-# the title read against the posts, and the third reply
+# the candidates read against the posts, and the third reply
 
-CARRIES_RULES = f"""You are given a day's posts and one music title. Say whether the title by itself carries most
-of what the posts leave unsaid. Answer false if it only names the topic, repeats a word from the posts, shares only
-a mood, takes a side, or could belong to any day.
+MAX_CANDIDATES = 3
+PICK_RULES = f"""You are given a day's posts, the tone a piece for the day needs, and up to {MAX_CANDIDATES} candidates. Each
+candidate is a music title with what its source says about the recording: speed, acoustic or electric, genres,
+instruments and mood words. You cannot hear the recording; you read what the source says about it. Choose the one
+candidate whose title carries most of what the posts leave unsaid and whose description fits the tone. Answer null
+if no candidate does; that is a good answer and you lose nothing by giving it.
+
+Refuse a title that only names the topic, repeats a word from the posts, shares only a mood, takes a side, or could
+belong to any day. Refuse a recording whose description goes against the tone.
 
 {DATA_RULE}
 
 {SAME_RULE}
 
-Return only JSON: {{"carries": true or false, "why": "one plain sentence"}}
+Return only JSON: {{"pick": the number of one candidate, or null, "why": "one plain sentence"}}
 
-The posts and the title, as JSON:
+The tone, the candidates and the posts, as JSON:
 """
 WHY_CHARS = 300
 
 
-def carries_prompt(shown: Sequence[Tuple[int, str]], title: str) -> str:
-    """The prompt of call 3 (variant b): the title read with the posts, nothing else."""
-    return CARRIES_RULES + json.dumps({"title": title, "posts": json.loads(_posts_json(shown))}, ensure_ascii=False)
+@dataclass(frozen=True)
+class Candidate:
+    """A title whose recording passed every track check, with the cleaned facts the source gives about it."""
+
+    title: str
+    track: Any
+    facts: Mapping[str, Any]
 
 
-def read_carries(reply: Any) -> Tuple[bool, str]:
-    """Check call 3's reply: a true or false, and a reason kept for the private record only, cut short."""
-    data = _json_reply(reply, ("carries", "why"))
-    if type(data["carries"]) is not bool or not isinstance(data["why"], str):
+def pick_prompt(shown: Sequence[Tuple[int, str]], tone: str, candidates: Sequence[Candidate]) -> str:
+    """The prompt of call 3: the tone, the candidates numbered from 1 with their facts, and the posts."""
+    rows = [{"n": number, "title": found.title, "speed": found.facts["speed"],
+             "acoustic_or_electric": found.facts["acoustic"], "genres": found.facts["genres"],
+             "instruments": found.facts["instruments"], "moods": found.facts["moods"]}
+            for number, found in enumerate(candidates, 1)]
+    return PICK_RULES + json.dumps({"tone": tone, "candidates": rows, "posts": json.loads(_posts_json(shown))},
+                                   ensure_ascii=False)
+
+
+def read_pick(reply: Any, count: int) -> Tuple[int, str]:
+    """Check call 3's reply: a candidate number or null, and a reason kept for the private record only, cut short.
+
+    Null stops the night as none_fits.
+    """
+    data = _json_reply(reply, ("pick", "why"))
+    pick = data["pick"]
+    if not isinstance(data["why"], str) or not (pick is None or (_is_int(pick) and 1 <= pick <= count)):
         raise Stop("reply_unreadable")
     why = "".join(char for char in _plain(data["why"]) if char.isprintable())[:WHY_CHARS]
-    if not data["carries"]:
-        raise Stop("does_not_carry", why)
-    return True, why
+    if pick is None:
+        raise Stop("none_fits", why)
+    return pick, why
 
 
 # the run
@@ -315,13 +339,16 @@ def _output_tokens(reply: Any) -> Optional[int]:
 
 def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
            nearest: Callable[[str, str], Sequence[Mapping[str, Any]]], check_track: Callable[[Any], Optional[str]],
-           clock: Callable[[], float], write_record: Callable[[Mapping[str, Any]], None]) -> Outcome:
+           clock: Callable[[], float], write_record: Callable[[Mapping[str, Any]], None],
+           describe: Optional[Callable[[Any], Any]] = None) -> Outcome:
     """Run calls 1, 2 and 3 in order and say how the night ended. Never raises.
 
     client is the guarded model client. nearest(unsaid, phrase) gives catalogue titles in the order to offer them,
     each a dict with "title" and "tracks" (dicts with "id" and "maker_id"). check_track(track) gets the track with its "title" added and gives None when it passes,
     "jamendo_unreachable" when Jamendo did not answer, or a short code for why it failed. write_record(fields)
-    merges fields into the night's private record and raises if it cannot.
+    merges fields into the night's private record and raises if it cannot. describe(track) gives what the source says
+    about a track that passed: it is cleaned here before it can reach a prompt. When Jamendo does not answer, the
+    checks stop and so does the night, even if some candidates were found.
     """
     tokens: Dict[str, Optional[int]] = {}
     thinking: Dict[str, Optional[int]] = {}
@@ -370,32 +397,34 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, reading.tone, [name for name, _ in ranked])), len(ranked))
         order = [ranked[number - 1] for number in named]
         note(titles_named=[name for name, _ in order])
-        found, refusals = None, []
+        candidates: List[Candidate] = []
+        refusals = []
         for name, entry in order:
             for track in list(entry["tracks"])[:MAX_TRACKS_PER_TITLE]:
                 why = check_track({**track, "title": name})
                 if why is None:
-                    found = (name, track)
+                    facts = clean_facts(describe(track) if describe else None)
+                    candidates.append(Candidate(name, track, facts))
                     break
                 if why == "jamendo_unreachable":
                     raise Stop(why)
                 refusals.append({"title": name, "why": why if isinstance(why, str) and CODE.fullmatch(why) else "check_failed"})
-            if found:
+            if len(candidates) == MAX_CANDIDATES:
                 break
         step("checks")
-        note(refusals=refusals)
-        if found is None:
+        note(refusals=refusals, candidates=[{"title": found.title, "track_id": str(found.track["id"]),
+                                             "facts": found.facts} for found in candidates])
+        if not candidates:
             raise Stop("none_passed_checks")
-        name, track = found
-        note(track_id=str(track["id"]), maker_id=str(track["maker_id"]))
         try:
-            _, why = read_carries(ask(3, carries_prompt(shown, name)))
+            number, why = read_pick(ask(3, pick_prompt(shown, reading.tone, candidates)), len(candidates))
         except Stop as stop:
-            if stop.reason == "does_not_carry":
-                note(carries_why=stop.detail)
+            if stop.reason == "none_fits":
+                note(pick_why=stop.detail)
             raise
-        note(carries_why=why)
-        return Outcome("chosen", name, track)
+        chosen = candidates[number - 1]
+        note(track_id=str(chosen.track["id"]), maker_id=str(chosen.track["maker_id"]), pick_why=why)
+        return Outcome("chosen", chosen.title, chosen.track)
 
     try:
         outcome = run()

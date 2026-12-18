@@ -36,8 +36,8 @@ class StepRaw(GuardRaw):
         text = kwargs["contents"]
         if "numbered list of music titles" in text:
             return answer({"titles": [1]}, 4500)
-        if "one music title" in text:
-            return answer({"carries": True, "why": "ok"})
+        if "candidates" in text:
+            return answer({"pick": 1, "why": "ok"})
         with self._lock:
             self.readings = getattr(self, "readings", 0) + 1
         return answer(reading(unsaid=f"People are waiting for something to give ({self.readings})."))

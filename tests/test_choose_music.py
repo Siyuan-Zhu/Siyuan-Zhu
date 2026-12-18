@@ -130,7 +130,7 @@ class Raw:
 
 
 def good(named=(1,)):
-    return [reply(reading()), reply({"titles": list(named)}), reply({"carries": True, "why": "ok"})]
+    return [reply(reading()), reply({"titles": list(named)}), reply({"pick": 1, "why": "ok"})]
 
 
 def deps_for(script=None, *, prices=("0.03", "0.03", "0.03"), clean=True, store=None, join=None, jam=None, day=DAY):
@@ -260,7 +260,7 @@ def test_the_edition_s_own_records_and_archive_are_not_changed(tmp_path):
     ([reply('{"kind": "fe', finish="MAX_TOKENS")], "reply_cut"),
     ([reply("nonsense")], "reply_unreadable"),
     ([reply(reading()), reply({"titles": []})], "no_title_fits"),
-    ([reply(reading()), reply({"titles": [1]}), reply({"carries": False, "why": "no"})], "does_not_carry"),
+    ([reply(reading()), reply({"titles": [1]}), reply({"pick": None, "why": "no"})], "none_fits"),
     ([RuntimeError("down")], "call_failed"),
 ])
 def test_each_model_failure_ends_the_night_without_files(tmp_path, script, expected):

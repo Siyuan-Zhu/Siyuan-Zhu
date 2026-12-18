@@ -50,7 +50,7 @@ class Raw:
 
     def count_tokens(self, **kwargs):
         text = kwargs["contents"]
-        step = "second" if "numbered list of music titles" in text else "third" if "one music title" in text else "first"
+        step = "second" if "numbered list of music titles" in text else "third" if "candidates" in text else "first"
         return SimpleNamespace(total_tokens=self.counted[step])
 
     def generate_content(self, **kwargs):
@@ -62,7 +62,7 @@ def night(factor=None, replies=None, room=D("4.65")):
     guard = real_guard(factor)
     saved = []
     watched = limits.NightGuard(guard, lambda holds: saved.append(list(holds)), room)
-    raw = Raw(replies or [answer(reading()), answer({"titles": [1]}, 4500), answer({"carries": True, "why": "ok"})])
+    raw = Raw(replies or [answer(reading()), answer({"titles": [1]}, 4500), answer({"pick": 1, "why": "ok"})])
     return guard, watched, raw, guard_genai_client(raw, watched, request_timeout_seconds=60), saved
 
 
@@ -97,7 +97,7 @@ def test_every_hold_settles_cleanly_in_the_ledger_after_the_calls():
 
 
 def test_a_fourth_call_is_refused_before_it_is_sent():
-    guard, watched, raw, client, saved = night(replies=[answer(reading()), answer({"titles": [1]}, 4500), answer({"carries": True, "why": "ok"}), answer({})])
+    guard, watched, raw, client, saved = night(replies=[answer(reading()), answer({"titles": [1]}, 4500), answer({"pick": 1, "why": "ok"}), answer({})])
     run(client)
     with pytest.raises(limits.LimitRefused) as stopped:
         client.models.generate_content(model="gemini-4-hydrogen", contents="again",
