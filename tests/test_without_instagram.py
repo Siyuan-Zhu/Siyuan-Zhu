@@ -156,6 +156,8 @@ def test_a_night_without_instagram_sends_no_email_about_accounts_and_forgets_not
     assert source_health.tell_owner(store, notify) is True and told() == ["feeds:writer"]
     _logged(store, {**failed, "2026-10-08": dark, "2026-10-09": failed["2026-10-07"]}, ["accounts:b", "feeds:writer"])
     assert source_health.tell_owner(store, notify) is True and "accounts:a" in told()
+    _logged(store, {"2026-10-08": {**dark, "accounts": {}}}, ["accounts:b", "feeds:gone"])
+    assert source_health.tell_owner(store, notify) is False and told() == ["accounts:b"]
 
 
 def test_a_second_run_on_the_same_date_keeps_the_stored_instagram_posts(tmp_path):
