@@ -95,7 +95,7 @@ ACCENT = chr(233)
 BAD_PROFILES = [
     "http://unsplash.com/@averyexample", "https://example.com/@averyexample", "https://unsplash.com:443/@averyexample",
     "https://user@unsplash.com/@averyexample", "https://www.unsplash.com/@averyexample",
-    "https://unsplash.com/@averyexample#top", "https://unsplash.com/@avery example", "https://unsplash.com/@avery" + ACCENT,
+    "https://unsplash.com/@averyexample#top", "https://unsplash.com/@averyexample?ref=x", "https://unsplash.com/@avery example", "https://unsplash.com/@avery" + ACCENT,
     "https://unsplash.com/@" + "a" * 600,
 ]
 
@@ -114,6 +114,8 @@ def test_a_profile_or_page_the_page_would_refuse_gives_no_half(profile) -> None:
     "https://user@images.unsplash.com/photo-0000000000000-example?ixid=abc",
     "https://images.unsplash.com/photo-0000000000000-ex" + ACCENT + "mple?ixid=abc",
     "https://images.unsplash.com/photo;0000?ixid=abc",
+    "https://images.unsplash.com/photo-0000000000000-example?ixid=abc&ref=averyexample",
+    "https://images.unsplash.com/photo-0000000000000-example?ixid=abc&ixid=def",
     "https://images.unsplash.com/photo-" + "a" * 600,
 ])
 def test_an_address_the_page_would_refuse_gives_no_half(raw) -> None:

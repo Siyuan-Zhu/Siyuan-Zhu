@@ -14,7 +14,7 @@ from typing import Mapping
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
-from src.zeitgeist.soundtrack import validate_piece
+from src.zeitgeist.soundtrack import known_query, validate_piece
 
 SCHEMA_VERSION = 1
 # The edition is measured on a grid this wide.
@@ -128,6 +128,8 @@ def _link(record: Mapping, name: str, host: str) -> str:
     parts = urlsplit(value)
     if parts.scheme != "https" or parts.netloc != host or parts.fragment or not re.fullmatch(r"[A-Za-z0-9:/?&=%@._~+,!-]+", value):
         raise ValueError(f"{name} must be a plain https address on {host}")
+    if not known_query(value):
+        raise ValueError(f"{name} has a query that this host may not have")
     return value
 
 

@@ -124,7 +124,19 @@ def test_a_valid_piece_passes_and_every_licence_has_its_own_link():
     for licence, url in LICENCES.items():
         assert validate_piece(piece(licence=licence, licence_url=url))["licence"] == licence
     for host, source in SOURCES.items():
-        validate_piece(piece(url="https://" + host + "/x?a=1&b=2", source=source))
+        validate_piece(piece(url="https://" + host + "/x", source=source))
+        for query in ("?client_id=abc", "?"):
+            with pytest.raises(ValueError):
+                validate_piece(piece(url="https://" + host + "/x" + query, source=source))
+
+
+def test_a_file_that_names_a_key_twice_is_not_shown(tmp_path):
+    text = json.dumps(PIECE)
+    assert '"title": ' in text
+    write(tmp_path, text.replace('"title": ', '"title": "the text of a post", "title": '))
+    assert load_piece(tmp_path, PIECE["date"], PIECE["word"]) is None
+    write(tmp_path, text)
+    assert load_piece(tmp_path, PIECE["date"], PIECE["word"]) == PIECE
 
 
 def test_title_and_maker_may_be_120_characters():

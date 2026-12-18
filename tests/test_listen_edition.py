@@ -141,6 +141,34 @@ def test_a_wikimedia_recording_must_be_the_credited_file(address, allowed):
             read_night(record)
 
 
+@pytest.mark.parametrize("name, ending, allowed", [
+    ("src", "", True), ("src", "?ixid=abc&ixlib=rb-4.1.0&fit=crop&crop=entropy,edges", True),
+    ("src", "?", False), ("src", "?ixid=abc&client_id=abc", False), ("src", "?ixid=abc&ixid=abc", False),
+    ("src", "?ixid=abc&ref=averyexample", False), ("src", "?client%5Fid=abc", False), ("src", "?ixid=abc&averyexample", False),
+    ("profile", "?client_id=abc", False), ("profile", "?ref=averyexample", False), ("page", "?ref=averyexample", False),
+])
+def test_an_unsplash_link_holds_only_the_known_names_and_each_once(name, ending, allowed):
+    record = night()
+    record["photo"][name] = record["photo"][name].partition("?")[0] + ending
+    if allowed:
+        assert read_night(record).photo_src.endswith(ending)
+    else:
+        with pytest.raises(ValueError, match=name):
+            read_night(record)
+
+
+@pytest.mark.parametrize("ending", ["?client_id=abc", "?ref=averyexample", "?"])
+def test_a_wikimedia_recording_and_its_credit_have_no_query(ending):
+    record = night()
+    record["piece"] |= {"source": "Wikimedia Commons", "url": "https://commons.wikimedia.org/wiki/File:Sample.ogg"}
+    record["recording"]["address"] = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Sample.ogg"
+    assert read_night(record).audio
+    for part, key in (("recording", "address"), ("piece", "url")):
+        changed = {**record, part: {**record[part], key: record[part][key] + ending}}
+        with pytest.raises(ValueError):
+            read_night(changed)
+
+
 def test_the_photographer_s_two_links_cannot_be_exchanged():
     record = night()
     photo = record["photo"]

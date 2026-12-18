@@ -37,6 +37,11 @@ SOURCES = {
     "freemusicarchive.org": "Free Music Archive",
     "commons.wikimedia.org": "Wikimedia Commons",
 }
+# The names that the query of a listening page's address may hold, by host. A host that is not here may have no query.
+QUERY_NAMES = {
+    "images.unsplash.com": frozenset({"ixid", "ixlib", "fit", "crop"}),
+    "prod-1.storage.jamendo.com": frozenset({"trackid", "format", "from"}),
+}
 # The files of one listening night: its date, then .json, .webp or -dark.webp, and nothing else.
 _LISTEN_NAME = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})(\.json|\.webp|-dark\.webp)")
 RECORDING_FIELDS = ("date", "url", "stream_url", "seconds", "loudness")
@@ -65,6 +70,28 @@ def is_webp(raw: bytes) -> bool:
     return len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and int.from_bytes(raw[4:8], "little") + 8 == len(raw)
 
 
+def known_query(address: str) -> bool:
+    """True when the address has no query, or one that holds only the names its host may have, each once."""
+    _, mark, query = address.partition("?")
+    names = [part.partition("=")[0] for part in query.split("&")] if mark else []
+    return len(names) == len(set(names)) and QUERY_NAMES.get(urlsplit(address).netloc, frozenset()).issuperset(names)
+
+
+def load_json(raw: bytes) -> object:
+    """JSON in which no object, at any depth, names a key twice: a reader would check only the last of the two."""
+    def once(pairs: list) -> dict:
+        found = dict(pairs)
+        if len(found) != len(pairs):
+            raise ValueError("a key stands twice")
+        return found
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=once)
+
+
+def public_json(value: object) -> bytes:
+    """The bytes of a listening file in the public repository."""
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def _check_text(name: str, value: object, limit: int | None = None) -> str:
     if not isinstance(value, str) or not value or value != value.strip():
         raise ValueError(f"{name} must be a non-empty string without outer spaces")
@@ -78,8 +105,8 @@ def _check_text(name: str, value: object, limit: int | None = None) -> str:
 
 
 def _check_link(url: str, source: str) -> None:
-    if any(char.isspace() for char in url) or "#" in url:
-        raise ValueError("url must not hold spaces or a fragment")
+    if any(char.isspace() or char in "#?" for char in url):
+        raise ValueError("url must not hold spaces, a query or a fragment")
     parts = urlsplit(url)
     # Comparing the raw host part also refuses a user name, a port or capitals.
     if parts.scheme != "https" or SOURCES.get(parts.netloc) != source:
@@ -109,7 +136,7 @@ def _read_json(path: Path) -> object:
         raw = handle.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError("soundtrack file is too large")
-    return json.loads(raw.decode("utf-8"))
+    return load_json(raw)
 
 
 def read_piece(path: Path) -> dict:

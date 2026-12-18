@@ -13,6 +13,7 @@ from typing import Any, Mapping, Optional
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from . import own_group, run_record
+from .soundtrack import known_query
 
 ENV = "ZEITGEIST_LISTEN_PAGE"
 KIND = "listen_half"
@@ -53,11 +54,12 @@ def _plain(value: object, limit: int) -> bool:
 
 
 def _link(value: object, host: str) -> bool:
-    """A plain https address of 600 characters or fewer on exactly this host (no fragment: its characters leave out #)."""
+    """A plain https address of 600 characters or fewer on exactly this host, with no name in its query that is not known
+    (no fragment: its characters leave out #)."""
     if not _plain(value, 600):
         return False
     parts = urlsplit(value)
-    return parts.scheme == "https" and parts.netloc == host and _LINK_CHARACTERS.fullmatch(value) is not None
+    return parts.scheme == "https" and parts.netloc == host and _LINK_CHARACTERS.fullmatch(value) is not None and known_query(value)
 
 
 def _cut(text: str, limit: int) -> str:
