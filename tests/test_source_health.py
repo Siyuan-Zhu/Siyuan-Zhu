@@ -82,8 +82,9 @@ def test_a_feed_is_healthy_when_it_gives_a_dated_post_from_the_last_thirty_days(
 
 
 @pytest.mark.parametrize("answer, reason", [
-    (403, "refused 403"), (httpx.ConnectTimeout("slow"), "no answer (ConnectTimeout)"), ("<rss><broken", "empty"),
-    ("{not json", "unreadable (JSONDecodeError)"), (_rss(), "empty")])
+    (403, "refused 403"), (httpx.ConnectTimeout("slow"), "no answer (ConnectTimeout)"),
+    ("<rss><broken", "empty (200, text/plain, 12 bytes)"), ("", "empty (200, text/plain, 0 bytes)"),
+    ("{not json", "unreadable (JSONDecodeError)"), (_rss(), "empty (200, text/plain, 30 bytes)")])
 def test_the_log_says_why_a_feed_gave_nothing(monkeypatch, answer, reason):
     _web(monkeypatch, {"writer": answer, "paper": _rss("story")})
     today = _read()

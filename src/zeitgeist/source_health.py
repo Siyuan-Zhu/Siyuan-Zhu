@@ -21,6 +21,7 @@ HEALTH = "ZEITGEIST_SOURCE_HEALTH"
 STAND_INS = "ZEITGEIST_STAND_INS"
 QUIET_DAYS = 30
 ALERT_NIGHTS = 7
+RESERVE_HOURS = 96  # as long as a world feed's posts are stored; an older link may be one such a feed brought
 OK, QUIET, NO_DATES = "ok", "quiet since ", "no dates"
 
 
@@ -78,15 +79,18 @@ def _let_stand_in(config: Mapping[str, Any], rows: List[Dict[str, Any]], states:
     """The posts with one reserve in the place of each broken feed, and who stands in for whom.
 
     Reserves are read every night, so a dead one is noticed, but in a call of their own: the collector drops
-    repeated links, and a reserve must never push out a post of a chosen feed.
+    repeated links, and a reserve must never push out a post of a chosen feed. One with nothing new is passed over.
     """
     answers: Dict[str, Any] = {}
     reserves = reserve_feeds(config)
-    found = fetch({**config, "feeds": reserves}, answers_out=answers) if reserves else []
+    oldest = (now - timedelta(hours=RESERVE_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    found = [row for row in (fetch({**config, "feeds": reserves}, answers_out=answers) if reserves else [])
+             if row["published_at"] >= oldest]
+    senders = {row["source_id"] for row in found}
     states.update({name: state(answer, now) for name, answer in answers.items()})
     place: Dict[str, Mapping[str, Any]] = {}
     for group in config.get("reserve_feeds") or ():
-        ready = [feed["id"] for feed in group["feeds"] if states[feed["id"]] == OK]
+        ready = [feed["id"] for feed in group["feeds"] if states[feed["id"]] == OK and feed["id"] in senders]
         down = [feed for feed in config["feeds"] if feed["id"] in group["for"] and broken(states[feed["id"]])]
         place.update(zip(ready, down))
     links = {row["url_hash"] for row in rows}
