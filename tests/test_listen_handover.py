@@ -1,6 +1,10 @@
 """The join of the listening page: the recording file, the half, the checks and the public files."""
+import io
 import json
+import os
 from datetime import date, timedelta
+
+from PIL import Image
 
 import pytest
 
@@ -51,7 +55,16 @@ def test_the_file_is_read_and_a_large_one_is_refused(tmp_path):
 
 DAY = "2030-02-03"
 PUBLICATION = "0123456789abcdef0123"
-LIGHT, DARK = b"light plate", b"dark plate"
+
+
+def webp(colour):
+    """One small real WebP picture."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (2, 2), colour).save(buffer, "WEBP", lossless=True)
+    return buffer.getvalue()
+
+
+LIGHT, DARK = webp("#ffffff"), webp("#000000")
 LOUDNESS = [step % 101 for step in range(120)]
 
 
@@ -241,9 +254,9 @@ def test_a_missing_plate_gives_no_plate_and_no_file(tmp_path):
 def test_the_same_night_again_replaces_its_files(tmp_path):
     root = make_root(tmp_path)
     handover.join(DAY, store_with(), root)
-    (root / "assets/daily_pulse_light.webp").write_bytes(b"new light")
+    (root / "assets/daily_pulse_light.webp").write_bytes(webp("#336699"))
     handover.join(DAY, store_with(), root)
-    assert (root / f"data/listen/{DAY}.webp").read_bytes() == b"new light"
+    assert (root / f"data/listen/{DAY}.webp").read_bytes() == webp("#336699")
     assert len(listen_files(root)) == 3
 
 
@@ -273,3 +286,167 @@ def test_the_script_prints_the_files_or_the_reason_and_says_which_in_its_exit_co
     assert capsys.readouterr().out.split() == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
     assert write_listen_record.main([DAY], FakeStore({})) == 1
     assert capsys.readouterr().out == "no_half\n"
+
+
+def feed_with(root, *entries):
+    (root / "data/pulse_feed.json").write_text(json.dumps({"entries": [
+        {"date": day, "publication_id": publication} for day, publication in entries]}), encoding="utf-8")
+
+
+def old_files(root, day=DAY, content="old"):
+    folder = root / "data/listen"
+    folder.mkdir(exist_ok=True)
+    for name in (f"{day}.json", f"{day}.webp", f"{day}-dark.webp"):
+        (folder / name).write_text(content, encoding="utf-8")
+
+
+@pytest.mark.parametrize("id_in_record, id_in_feed", [(None, None), ("", ""), (None, PUBLICATION), (PUBLICATION, None), ("", PUBLICATION)])
+def test_a_missing_or_empty_publication_id_on_either_side_is_stale(id_in_record, id_in_feed, tmp_path):
+    root = make_root(tmp_path)
+    feed_with(root, (DAY, id_in_feed))
+    saved = document(half_of())
+    saved["publication_id"] = id_in_record
+    assert_refused(root, "stale_edition", FakeStore({f"listen:{DAY}": saved}))
+
+
+@pytest.mark.parametrize("half, reason", [(None, "no_photograph"), (None, None), ("piece", None)])
+def test_every_refusal_of_the_newest_night_deletes_its_old_files(half, reason, tmp_path):
+    root = make_root(tmp_path)
+    old_files(root)
+    value = {**half_of(), "piece": 1} if half == "piece" else None
+    store = FakeStore({f"listen:{DAY}": document(value, reason=reason)})
+    assert handover.join(DAY, store, root) in {"no_photograph", "no_half", "record_refused"}
+    assert listen_files(root) == []
+
+
+def test_a_missing_piece_deletes_the_old_files_of_the_newest_night(tmp_path):
+    root = make_root(tmp_path)
+    old_files(root)
+    (root / SOUNDTRACK_PATH).unlink()
+    assert_refused(root, "no_piece")
+
+
+def test_a_night_that_is_not_the_newest_touches_nothing(tmp_path):
+    root = make_root(tmp_path)
+    feed_with(root, ("2030-02-04", "n" * 20), (DAY, PUBLICATION))
+    (root / "assets/daily_pulse_light.webp").write_bytes(webp("#123456"))
+    old_files(root)
+    assert handover.join(DAY, store_with(), root) == "not_the_newest"
+    assert [(root / f"data/listen/{DAY}{suffix}").read_text() for suffix in (".json", ".webp", "-dark.webp")] == ["old"] * 3
+
+
+@pytest.mark.parametrize("day", ["20300203", "2030-W05-1", "2030-02-3", "\N{FULLWIDTH DIGIT TWO}030-02-03", "2030-02-03 ", "../2030-02-03"])
+def test_a_date_that_is_not_the_plain_pattern_is_refused_first(day, tmp_path):
+    root = make_root(tmp_path)
+    assert handover.join(day, store_with(), root) == "bad_date"
+    assert listen_files(root) == []
+
+
+@pytest.mark.parametrize("change", [
+    lambda half: half["lines"]["word"].update(font=["x"]),
+    lambda half: half["lines"]["word"].update(font={"a": 1}),
+    lambda half: half.update(height=10 ** 400),
+    lambda half: half.update(template=["S1_PLATE"]),
+])
+def test_odd_values_are_refused_and_never_raise(change, tmp_path):
+    half = half_of()
+    change(half)
+    root = make_root(tmp_path)
+    assert handover.join(DAY, store_with(half), root) in {"record_refused", "unknown_font"}
+    assert listen_files(root) == []
+
+
+def test_ink_outside_the_photo_layouts_is_refused(tmp_path):
+    half = half_of("S1_PLATE")
+    half["ink"] = {"word": "#ffffff", "phrase": "#ffffff", "stop": "#ffffff"}
+    assert_refused(make_root(tmp_path), "record_refused", store_with(half))
+
+
+def test_a_photo_layout_without_ink_is_refused(tmp_path):
+    half = half_of("S1_FRAME")
+    half["ink"] = None
+    assert_refused(make_root(tmp_path, "S1_FRAME"), "record_refused", store_with(half))
+
+
+def test_prune_leaves_names_that_are_not_a_night_and_deletes_old_nights(tmp_path):
+    root = make_root(tmp_path)
+    folder = root / "data/listen"
+    folder.mkdir()
+    keep = ["2020-01-01-notes.json", "2020-01-01.backup.json", "2020-01-01x.webp", "2020-01-01.tmp", "README.json", "2020-13-01.json"]
+    for name in keep + ["2020-01-01.json", "2020-01-01.webp", "2020-01-01-dark.webp"]:
+        (folder / name).write_text("x", encoding="utf-8")
+    handover.join(DAY, store_with(), root)
+    assert set(listen_files(root)) == set(keep) | {f"{DAY}.json", f"{DAY}.webp", f"{DAY}-dark.webp"}
+
+
+def test_prune_does_not_follow_links_or_stop_at_a_folder(tmp_path):
+    root = make_root(tmp_path)
+    folder = root / "data/listen"
+    folder.mkdir()
+    victim = tmp_path / "victim"
+    victim.write_text("keep", encoding="utf-8")
+    (folder / "2020-01-01.json").symlink_to(victim)
+    (folder / "2020-01-02.json").mkdir()
+    (folder / "2020-01-03.json").write_text("x", encoding="utf-8")
+    assert isinstance(handover.join(DAY, store_with(), root), list)
+    assert victim.read_text() == "keep" and (folder / "2020-01-01.json").is_symlink() and (folder / "2020-01-02.json").is_dir()
+    assert not (folder / "2020-01-03.json").exists()
+
+
+def test_a_prune_error_never_loses_the_night(tmp_path, monkeypatch):
+    root = make_root(tmp_path)
+    old_files(root, "2020-01-01")
+    monkeypatch.setattr(handover, "_prune", lambda *args: (_ for _ in ()).throw(PermissionError("no")))
+    answer = handover.join(DAY, store_with(), root)
+    assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
+
+
+def test_nothing_is_written_through_a_link(tmp_path):
+    root = make_root(tmp_path)
+    folder = root / "data/listen"
+    folder.mkdir()
+    victims = []
+    for name in (f"{DAY}.webp", f"{DAY}-dark.webp", f"{DAY}.json"):
+        victim = tmp_path / f"victim-{name}"
+        victim.write_text("original", encoding="utf-8")
+        (folder / name).symlink_to(victim)
+        victims.append(victim)
+    assert isinstance(handover.join(DAY, store_with(), root), list)
+    assert [victim.read_text() for victim in victims] == ["original"] * 3
+    assert not any((folder / name).is_symlink() for name in listen_files(root))
+
+
+def test_a_folder_that_is_a_link_is_refused(tmp_path):
+    root = make_root(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (root / "data/listen").symlink_to(elsewhere)
+    assert handover.join(DAY, store_with(), root) == "not_written"
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_a_crash_before_the_record_leaves_no_record_and_no_old_one(tmp_path, monkeypatch):
+    root = make_root(tmp_path)
+    old_files(root)
+    real = os.replace
+
+    def replace(source, target, *args):
+        if str(target).endswith(".json"):
+            raise OSError("crash")
+        return real(source, target, *args)
+    monkeypatch.setattr(handover.os, "replace", replace)
+    assert handover.join(DAY, store_with(), root) == "not_written"
+    assert not (root / f"data/listen/{DAY}.json").exists()
+
+
+@pytest.mark.parametrize("plate", [b"not a picture", webp("#ffffff")[:-4], webp("#ffffff") + b"extra", b"RIFF\x00\x00\x00\x00WEBP"])
+def test_a_plate_that_is_not_a_whole_webp_is_refused(plate, tmp_path):
+    root = make_root(tmp_path)
+    (root / "assets/daily_pulse_light.webp").write_bytes(plate)
+    assert_refused(root, "no_plate")
+
+
+def test_a_deeply_nested_file_is_refused_not_raised(tmp_path):
+    root = make_root(tmp_path)
+    (root / SOUNDTRACK_PATH).write_text("[" * 20000, encoding="utf-8")
+    assert_refused(root, "no_piece")

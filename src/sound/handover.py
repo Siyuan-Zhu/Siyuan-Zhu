@@ -10,13 +10,16 @@ import datetime
 import json
 import os
 from pathlib import Path
-import shutil
+import re
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
-from src.sound.edition import FONTS, RECORDING_HOSTS, Night, read_night
-from src.zeitgeist.soundtrack import FIELDS, RECORDING_PATH, SOUNDTRACK_PATH, read_piece, read_recording
+from src.sound.edition import FONTS, LAYOUTS, RECORDING_HOSTS, Night, read_night
+from src.zeitgeist.soundtrack import (
+    FIELDS, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, read_piece, read_recording,
+)
 
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 ROOT = Path(__file__).resolve().parents[2]
 FOLDER = "data/listen"
 FEED_PATH = "data/pulse_feed.json"
@@ -57,10 +60,13 @@ def check_record(record: object) -> Night:
     if len(phrase) > MAX_PHRASE_LINES:
         raise Refused("too_many_lines")
     for line in (lines["word"], *phrase):
-        if _exact(line, LINE_KEYS, "a line")["font"] not in FONTS:
+        font = _exact(line, LINE_KEYS, "a line")["font"]
+        if not isinstance(font, str) or font not in FONTS:
             raise Refused("unknown_font")
     if top["ink"] is not None:
         _exact(top["ink"], {"word", "phrase", "stop"}, "ink")
+    if (LAYOUTS.get(top["template"]) == "photo") != (top["ink"] is not None):
+        raise ValueError("ink belongs to the layouts that set the lettering on the photograph, and to them only")
     for theme in _exact(top["colours"], {"light", "dark"}, "colours").values():
         _exact(theme, COLOUR_KEYS, "a colour set")
     _exact(top["photo"], {"src", "name", "profile", "page"}, "photo")
@@ -74,30 +80,34 @@ def _paths(day: str) -> list[str]:
 
 
 def _remove(root: Path, day: str) -> None:
+    """Delete the night's files; a link is deleted itself, never what it points to."""
     for path in _paths(day):
-        (root / path).unlink(missing_ok=True)
+        try:
+            (root / path).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _prune(root: Path, today: datetime.date) -> None:
-    """Delete the files of nights older than a year."""
+    """Delete the files of nights older than a year: plain files with a night's name only."""
     limit = today - datetime.timedelta(days=KEEP_DAYS)
-    for path in (root / FOLDER).glob("*"):
+    for path in (root / FOLDER).iterdir():
+        stamp = listen_night(path.name)
         try:
-            stamp = datetime.date.fromisoformat(path.name[:10])
-        except ValueError:
+            if stamp and datetime.date.fromisoformat(stamp) < limit and path.is_file() and not path.is_symlink():
+                path.unlink()
+        except OSError:
             continue
-        if path.suffix in {".json", ".webp"} and stamp < limit:
-            path.unlink(missing_ok=True)
 
 
-def _published(root: Path, day: str) -> str | None:
-    """The publication id of the day's entry in the public feed, or None."""
+def _feed(root: Path) -> dict[str, Any]:
+    """The public feed's publication id for each of its dates; empty when it cannot be read."""
     try:
         entries = json.loads((root / FEED_PATH).read_text(encoding="utf-8"))["entries"]
-        found = [entry["publication_id"] for entry in entries if entry["date"] == day]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    return found[0] if len(found) == 1 and isinstance(found[0], str) else None
+        return {entry["date"]: entry.get("publication_id") for entry in reversed(entries)
+                if isinstance(entry["date"], str) and listen_night(entry["date"] + ".json")}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return {}
 
 
 def _build(root: Path, day: str, half: Mapping, publication_id: str) -> dict:
@@ -123,48 +133,86 @@ def _build(root: Path, day: str, half: Mapping, publication_id: str) -> dict:
             "recording": {"address": recording["stream_url"], "seconds": recording["seconds"], "shape": shape}}
 
 
-def _write(root: Path, day: str, record: dict) -> list[str]:
-    """Plates first, the record last: a record never stands without its plates."""
+def _plates(root: Path) -> list[bytes]:
+    plates = []
+    for source, _ in PLATES:
+        path = root / source
+        if path.is_symlink() or not path.is_file():
+            raise Refused("no_plate")
+        raw = path.read_bytes()
+        if not is_webp(raw):
+            raise Refused("no_plate")
+        plates.append(raw)
+    return plates
+
+
+def _put(path: Path, content: bytes) -> None:
+    """Write beside the target under a temporary name, then rename: never through a link, never half a file."""
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.unlink(missing_ok=True)
+    temporary.write_bytes(content)
+    os.replace(temporary, path)
+
+
+def _write(root: Path, day: str, record: dict, plates: list[bytes]) -> list[str]:
+    """Old files out, the plates in, the record last: a record never stands without its plates."""
     paths = _paths(day)
     (root / FOLDER).mkdir(parents=True, exist_ok=True)
-    for (source, _), path in zip(PLATES, paths[1:]):
-        shutil.copyfile(root / source, root / path)
-    target = root / paths[0]
-    temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, target)
+    _remove(root, day)
+    for path, raw in zip(paths[1:], plates):
+        _put(root / path, raw)
+    _put(root / paths[0], (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return paths
 
 
-def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
-    """Write the public record and copy the plates for the night; the paths written, or the reason there are none.
-
-    Nothing is written for a refusal. A record of the same date from another publication is deleted.
-    """
-    root = Path(root)
-    try:
-        date = datetime.date.fromisoformat(day)
-    except ValueError:
-        return "bad_date"
-    saved = store.load_run_record(f"listen:{day}")
+def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any]) -> list[str] | str:
     if not isinstance(saved, dict) or saved.get("kind") != "listen_half":
         return "no_half"
-    if saved.get("publication_id") != _published(root, day):
-        _remove(root, day)
+    publication_id = saved.get("publication_id")
+    if not isinstance(publication_id, str) or not publication_id or feed.get(day) != publication_id:
         return "stale_edition"
     half = saved.get("half")
     if not isinstance(half, dict):
         reason = saved.get("reason")
         return reason if isinstance(reason, str) and reason else "no_half"
     try:
-        record = _build(root, day, half, saved["publication_id"])
+        record = _build(root, day, half, publication_id)
         check_record(record)
-        if not all((root / source).is_file() for source, _ in PLATES):
-            raise Refused("no_plate")
+        plates = _plates(root)
     except Refused as stop:
         return stop.reason
-    except ValueError:
+    except Exception:
         return "record_refused"
-    paths = _write(root, day, record)
-    _prune(root, date)
-    return paths
+    return _write(root, day, record, plates)
+
+
+def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
+    """Write the public record and copy the plates for the night; the paths written, or the reason there are none.
+
+    A night that is not the newest in the feed is left alone. For the newest night, every refusal deletes its
+    old files, so that a record never outlives the edition or the piece it was made for. Never raises.
+    """
+    root = Path(root)
+    if not _DATE.fullmatch(day):
+        return "bad_date"
+    try:
+        today = datetime.date.fromisoformat(day)
+    except ValueError:
+        return "bad_date"
+    feed = _feed(root)
+    if feed and day < max(feed):
+        return "not_the_newest"
+    if (root / FOLDER).is_symlink():
+        return "not_written"
+    try:
+        answer = _attempt(day, store.load_run_record(f"listen:{day}"), root, feed)
+    except OSError:
+        answer = "not_written"
+    if isinstance(answer, str):
+        _remove(root, day)
+        return answer
+    try:
+        _prune(root, today)
+    except OSError:
+        pass
+    return answer

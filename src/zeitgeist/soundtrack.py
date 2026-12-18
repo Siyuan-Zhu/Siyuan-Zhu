@@ -38,6 +38,8 @@ SOURCES = {
     "freemusicarchive.org": "Free Music Archive",
     "commons.wikimedia.org": "Wikimedia Commons",
 }
+# The files of one listening night: its date, then .json, .webp or -dark.webp, and nothing else.
+_LISTEN_NAME = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})(\.json|\.webp|-dark\.webp)")
 RECORDING_FIELDS = ("date", "url", "stream_url", "seconds", "loudness")
 LOUDNESS_VALUES = 120
 ADDRESS_LIMIT = 600
@@ -45,6 +47,23 @@ ADDRESS_LIMIT = 600
 _REFUSED_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}
 _DIRECTION_CODES = {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def listen_night(name: str) -> str | None:
+    """The date of a listening file's name, or None when the name is not one of the three or the date is not real."""
+    match = _LISTEN_NAME.fullmatch(name)
+    if not match:
+        return None
+    try:
+        datetime.date.fromisoformat(match[1])
+    except ValueError:
+        return None
+    return match[1]
+
+
+def is_webp(raw: bytes) -> bool:
+    """True for a whole WebP file: the header says WEBP and the length in it is the length of the file."""
+    return len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and int.from_bytes(raw[4:8], "little") + 8 == len(raw)
 
 
 def _check_text(name: str, value: object, limit: int | None = None) -> str:
