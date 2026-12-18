@@ -1793,10 +1793,12 @@ def _write_daily_run_record(
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
             reflector_candidate=reflector_candidate, why=reasons,
-            extra=None if returning_live is None else {returning_lead.LIVE_RECORD: returning_live},
             second_publisher=(second_publisher.trial(all_clusters or clusters, store) if intake.switch_on(second_publisher.TRIAL)
                               else None),
         )
+        if returning_live is not None:
+            record["tests"][returning_lead.LIVE_RECORD] = returning_lead.remember(
+                returning_live, record, all_clusters or clusters)
         return run_record.write_run_record(store, run_record.make_run_id("daily_run", date_iso), record)
     except Exception:
         return False

@@ -157,6 +157,39 @@ def test_p10_a_read_that_failed_or_ran_out_of_time_has_no_record_count():
     assert failed["records"] is None and late["records"] is None and 0.2 <= late["seconds"] < 5
 
 
+def _read(*records):
+    return rule.read(SimpleNamespace(load_run_records=lambda **_: list(records)), NIGHT)
+
+
+def test_p13_an_old_record_without_its_instagram_hashes_still_counts():
+    odd = _lead("2026-11-20", "a")
+    del odd["groups"][0]["instagram_item_hashes"]
+    assert _read(odd) == {"2026-11-20": {"a"}}
+
+
+def test_p13_one_odd_record_leaves_only_its_own_night_unresolved():
+    nulled = _lead("2026-11-19", "b")
+    nulled["groups"][0]["item_hashes"] = None
+    listed = {**_lead("2026-11-18", "c"), "tests": ["not", "a", "mapping"]}
+    broken = {**_lead("2026-11-17", "d"), "groups": 5}
+    found = _read(_lead("2026-11-20", "a"), nulled, listed, broken)
+    assert found["2026-11-20"] == {"a"} and found["2026-11-18"] == {"c"}
+    assert not found["2026-11-19"] and found["2026-11-17"] is None
+
+
+def test_p13_the_stored_posts_are_read_trial_block_first_then_the_live_block_then_the_groups():
+    both = {**_lead("2026-11-20", "groups"), "tests": {"returning_lead": {"published_posts": ["trial"]},
+                                                     "returning_live": {"published_posts": ["live"]}}}
+    live = {**_lead("2026-11-19", "groups"), "tests": {"returning_live": {"published_posts": ["live"]}}}
+    plain = _lead("2026-11-18", "groups")
+    assert _read(both, live, plain) == {"2026-11-20": {"trial"}, "2026-11-19": {"live"}, "2026-11-18": {"groups"}}
+
+
+def test_p13_a_stored_block_of_the_wrong_shape_falls_through_to_the_groups():
+    odd = {**_lead("2026-11-20", "groups"), "tests": {"returning_lead": "x", "returning_live": {"published_posts": 5}}}
+    assert _read(odd) == {"2026-11-20": {"groups"}}
+
+
 def test_p10_a_failing_read_raises_what_the_store_raised():
     def broken(**_):
         raise ConnectionError("synthetic")
@@ -421,6 +454,18 @@ def test_p8_the_record_holds_the_themes_shown_and_the_published_one_is_among_the
     assert _block(night)["taken_out"] == [{"cluster_id": "cluster_0", "rank": 1, "commission_score": 9.0}]
     assert _block(night)["status"] == "ok" and _block(night)["reason"] is None
     assert _block(night)["earlier_nights"] == ["2026-11-20"] and _block(night)["unresolved_nights"] == []
+
+
+def test_p13_the_record_keeps_the_posts_behind_the_published_lead(tmp_path, monkeypatch, capsys):
+    night = _edition(tmp_path, monkeypatch, capsys, live="1", history=_led("seed0"))
+    assert _block(night)["published_posts"] == ["seed1"] and night.record["chosen_cluster_id"] == "cluster_1"
+
+
+def test_p13_the_next_night_reads_them_without_the_trial(tmp_path, monkeypatch, capsys):
+    first = _edition(tmp_path / "first", monkeypatch, capsys, live="1", history=_led("seed0"))
+    again = {**first.record, "date": "2026-11-20"}
+    found = rule.read(SimpleNamespace(load_run_records=lambda **_: [again]), NIGHT)
+    assert found == {"2026-11-20": {"seed1"}}
 
 
 def test_p8_a_night_that_could_not_be_told_is_named(tmp_path, monkeypatch, capsys):

@@ -26,12 +26,16 @@ READ_THREAD = "returning-live-read"
 def _published_posts(record: Mapping[str, Any], themes: Sequence[Any] = ()) -> Optional[Set[str]]:
     """The posts behind the published word: those of its theme, or of every theme of its link. None when one is missing.
 
-    A record stores five themes. Tonight `themes` gives the others, and the posts found are stored for later nights.
+    A record stores five themes. Tonight `themes` gives the others, and the posts found are stored for later nights:
+    first the trial's, then the live rule's own, then those of the stored themes.
     """
-    stored = ((record.get("tests") or {}).get(RECORD) or {}).get("published_posts")
-    if stored:
-        return set(stored)
-    posts = {group["cluster_id"]: {*group["item_hashes"], *group["instagram_item_hashes"]}
+    tests = record.get("tests")
+    for key in (RECORD, LIVE_RECORD):
+        stored = (tests.get(key) if isinstance(tests, Mapping) else None)
+        stored = stored.get("published_posts") if isinstance(stored, Mapping) else None
+        if stored and isinstance(stored, list):
+            return set(stored)
+    posts = {group["cluster_id"]: {*(group.get("item_hashes") or ()), *(group.get("instagram_item_hashes") or ())}
              for group in record.get("groups") or ()}
     posts.update((str(theme.cluster_id), _posts(theme)) for theme in themes)
     chosen = record.get("chosen_cluster_id")
@@ -61,9 +65,17 @@ def _earlier_leads(store: Any, date_iso: str, stats: Optional[Dict[str, Any]] = 
         stats["seconds"] = time.monotonic() - started
     stats["records"] = len(records)
     for record in records:
-        if record.get("date") in days:
+        if isinstance(record, Mapping) and record.get("date") in days:
             last.setdefault(record["date"], record)
-    return {day: _published_posts(record) for day, record in last.items()}
+    return {day: _lead_or_none(record) for day, record in last.items()}
+
+
+def _lead_or_none(record: Mapping[str, Any]) -> Optional[Set[str]]:
+    """One night's posts, or None when this one record is odd: it must not spoil the other nights."""
+    try:
+        return _published_posts(record)
+    except Exception:
+        return None
 
 
 def check(themes: Sequence[Any], store: Any, date_iso: str, run_id: str) -> Dict[str, Any]:
@@ -165,6 +177,15 @@ def apply(themes: Sequence[Any], found: Mapping[str, Optional[Set[str]]]) -> Tup
     block["taken_out"] = [{"cluster_id": str(theme.cluster_id), "rank": rank, "commission_score": float(theme.commission_score)}
                           for rank, theme in enumerate(themes, 1) if not is_new(theme, found)]
     return shown, block
+
+
+def remember(block: Dict[str, Any], record: Mapping[str, Any], themes: Sequence[Any]) -> Dict[str, Any]:
+    """The block with the posts behind the published lead, which the next nights read. None when they cannot be told."""
+    try:
+        posts = _published_posts(record, themes)
+    except Exception:
+        posts = None
+    return {**block, "published_posts": None if posts is None else sorted(posts)}
 
 
 def failed(exc: BaseException) -> Dict[str, Any]:
