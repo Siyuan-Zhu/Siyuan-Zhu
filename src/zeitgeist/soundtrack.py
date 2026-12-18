@@ -1,6 +1,6 @@
-"""The optional music line shown below the picture credit.
+"""The optional soundtrack piece for an edition.
 
-The file is read for display only: anything wrong with it means no line, never
+The file is read for display only: anything wrong with it means no piece, never
 a failed build.
 """
 
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime
 import json
-from html import escape
 from pathlib import Path
 import re
 import sys
@@ -106,10 +105,3 @@ def load_piece(root: Path | str, date: str, word: str) -> dict | None:
     matches = piece["date"] == date and piece["word"].casefold() == word.casefold()
     return piece if matches else None
 
-
-def line_html(piece: dict) -> str:
-    value = {name: escape(piece[name]) for name in FIELDS}
-    return (
-        f'Music: <a href="{value["url"]}">{value["title"]}</a> {value["credit"]}&nbsp;{value["maker"]}'
-        f' on {value["source"]}, <a href="{value["licence_url"]}">{value["licence"]}</a>'
-    )
