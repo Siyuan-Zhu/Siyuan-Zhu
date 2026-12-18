@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+import threading
+
 from PIL import Image, ImageDraw
 import pytest
 
+from src.sound.edition import read_night
 from src.zeitgeist.plate import edition_look as L
+from src.zeitgeist.plate.edition_lines import Unmeasurable, measure
+from tests.listen_records import night
 
 WORD = "Lantern"
 GLOSS = "A light kept for whoever comes late."
@@ -64,3 +70,111 @@ def test_caesura_stops_take_their_own_ground() -> None:
     facts = L.PhotoFacts(**{**facts.__dict__, "colour": (200, 80, 60)})
     _ink, _word, stop_fill = L._photo_inks(plan, pl, facts)
     assert stop_fill == L._towards((200, 80, 60), pl["stop_bg"], 3.0)
+
+
+def _plan(template: str, *, lettering: str = "v2+caslon", setting: str = "standard", centred: bool = False,
+          colour_on: bool = False, voice: str = "italic") -> L.NightPlan:
+    pair = L.PAIRS_V2 if lettering.startswith("v2") else L.PAIRS
+    face = pair[voice][0]
+    if template == "S1_CAESURA":
+        face = L.caesura_face(voice, face)
+    device = "word" if template in L.ON_PHOTO else "none"
+    return L.NightPlan(template, voice, face, colour_on, device, centred, None, setting, lettering)
+
+
+def _photo_for(template: str) -> Image.Image:
+    return _monolith() if template == "S1_CAESURA" else _warm_photo()
+
+
+def _record(template: str, part: dict) -> dict:
+    """A whole invented record whose edition part is the measured one."""
+    record = night(template, DATE)
+    record.update(word=WORD, phrase=GLOSS)
+    record["piece"].update(word=WORD, date=DATE)
+    record.update(part)
+    return record
+
+
+CASES = [(t, {}) for t in L.TEMPLATES] + [
+    ("S1_BLEED", {"centred": True}),
+    ("S1_PLATE", {"setting": "large"}), ("S1_SLEEVE", {"setting": "large"}),
+    ("S1_ENTRY", {"setting": "large"}), ("S1_WALL", {"setting": "large"}),
+    ("S1_FRAME", {"colour_on": True}), ("S1_CAESURA", {"colour_on": True}),
+]
+
+
+@pytest.mark.parametrize("template, options", CASES)
+def test_the_measured_part_makes_a_record_the_page_accepts(template: str, options: dict) -> None:
+    plan = _plan(template, **options)
+    part = measure(plan, _photo_for(template), WORD, GLOSS, DATE, CREDIT)
+    shown = read_night(_record(template, part))
+    assert shown.template == template and shown.centred is plan.centred
+    assert shown.word_line.text == WORD
+    assert " ".join(line.text for line in shown.phrase_lines) == GLOSS
+
+
+def test_off_photo_box_and_height_are_the_ones_the_layout_drew() -> None:
+    plan = _plan("S1_SLEEVE")
+    part = measure(plan, _warm_photo(), WORD, GLOSS, DATE, CREDIT)
+    with L.use_lettering(plan.lettering):
+        _ops, height, (_x, _y, width, tall) = L._builder("S1_SLEEVE")(plan, WORD, GLOSS, DATE, CREDIT)
+    assert (part["height"], part["photo_width"], part["photo_height"]) == (round(height, 2), width, tall)
+    assert part["ink"] is None
+    assert part["lines"]["word"]["align"] == "left"
+
+
+def test_on_photo_inks_are_the_colours_drawn() -> None:
+    plan = _plan("S1_FRAME", colour_on=True)
+    photo = _warm_photo()
+    part = measure(plan, photo, WORD, GLOSS, DATE, CREDIT)
+    facts = L.analyse_photo(photo)
+    with L.use_lettering(plan.lettering):
+        pl = L.place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, WORD, GLOSS, DATE, CREDIT, facts)
+        ink, word_fill, stop_fill = L._photo_inks(plan, pl, facts)
+    hexed = ["#%02x%02x%02x" % tuple(rgb) for rgb in (word_fill, ink, stop_fill)]
+    assert [part["ink"][name] for name in ("word", "phrase", "stop")] == hexed
+    assert part["ink"]["word"] != part["ink"]["phrase"]  # the word took the photograph's colour
+    assert (part["height"], part["photo_width"], part["photo_height"]) == (800.0, 1200, 800)
+
+
+def test_a_given_placement_is_measured_as_it_is() -> None:
+    photo = _warm_photo()
+    plan = _plan("S1_FRAME")
+    with L.use_lettering(plan.lettering):
+        pl = L.place_on_photo(photo, plan.template, plan.voice, plan.gloss_face, WORD, GLOSS, DATE, CREDIT)
+    moved = dict(pl, lines=[(t, st, a, x + 3, b) for t, st, a, x, b in pl["lines"]])
+    part = measure(replace(plan, placement=moved), photo, WORD, GLOSS, DATE, CREDIT)
+    assert part["lines"]["word"]["x"] == round(pl["lines"][0][3] + 3, 2)
+
+
+def test_measure_gives_the_same_part_in_a_new_thread() -> None:
+    plan = _plan("S1_WALL", lettering="v2+roman", setting="large")
+    photo = _warm_photo()
+    here = measure(plan, photo, WORD, GLOSS, DATE, CREDIT)
+    found = {}
+    thread = threading.Thread(target=lambda: found.update(part=measure(plan, photo, WORD, GLOSS, DATE, CREDIT)))
+    thread.start()
+    thread.join()
+    assert found["part"] == here
+    assert L.lettering() == "v1"  # the calling thread's lettering is left as it was
+
+
+def test_a_font_the_page_has_no_file_for_is_refused_by_name() -> None:
+    plan = _plan("S1_PLATE", lettering="v1", voice="wide")
+    with pytest.raises(Unmeasurable) as caught:
+        measure(plan, _warm_photo(), WORD, GLOSS, DATE, CREDIT)
+    assert caught.value.reason == "unknown_font"
+
+
+def test_five_phrase_lines_are_refused_by_name() -> None:
+    plan = _plan("S1_WALL", setting="large")
+    phrase = "A light kept for whoever comes late to the door of a house on a very long and quiet road"
+    with pytest.raises(Unmeasurable) as caught:
+        measure(plan, _warm_photo(), WORD, phrase, DATE, CREDIT)
+    assert caught.value.reason == "too_many_lines"
+
+
+def test_an_unknown_template_is_refused_by_name() -> None:
+    with pytest.raises(Unmeasurable) as caught:
+        measure(replace(_plan("S1_PLATE"), template="S1_NONE"), _warm_photo(), WORD, GLOSS, DATE, CREDIT)
+    assert caught.value.reason == "no_template"
