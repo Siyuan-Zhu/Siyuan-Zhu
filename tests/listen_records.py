@@ -1,4 +1,5 @@
 """Invented editions for the listening page's tests: no real night, word, name or recording."""
+import base64
 import copy
 
 COLOURS = {
@@ -43,6 +44,7 @@ def night(template="S1_PLATE", date="2030-02-03"):
         "photo_width": width, "photo_height": photo_height, "lines": {"word": word, "phrase": phrase},
         "ink": {"word": "#ffffff", "phrase": "#fafafa", "stop": "#f0f0f0"} if template in {"S1_FRAME", "S1_SUBTITLE", "S1_CAESURA"} else None,
         "colours": copy.deepcopy(COLOURS),
+        "plates": {"light": "a" * 64, "dark": "b" * 64},
         "photo": {"src": "https://images.unsplash.com/photo-0000000000000-example?ixid=abc&ixlib=rb-4.1.0", "name": "Avery Example",
                   "profile": "https://unsplash.com/@averyexample", "page": "https://unsplash.com/photos/exampleid"},
         "piece": {"schema_version": 1, "date": date, "word": "Lantern", "title": "The Door Left Open", "credit": "by", "maker": "Sample Ensemble",
@@ -51,3 +53,16 @@ def night(template="S1_PLATE", date="2030-02-03"):
         "recording": {"address": "https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32", "seconds": 223,
                       "shape": [round(0.2 + 0.006 * step, 3) for step in range(120)]},
     }
+
+
+# The form of Unsplash's mark for a photograph that was looked up by its id.
+IXID = base64.urlsafe_b64encode(b"3|0000|0|1|photo||||||0").decode("ascii").rstrip("=")
+PHOTO_SRC = f"https://images.unsplash.com/photo-0000000000000-0123456789ab?ixid={IXID}&ixlib=rb-4.1.0"
+
+
+def public_night(template="S1_PLATE", date="2030-02-03"):
+    """The same record with addresses in the only forms that may go public."""
+    record = night(template, date)
+    record["photo"]["src"] = PHOTO_SRC
+    record["piece"]["url"] = "https://www.jamendo.com/track/1000001"
+    return record

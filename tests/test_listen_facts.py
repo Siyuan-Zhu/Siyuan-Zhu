@@ -6,9 +6,9 @@ import pytest
 
 from src.sound.edition import _link as _reader_link, _text as _reader_text, read_night
 from src.zeitgeist.listen_handover import PHRASE_LIMIT, WORD_LIMIT, NoHalf, _link, _plain, clean_text, photo_facts
-from tests.listen_records import night
+from tests.listen_records import IXID, PHOTO_SRC, night
 
-RAW = ("https://images.unsplash.com/photo-0000000000000-example?ixid=abc&ixlib=rb-4.1.0"
+RAW = (PHOTO_SRC +
        "&w=2400&h=1600&fit=crop&crop=entropy,edges&q=90&fm=jpg")
 ATTRIBUTION = {"photographer_name": "Avery Example", "photographer_url": "https://unsplash.com/@averyexample",
                "unsplash_url": "https://unsplash.com/photos/exampleid", "raw_crop_url": RAW}
@@ -22,8 +22,7 @@ def _facts(alt="A lamp in a window at dusk.", attribution=None, medium="PHOTOGRA
 
 
 def test_the_address_loses_four_values_and_keeps_the_rest() -> None:
-    assert _facts()["src"] == ("https://images.unsplash.com/photo-0000000000000-example"
-                               "?ixid=abc&ixlib=rb-4.1.0&fit=crop&crop=entropy,edges")
+    assert _facts()["src"] == PHOTO_SRC + "&fit=crop&crop=entropy,edges"
 
 
 def test_name_and_links_come_from_the_attribution() -> None:
@@ -123,6 +122,43 @@ def test_an_address_the_page_would_refuse_gives_no_half(raw) -> None:
     with pytest.raises(NoHalf) as caught:
         _facts(attribution={**ATTRIBUTION, "raw_crop_url": raw})
     assert caught.value.reason == "no_address"
+
+
+@pytest.mark.parametrize("field, value", [
+    ("raw_crop_url", "https://images.unsplash.com/photo-0000000000000-the-text-of-a-post"),
+    ("raw_crop_url", "https://images.unsplash.com/photo-0000000000000-0123456789ab/the-text-of-a-post"),
+    ("raw_crop_url", "https://images.unsplash.com/photo-0000000000000-0123456789ab?ixid=" + "dGhlIHRleHQ"),
+    ("photographer_url", "https://unsplash.com/@averyexample/the-text-of-a-post"),
+    ("unsplash_url", "https://unsplash.com/photos/exampleid/the-text-of-a-post"),
+])
+def test_a_text_inside_an_address_gives_no_half(field, value) -> None:
+    with pytest.raises(NoHalf) as caught:
+        _facts(attribution={**ATTRIBUTION, field: value})
+    assert caught.value.reason == ("no_address" if field == "raw_crop_url" else "no_credit")
+
+
+@pytest.mark.parametrize("padding", ["", "%3D", "="])
+def test_the_mark_of_the_photograph_may_carry_the_padding_that_its_coding_needs(padding) -> None:
+    raw = PHOTO_SRC.replace(IXID, IXID + padding)
+    assert len(IXID) % 4 == 3 and _facts(attribution={**ATTRIBUTION, "raw_crop_url": raw})["src"]
+
+
+# "I want", and the letters ksha kept apart: without the joiner both are spelt wrong.
+PERSIAN = "می" + chr(0x200C) + "خواهم"
+HINDI = "क्" + chr(0x200D) + "ष"
+
+
+@pytest.mark.parametrize("name", [PERSIAN, HINDI])
+def test_a_persian_or_hindi_name_keeps_its_spelling(name) -> None:
+    facts = _facts(name, attribution={**ATTRIBUTION, "photographer_name": name})
+    assert facts["name"] == name and facts["alt"] == name and _page_reads(name=name, alt=name)
+
+
+@pytest.mark.parametrize("hidden", [chr(0x200C), chr(0x200D), chr(0xFE0F), chr(0xE0100), chr(0xE0041), chr(0xAD), chr(0x3164), chr(0xE000)])
+def test_an_invisible_character_is_cleaned_away_and_refused_by_the_reader(hidden) -> None:
+    assert clean_text("Ave" + hidden + "ry") == "Avery" and not _page_reads(name="Ave" + hidden + "ry")
+    for text in (PERSIAN + hidden, hidden + PERSIAN, PERSIAN.replace(chr(0x200C), chr(0x200C) + hidden)):
+        assert not _page_reads(name=text) and _page_reads(name=clean_text(text))
 
 
 def test_a_name_of_120_characters_is_kept_and_one_of_121_gives_no_half() -> None:

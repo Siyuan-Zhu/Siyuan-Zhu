@@ -13,7 +13,7 @@ from typing import Any, Mapping, Optional
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from . import own_group, run_record
-from .soundtrack import known_query
+from .soundtrack import PHOTO_PAGE, PHOTO_PROFILE, hidden_places, known_query, photo_address
 
 ENV = "ZEITGEIST_LISTEN_PAGE"
 KIND = "listen_half"
@@ -23,7 +23,6 @@ ALT_LIMIT = 400
 # Values of the crop address that belong to the edition's own size, not to the photograph.
 SIZE_VALUES = frozenset({"w", "h", "q", "fm"})
 _BLANKS = {"Cc", "Zl", "Zp"}
-_HIDDEN = {"Cf", "Cs"}
 NAME_LIMIT = 120
 PHRASE_LIMIT = 200
 WORD_LIMIT = 60
@@ -40,17 +39,20 @@ class NoHalf(ValueError):
 
 
 def clean_text(value: object) -> str:
-    """Text with control characters and line breaks as spaces, other hidden characters gone, spaces joined."""
+    """Text with control characters and line breaks as spaces, other hidden characters gone, spaces joined.
+
+    A joiner that Persian or Hindi needs for its spelling is not a hidden character and stays."""
     if not isinstance(value, str):
         return ""
-    kept = (" " if unicodedata.category(c) in _BLANKS else "" if unicodedata.category(c) in _HIDDEN else c for c in value)
+    hidden = hidden_places(value)
+    kept = (" " if unicodedata.category(c) in _BLANKS else "" if at in hidden else c for at, c in enumerate(value))
     return " ".join("".join(kept).split())
 
 
 def _plain(value: object, limit: int) -> bool:
     """A text of 1 to limit characters, with no outer space and no hidden character."""
     return (isinstance(value, str) and 0 < len(value) <= limit and value == value.strip()
-            and not any(unicodedata.category(c) in _BLANKS | _HIDDEN for c in value))
+            and not hidden_places(value))
 
 
 def _link(value: object, host: str) -> bool:
@@ -89,7 +91,7 @@ def _address(raw: object, access_key: str) -> str:
     address = urlunsplit(parts._replace(query=query, fragment=""))
     if access_key and (_holds(raw, access_key) or _holds(address, access_key)):
         raise NoHalf("no_address")
-    if not _link(address, "images.unsplash.com"):
+    if not _link(address, "images.unsplash.com") or not photo_address(address):
         raise NoHalf("no_address")
     return address
 
@@ -104,7 +106,7 @@ def photo_facts(medium: Optional[str], attribution: Mapping[str, Any], alt: obje
     profile, page = attribution.get("photographer_url"), attribution.get("unsplash_url")
     if not _plain(name, NAME_LIMIT) or not _link(profile, "unsplash.com") or not _link(page, "unsplash.com"):
         raise NoHalf("no_credit")
-    if not urlsplit(profile).path.startswith("/@") or not urlsplit(page).path.startswith("/photos/"):
+    if not PHOTO_PROFILE.fullmatch(profile) or not PHOTO_PAGE.fullmatch(page):
         raise NoHalf("no_credit")
     text = _cut(clean_text(alt), ALT_LIMIT) or f"The photograph for {clean_text(word)}, by {name}."
     return {"src": src, "name": name, "profile": profile, "page": page, "alt": text}

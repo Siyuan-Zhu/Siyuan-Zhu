@@ -11,10 +11,9 @@ from dataclasses import dataclass
 import datetime
 import re
 from typing import Mapping
-import unicodedata
 from urllib.parse import unquote, urlsplit
 
-from src.zeitgeist.soundtrack import known_query, validate_piece
+from src.zeitgeist.soundtrack import hidden_places, known_query, validate_piece
 
 SCHEMA_VERSION = 1
 # The edition is measured on a grid this wide.
@@ -38,7 +37,6 @@ FONTS = {
 COLOURS = {"bg", "bg_play", "ink", "quiet", "accent", "word"}
 
 _HEX = re.compile(r"#[0-9a-f]{6}")
-_HIDDEN = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 
 
 @dataclass(frozen=True)
@@ -96,7 +94,7 @@ def _text(record: Mapping, name: str, limit: int) -> str:
     value = record.get(name)
     if not isinstance(value, str) or not value or value != value.strip() or len(value) > limit:
         raise ValueError(f"{name} must be 1 to {limit} characters without outer spaces")
-    if any(unicodedata.category(char) in _HIDDEN for char in value):
+    if hidden_places(value):
         raise ValueError(f"{name} holds a hidden character")
     return value
 

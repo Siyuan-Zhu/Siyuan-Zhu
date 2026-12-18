@@ -1,4 +1,5 @@
 """The public export carries the recording file and the listening records, and refuses a wrong one."""
+import hashlib
 import io
 import json
 import os
@@ -28,18 +29,19 @@ def webp():
 
 
 PLATE = webp()
-STREAM = listen_records.night("S1_PLATE", DAY)["recording"]["address"]
-PIECE = listen_records.night("S1_PLATE", DAY)["piece"]
+STREAM = listen_records.public_night("S1_PLATE", DAY)["recording"]["address"]
+PIECE = listen_records.public_night("S1_PLATE", DAY)["piece"]
+PLATES = dict.fromkeys(("light", "dark"), hashlib.sha256(PLATE).hexdigest())
 
 
 def recording(**changes):
-    night = listen_records.night("S1_PLATE", DAY)
+    night = listen_records.public_night("S1_PLATE", DAY)
     return {"schema_version": 1, "date": DAY, "url": night["piece"]["url"], "stream_url": night["recording"]["address"],
             "seconds": 223, "loudness": [step % 101 for step in range(120)], **changes}
 
 
-def listen_record(**changes):
-    return {**listen_records.night("S1_PLATE", DAY), "publication_id": "0123456789abcdef0123", **changes}
+def listen_record(day=DAY, publication_id="0123456789abcdef0123", **changes):
+    return {**listen_records.public_night("S1_PLATE", day), "plates": PLATES, "publication_id": publication_id, **changes}
 
 
 def listen_files(**changes):
@@ -128,7 +130,7 @@ def test_a_night_that_the_feed_does_not_confirm_is_stale(feed, tmp_path):
 
 
 def test_one_wrong_night_does_not_take_another_with_it(tmp_path):
-    other = {"data/listen/2030-02-04.json": json.dumps({**listen_records.night("S1_PLATE", "2030-02-04"), "publication_id": "a" * 20}),
+    other = {"data/listen/2030-02-04.json": json.dumps(listen_record("2030-02-04", "a" * 20)),
              "data/listen/2030-02-04.webp": PLATE, "data/listen/2030-02-04-dark.webp": PLATE}
     assert check(tmp_path, {**listen_files(extra=1), **other}) == {DAY: "wrong_file"}
 
@@ -182,7 +184,7 @@ def test_a_recording_that_holds_a_key_is_left_out(tmp_path):
 
 
 def test_a_record_under_the_name_of_another_date_is_left_out(tmp_path):
-    record = {**listen_records.night("S1_PLATE", "2030-02-04"), "publication_id": "a" * 20}
+    record = listen_record("2030-02-04", "a" * 20)
     assert check(tmp_path, {**listen_files(), f"data/listen/{DAY}.json": json.dumps(record)}, piece=False) == {DAY: "wrong_file"}
 
 
@@ -215,6 +217,49 @@ def test_a_link_in_place_of_a_file_is_left_out_even_when_its_content_would_pass(
     assert export.check_listening_files(tmp_path, inventory, {}) == {DAY: "wrong_file", "recording": "wrong_file"}
 
 
+def test_a_plate_that_is_not_the_one_the_record_names_is_left_out(tmp_path):
+    buffer = io.BytesIO()
+    Image.new("RGB", (2, 2), "#993366").save(buffer, "WEBP", lossless=True)
+    for end in (".webp", "-dark.webp"):
+        assert check(tmp_path, {**listen_files(), f"data/listen/{DAY}{end}": buffer.getvalue()}) == {DAY: "wrong_file"}
+    for plates in (None, {}, {"light": PLATES["light"]}, {**PLATES, "extra": "x"}, {**PLATES, "dark": "the text of a post"}):
+        assert check(tmp_path, listen_files(plates=plates)) == {DAY: "wrong_file"}
+
+
+@pytest.mark.parametrize("cut", [4, 12])
+def test_a_plate_that_does_not_decode_is_left_out_even_when_the_record_names_it(cut, tmp_path):
+    picture = PLATE[20:-cut]
+    broken = b"RIFF" + (12 + len(picture) + len(picture) % 2).to_bytes(4, "little") + PLATE[8:16] + len(picture).to_bytes(4, "little") + picture + bytes(len(picture) % 2)
+    plates = dict.fromkeys(("light", "dark"), hashlib.sha256(broken).hexdigest())
+    files = {**listen_files(plates=plates), f"data/listen/{DAY}.webp": broken, f"data/listen/{DAY}-dark.webp": broken}
+    assert check(tmp_path, files) == {DAY: "wrong_file"}
+
+
+@pytest.mark.parametrize("title", ['Prelude:"x"', "A" + chr(92) + "B"])
+def test_a_title_with_signs_that_only_look_like_a_path_is_kept(title, tmp_path):
+    piece = {**PIECE, "title": title}
+    files = {SOUNDTRACK_PATH: json.dumps(piece), RECORDING_PATH: json.dumps(recording()), **listen_files(piece=piece)}
+    assert check(tmp_path, files, piece=False) == {}
+
+
+@pytest.mark.parametrize("title", ["/home/someone", "%2Fhome%2Fsomeone", "%252Fhome%252Fsomeone"])
+def test_a_private_text_in_the_piece_takes_the_whole_music_of_the_night_with_it(title, tmp_path):
+    piece = {**PIECE, "title": title}
+    files = {SOUNDTRACK_PATH: json.dumps(piece), RECORDING_PATH: json.dumps(recording()), **listen_files(piece=piece)}
+    assert check(tmp_path, files, piece=False) == {"piece": "wrong_file", DAY: "wrong_file", "recording": "not_the_piece"}
+
+
+def test_a_piece_whose_address_holds_more_than_the_track_is_left_out(tmp_path):
+    piece = {**PIECE, "url": PIECE["url"] + "/the-text-of-a-post"}
+    assert check(tmp_path, {SOUNDTRACK_PATH: json.dumps(piece)}, piece=False) == {"piece": "wrong_file"}
+
+
+def test_a_link_in_place_of_the_piece_is_left_out(tmp_path):
+    inventory = tree(tmp_path, {})
+    inventory[SOUNDTRACK_PATH] = {"mode": "120000"}
+    assert export.check_listening_files(tmp_path, inventory, {}) == {"piece": "wrong_file"}
+
+
 def test_only_real_dates_and_exact_names_are_selected():
     for name in ("2030-02-03.json", "2030-02-03.webp", "2030-02-03-dark.webp"):
         assert export.selected_source("data/listen/" + name)
@@ -226,12 +271,11 @@ def test_only_real_dates_and_exact_names_are_selected():
 def test_the_export_keeps_whole_nights_and_leaves_a_wrong_one_out_without_stopping(accepted, tmp_path, monkeypatch, capsys):
     """The one full export of this file: each costs about 8 s, because it runs one git command for each source file."""
     other = "2030-02-04"
-    wrong = {f"data/listen/{other}.json": json.dumps({**listen_records.night("S1_PLATE", other), "publication_id": "a" * 20,
-                                                      "alt": "/home/someone/private text"}),
+    wrong = {f"data/listen/{other}.json": json.dumps(listen_record(other, "a" * 20, alt="/home/someone/private text")),
              f"data/listen/{other}.webp": PLATE, f"data/listen/{other}-dark.webp": PLATE}
     linked = "2030-02-05"
     link = {f"data/listen/{linked}.json": Path(f"{DAY}.json"), f"data/listen/{linked}.webp": PLATE, f"data/listen/{linked}-dark.webp": PLATE}
-    silent = json.dumps({**listen_records.night("S1_PLATE", "2030-02-06"), "piece": None, "recording": None, "publication_id": "b" * 20})
+    silent = json.dumps(listen_record("2030-02-06", "b" * 20, piece=None, recording=None))
     quiet = {"data/listen/2030-02-06.json": silent, "data/listen/2030-02-06.webp": PLATE, "data/listen/2030-02-06-dark.webp": PLATE}
     # In two parts, because this very file is exported too.
     planted = "planted" + "-in-a-name"
@@ -242,9 +286,10 @@ def test_the_export_keeps_whole_nights_and_leaves_a_wrong_one_out_without_stoppi
     for relative, content in good.items():
         assert relative in report["export_files"]
         exported = (tmp_path / "out" / relative).read_bytes()
-        if relative.endswith(".json") and relative != SOUNDTRACK_PATH:
+        if relative.endswith(".json"):
             # What was checked is written out, not the bytes as they came.
-            assert exported == (json.dumps(json.loads(content), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+            assert json.loads(exported) == json.loads(content) and exported.startswith(b'{\n  "schema_version": 1,\n  "date": ')
+            assert exported == (json.dumps(json.loads(exported), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         else:
             assert exported == (content if isinstance(content, bytes) else content.encode("utf-8"))
     for relative in {**wrong, **link}:

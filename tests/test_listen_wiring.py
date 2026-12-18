@@ -17,7 +17,7 @@ from src.sound.edition import read_night
 from src.zeitgeist import listen_handover as H
 from src.zeitgeist import visual_router as VR
 from src.zeitgeist.plate import edition_look as L
-from tests.listen_records import night
+from tests.listen_records import PHOTO_SRC, night
 from tests.test_evidence_archive import _untimed
 from tests.test_run_record_wiring import _RecordingStore, _edition
 
@@ -25,7 +25,7 @@ WORD = "Lantern"
 GLOSS = "A light kept for whoever comes late."
 DATE = "2026-12-02"
 CREDIT = "Photograph by Avery Example"
-RAW = ("https://images.unsplash.com/photo-0000000000000-example?ixid=abc&ixlib=rb-4.1.0"
+RAW = (PHOTO_SRC +
        "&w=2400&h=1600&fit=crop&crop=entropy,edges&q=90&fm=jpg")
 ATTRIBUTION = {"photographer_name": "Avery Example", "photographer_url": "https://unsplash.com/@averyexample",
                "unsplash_url": "https://unsplash.com/photos/exampleid", "raw_crop_url": RAW}
@@ -112,7 +112,7 @@ def _joined(half: dict) -> dict:
 def test_the_half_is_the_record_without_piece_and_recording() -> None:
     document = H.half_document(_pulse(_drawn_night()), "a" * 20)
     half = document["half"]
-    assert set(half) == set(night()) - {"piece", "recording"}
+    assert set(half) == set(night()) - {"piece", "recording", "plates"}
     assert (document["kind"], document["date"], document["publication_id"], document["reason"]) == (
         "listen_half", DATE, "a" * 20, None)
     assert read_night(_joined(half)).word == WORD

@@ -3,7 +3,10 @@ import hashlib
 import io
 import json
 import os
+import logging
 import re
+import struct
+import sys
 from datetime import date, timedelta
 
 from PIL import Image
@@ -81,8 +84,8 @@ class FakeStore:
 
 
 def half_of(template="S1_PLATE"):
-    night = listen_records.night(template, DAY)
-    return {key: value for key, value in night.items() if key not in {"piece", "recording"}}
+    night = listen_records.public_night(template, DAY)
+    return {key: value for key, value in night.items() if key not in {"piece", "recording", "plates"}}
 
 
 def document(half, reason=None, kind="listen_half"):
@@ -99,7 +102,7 @@ def bind_plates(root, **changes):
 
 
 def make_root(tmp_path, template="S1_PLATE", loudness="shape"):
-    night = listen_records.night(template, DAY)
+    night = listen_records.public_night(template, DAY)
     (tmp_path / "data").mkdir()
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/daily_pulse_light.webp").write_bytes(LIGHT)
@@ -139,8 +142,9 @@ def test_a_matching_night_writes_the_record_and_both_plates(tmp_path):
     answer = handover.join(DAY, store_with(), root)
     assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
     record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
-    expected = listen_records.night("S1_PLATE", DAY)
+    expected = listen_records.public_night("S1_PLATE", DAY)
     expected["recording"]["shape"] = [round(value / 100, 2) for value in LOUDNESS]
+    expected["plates"] = {"light": hashlib.sha256(LIGHT).hexdigest(), "dark": hashlib.sha256(DARK).hexdigest()}
     assert record == {**expected, "publication_id": PUBLICATION}
     assert (root / answer[1]).read_bytes() == LIGHT and (root / answer[2]).read_bytes() == DARK
     assert read_night(record).date.isoformat() == DAY
@@ -272,7 +276,7 @@ def test_an_extra_key_at_any_level_is_refused(template, where, tmp_path):
 
 
 def test_a_half_that_already_holds_the_piece_is_refused(tmp_path):
-    half = {**half_of(), "piece": listen_records.night()["piece"]}
+    half = {**half_of(), "piece": listen_records.public_night()["piece"]}
     assert_refused(make_root(tmp_path), "record_refused", store_with(half))
 
 
@@ -537,8 +541,65 @@ def test_a_missing_piece_is_never_taken_for_a_night_without_music(store, tmp_pat
     assert_refused(root, "no_piece", store)
 
 
+@pytest.mark.parametrize("silent", [True, False])
+def test_a_half_of_another_date_is_refused(silent, tmp_path):
+    store = with_choice("no_title_fits" if silent else "chosen")
+    store.records[f"listen:{DAY}"] = document({**half_of(), "date": "2030-02-02"})
+    assert_refused(make_root(tmp_path), "record_refused", store)
+
+
+@pytest.mark.parametrize("text", ["/home/someone/x", "See %2Fhome%2Fsomeone", "See %252Fhome%252Fsomeone", "See %25252Fhome%25252Fsomeone",
+                                  "file://x", "C:" + chr(92) + "x", "ghp_" + "a" * 24])
+@pytest.mark.parametrize("where", ["alt", "name", "title"])
+def test_a_private_text_is_found_before_anything_is_written(text, where, tmp_path, monkeypatch):
+    root, half = make_root(tmp_path), half_of()
+    if where == "title":
+        change_file(root, SOUNDTRACK_PATH, title=text)
+    else:
+        (half if where == "alt" else half["photo"])[where] = text
+    monkeypatch.setattr(handover, "_put", lambda *_: pytest.fail("a file was written"))
+    assert_refused(root, "private_text", store_with(half))
+
+
+def test_a_title_with_a_colon_and_a_quotation_mark_is_no_private_path(tmp_path):
+    root = make_root(tmp_path)
+    change_file(root, SOUNDTRACK_PATH, title='Prelude:"x"')
+    assert isinstance(handover.join(DAY, store_with(), root), list)
+
+
+def test_the_record_is_built_in_one_order_with_four_places(tmp_path):
+    half = half_of("S1_FRAME")
+    half["height"], half["lines"]["word"]["x"] = 800.00001234567, 599.12345678
+    turned = json.loads(json.dumps(half), object_pairs_hook=lambda pairs: dict(reversed(pairs)))
+    written = []
+    for name, value in (("one", half_of("S1_FRAME") | {"height": 800, "lines": half["lines"]}), ("two", turned)):
+        (tmp_path / name).mkdir()
+        root = make_root(tmp_path / name, "S1_FRAME")
+        written.append((root / handover.join(DAY, store_with(value), root)[0]).read_bytes())
+    assert written[0] == written[1] and b"599.1235" in written[0] and b"599.12345" not in written[0]
+
+
+def bound(root, plate):
+    (root / "assets/daily_pulse_light.webp").write_bytes(plate)
+    bind_plates(root)
+
+
+@pytest.mark.parametrize("form", [b"VP8 ", b"VP8L"])
+def test_a_plate_that_is_only_a_text_is_refused(form, tmp_path):
+    text = b"the text of a post, 32 bytes long"[:32]
+    root = make_root(tmp_path)
+    bound(root, b"RIFF" + struct.pack("<I", 12 + len(text)) + b"WEBP" + form + struct.pack("<I", len(text)) + text)
+    assert_refused(root, "no_plate")
+
+
+def test_a_write_that_fails_leaves_no_temporary_file(tmp_path, monkeypatch):
+    root = make_root(tmp_path)
+    monkeypatch.setattr(handover.os, "replace", lambda *_: (_ for _ in ()).throw(OSError("disk full")))
+    assert_refused(root, "not_written")
+
+
 def complete_record(**changes):
-    return {**listen_records.night("S1_PLATE", DAY), "publication_id": PUBLICATION, **changes}
+    return {**listen_records.public_night("S1_PLATE", DAY), "publication_id": PUBLICATION, **changes}
 
 
 def test_a_record_has_the_piece_and_the_recording_or_neither():
@@ -590,11 +651,46 @@ class BrokenStore:
         raise RuntimeError("private text")
 
 
-def test_any_error_of_the_store_gives_one_fixed_reason(tmp_path):
+class HalfBrokenStore(FakeStore):
+    """The first question is answered, the second is not."""
+
+    def __init__(self):
+        super().__init__({})
+        self.asked = 0
+
+    def load_run_record(self, run_id):
+        self.asked += 1
+        if self.asked > 1:
+            raise TimeoutError("private text")
+
+
+@pytest.mark.parametrize("store", [BrokenStore(), HalfBrokenStore()])
+def test_a_store_that_does_not_answer_touches_nothing(store, tmp_path):
     root = make_root(tmp_path)
     old_files(root)
-    answer = handover.join(DAY, BrokenStore(), root)
-    assert answer == "not_written" and listen_files(root) == []
+    (root / f"data/listen/{DAY}.json.tmp").write_text("half", encoding="utf-8")
+    answer = handover.join(DAY, store, root)
+    assert answer == "no_answer" and answer.removed == [] and len(listen_files(root)) == 4
+
+
+def test_the_command_prints_one_fixed_word_when_the_store_fails(tmp_path, monkeypatch, capfd):
+    from src import state_store
+
+    class Loud:
+        def load_run_record(self, run_id):
+            print("private text")
+            print("private text", file=sys.stderr)
+            logging.getLogger("store").error("private text")
+            raise RuntimeError("private text")
+
+    def fail(**_):
+        raise RuntimeError("private text")
+    monkeypatch.setattr(write_listen_record, "ROOT", make_root(tmp_path))
+    assert write_listen_record.main([DAY], Loud()) == 1
+    assert capfd.readouterr() == ("no_answer\n", "")
+    monkeypatch.setattr(state_store, "get_state_store", fail)
+    assert write_listen_record.main([DAY]) == 1
+    assert capfd.readouterr() == ("not_written\n", "")
 
 
 @pytest.mark.parametrize("name", ["_feed", "_clean", "_remove"])
@@ -602,7 +698,7 @@ def test_an_error_in_any_step_gives_the_same_reason(name, tmp_path, monkeypatch)
     def fail(*_):
         raise RuntimeError("private text")
     monkeypatch.setattr(handover, name, fail)
-    assert handover.join(DAY, BrokenStore(), make_root(tmp_path)) == "not_written"
+    assert handover.join(DAY, FakeStore({}), make_root(tmp_path)) == "not_written"
 
 
 @pytest.mark.parametrize("day", [None, 5, ["2030-02-03"]])

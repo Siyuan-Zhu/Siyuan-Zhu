@@ -1,20 +1,23 @@
 """A private field planted in every input of the listening page never reaches a public file, an answer or a printed line."""
+import base64
 import copy
 import json
 import struct
 
 import pytest
 
+from scripts import export_public_release as export
 from scripts import write_listen_record
 from src.sound import handover
 from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, is_webp
-from tests import listen_records
-from tests.test_listen_export import check, listen_files, listen_record, recording
+from tests.listen_records import IXID, public_night
+from tests.test_listen_export import PLATES, check, listen_files, listen_record, recording, tree
 from tests.test_listen_handover import DAY, LIGHT, FakeStore, bind_plates, document, half_of, make_root, store_with
 
 MARK = "planted private text"
 RECORD_PATH = f"data/listen/{DAY}.json"
-# The only places where the page shows a text of somebody else's, so any text passes there: no check can know better.
+# The places where the page shows a text of somebody else's, so a plain text passes there: no check can know better.
+# A text can also stand inside a valid value: see the last two tests.
 FREE_TEXT = {("alt",), ("photo", "name"), ("piece", "title"), ("piece", "maker")}
 
 
@@ -129,7 +132,7 @@ def test_the_query_of_an_address_holds_no_private_name(query, tmp_path):
 
 @pytest.mark.parametrize("template", ["S1_PLATE", "S1_FRAME"])
 def test_no_place_of_a_committed_record_lets_a_private_field_through_the_export(template, tmp_path):
-    night = {**listen_records.night(template, DAY), "publication_id": "0123456789abcdef0123"}
+    night = {**public_night(template, DAY), "plates": PLATES, "publication_id": "0123456789abcdef0123"}
 
     def kept(text):
         return check(tmp_path, {**listen_files(), RECORD_PATH: text}, piece=False) == {}
@@ -158,3 +161,101 @@ def test_a_plate_with_a_text_beside_the_picture_is_refused(chunk, tmp_path):
     plate = b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
     assert is_webp(LIGHT) and not is_webp(plate)
     assert check(tmp_path, {**listen_files(), f"data/listen/{DAY}.webp": plate}) == {DAY: "wrong_file"}
+
+
+def mark_of(text):
+    """The photograph's mark with this text inside it."""
+    return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+HIDDEN_TEXT = "the-text-of-a-post"
+PHOTO = "https://images.unsplash.com/photo-0000000000000-0123456789ab"
+INSIDE_VALUES = {
+    ("photo", "src"): [
+        f"https://images.unsplash.com/{HIDDEN_TEXT}", f"https://images.unsplash.com/photo-0000000000000-{HIDDEN_TEXT}",
+        f"{PHOTO}/{HIDDEN_TEXT}", f"{PHOTO}-{HIDDEN_TEXT}", f"https://images.unsplash.com/{HIDDEN_TEXT}/photo-0000000000000-0123456789ab",
+        f"https://images.unsplash.com/photo-{'1' * 40}-0123456789ab", f"https://images.unsplash.com/photo-0000000000000-{'ab' * 20}",
+        f"{PHOTO}?ixid={HIDDEN_TEXT}", f"{PHOTO}?ixid={mark_of('the text of a post')}", f"{PHOTO}?ixid={mark_of('3|0|0|1|search|1|lantern||0')}",
+        f"{PHOTO}?ixid={mark_of('3|0|0|1|Search|1|lantern||0')}", f"{PHOTO}?ixid={mark_of(chr(7) * 5)}", f"{PHOTO}?ixid={mark_of(chr(233) * 5)}",
+        f"{PHOTO}?ixid=" + "A" * 204, f"{PHOTO}?ixid={IXID}%3D%3D", f"{PHOTO}?ixid=", f"{PHOTO}?ixid=QR",
+        f"{PHOTO}?ixlib={HIDDEN_TEXT}", f"{PHOTO}?ixlib=rb-4.1.{'1' * 30}", f"{PHOTO}?fit={HIDDEN_TEXT}", f"{PHOTO}?crop=entropy,{HIDDEN_TEXT}",
+    ],
+    ("photo", "page"): [f"https://unsplash.com/photos/exampleid/{HIDDEN_TEXT}", "https://unsplash.com/photos/" + "a" * 41,
+                        "https://unsplash.com/photos/abcd", "https://unsplash.com/photos/the%20text", "https://unsplash.com/photos/exampleid/"],
+    ("photo", "profile"): [f"https://unsplash.com/@averyexample/{HIDDEN_TEXT}", "https://unsplash.com/@" + "a" * 61,
+                           "https://unsplash.com/@the%20text", "https://unsplash.com/@"],
+    ("piece", "url"): [f"https://www.jamendo.com/track/1000001/{HIDDEN_TEXT}", f"https://www.jamendo.com/{HIDDEN_TEXT}"],
+    ("recording", "address"): [f"https://prod-1.storage.jamendo.com/{HIDDEN_TEXT}?trackid=1000001&format=mp32",
+                               f"https://prod-1.storage.jamendo.com/?trackid=1000001&format={HIDDEN_TEXT}",
+                               "https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32&from=" + "a" * 201],
+}
+
+
+@pytest.mark.parametrize("path", list(INSIDE_VALUES))
+def test_a_text_inside_an_address_is_refused_by_the_join_and_the_export(path, tmp_path, capsys, monkeypatch):
+    night = listen_record()
+    root = make_root(tmp_path)
+    for value in INSIDE_VALUES[path]:
+        files = {**listen_files(), RECORD_PATH: json.dumps(changed(night, path, value))}
+        assert check(root / "tree", files, piece=False) == {DAY: "wrong_file"}, value
+        if path[0] == "photo":
+            assert handover.join(DAY, store_with(changed(half_of(), path, value)), root) == "record_refused", value
+
+
+def test_the_photograph_s_mark_is_the_one_of_a_lookup_by_id_and_never_holds_search_words(tmp_path):
+    """Unsplash asks that its mark (ixid) stays in the address. The mark of a search holds the words that were searched for;
+    our address comes from a lookup by the photograph's id, whose mark holds none. A mark with the word "search" is refused."""
+    assert check(tmp_path, listen_files(photo={**listen_record()["photo"], "src": f"{PHOTO}?ixid={IXID}"})) == {}
+    searched = f"{PHOTO}?ixid={mark_of('3|0000|0|1|search|7|lantern||0')}"
+    assert check(tmp_path, listen_files(photo={**listen_record()["photo"], "src": searched})) == {DAY: "wrong_file"}
+
+
+@pytest.mark.parametrize("hidden", [chr(code) for code in (0x200B, 0x200C, 0x200D, 0x2060, 0xAD, 0xFEFF, 0xFE00, 0xFE0F, 0xE0100, 0xE0041, 0x34F, 0x3164, 0x2800)])
+def test_an_invisible_character_in_any_text_is_refused(hidden, tmp_path):
+    for path in FREE_TEXT:
+        assert check(tmp_path, {**listen_files(), RECORD_PATH: json.dumps(changed(listen_record(), path, "Ave" + hidden + "ry"))}, piece=False) == {DAY: "wrong_file"}, path
+
+
+def test_digits_and_the_order_of_the_keys_carry_nothing_into_the_export(accepted_bytes):
+    night = listen_record()
+    noisy = changed(night, ("height",), night["height"] + 0.00001234567)
+    turned = json.loads(json.dumps(noisy), object_pairs_hook=lambda pairs: dict(reversed(pairs)))
+    assert accepted_bytes(json.dumps(night)) == accepted_bytes(json.dumps(turned, indent=9))
+
+
+@pytest.fixture
+def accepted_bytes(tmp_path):
+    def written(text):
+        inventory = tree(tmp_path, {**listen_files(), RECORD_PATH: text})
+        assert export.check_listening_files(tmp_path, inventory, {}) == {}
+        export._write_checked(tmp_path, inventory)
+        return (tmp_path / RECORD_PATH).read_bytes()
+    return written
+
+
+def test_a_text_at_the_end_of_a_picture_is_refused_unless_the_record_names_that_very_file(tmp_path, capsys, monkeypatch):
+    text = MARK.encode()
+    body = LIGHT[12:16] + struct.pack("<I", len(LIGHT) - 20 + len(text)) + LIGHT[20:] + text
+    plate = b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
+    assert check(tmp_path, {**listen_files(), f"data/listen/{DAY}.webp": plate}) == {DAY: "wrong_file"}
+    (tmp_path / "join").mkdir()
+    root = make_root(tmp_path / "join")
+    (root / "assets/daily_pulse_light.webp").write_bytes(plate)
+    assert not join_and_look(root, store_with(), capsys, monkeypatch)
+
+
+# What still passes, said openly: each line is a way for a text to reach the public record.
+STILL_PASSES = {
+    "the free texts": (("alt",), "the text of a post"),
+    "bits in double spaces": (("photo", "name"), "Avery  Example"),
+    "the photographer's name in the address": (("photo", "profile"), f"https://unsplash.com/@{HIDDEN_TEXT}"),
+    "the photograph's id": (("photo", "page"), f"https://unsplash.com/photos/{HIDDEN_TEXT}"),
+    "a text without spaces in the photograph's mark": (("photo", "src"), f"{PHOTO}?ixid={mark_of(HIDDEN_TEXT)}"),
+    "Jamendo's own mark": (("recording", "address"), f"https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32&from={HIDDEN_TEXT}"),
+}
+
+
+@pytest.mark.parametrize("name", list(STILL_PASSES))
+def test_what_still_passes_is_known(name, tmp_path):
+    path, value = STILL_PASSES[name]
+    assert check(tmp_path, {**listen_files(), RECORD_PATH: json.dumps(changed(listen_record(), path, value))}, piece=False) == {}

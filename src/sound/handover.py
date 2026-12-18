@@ -2,7 +2,8 @@
 
 Call join(date) after the piece and the recording are written, or after the night's choice is stored with a reason that
 means no music. The answer is the list of public files that changed or went, or one short reason why there is no
-record, with the files that went.
+record, with the files that went. Commit only the files that the answer names: a temporary file of a join that was
+killed can stay in the folder until the next join.
 """
 
 from __future__ import annotations
@@ -17,10 +18,12 @@ from typing import Any, Mapping
 
 from src.sound.edition import FONTS, LAYOUTS, NotPlayable, Night, audio, read_night
 from src.zeitgeist.soundtrack import (
-    FIELDS, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, load_json, public_json, read_piece, read_recording,
+    FIELDS, PHOTO_PAGE, PHOTO_PROFILE, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, load_json, photo_address,
+    plain_piece_link, private_text, public_json, read_piece, read_recording,
 )
 
 _PUBLICATION = re.compile(r"[0-9a-f]{20}")
+_CHECKSUM = re.compile(r"[0-9a-f]{64}")
 ROOT = Path(__file__).resolve().parents[2]
 FOLDER = "data/listen"
 FEED_PATH = "data/pulse_feed.json"
@@ -39,8 +42,17 @@ LINE_KEYS = {"text", "align", "x", "base", "size", "tracking", "upper", "font", 
 COLOUR_KEYS = {"bg", "bg_play", "ink", "quiet", "accent", "word"}
 RECORD_KEYS = {
     "schema_version", "date", "word", "phrase", "alt", "template", "centred", "height", "photo_width", "photo_height",
-    "lines", "ink", "colours", "photo", "piece", "recording", "publication_id",
+    "lines", "ink", "colours", "photo", "piece", "recording", "publication_id", "plates",
 }
+# The order of the keys in the public record, at every level.
+KEY_ORDER = (
+    "schema_version", "date", "word", "phrase", "stop", "alt", "template", "centred", "height", "photo_width", "photo_height",
+    "lines", "text", "align", "x", "base", "size", "tracking", "upper", "font", "weight", "lh", "asc", "desc", "cap",
+    "ink", "colours", "light", "dark", "bg", "bg_play", "quiet", "accent",
+    "photo", "src", "name", "profile", "page",
+    "piece", "title", "credit", "maker", "licence", "licence_url", "source", "url",
+    "recording", "address", "seconds", "shape", "publication_id", "plates",
+)
 
 
 class Refused(ValueError):
@@ -69,10 +81,21 @@ def _exact(value: object, names: set[str] | frozenset[str], where: str) -> Mappi
 
 
 def check_record(record: object) -> Night:
-    """The page's reader, after a check that no level holds a key it does not know. Raises ValueError."""
+    """The page's reader, after a check that nothing else than the record can go public with it. Raises ValueError.
+
+    No level holds a key it does not know, no text a private path, no address of the photograph a free text.
+    The join runs it before it writes, the export before it copies.
+    """
     top = _exact(record, RECORD_KEYS, "the record")
+    if private_text(top):
+        raise Refused("private_text")
+    if type(top["schema_version"]) is not int:
+        raise ValueError("unsupported record")
     if not isinstance(top["publication_id"], str) or not _PUBLICATION.fullmatch(top["publication_id"]):
         raise ValueError("publication_id must be 20 hexadecimal characters")
+    if not all(isinstance(value, str) and _CHECKSUM.fullmatch(value)
+               for value in _exact(top["plates"], {"light", "dark"}, "plates").values()):
+        raise ValueError("plates must hold two checksums")
     lines = _exact(top["lines"], {"word", "phrase"}, "lines")
     phrase = lines["phrase"]
     if not isinstance(phrase, list):
@@ -89,11 +112,27 @@ def check_record(record: object) -> Night:
         raise ValueError("ink belongs to the layouts that set the lettering on the photograph, and to them only")
     for theme in _exact(top["colours"], {"light", "dark"}, "colours").values():
         _exact(theme, COLOUR_KEYS, "a colour set")
-    _exact(top["photo"], {"src", "name", "profile", "page"}, "photo")
+    photo = _exact(top["photo"], {"src", "name", "profile", "page"}, "photo")
+    if not (photo_address(photo["src"]) and PHOTO_PROFILE.fullmatch(photo["profile"]) and PHOTO_PAGE.fullmatch(photo["page"])):
+        raise ValueError("an address of the photograph has another form")
     if top["piece"] is not None or top["recording"] is not None:
         _exact(top["piece"], {"schema_version", *FIELDS}, "piece")
         _exact(top["recording"], {"address", "seconds", "shape"}, "recording")
+        if not plain_piece_link(top["piece"]):
+            raise ValueError("the piece's address has another form")
     return read_night(record)
+
+
+def public_record(value: Any) -> Any:
+    """A checked record as it goes public: its keys in one order, its numbers with four places at most."""
+    if isinstance(value, dict):
+        return {key: public_record(value[key]) for key in sorted(value, key=KEY_ORDER.index)}
+    if isinstance(value, list):
+        return [public_record(part) for part in value]
+    if isinstance(value, float):
+        value = round(value, 4)
+        return int(value) if value.is_integer() else value
+    return value
 
 
 def _paths(day: str) -> list[str]:
@@ -155,8 +194,10 @@ def _without_music(saved: Any, day: str) -> bool:
 
 
 def _build(root: Path, day: str, half: Mapping, publication_id: str, without_music: bool = False) -> dict:
-    """The record, or a Refused naming the reason. A night without music has neither piece nor recording."""
-    _exact(half, RECORD_KEYS - {"piece", "recording", "publication_id"}, "the half")
+    """The record but for its plates, or a Refused naming the reason. A night without music has neither piece nor recording."""
+    _exact(half, RECORD_KEYS - {"piece", "recording", "publication_id", "plates"}, "the half")
+    if half["date"] != day:
+        raise ValueError("the half belongs to another night")
     if without_music:
         return {**half, "piece": None, "recording": None, "publication_id": publication_id}
     try:
@@ -235,8 +276,10 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
         return reason if isinstance(reason, str) and reason in HALF_REASONS else "other"
     try:
         record = _build(root, day, half, publication_id, without_music)
-        check_record(record)
         plates = _plates(root, day, publication_id)
+        record["plates"] = {name: hashlib.sha256(raw).hexdigest() for name, raw in zip(("light", "dark"), plates)}
+        check_record(record)
+        record = public_record(record)
     except Refused as stop:
         return stop.reason
     except Exception:
@@ -247,7 +290,7 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
 def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | Stopped:
     """Write the public record and copy the plates for the night; the paths that changed or went, or a Stopped reason.
 
-    With no readable feed, or for a night that is not the newest in it, nothing is touched. For the newest night, every
+    With no readable feed, for a night that is not the newest in it, or with a store that fails, nothing is touched. For the newest night, every
     refusal deletes its old files, so that a record never outlives the edition or the piece it was made for. Never raises.
     """
     try:
@@ -261,15 +304,19 @@ def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | Stopped:
             return Stopped("not_the_newest")
         if (root / FOLDER).is_symlink():
             return Stopped("not_written")
+        try:
+            choice, saved = store.load_run_record(f"soundtrack:{day}"), store.load_run_record(f"listen:{day}")
+        except Exception:
+            return Stopped("no_answer")
         before = _present(root)
         _clean(root)
         try:
-            without_music = _without_music(store.load_run_record(f"soundtrack:{day}"), day)
-            answer = _attempt(day, store.load_run_record(f"listen:{day}"), root, feed, without_music)
+            answer = _attempt(day, saved, root, feed, _without_music(choice, day))
         except Exception:
             answer = "not_written"
         if isinstance(answer, str):
             _remove(root, day)
+            _clean(root)
             return Stopped(answer, sorted(before - _present(root)))
         try:
             _prune(root, datetime.date.fromisoformat(day))

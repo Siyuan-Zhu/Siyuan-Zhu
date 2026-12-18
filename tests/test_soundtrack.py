@@ -57,6 +57,8 @@ HIDDEN = {
     "bell": chr(7), "newline": chr(10), "carriage return": chr(13), "tab": chr(9), "nul": chr(0),
     "next line": chr(0x85), "line separator": chr(0x2028), "paragraph separator": chr(0x2029),
     "embedding": chr(0x202A), "override": chr(0x202E), "isolate": chr(0x2066),
+    "zero width space": chr(0x200B), "joiner between latin letters": chr(0x200D), "variation selector": chr(0xFE0F),
+    "tag letter": chr(0xE0041), "blank filler": chr(0x3164),
     "pop isolate": chr(0x2069), "left mark": chr(0x200E), "right mark": chr(0x200F), "arabic mark": chr(0x061C), "lone surrogate": chr(0xD800),
 }
 
@@ -318,31 +320,32 @@ def test_a_piece_for_another_edition_is_exported_all_the_same(accepted, tmp_path
     assert "Music: " not in (tmp_path / "out/README.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("name", ["http link", "extra key", "unknown licence", "title with newline"])
-def test_an_invalid_piece_stops_the_export(name, accepted, tmp_path, monkeypatch):
-    run = pin_piece(accepted, tmp_path, monkeypatch, json.dumps(BAD[name]))
-    with pytest.raises(ValueError):
-        run(tmp_path / "out")
-    assert not (tmp_path / "out").exists()
-
-
-def test_a_piece_that_is_too_large_to_show_stops_the_export(accepted, tmp_path, monkeypatch):
-    padded = json.dumps(piece(**accepted_edition(accepted))) + " " * 20000
-    with pytest.raises(ValueError, match="too large"):
-        pin_piece(accepted, tmp_path, monkeypatch, padded)(tmp_path / "out")
-
-
-def test_a_private_path_in_a_piece_stops_the_export(accepted, tmp_path, monkeypatch):
-    value = piece(**{**accepted_edition(accepted), "word": "Another"}, title="/home/someone/track")
-    with pytest.raises(ValueError, match="Private path"):
-        pin_piece(accepted, tmp_path, monkeypatch, value)(tmp_path / "out")
-
-
-def test_a_private_path_written_with_escapes_in_a_piece_stops_the_export(accepted, tmp_path, monkeypatch):
-    value = json.dumps(piece(**{**accepted_edition(accepted), "word": "Another"}, title="/home/someone/track"))
+def wrong_pieces():
+    """Every damaged piece, and a good one with too many spaces or a private path, plain or written with escapes."""
+    private = json.dumps(piece(title="/home/someone/track"))
     slash = chr(92) + "u002f"
-    with pytest.raises(ValueError, match="Private path"):
-        pin_piece(accepted, tmp_path, monkeypatch, value.replace("/home/", slash + "home" + slash))(tmp_path / "out")
+    return {**{name: json.dumps(value) for name, value in BAD.items()}, "too large": json.dumps(PIECE) + " " * 20000,
+            "private path": private, "private path with escapes": private.replace("/home/", slash + "home" + slash)}
+
+
+@pytest.mark.parametrize("name", list(wrong_pieces()))
+def test_a_wrong_piece_is_left_out_of_the_export(name, tmp_path):
+    write(tmp_path, wrong_pieces()[name])
+    assert export.check_listening_files(tmp_path, {SOUNDTRACK_PATH: {}}, {}) == {"piece": "wrong_file"}
+
+
+def test_a_wrong_piece_never_stops_the_export(accepted, tmp_path, monkeypatch, capsys):
+    report = pin_piece(accepted, tmp_path, monkeypatch, wrong_pieces()["private path"])(tmp_path / "out")
+    assert SOUNDTRACK_PATH not in report["export_files"] and SOUNDTRACK_PATH not in report["source_files"]
+    assert not (tmp_path / "out" / SOUNDTRACK_PATH).exists()
+    assert capsys.readouterr().err == "left out piece file: wrong_file\n"
+
+
+def test_the_spaces_and_the_order_of_a_piece_file_do_not_go_public(accepted, tmp_path, monkeypatch):
+    value = piece(**accepted_edition(accepted))
+    turned = json.dumps(dict(reversed(value.items())), indent=7) + " " * 90
+    pin_piece(accepted, tmp_path, monkeypatch, turned)(tmp_path / "out")
+    assert (tmp_path / "out" / SOUNDTRACK_PATH).read_text(encoding="utf-8") == json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
 def test_without_a_piece_the_export_has_no_soundtrack_file(accepted, tmp_path, monkeypatch):
