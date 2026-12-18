@@ -344,3 +344,55 @@ def test_a_replay_deletes_only_the_lock_that_holds_its_own_token():
     rp.run_replay(store, real_deps(jamendo=SwappingJamendo(store)), ["2026-12-05"], max_usd=D("0.15"), today=TODAY)
     assert own["token"] and own["token"] != "another run"
     assert store.load_run_record(rp.LOCK_ID)["token"] == "another run"
+
+
+def test_the_replay_stops_after_two_failed_nights_in_a_row_and_does_not_use_up_the_others():
+    store = InMemoryStateStore()
+    for day in DAYS:
+        seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+    broken = real_deps(raw=StepRaw(error=RuntimeError("503")))
+    counts = rp.run_replay(store, broken, DAYS, max_usd=D("1.25"), today=TODAY)
+    assert counts == {"nights": 2, "calls": 2, "stopped": rp.STOP_FAILED}
+    assert store.load_run_record(rp.replay_id(DAYS[2])) is None
+
+
+def test_one_failed_night_between_good_ones_does_not_stop_the_replay():
+    store = InMemoryStateStore()
+    for day in DAYS:
+        seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+
+    class FailsOnce(StepRaw):
+        def generate_content(self, **kwargs):
+            if not self.sent:
+                self.error = RuntimeError("503")
+            else:
+                self.error = None
+            return super().generate_content(**kwargs)
+
+    counts = rp.run_replay(store, real_deps(raw=FailsOnce()), DAYS, max_usd=D("1.25"), today=TODAY)
+    assert counts["nights"] == 3 and counts["stopped"] == 0
+
+
+def test_a_night_whose_request_is_the_same_as_an_earlier_one_is_judged_on_its_own_reservations():
+    store = InMemoryStateStore()
+    for day in DAYS[:2]:
+        seed(store, day)
+    made = real_deps()
+    counts = rp.run_replay(store, made, DAYS[:2], max_usd=D("1.25"), today=TODAY)
+    assert counts == {"nights": 2, "calls": 6, "stopped": 0}
+    assert [store.load_run_record(rp.replay_id(day))["clean"] for day in DAYS[:2]] == [True, True]
+
+
+def test_a_night_refused_at_the_reservation_is_not_done_and_its_hold_stays_in_the_sum():
+    store = InMemoryStateStore()
+    seed(store, DAYS[0])
+    refused = real_deps(guard=RefusingAtReservation(real_guard()))
+    first = rp.run_replay(store, refused, DAYS[:1], max_usd=D("1.25"), today=TODAY)
+    stored = store.load_run_record(rp.replay_id(DAYS[0]))
+    assert first == {"nights": 1, "calls": 1, "stopped": rp.STOP_REFUSED} and stored["reason"] == "spend_refused"
+    hold = D(stored["held_usd"][0])
+    later = real_deps()
+    again = rp.run_replay(store, later, DAYS[:1], max_usd=D("1.25"), today=TODAY)
+    final = store.load_run_record(rp.replay_id(DAYS[0]))
+    assert again["nights"] == 1 and len(later.raw_client.sent) == 3 and final["reason"] == "chosen"
+    assert len(final["held_usd"]) == 4 and D(final["held_usd"][0]) == hold

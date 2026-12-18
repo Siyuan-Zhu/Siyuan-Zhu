@@ -73,6 +73,8 @@ class NightGuard:
         self.held: List[Decimal] = []
         # The identity of each admitted request, to find its hold in the ledger afterwards.
         self.digests: List[str] = []
+        # The reservations that were there before this run's first call; they are not this run's to judge.
+        self.before = reservation_ids(guard)
 
     def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **audio: Any) -> Dict[str, Any]:
         counted = self._guard.counted_genai_admission(operation, bounded, count_tokens, **audio)
@@ -101,12 +103,27 @@ class NightGuard:
             raise LimitRefused("call_limit")
         return hold
 
+    def clean(self) -> bool:
+        """Whether this run's own holds settled cleanly. True when it made none."""
+        return not self.digests or holds_clean(self._guard, self.digests, self.before)
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._guard, name)
 
 
-def holds_clean(guard: Any, digests: Sequence[str]) -> bool:
+def reservation_ids(guard: Any) -> frozenset:
+    """The ids of the reservations in the ledger now; empty when it cannot be read."""
+    try:
+        return frozenset(guard.ledger.mutate(lambda document: set((document.get("reservations") or {}).keys())))
+    except Exception:
+        return frozenset()
+
+
+def holds_clean(guard: Any, digests: Sequence[str], before: frozenset = frozenset()) -> bool:
     """False for a frozen ledger or a bad settlement of one of these requests; otherwise True. Never raises.
+
+    Only reservations made after the ids in before were listed are judged: an earlier night may have sent the same
+    request.
 
     A bad settlement is one that asks for a reconciliation, passed its hold, or used more prompt tokens than were
     admitted. A request that was refused, or that failed with no answer, is an ordinary end of the night: it has no
@@ -115,7 +132,7 @@ def holds_clean(guard: Any, digests: Sequence[str]) -> bool:
     def read(document: Dict[str, Any]) -> bool:
         if document.get("reconciliation_required"):
             return False
-        reservations = list((document.get("reservations") or {}).values())
+        reservations = [item for key, item in (document.get("reservations") or {}).items() if key not in before]
         for digest in digests:
             found = [item for item in reservations if item.get("request_sha256") == digest]
             if len(found) > 1:
