@@ -65,8 +65,12 @@ def _held(record: Dict[str, Any]) -> Decimal:
     return sum((Decimal(str(hold)) for hold in record.get("held_usd") or ()), Decimal("0"))
 
 
-def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal) -> Dict[str, Any]:
-    """One night through choose(), its record stored as it goes. Returns the record."""
+def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
+                 earlier: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
+    """One night through choose(), its record stored as it goes. Returns the record.
+
+    earlier holds the replay records of the nights before, which bar the tracks and makers used lately.
+    """
     record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": []}
 
     def save(fields: Any) -> None:
@@ -84,10 +88,11 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal) -> D
     guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room)
     client = guard_genai_client(deps.raw_client, guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen = night.Remembering(deps.jamendo)
+    used_tracks, used_makers = night.checks.recently_used(earlier, date.fromisoformat(day))
     outcome = choice.choose(
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: catalogue.nearest_titles(made, deps.embed, unsaid, phrase),
-        check_track=lambda track: night.checks.judge_track(track, seen, set(), set()),
+        check_track=lambda track: night.checks.judge_track(track, seen, used_tracks, used_makers),
         clock=deps.clock, write_record=save)
     clean = not guard.digests or limits.holds_clean(deps.base_guard, guard.digests, sent=len(guard.digests))
     save({"title": outcome.title, "clean": clean, **({"error_class": outcome.detail} if outcome.detail else {})})
@@ -122,11 +127,12 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
             counts["stopped"] = STOP_CAP
             break
         try:
-            record = replay_night(store, deps, made, day, room)
+            record = replay_night(store, deps, made, day, room, stored)
         except OSError:
             counts["stopped"] = STOP_UNSTORED
             break
         spent += _held(record)
+        stored.append(record)
         counts["nights"] += 1
         counts["calls"] += len(record["held_usd"])
         if record.get("clean") is False:

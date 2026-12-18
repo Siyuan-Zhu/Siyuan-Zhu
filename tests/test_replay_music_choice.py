@@ -86,7 +86,7 @@ def test_the_total_is_hard_over_all_starts_and_a_night_that_cannot_finish_is_not
     assert counts["nights"] == 1 and counts["stopped"] == rp.STOP_CAP and len(made.raw_client.prompts) == 3
     again = deps(good() + good())
     assert replay(store, again, [D2, D3], cap="0.2")["nights"] == 0 and again.raw_client.prompts == []
-    assert replay(store, again, [D2, D3], cap="0.29")["nights"] == 1
+    assert replay(store, again, [D2, D3], cap="0.25")["nights"] == 1
 
 
 def test_a_night_whose_holds_were_not_clean_stops_the_run():
@@ -174,3 +174,11 @@ def test_the_replay_stops_at_the_first_cut_reply_so_the_caps_can_be_raised():
     made = deps([reply('{"kind": "fe', finish="MAX_TOKENS")] + good())
     counts = replay(store, made, [D1, D2])
     assert counts == {"nights": 1, "calls": 1, "stopped": rp.STOP_CUT} and store.load_run_record(rp.replay_id(D2)) is None
+
+
+def test_a_track_chosen_on_an_earlier_replayed_night_is_not_offered_again():
+    store = fresh(D1, D2)
+    replay(store, deps(good() + good(), prices=("0.03",) * 6), [D1, D2])
+    first, second = (store.load_run_record(rp.replay_id(day)) for day in (D1, D2))
+    assert first["reason"] == "chosen" and second["reason"] == "none_passed_checks"
+    assert second["refusals"][0]["why"] == "track_recent"
