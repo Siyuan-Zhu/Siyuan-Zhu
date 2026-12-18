@@ -375,7 +375,7 @@ def _run_main(max_usd: str, given: Sequence[str], with_invented: bool = False) -
         return [REFUSED_LINE % REFUSE_CLIENT], 2
     today = datetime.now(night.NEW_YORK).date()
     counts = run_replay(store, deps, days, max_usd=cap, today=today, invented=INVENTED_DAYS if with_invented else ())
-    code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 0
+    code = 3 if counts["stopped"] in (STOP_UNSTORED, STOP_HOLD, STOP_LOCKED) else 1 if counts["stopped"] else 0
     asked = [*days, *(item["id"] for item in INVENTED_DAYS if with_invented)]
     if not with_invented:
         return [COUNTS_LINE % (counts["nights"], counts["calls"], counts["stopped"]), *report_lines(store, asked)], code

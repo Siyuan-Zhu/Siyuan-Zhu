@@ -441,3 +441,13 @@ def test_forget_with_dates_through_the_command_and_a_bad_date_is_refused(monkeyp
     assert rp.main(["forget", D2]) == 0 and rp.replay_id(D1) in stored_nights(store)
     assert capsys.readouterr().out.split() == ["[replay_music_choice]", f"refused={rp.REFUSE_DATES}",
                                                "[replay_music_choice]", "forgotten=1"]
+
+
+def test_a_run_that_stopped_early_exits_1_so_the_job_is_not_green(monkeypatch, capsys):
+    store = firestore()
+    for day in (D1, D2):
+        seed(store, day)
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(deps(good() + good(), prices=("0.03",) * 6)))
+    assert rp.main(["run", "--max-usd", "0.15", D1, D2]) == 1
+    assert capsys.readouterr().out.splitlines()[0] == "[replay_music_choice] nights=1 calls=3 stopped=%d" % rp.STOP_CAP
