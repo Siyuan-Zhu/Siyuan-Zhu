@@ -63,6 +63,23 @@ def test_an_address_holding_the_access_key_is_refused() -> None:
     assert caught.value.reason == "no_address"
 
 
+@pytest.mark.parametrize("written", [
+    "&token=sekrit%2Dkey%2D1",  # the key is whole only once the query is written again
+    "&token=%73ekrit-key-1",  # the key is whole only once decoded
+    "&token=%2573ekrit-key-1",  # decoded twice
+])
+def test_an_address_holding_the_key_in_another_writing_is_refused(written) -> None:
+    with pytest.raises(NoHalf) as caught:
+        _facts(attribution={**ATTRIBUTION, "raw_crop_url": RAW + written}, key="sekrit-key-1")
+    assert caught.value.reason == "no_address"
+
+
+def test_an_address_holding_the_key_in_its_path_is_refused() -> None:
+    raw = "https://images.unsplash.com/photo-%73ekrit-key-1?ixid=abc"
+    with pytest.raises(NoHalf):
+        _facts(attribution={**ATTRIBUTION, "raw_crop_url": raw}, key="sekrit-key-1")
+
+
 @pytest.mark.parametrize("alt", [None, "", "   ", ZERO_WIDTH * 2, 42])
 def test_a_missing_or_empty_alt_text_gives_the_plain_sentence(alt) -> None:
     assert _facts(alt)["alt"] == "The photograph for Lantern, by Avery Example."

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import os
 import unicodedata
 from typing import Any, Mapping, Optional
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from . import own_group, run_record
 
@@ -49,14 +49,24 @@ def _cut(text: str, limit: int) -> str:
     return head.rstrip()
 
 
+def _holds(text: str, access_key: str) -> bool:
+    """Whether the text holds the key as written, decoded once or decoded twice."""
+    for _ in range(3):
+        if access_key in text:
+            return True
+        text = unquote(text)
+    return False
+
+
 def _address(raw: object, access_key: str) -> str:
     parts = urlsplit(raw) if isinstance(raw, str) else None
     if parts is None or parts.scheme != "https" or parts.hostname != "images.unsplash.com":
         raise NoHalf("no_address")
-    if access_key and access_key in raw:
-        raise NoHalf("no_address")
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if k not in SIZE_VALUES], safe=",")
-    return urlunsplit(parts._replace(query=query, fragment=""))
+    address = urlunsplit(parts._replace(query=query, fragment=""))
+    if access_key and (_holds(raw, access_key) or _holds(address, access_key)):
+        raise NoHalf("no_address")
+    return address
 
 
 def photo_facts(medium: Optional[str], attribution: Mapping[str, Any], alt: object, word: str,
