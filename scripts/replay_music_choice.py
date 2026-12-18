@@ -49,6 +49,8 @@ REFUSE_CAP, REFUSE_DATES, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE
 STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED = 1, 2, 3, 4
 # One record that exists only while a replay runs, so two starts cannot each spend the whole total.
 LOCK_ID = "soundtrack_replay_lock"
+# What forget leaves behind: the sum already held, so the hard total outlives the nights it forgot.
+KEPT_ID = f"{KIND}:forgotten"
 FIELDS = ("date", "reason", "title", "unsaid", "post_numbers", "titles_named", "refusals", "track_id", "maker_id",
           "carries_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
           "catalogue", "error_class", "written_at")
@@ -132,14 +134,21 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
 
 
 def export_rows(store: Any) -> List[Dict[str, Any]]:
-    records = sorted(store.load_run_records(kind=KIND, limit=RECORD_LIMIT), key=lambda r: str(r.get("date")))
+    records = sorted((r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT) if r.get("run_id") != KEPT_ID),
+                     key=lambda r: str(r.get("date")))
     return [{name: record.get(name) for name in FIELDS} for record in records]
 
 
 def forget(store: Any) -> int:
-    """Delete every stored replay record, never another kind. The number deleted."""
-    keys = [r["run_id"] for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
-            if str(r.get("run_id", "")).startswith(KIND + ":")]
+    """Delete every stored night, never another kind, but keep one record with the sum they held. The number deleted."""
+    records = [r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
+               if str(r.get("run_id", "")).startswith(KIND + ":")]
+    total = sum((_held(record) for record in records), Decimal("0"))
+    # The sum is saved before any night is deleted: a stop in between can only count a night twice.
+    run_record.write_run_record(store, KEPT_ID, {"record_schema": 1, "kind": KIND, "date": "forgotten",
+                                                 "reason": "forgotten", "held_usd": [str(total)],
+                                                 "written_at": datetime.now(timezone.utc).isoformat()})
+    keys = [r["run_id"] for r in records if r["run_id"] != KEPT_ID]
     for key in keys:
         store.delete_run_record(key)
     store.delete_run_record(LOCK_ID)

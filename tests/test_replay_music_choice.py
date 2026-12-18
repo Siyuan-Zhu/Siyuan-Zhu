@@ -144,5 +144,26 @@ def test_export_writes_the_stored_nights_for_the_owner_only_and_forget_deletes_t
     rows = json.loads(out.read_text())
     assert [r["date"] for r in rows] == [D1] and rows[0]["output_tokens"] == {"1": 60, "2": 60, "3": 60}
     assert oct(out.stat().st_mode & 0o777) == "0o600"
-    assert rp.forget(store) == 1 and store.load_run_records(kind=rp.KIND, limit=9) == []
+    assert rp.forget(store) == 1 and rp.export_rows(store) == []
+    assert [r["run_id"] for r in store.load_run_records(kind=rp.KIND, limit=9)] == [rp.KEPT_ID]
     assert store.load_run_records(kind="daily_run", limit=9)
+
+
+def test_forget_keeps_the_sum_already_held_so_the_total_stays_hard():
+    store = fresh(D1, D2, D3)
+    replay(store, deps(good()), [D1], cap="0.2")
+    assert rp.forget(store) == 1
+    made = deps(good())
+    assert replay(store, made, [D2], cap="0.2") == {"nights": 0, "calls": 0, "stopped": rp.STOP_CAP}
+    assert made.raw_client.prompts == []
+    assert replay(store, deps(good()), [D2], cap="0.29")["nights"] == 1
+
+
+def test_forgetting_twice_keeps_the_same_sum_and_export_shows_only_nights(tmp_path, monkeypatch):
+    store = fresh(D1)
+    replay(store, deps(good()), [D1])
+    rp.forget(store)
+    assert rp.forget(store) == 0
+    assert rp.export_rows(store) == []
+    kept = store.load_run_records(kind=rp.KIND, limit=9)
+    assert [r["held_usd"] for r in kept] == [["0.09"]]
