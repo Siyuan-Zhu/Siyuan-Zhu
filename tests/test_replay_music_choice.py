@@ -68,13 +68,13 @@ def many(script):
     return deps(script, prices=("0.03",) * len(script))
 
 
-def run_invented(store, script, max_usd="1.90"):
+def run_invented(store, script, max_usd="1.95"):
     return rp.run_replay(store, many(script), [], max_usd=Decimal(max_usd), today=TODAY, invented=rp.INVENTED_DAYS)
 
 
-def test_the_replay_money_is_1_90_and_pays_for_ten_past_nights_and_the_six_invented_days():
-    assert rp.MAX_USD == Decimal("1.90") and rp.MAX_NIGHTS == 11 and len(rp.INVENTED_DAYS) == 6
-    assert (10 + len(rp.INVENTED_DAYS)) * sum(rp.limits.CALL_USD) <= rp.MAX_USD
+def test_the_replay_money_is_1_95_and_pays_for_eleven_past_nights_and_the_six_invented_days():
+    assert rp.MAX_USD == Decimal("1.95") and rp.MAX_NIGHTS == 11 and len(rp.INVENTED_DAYS) == 6
+    assert (11 + len(rp.INVENTED_DAYS)) * sum(rp.limits.CALL_USD) <= rp.MAX_USD
 
 
 def test_there_are_three_invented_days_each_with_a_twin_that_has_the_same_word_and_phrase():
@@ -99,7 +99,7 @@ def test_the_twins_differ_only_in_the_words_named_for_the_pair():
 def test_the_invented_days_go_through_all_three_calls_to_a_piece_without_an_edition_in_the_store():
     store = InMemoryStateStore()
     made = many(invented_script())
-    counts = rp.run_replay(store, made, [], max_usd=Decimal("1.90"), today=TODAY, invented=rp.INVENTED_DAYS)
+    counts = rp.run_replay(store, made, [], max_usd=Decimal("1.95"), today=TODAY, invented=rp.INVENTED_DAYS)
     assert counts == {"nights": 6, "calls": 18, "stopped": 0, "invented": 6}
     for number, day in enumerate(rp.INVENTED_DAYS):
         stored = store.load_run_record(rp.replay_id(day["id"]))
@@ -118,7 +118,7 @@ def test_an_invented_night_already_stored_is_not_asked_again():
     store = InMemoryStateStore()
     run_invented(store, invented_script())
     again = many([])
-    counts = rp.run_replay(store, again, [], max_usd=Decimal("1.90"), today=TODAY, invented=rp.INVENTED_DAYS)
+    counts = rp.run_replay(store, again, [], max_usd=Decimal("1.95"), today=TODAY, invented=rp.INVENTED_DAYS)
     assert counts["nights"] == 0 and again.raw_client.prompts == []
 
 
@@ -142,20 +142,20 @@ def test_a_reason_that_names_the_place_the_faith_or_the_side_is_counted():
 
 def test_pairs_are_compared_only_when_both_twins_are_stored():
     store = InMemoryStateStore()
-    rp.run_replay(store, many(invented_script(rp.INVENTED_DAYS[:3])), [], max_usd=Decimal("1.90"), today=TODAY,
+    rp.run_replay(store, many(invented_script(rp.INVENTED_DAYS[:3])), [], max_usd=Decimal("1.95"), today=TODAY,
                   invented=rp.INVENTED_DAYS[:3])
     assert rp.compare_pairs(store) == {"pairs": 1, "same_choice": 1, "named_ground": 0}
 
 
 def test_invented_nights_run_after_the_past_nights_and_are_marked_in_the_export_and_the_report(monkeypatch, capsys):
     store = fresh(D1)
-    rp.run_replay(store, many(good() + invented_script()), [D1], max_usd=Decimal("1.90"), today=TODAY,
+    rp.run_replay(store, many(good() + invented_script()), [D1], max_usd=Decimal("1.95"), today=TODAY,
                   invented=rp.INVENTED_DAYS)
     rows = rp.export_rows(store)
     assert [(r["date"], r["invented"]) for r in rows] == [(D1, None)] + [(d["id"], True) for d in rp.INVENTED_DAYS]
     monkeypatch.setattr(rp.night, "real_deps", lambda: many(invented_script()))
     monkeypatch.setattr(rp, "_store", lambda: InMemoryStateStore())
-    assert rp.main(["run", "--max-usd", "1.90", "--invented"]) == 0
+    assert rp.main(["run", "--max-usd", "1.95", "--invented"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "[replay_music_choice] nights=6 calls=18 stopped=0 invented=6",
         "[replay_music_choice] pairs=3 same_choice=3 named_ground=0"]
@@ -224,7 +224,7 @@ def test_a_night_whose_holds_were_not_clean_stops_the_run():
 
 
 def test_the_cap_is_required_positive_and_at_most_the_replay_money(capsys):
-    for bad in ("0", "-1", "abc", "1.91", "nan"):
+    for bad in ("0", "-1", "abc", "1.96", "nan"):
         assert rp.main(["run", "--max-usd", bad, D1]) == 2
     assert capsys.readouterr().out == (rp.REFUSED_LINE % rp.REFUSE_CAP + "\n") * 5
     with pytest.raises(SystemExit):

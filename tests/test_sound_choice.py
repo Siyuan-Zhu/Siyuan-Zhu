@@ -39,13 +39,26 @@ def test_posts_are_numbered_and_whitespace_is_collapsed():
 
 
 def test_posts_over_the_limit_are_dropped_whole_last_first():
-    posts = ["a" * 9000, "b" * 9000, "c" * 9000]
+    posts = ["a" * 7000, "b" * 7000, "c" * 7000]
     assert [number for number, _ in choice.fit_posts(posts)] == [1, 2]
-    assert choice.fit_posts(["x" * (choice.POSTS_CHARS + 1)]) == []
+    assert choice.fit_posts(["x" * (choice.POSTS_BYTES + 1)]) == []
+
+
+# One character of Chinese, Arabic and Hindi: 3, 2 and 3 bytes in UTF-8.
+HAN, ARABIC, DEVANAGARI = chr(0x4E2D), chr(0x0639), chr(0x0915)
+
+
+def test_posts_are_measured_in_utf8_bytes_so_a_script_is_cut_by_its_size_in_bytes_and_not_its_characters():
+    assert choice.fit_posts([HAN * (choice.POSTS_BYTES // 3)]) == []
+    assert len(choice.fit_posts(["a" * (choice.POSTS_BYTES - 40)])) == 1
+    assert choice.fit_posts(["a" * (choice.POSTS_BYTES - 30)]) == []
+    assert len(choice.fit_posts([ARABIC * ((choice.POSTS_BYTES - 40) // 2)])) == 1
+    assert len(choice.fit_posts([DEVANAGARI * ((choice.POSTS_BYTES - 40) // 3)])) == 1
+    assert choice.fit_posts([ARABIC * (choice.POSTS_BYTES // 2)]) == []
 
 
 def test_a_post_too_big_to_fit_is_skipped_and_the_later_ones_that_fit_are_kept():
-    posts = ["a" * 100, "b" * choice.POSTS_CHARS, "c" * 100]
+    posts = ["a" * 100, "b" * choice.POSTS_BYTES, "c" * 100]
     assert [number for number, _ in choice.fit_posts(posts)] == [1, 3]
 
 
@@ -218,6 +231,39 @@ def test_the_second_prompt_keeps_every_old_ground_and_adds_the_title_that_would_
         assert ground in text
 
 
+def long_names(count, text="t" * 100):
+    return [f"{text}{n}" for n in range(count)]
+
+
+def test_the_title_list_is_cut_from_its_far_end_until_the_prompt_fits_the_fixed_size():
+    names = long_names(300)
+    shown = choice.fit_titles("Kiln", "A phrase", "A sentence.", "Waiting.", names)
+    assert shown == names[:len(shown)] and 0 < len(shown) < 300
+    prompt = choice.titles_prompt("Kiln", "A phrase", "A sentence.", "Waiting.", shown)
+    assert len(prompt.encode("utf-8")) <= choice.TITLES_BYTES
+    more = choice.titles_prompt("Kiln", "A phrase", "A sentence.", "Waiting.", names[:len(shown) + 1])
+    assert len(more.encode("utf-8")) > choice.TITLES_BYTES
+
+
+def test_a_short_title_list_is_shown_whole():
+    names = long_names(40, "t")
+    assert choice.fit_titles("Kiln", "P", "S.", "L.", names) == names
+
+
+def test_the_title_list_is_measured_in_bytes_so_a_title_in_another_script_is_not_favoured():
+    for letter in ("t", HAN, ARABIC):
+        names = [letter * 100] * 300
+        shown = choice.fit_titles("K", "P", "S.", "L.", names)
+        size = len(choice.titles_prompt("K", "P", "S.", "L.", shown).encode("utf-8"))
+        assert choice.TITLES_BYTES - 350 < size <= choice.TITLES_BYTES and len(shown) < 300
+
+
+def test_the_word_and_the_phrase_are_cut_so_they_cannot_take_the_room_of_the_list():
+    long = choice.titles_prompt("w" * 5000, "p" * 5000, "S.", "L.", [])
+    short = choice.titles_prompt("w" * 60, "p" * 300, "S.", "L.", [])
+    assert long == short
+
+
 def test_the_named_titles_keep_their_order():
     assert titles_of({"titles": [4, 1, 3]}) == [4, 1, 3]
 
@@ -383,6 +429,21 @@ def test_a_good_night_picks_the_first_title_named_that_passes_and_asks_three_tim
     assert record["output_tokens"] == {"1": 60, "2": 60, "3": 60} and set(record["seconds"]) >= {"call1", "call2"}
     assert record["thinking_tokens"] == {"1": 20, "2": 20, "3": 20}
     assert record["finish_reasons"] == {"1": "STOP", "2": "STOP", "3": "STOP"}
+
+
+def test_a_night_with_long_titles_still_asks_call_2_inside_its_size_and_records_how_many_were_shown():
+    many = [title("T" * 100 + str(i), f"x{i}") for i in range(300)]
+    outcome, client, saved, asked = run(reply(reading()), reply({"titles": [1]}), reply({"pick": 1, "why": "ok"}),
+                                        catalogue=many)
+    assert outcome.reason == "chosen" and len(client.prompts[1]["contents"].encode("utf-8")) <= choice.TITLES_BYTES
+    record = merged(saved)
+    assert record["titles_offered"] == 300 and 0 < record["titles_shown"] < 300
+
+
+def test_a_title_number_beyond_those_shown_is_unreadable():
+    many = [title("T" * 100 + str(i), f"x{i}") for i in range(300)]
+    outcome, client, saved, asked = run(reply(reading()), reply({"titles": [300]}), catalogue=many)
+    assert outcome.reason == "reply_unreadable"
 
 
 def test_a_cut_reply_shows_in_the_record_with_its_finish_reason():

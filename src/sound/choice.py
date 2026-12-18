@@ -19,9 +19,11 @@ from src.zeitgeist.spend_guard import HYDROGEN_MODEL, SpendBlocked
 
 # What each call may write at most, so its hold fits its limit in limits.py.
 OUTPUT_TOKENS = (3000, 3500, 3000)
-# A cautious size for the posts of call 1 and call 3 (the guarded client cannot count tokens for us); the guard's own
+# A cautious size, in UTF-8 bytes of the JSON text so that no script is cut sooner than another, for the posts of call 1 and call 3 (the guarded client cannot count tokens for us); the guard's own
 # count and our limit still decide whether the call goes out.
-POSTS_CHARS = 20000
+POSTS_BYTES = 16000
+# The whole of call 2's prompt, in bytes. The title list is cut from its far end to fit.
+TITLES_BYTES = 14000
 KINDS = ("tension", "feeling", "none")
 CONFIDENCE = ("low", "medium", "high")
 UNSAID_CHARS = 300
@@ -85,8 +87,8 @@ def fit_posts(posts: Sequence[str]) -> List[Tuple[int, str]]:
     used = 0
     for number, post in enumerate(posts, 1):
         text = _plain(post)
-        size = len(json.dumps(text, ensure_ascii=False)) + 30
-        if used + size > POSTS_CHARS:
+        size = len(json.dumps(text, ensure_ascii=False).encode("utf-8")) + 30
+        if used + size > POSTS_BYTES:
             continue
         used += size
         shown.append((number, text))
@@ -241,13 +243,26 @@ The day and the list, as JSON:
 """
 MAX_NAMED = 8
 TITLE_CHARS = 120
+WORD_CHARS, PHRASE_CHARS = 60, 300
 
 
 def titles_prompt(word: str, phrase: str, unsaid: str, living: str, names: Sequence[str]) -> str:
     """The prompt of call 2: the day, then the titles numbered from 1."""
-    day = {"word": _plain(word), "phrase": _plain(phrase), "unsaid": unsaid, "living": living,
+    day = {"word": _plain(word)[:WORD_CHARS], "phrase": _plain(phrase)[:PHRASE_CHARS], "unsaid": unsaid, "living": living,
            "titles": [{"n": number, "title": name} for number, name in enumerate(names, 1)]}
     return TITLES_RULES.replace("{MAX_NAMED}", str(MAX_NAMED)) + json.dumps(day, ensure_ascii=False)
+
+
+def fit_titles(word: str, phrase: str, unsaid: str, living: str, names: Sequence[str]) -> List[str]:
+    """The first titles of the list whose prompt fits TITLES_BYTES; the far end is cut, as the list comes nearest first."""
+    used = len(titles_prompt(word, phrase, unsaid, living, []).encode("utf-8"))
+    shown: List[str] = []
+    for number, name in enumerate(names, 1):
+        used += len(json.dumps({"n": number, "title": name}, ensure_ascii=False).encode("utf-8")) + 2
+        if used > TITLES_BYTES:
+            break
+        shown.append(name)
+    return shown
 
 
 def read_titles(reply: Any, count: int) -> List[int]:
@@ -402,7 +417,10 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         step("rank")
         if not ranked:
             raise Stop("no_title_fits")
-        named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, reading.living, [name for name, _ in ranked])), len(ranked))
+        names = fit_titles(word, phrase, reading.unsaid, reading.living, [name for name, _ in ranked])
+        note(titles_offered=len(ranked), titles_shown=len(names))
+        ranked = ranked[:len(names)]
+        named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, reading.living, names)), len(ranked))
         order = [ranked[number - 1] for number in named]
         note(titles_named=[name for name, _ in order])
         candidates: List[Candidate] = []

@@ -209,32 +209,51 @@ def test_a_ledger_that_cannot_be_read_is_not_clean():
 
 
 # the largest prompts, against each call's limit at the guard's rates
-
-CHARS_PER_TOKEN = D("2.5")
+#
+# The count of tokens is cautious for each script: bytes of UTF-8 for each token. English 2.5 (one token for 2.5
+# letters), Chinese 3 (one token for each character), Hindi 3 (one token for each character), Arabic 2 (one token
+# for each character). The whole prompt, our English rules too, is counted at the rate of the script, which is more
+# than it needs.
+BYTES_PER_TOKEN = {"English": D("2.5"), "Chinese": D("3"), "Hindi": D("3"), "Arabic": D("2")}
+LETTER = {"English": "a", "Chinese": chr(0x4E2D), "Hindi": chr(0x0915), "Arabic": chr(0x0639)}
 INPUT_USD_PER_TOKEN, OUTPUT_USD_PER_TOKEN, ALLOWANCE = D("0.0000015"), D("0.0000075"), 256
 
 
-def hold_for(prompt, call):
-    """The guard's hold for a prompt at CHARS_PER_TOKEN: (input tokens + its allowance) x rate + the output cap x rate."""
-    tokens = D(len(prompt)) / CHARS_PER_TOKEN + ALLOWANCE
+def hold_for(prompt, call, script):
+    """The guard's hold for a prompt: (input tokens + its allowance) x rate + the output cap x rate."""
+    tokens = D(len(prompt.encode("utf-8"))) / BYTES_PER_TOKEN[script] + ALLOWANCE
     return tokens * INPUT_USD_PER_TOKEN + choice.OUTPUT_TOKENS[call] * OUTPUT_USD_PER_TOKEN
 
 
-def largest_prompts():
-    shown = choice.fit_posts(["a" * (choice.POSTS_CHARS - 60)])
-    words = ["w" * choice.FACT_WORD_CHARS] * 4
-    facts = {"speed": "v" * 24, "acoustic": "a" * 24, "genres": words, "instruments": words, "moods": words}
-    found = [choice.Candidate("t" * choice.TITLE_CHARS, {"id": "1"}, facts)] * choice.MAX_CANDIDATES
-    living = "x" * choice.LIVING_CHARS
-    return [choice.reader_prompt(shown),
-            choice.titles_prompt("w" * 30, "p" * 150, "u" * choice.UNSAID_CHARS, living, ["t" * 25] * 300),
+def fullest_posts(letter):
+    """The posts that fill the most of what call 1 and call 3 allow: one post as long as it may be."""
+    size = len(letter.encode("utf-8"))
+    for length in range(choice.POSTS_BYTES // size, 0, -1):
+        shown = choice.fit_posts([letter * length])
+        if shown:
+            return shown
+    raise AssertionError("no post fits")
+
+
+def largest_prompts(script):
+    letter = LETTER[script]
+    shown = fullest_posts(letter)
+    words = [letter * choice.FACT_WORD_CHARS] * 4
+    facts = {"speed": letter * 24, "acoustic": letter * 24, "genres": words, "instruments": words, "moods": words}
+    found = [choice.Candidate(letter * choice.TITLE_CHARS, {"id": "1"}, choice.clean_facts(facts))] * choice.MAX_CANDIDATES
+    living = letter * choice.LIVING_CHARS
+    word, phrase, unsaid = letter * 60, letter * 300, letter * choice.UNSAID_CHARS
+    names = choice.fit_titles(word, phrase, unsaid, living, [letter * choice.TITLE_CHARS] * 300)
+    return [choice.reader_prompt(shown), choice.titles_prompt(word, phrase, unsaid, living, names),
             choice.pick_prompt(shown, living, found)]
 
 
+@pytest.mark.parametrize("script", list(BYTES_PER_TOKEN))
 @pytest.mark.parametrize("call", [0, 1, 2])
-def test_the_largest_prompt_of_each_call_holds_no_more_than_the_call_s_limit(call):
-    assert hold_for(largest_prompts()[call], call) <= limits.CALL_USD[call]
+def test_the_largest_prompt_of_each_call_holds_no_more_than_the_call_s_limit_in_every_script(call, script):
+    assert hold_for(largest_prompts(script)[call], call, script) <= limits.CALL_USD[call]
 
 
-def test_the_three_largest_holds_stay_under_the_night():
-    assert sum(hold_for(prompt, call) for call, prompt in enumerate(largest_prompts())) <= limits.NIGHT_USD
+@pytest.mark.parametrize("script", list(BYTES_PER_TOKEN))
+def test_the_three_largest_holds_stay_under_the_night(script):
+    assert sum(hold_for(p, call, script) for call, p in enumerate(largest_prompts(script))) <= limits.NIGHT_USD

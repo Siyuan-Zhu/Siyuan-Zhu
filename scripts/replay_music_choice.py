@@ -35,7 +35,7 @@ from src.zeitgeist import run_record
 from src.zeitgeist.spend_guard import guard_genai_client
 
 KIND = "soundtrack_replay"
-MAX_USD = Decimal("1.90")
+MAX_USD = Decimal("1.95")
 MAX_NIGHTS = 11
 RECORD_LIMIT = 500
 DATES_ENV = "SOUND_REPLAY_DATES"
