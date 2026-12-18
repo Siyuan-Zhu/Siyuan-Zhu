@@ -30,7 +30,9 @@ from src.editorial_typography import ASSETS as TYPOGRAPHY_ASSETS
 from src.state_store import JsonFileStateStore
 from src.zeitgeist.publication import verify_publication_bundle
 from src.zeitgeist.public_schema import photo_policy_projection, public_republication as _public_republication
-from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, read_piece, read_recording
+from src.zeitgeist.soundtrack import (
+    RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, load_json, public_json, read_piece, read_recording,
+)
 from src.zeitgeist.visual_router import update_svg_mood_vote_bar
 
 PUBLIC_SLUG = "Siyuan-Zhu/Siyuan-Zhu"
@@ -115,6 +117,7 @@ def _git_blob(root, source_sha, path):
 
 
 LISTEN_FOLDER = "data/listen/"
+LINK_MODE = "120000"
 
 
 def _listen_night(path):
@@ -139,40 +142,48 @@ def check_listening_files(root, inventory, feed):
     if nights:
         from src.sound.handover import check_record
 
+        piece = read_piece(root / SOUNDTRACK_PATH) if SOUNDTRACK_PATH in inventory else None
         for day, files in sorted(nights.items()):
-            reason = _listening_night_reason(root, day, files, feed, check_record)
+            linked = any(inventory[path].get("mode") == LINK_MODE for path in files.values())
+            reason = "wrong_file" if linked else _listening_night_reason(root, day, files, feed, check_record, piece)
             if reason:
                 left[day] = reason
     if RECORDING_PATH in inventory:
-        reason = _recording_reason(root, inventory)
+        linked = inventory[RECORDING_PATH].get("mode") == LINK_MODE
+        reason = "wrong_file" if linked else _recording_reason(root, inventory)
         if reason:
             left["recording"] = reason
     return left
 
 
-def _listening_night_reason(root, day, files, feed, check_record):
+def _checked_json(root, path):
+    """The file's content, once its text as it will be written out has passed the audit."""
+    content = load_json((root / path).read_bytes())
+    _audit_public_text(path, public_json(content))
+    return content
+
+
+def _listening_night_reason(root, day, files, feed, check_record, piece):
     if set(files) != {".json", ".webp", "-dark.webp"}:
         return "incomplete"
     try:
-        raw = (root / files[".json"]).read_bytes()
-        record = json.loads(raw.decode("utf-8"))
-        _audit_public_text(files[".json"], raw)
+        record = _checked_json(root, files[".json"])
         if check_record(record).date.isoformat() != day:
             return "wrong_file"
         if not all(is_webp((root / files[suffix]).read_bytes()) for suffix in (".webp", "-dark.webp")):
             return "wrong_file"
     except Exception:
         return "wrong_file"
-    if day in feed and not (record["publication_id"] and feed[day] and record["publication_id"] == feed[day]):
+    if day in feed and record["publication_id"] != feed[day]:
         return "stale_edition"
-    if not record["publication_id"]:
-        return "stale_edition"
+    if piece and piece["date"] == day and record["piece"] not in (None, piece):
+        return "not_the_piece"
 
 
 def _recording_reason(root, inventory):
     try:
         recording = read_recording(root / RECORDING_PATH)
-        _audit_public_text(RECORDING_PATH, (root / RECORDING_PATH).read_bytes())
+        _checked_json(root, RECORDING_PATH)
     except Exception:
         return "wrong_file"
     if SOUNDTRACK_PATH not in inventory:
@@ -199,6 +210,13 @@ def _leave_out(root, inventory, left):
             (root / path).unlink()
             del inventory[path]
         print(line, file=sys.stderr)
+
+
+def _write_checked(root, inventory):
+    """Write the listening files out again from what was checked, so that no other bytes go public."""
+    for path in inventory:
+        if path == RECORDING_PATH or _listen_night(path) and path.endswith(".json"):
+            (root / path).write_bytes(public_json(load_json((root / path).read_bytes())))
 
 
 def selected_source(path):
@@ -234,14 +252,16 @@ def source_inventory(root, source_sha):
         selected = selected_source(path)
         if not selected:
             continue
-        if kind != "blob" or mode not in {"100644", "100755"}:
+        # A link in place of a listening file must not stop the export: check_listening_files leaves it out by its mode.
+        linked = mode == LINK_MODE and (path == RECORDING_PATH or _listen_night(path) is not None)
+        if not linked and (kind != "blob" or mode not in {"100644", "100755"}):
             raise ValueError("Selected source must contain regular files only")
         if PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts:
             raise ValueError("Invalid source path")
         raw = _git_blob(root, source_sha, path)
         # Imported serializers/renderers must match the pinned tree as well.
         local = root / path
-        if local.is_symlink() or not local.is_file() or local.read_bytes() != raw:
+        if not linked and (local.is_symlink() or not local.is_file() or local.read_bytes() != raw):
             raise ValueError("Selected source has uncommitted changes")
         entries[path] = {"sha256": sha(raw), "mode": mode}
     if not STATIC_FILES | WORKFLOWS <= entries.keys():
@@ -418,6 +438,7 @@ def export_release(
             read_piece(candidate / SOUNDTRACK_PATH)
         feed = {entry.get("date"): entry.get("publication_id") for entry in public["data/pulse_feed.json"]["entries"]}
         _leave_out(candidate, inventory, check_listening_files(candidate, inventory, feed))
+        _write_checked(candidate, inventory)
         bundle_files = {"assets/pulse_manifest.json", *plan["assets"]}
         original_hashes = {}
         for relative in sorted(bundle_files):
