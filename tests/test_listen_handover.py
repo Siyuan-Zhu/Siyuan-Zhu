@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from scripts import write_listen_record
 from src.sound import handover
 from src.sound.edition import read_night
 from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, read_recording, validate_recording
@@ -263,3 +264,12 @@ def test_files_older_than_a_year_go_and_the_rest_stay(tmp_path):
 
 def test_a_bad_date_gives_a_reason(tmp_path):
     assert handover.join("30-02-03", store_with(), make_root(tmp_path)) == "bad_date"
+
+
+def test_the_script_prints_the_files_or_the_reason_and_says_which_in_its_exit_code(tmp_path, monkeypatch, capsys):
+    root = make_root(tmp_path)
+    monkeypatch.setattr(write_listen_record, "ROOT", root)
+    assert write_listen_record.main([DAY], store_with()) == 0
+    assert capsys.readouterr().out.split() == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
+    assert write_listen_record.main([DAY], FakeStore({})) == 1
+    assert capsys.readouterr().out == "no_half\n"
