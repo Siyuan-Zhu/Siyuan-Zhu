@@ -1168,6 +1168,9 @@ class ZeitgeistADKOrchestrator:
             extra_group = reflector_candidate.get("group")
             if extra_group is not None:
                 commission_kwargs["extra_group"] = extra_group
+        people_night = people.Night() if people.enabled() else None
+        if people_night is not None:
+            commission_kwargs["people_night"] = people_night
         if capture is not None:
             commission_kwargs["attempts_out"] = capture.director_attempts.setdefault("main", [])
         commission = commission_daily_zeitgeist(
@@ -1307,7 +1310,7 @@ class ZeitgeistADKOrchestrator:
                         raise ValueError("Original story unavailable; cannot revise unrelated signals")
                     story_id = getattr(selected[0], "cluster_id", None) if chosen_link is not None else current.selected_cluster_id
                     locks = revision_owner_constraints(owner, current, change_word=change_word)
-                    revision_kwargs = {}
+                    revision_kwargs = {} if people_night is None else {"people_night": people_night}
                     if capture is not None:
                         revision_kwargs["attempts_out"] = capture.director_attempts.setdefault(
                             f"revision:{len(photo_revisions) + 1}", [])
@@ -1768,11 +1771,13 @@ def _take_candidate_slate(raw: Any) -> Tuple[Any, int, List[Dict[str, str]]]:
 
 
 _DIRECTOR_EVIDENCE_ATTR = "_director_evidence"
+_PEOPLE_NIGHT = "people_night"
 
 
 def _keep_director_evidence(
     commission: Any, candidate_words: Sequence[Dict[str, str]], evidence_text: Optional[str], prompt: str,
     reasons: Optional[Dict[str, Any]] = None, answer: Optional[Dict[str, Any]] = None,
+    people_night: Optional[people.Night] = None,
 ) -> None:
     """Keep what the Director was shown and listed beside the commission, never as a dataclass field.
 
@@ -1789,10 +1794,17 @@ def _keep_director_evidence(
             # Present only with the notice switch on.
             **({} if reasons is None else {"notice": reasons}),
             # Present only with the people switch on.
-            **({} if answer is None else {people.RECORD: answer}),
+            **({} if answer is None else {people.RECORD: answer, _PEOPLE_NIGHT: people_night}),
         })
     except Exception:
         pass
+
+
+def _keep_fallback_people(commission: Any, reason: str, people_night: people.Night) -> None:
+    """Keep why a fallback has no answer. It has no other evidence, and gets none here."""
+    if run_record.run_record_enabled():
+        setattr(commission, _DIRECTOR_EVIDENCE_ATTR,
+                {people.RECORD: people.not_answered(reason), _PEOPLE_NIGHT: people_night})
 
 
 _DIRECTOR_ATTEMPTS_ATTR = "_director_attempts"
@@ -1845,7 +1857,9 @@ def director_evidence(commission: Any) -> Dict[str, Any]:
         "evidence_text": kept.get("evidence_text"),
         "prompt_sha256": kept.get("prompt_sha256"),
         **({"notice": kept["notice"]} if "notice" in kept else {}),
-        **({people.RECORD: kept[people.RECORD]} if people.RECORD in kept else {}),
+        # Read from the night, since a later rewrite can drop the question after this reply was accepted.
+        **({people.RECORD: {**kept[people.RECORD], "dropped_at": kept[_PEOPLE_NIGHT].dropped_at}}
+           if people.RECORD in kept else {}),
     }
 
 
@@ -2605,6 +2619,7 @@ def commission_daily_zeitgeist(
     run_models: Optional[RunModels] = None,
     links: Optional[Sequence[Any]] = None,
     extra_group: Any = None,
+    people_night: Optional[people.Night] = None,
     check_shown_ids: bool = True,
     attempts_out: Optional[List[Dict[str, Any]]] = None,
     first_rejection: Optional[str] = None,
@@ -2648,7 +2663,9 @@ def commission_daily_zeitgeist(
     notice_on = notice.notice_enabled()
     notice_tried = False
     notice_reason = "no_gemini_4_packet_attempt"
-    people_on = people.enabled()
+    # The people question is left out for the rest of the night after one reply that cannot be read.
+    night = (people_night or people.Night()) if people.enabled() else None
+    replies = 0
 
     def shown_mark(commission: DirectorCommission) -> DirectorCommission:
         # Whether any attempt of the loop showed the night's links (a packet attempt, links given).
@@ -2739,7 +2756,9 @@ def commission_daily_zeitgeist(
                         rejection_reason=last_rejection_reason,
                     )
                 people_asked = False
-                if people_on:
+                if night is not None:
+                    night.attempts += 1
+                if night is not None and night.dropped_at is None:
                     try:
                         asked_prompt = people.add(prompt)
                         asked_slate = None if slate_prompt is None else people.add(slate_prompt)
@@ -2775,6 +2794,7 @@ def commission_daily_zeitgeist(
                             config=({"response_mime_type": "application/json"} if model_name.startswith("gemini-3") else
                                     {"temperature": temperature, "response_mime_type": "application/json"}),
                         )
+                    replies += 1
                     if archive_attempts is not None:
                         _note_director_attempt(
                             archive_attempts, attempt=attempts_made, packet=bool(use_packet),
@@ -2789,8 +2809,9 @@ def commission_daily_zeitgeist(
                     if people_asked:
                         # Taken out before anything is built from the reply; its figures are checked against what was shown.
                         raw_resp, answer = people.take_answer(raw_resp, slate_block if slate_sent else block)
-                    elif people_on:
-                        answer = people.not_answered("not_asked")
+                    elif night is not None:
+                        answer = (people.not_answered("not_asked") if night.dropped_at is None
+                                  else night.answer or people.not_answered("reply_refused"))
                     if slate_sent and shown_posts is not None:
                         notice_tried, notice_reason = True, "reply_refused"
                         raw_resp, reasons = notice.take_reasons(raw_resp, shown_posts)
@@ -2804,6 +2825,10 @@ def commission_daily_zeitgeist(
                     # editorial attempt. Transport/auth/model failures propagate;
                     # a timeout can already have incurred a charge.
                     last_rejection_reason = f"Malformed director response: {type(exc).__name__}"
+                    if people_asked:
+                        # The question may have cost this attempt, so it is given back once, without the question.
+                        night.drop()
+                        phase_plan.append(False)
                     continue
 
                 is_valid, reason = validate_director_commission(commission, [] if constrained and owner.get("override_word") else history_list)
@@ -2858,11 +2883,13 @@ def commission_daily_zeitgeist(
                             reasons, commission.word, "" if mapped else commission.selected_cluster_id, shown_posts)
                     elif notice_on:
                         reasons = {"status": "skipped", "reason": notice_reason}
+                    if night is not None:
+                        answer = people.finish(answer, commission.selected_cluster_id, top_clusters[:5],
+                                               links if use_packet else None, extra_group if use_packet else None)
+                        if answer["status"] == "ok":
+                            night.answer = answer
                     _keep_director_evidence(commission, slate_words, slate_block if slate_sent else block,
-                                            slate_prompt if slate_sent else prompt, reasons,
-                                            answer if answer is None else people.finish(
-                                                answer, commission.selected_cluster_id, top_clusters[:5],
-                                                links if use_packet else None, extra_group if use_packet else None))
+                                            slate_prompt if slate_sent else prompt, reasons, answer, night)
                     if archive_attempts is not None:
                         _mark_accepted_attempt(archive_attempts, attempts_made, slate_words,
                                                slate_block if slate_sent else block)
@@ -2892,6 +2919,8 @@ def commission_daily_zeitgeist(
     if source_refusal:
         # The last refusal of the night came from the source check: a live run stops with that code.
         setattr(fallback, _SOURCE_STOP_ATTR, stop_code(source_refusal))
+    if night is not None:
+        _keep_fallback_people(fallback, "replies_refused" if replies else "no_director_reply", night)
     return shown_mark(fallback)
 
 

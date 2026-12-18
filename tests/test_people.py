@@ -99,7 +99,12 @@ def test_the_openings_are_capped_in_number_and_length_and_must_be_text():
     assert all(isinstance(p, str) and len(p) <= people.MAX_OPENING_CHARS for p in block["posts"])
 
 
-@pytest.mark.parametrize("raw", ["not json", "[1, 2]", None, 5])
+def test_json_that_is_not_an_object_is_handed_back_parsed_so_the_loop_refuses_it():
+    reply, block = people.take_answer("[1, 2]", SHOWN)
+    assert reply == [1, 2] and (block["status"], block["reason"]) == ("not_answered", "unreadable_reply")
+
+
+@pytest.mark.parametrize("raw", ["not json", None, 5])
 def test_an_unreadable_reply_is_handed_back_untouched_and_never_raises(raw):
     reply, block = people.take_answer(raw, SHOWN)
     assert reply is raw and (block["status"], block["reason"]) == ("not_answered", "unreadable_reply")
@@ -110,7 +115,7 @@ def test_a_fenced_reply_and_a_reply_object_are_read():
     assert people.take_answer(text, SHOWN)[1]["says"] == "They wait."
     assert people.take_answer(SimpleNamespace(text=text), SHOWN)[1]["says"] == "They wait."
     assert people.take_answer({"people": "They wait.", "word": "w"}, SHOWN) == ({"word": "w"}, {
-        "status": "ok", "reason": None, "says": "They wait.", "posts": [], "found": 0, "kinds": None})
+        "status": "ok", "reason": None, "says": "They wait.", "posts": [], "found": 0, "kinds": None, "dropped_at": None})
 
 
 @pytest.mark.parametrize("openings, expected", [
@@ -171,4 +176,4 @@ def test_a_choice_that_cannot_be_found_leaves_kinds_empty_and_nothing_raises():
 
 def test_not_answered_names_its_reason():
     assert people.not_answered("x") == {"status": "not_answered", "reason": "x", "says": None, "posts": [],
-                                        "found": 0, "kinds": None}
+                                        "found": 0, "kinds": None, "dropped_at": None}

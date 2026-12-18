@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import notice
@@ -39,7 +40,22 @@ def enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
 
 
 def not_answered(reason: str) -> Dict[str, Any]:
-    return {"status": "not_answered", "reason": reason, "says": None, "posts": [], "found": 0, "kinds": None}
+    return {"status": "not_answered", "reason": reason, "says": None, "posts": [], "found": 0, "kinds": None,
+            "dropped_at": None}
+
+
+@dataclass
+class Night:
+    """What the Director requests of one night share: the main pass, the second model's round and the photo rewrites."""
+
+    attempts: int = 0
+    # The request, counted over the whole night, whose reply could not be read; no later request is asked.
+    dropped_at: Optional[int] = None
+    # The answer of the last accepted reply that gave one. A rewrite keeps the theme, so it holds for later ones.
+    answer: Optional[Dict[str, Any]] = None
+
+    def drop(self) -> None:
+        self.dropped_at = self.attempts
 
 
 def add(prompt: str) -> str:
@@ -90,7 +106,8 @@ def take_answer(raw: Any, shown_text: str) -> Tuple[Any, Dict[str, Any]]:
     """Split the answer from a Director reply: (the reply without the two keys, the record's block). Never raises.
 
     `shown_text` is the candidate block of the attempt, which `found` is checked against. An unreadable reply is
-    handed back untouched, for the loop's own handling of a malformed reply.
+    handed back untouched, for the loop's own handling of a malformed reply; JSON that is not an object is handed
+    back parsed, so that the loop refuses it as malformed.
     """
     try:
         text = raw.text if isinstance(getattr(raw, "text", None), str) else raw
@@ -102,7 +119,7 @@ def take_answer(raw: Any, shown_text: str) -> Tuple[Any, Dict[str, Any]]:
         else:
             data = dict(text)
         if not isinstance(data, dict):
-            return raw, not_answered("unreadable_reply")
+            return data, not_answered("unreadable_reply")
         given, listed = data.pop("people", None), data.pop("people_posts", None)
         if given is None:
             return data, not_answered("no_answer")
@@ -111,7 +128,7 @@ def take_answer(raw: Any, shown_text: str) -> Tuple[Any, Dict[str, Any]]:
         openings = [opening.strip()[:MAX_OPENING_CHARS] for opening in listed if isinstance(opening, str)
                     ][:MAX_OPENINGS] if isinstance(listed, list) else []
         return data, {"status": "ok", "reason": None, "says": given.strip()[:MAX_SAYS_CHARS], "posts": openings,
-                      "found": _found(openings, shown_text), "kinds": None}
+                      "found": _found(openings, shown_text), "kinds": None, "dropped_at": None}
     except Exception:
         return raw, not_answered("unreadable_reply")
 
