@@ -277,7 +277,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
     """Run calls 1, 2 and 3 in order and say how the night ended. Never raises.
 
     client is the guarded model client. nearest(unsaid, phrase) gives catalogue titles in the order to offer them,
-    each a dict with "title" and "tracks" (dicts with "id" and "maker_id"). check_track(track) gives None when it passes,
+    each a dict with "title" and "tracks" (dicts with "id" and "maker_id"). check_track(track) gets the track with its "title" added and gives None when it passes,
     "jamendo_unreachable" when Jamendo did not answer, or a short code for why it failed. write_record(fields)
     merges fields into the night's private record and raises if it cannot.
     """
@@ -331,7 +331,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         found, refusals = None, []
         for name, entry in order:
             for track in list(entry["tracks"])[:MAX_TRACKS_PER_TITLE]:
-                why = check_track(track)
+                why = check_track({**track, "title": name})
                 if why is None:
                     found = (name, track)
                     break

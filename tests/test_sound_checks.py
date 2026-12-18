@@ -32,12 +32,12 @@ class FakeJamendo:
         return self.stream
 
 
-LISTED = {"id": "7", "maker_id": "70", "seconds": 200}
+LISTED = {"id": "7", "maker_id": "70", "seconds": 200, "title": "Slow Tide"}
 
 
-def judge(track=None, *, stream=True, error=None, used_tracks=(), used_makers=(), title="Slow Tide"):
+def judge(track=None, *, stream=True, error=None, used_tracks=(), used_makers=()):
     jamendo = FakeJamendo(live() if track is None else track, stream, error)
-    return checks.judge_track(LISTED, title, jamendo, set(used_tracks), set(used_makers)), jamendo
+    return checks.judge_track(LISTED, jamendo, set(used_tracks), set(used_makers)), jamendo
 
 
 def test_a_good_track_passes_after_every_check_including_the_stream():
@@ -58,7 +58,7 @@ def test_a_good_track_passes_after_every_check_including_the_stream():
 def test_each_refusal_has_its_fixed_code_and_the_stream_is_not_asked(track, code):
     if track is None:
         jamendo = FakeJamendo(None)
-        assert checks.judge_track(LISTED, "Slow Tide", jamendo, set(), set()) == code
+        assert checks.judge_track(LISTED, jamendo, set(), set()) == code
     else:
         got, jamendo = judge(track)
         assert got == code

@@ -37,9 +37,9 @@ def recently_used(records: Iterable[Mapping[str, Any]], today: datetime.date) ->
     return tracks, makers
 
 
-def judge_track(listed: Mapping[str, Any], title: str, jamendo: Any, used_tracks: Set[str],
+def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str],
                 used_makers: Set[str]) -> Optional[str]:
-    """None when the track may be offered, else why not. title is the catalogue title that named it.
+    """None when the track may be offered, else why not. listed holds the catalogue track and its "title".
 
     jamendo needs live_track(id) and stream_ok(id). The stream is asked last, so a refusal costs no extra request.
     """
@@ -53,7 +53,7 @@ def judge_track(listed: Mapping[str, Any], title: str, jamendo: Any, used_tracks
         if not MIN_SECONDS <= live["seconds"] <= MAX_SECONDS:
             return "length"
         shown = shown_title(live)
-        if shown is None or title_key(shown) != title_key(title):
+        if shown is None or title_key(shown) != title_key(listed["title"]):
             return "title_changed"
         if (live["tags"] & SUNG_TAGS or live["lang"] or live["gender"] in SINGER_GENDERS or live["lyrics"]):
             return "may_be_sung"

@@ -305,6 +305,12 @@ def test_the_third_call_saying_no_means_no_piece_and_not_the_next_title():
     assert merged(saved)["carries_why"] == "No."
 
 
+def test_the_check_is_given_the_track_with_the_title_that_named_it():
+    seen = []
+    run(check=lambda track: seen.append(track) or None)
+    assert seen == [{"id": "t2a", "maker_id": "mt2a", "seconds": 200, "title": "Title 2"}]
+
+
 def test_the_third_call_reads_the_title_that_passed():
     outcome, client, saved, asked = run()
     assert '"title": "Title 2"' in client.prompts[2]["contents"]
