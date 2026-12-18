@@ -25,7 +25,8 @@ POSTS_CHARS = 20000
 KINDS = ("tension", "feeling", "none")
 CONFIDENCE = ("low", "medium", "high")
 UNSAID_CHARS = 300
-TONE_CHARS = 200
+LIVING_CHARS = 200
+LIVING_WORD = re.compile(r"[^\W\d_]{5,}")
 QUOTE_CHARS = (3, 200)
 QUOTES_MAX = 6
 
@@ -127,7 +128,7 @@ Return only JSON:
  "posts": [numbers of the posts that carry it],
  "quotes": ["short exact words copied from those posts; a tension needs quotes from two different posts"],
  "confidence": "low" | "medium" | "high",
- "tone": "one plain sentence of 1 to 200 characters. tone: say how a piece must sound so that it is true to the day, and so that the people the posts are about would not feel it was wrong. Example: quiet and unhurried, nothing that comforts too quickly"}}
+ "living": "one plain sentence of 1 to 200 characters. living: say what the people in the posts are going through, in their own words where you can. Do not name a kind of day, and do not say what music would suit it."}}
 
 The posts, as JSON:
 """
@@ -144,7 +145,7 @@ class Reading:
     unsaid: str
     posts: List[int]
     confidence: str
-    tone: str
+    living: str
 
 
 def _finish_reason(reply: Any) -> Optional[str]:
@@ -185,16 +186,16 @@ def _line(value: Any, limit: int) -> str:
 
 def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     """Check call 1's reply: its shape, its post numbers and that each quote is in one of the posts named."""
-    data = _json_reply(reply, ("kind", "unsaid", "posts", "quotes", "confidence", "tone"))
+    data = _json_reply(reply, ("kind", "unsaid", "posts", "quotes", "confidence", "living"))
     kind, posts, quotes = data["kind"], data["posts"], data["quotes"]
     if kind not in KINDS or data["confidence"] not in CONFIDENCE:
         raise Stop("reply_unreadable")
     if kind == "none":
-        if not isinstance(data["unsaid"], str) or not isinstance(data["tone"], str):
+        if not isinstance(data["unsaid"], str) or not isinstance(data["living"], str):
             raise Stop("reply_unreadable")
         raise Stop("nothing_unsaid")
     unsaid = _line(data["unsaid"], UNSAID_CHARS)
-    tone = _line(data["tone"], TONE_CHARS)
+    living = _line(data["living"], LIVING_CHARS)
     numbers = {number for number, _ in shown}
     if (not isinstance(posts, list) or not posts or not all(_is_int(n) and n in numbers for n in posts)
             or len(set(posts)) != len(posts)):
@@ -207,12 +208,15 @@ def read_reading(reply: Any, shown: Sequence[Tuple[int, str]]) -> Reading:
     if not all(homes) or (kind == "tension" and not any(len(a | b) >= 2 for i, a in enumerate(homes)
                                                          for b in homes[i + 1:])):
         raise Stop("quote_not_found")
-    return Reading(kind, unsaid, list(posts), data["confidence"], tone)
+    words = {word for n in posts for word in re.findall(r"[^\W\d_]+", text[n].casefold())}
+    if not any(word in words for word in LIVING_WORD.findall(living.casefold())):
+        raise Stop("living_not_found")
+    return Reading(kind, unsaid, list(posts), data["confidence"], living)
 
 
 # the title list and the second reply
 
-TITLES_RULES = f"""You are given what a day's posts leave unsaid, the tone a piece for the day needs, the word and phrase published for the day,
+TITLES_RULES = f"""You are given what a day's posts leave unsaid, what the people in the posts are going through, the word and phrase published for the day,
 and a numbered list of music titles with no makers. Name the titles that by themselves give most of the day's meaning,
 best first: up to {{MAX_NAMED}}, or none. Naming none is a good answer and you lose nothing by giving it.
 
@@ -226,7 +230,7 @@ Refuse a title that:
 - shares only a mood with the day;
 - takes a side;
 - is only words set side by side, as some makers title tracks with random words;
-- would sound light, triumphant or sensational to the people the posts are about.
+- would feel wrong to the people who are living this.
 A title that looks misspelled at its source loses to the next one.
 
 {SAME_RULE}
@@ -239,9 +243,9 @@ MAX_NAMED = 8
 TITLE_CHARS = 120
 
 
-def titles_prompt(word: str, phrase: str, unsaid: str, tone: str, names: Sequence[str]) -> str:
+def titles_prompt(word: str, phrase: str, unsaid: str, living: str, names: Sequence[str]) -> str:
     """The prompt of call 2: the day, then the titles numbered from 1."""
-    day = {"word": _plain(word), "phrase": _plain(phrase), "unsaid": unsaid, "tone": tone,
+    day = {"word": _plain(word), "phrase": _plain(phrase), "unsaid": unsaid, "living": living,
            "titles": [{"n": number, "title": name} for number, name in enumerate(names, 1)]}
     return TITLES_RULES.replace("{MAX_NAMED}", str(MAX_NAMED)) + json.dumps(day, ensure_ascii=False)
 
@@ -260,14 +264,18 @@ def read_titles(reply: Any, count: int) -> List[int]:
 # the candidates read against the posts, and the third reply
 
 MAX_CANDIDATES = 3
-PICK_RULES = f"""You are given a day's posts, the tone a piece for the day needs, and up to {MAX_CANDIDATES} candidates. Each
+PICK_RULES = f"""You are given a day's posts, what the people in them are going through, and up to {MAX_CANDIDATES} candidates. Each
 candidate is a music title with what its source says about the recording: speed, acoustic or electric, genres,
 instruments and mood words. You cannot hear the recording; you read what the source says about it. Choose the one
-candidate whose title carries most of what the posts leave unsaid and whose description fits the tone. Answer null
+candidate whose title carries most of what the posts leave unsaid and whose description the people who are living
+this would not feel was wrong. Answer null
 if no candidate does; that is a good answer and you lose nothing by giving it.
 
 Refuse a title that only names the topic, repeats a word from the posts, shares only a mood, takes a side, or could
-belong to any day. Refuse a recording whose description goes against the tone.
+belong to any day. Refuse a recording that the people who are living this would feel was wrong.
+
+Judge each piece by these people and this day. Do not use a habit such as slow music for sorrow, an organ for a
+church, or silence for a conflict.
 
 {DATA_RULE}
 
@@ -275,7 +283,7 @@ belong to any day. Refuse a recording whose description goes against the tone.
 
 Return only JSON: {{"pick": the number of one candidate, or null, "why": "one plain sentence"}}
 
-The tone, the candidates and the posts, as JSON:
+The living, the candidates and the posts, as JSON:
 """
 WHY_CHARS = 300
 
@@ -289,13 +297,13 @@ class Candidate:
     facts: Mapping[str, Any]
 
 
-def pick_prompt(shown: Sequence[Tuple[int, str]], tone: str, candidates: Sequence[Candidate]) -> str:
-    """The prompt of call 3: the tone, the candidates numbered from 1 with their facts, and the posts."""
+def pick_prompt(shown: Sequence[Tuple[int, str]], living: str, candidates: Sequence[Candidate]) -> str:
+    """The prompt of call 3: what the people are living, the candidates numbered from 1 with their facts, and the posts."""
     rows = [{"n": number, "title": found.title, "speed": found.facts["speed"],
              "acoustic_or_electric": found.facts["acoustic"], "genres": found.facts["genres"],
              "instruments": found.facts["instruments"], "moods": found.facts["moods"]}
             for number, found in enumerate(candidates, 1)]
-    return PICK_RULES + json.dumps({"tone": tone, "candidates": rows, "posts": json.loads(_posts_json(shown))},
+    return PICK_RULES + json.dumps({"living": living, "candidates": rows, "posts": json.loads(_posts_json(shown))},
                                    ensure_ascii=False)
 
 
@@ -388,13 +396,13 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
             raise Stop("archive_missing")
         note(variant="b")
         reading = read_reading(ask(1, reader_prompt(shown)), shown)
-        note(unsaid=reading.unsaid, tone=reading.tone, post_numbers=reading.posts)
+        note(unsaid=reading.unsaid, living=reading.living, post_numbers=reading.posts)
         ranked = [(_plain(entry["title"])[:TITLE_CHARS], entry) for entry in nearest(reading.unsaid, phrase)]
         ranked = [pair for pair in ranked if pair[0]]
         step("rank")
         if not ranked:
             raise Stop("no_title_fits")
-        named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, reading.tone, [name for name, _ in ranked])), len(ranked))
+        named = read_titles(ask(2, titles_prompt(word, phrase, reading.unsaid, reading.living, [name for name, _ in ranked])), len(ranked))
         order = [ranked[number - 1] for number in named]
         note(titles_named=[name for name, _ in order])
         candidates: List[Candidate] = []
@@ -417,7 +425,7 @@ def choose(posts: Sequence[str], word: str, phrase: str, *, client: Any,
         if not candidates:
             raise Stop("none_passed_checks")
         try:
-            number, why = read_pick(ask(3, pick_prompt(shown, reading.tone, candidates)), len(candidates))
+            number, why = read_pick(ask(3, pick_prompt(shown, reading.living, candidates)), len(candidates))
         except Stop as stop:
             if stop.reason == "none_fits":
                 note(pick_why=stop.detail)

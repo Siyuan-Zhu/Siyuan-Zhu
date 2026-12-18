@@ -214,13 +214,13 @@ def test_what_the_source_says_about_each_candidate_reaches_call_3_and_the_privat
     assert "driftgenre" in third and "cellofact" in third and "mournfulmood" in third and '"speed": "low"' in third
     assert "driftgenre" not in made.raw_client.prompts[0] and "driftgenre" not in made.raw_client.prompts[1]
     private = record(store)
-    assert private["tone"] and private["candidates"][0]["facts"]["genres"] == ["driftgenre"]
+    assert private["living"] and private["candidates"][0]["facts"]["genres"] == ["driftgenre"]
 
 
-def test_the_tone_the_facts_and_the_reasons_never_reach_a_public_file_or_the_line(tmp_path):
+def test_the_living_the_facts_and_the_reasons_never_reach_a_public_file_or_the_line(tmp_path):
     line, store, made, push = night(tmp_path)
     text = " ".join(path.read_text() for path in tmp_path.rglob("*")if path.is_file()) + line
-    for private in ("quiet and unhurried", "driftgenre", "cellofact", "mournfulmood", "acoustic", "It fits", "ok"):
+    for private in ("waiting through the night", "driftgenre", "cellofact", "mournfulmood", "acoustic", "It fits", "ok"):
         assert private not in text.replace("soundtrack", "")
 
 

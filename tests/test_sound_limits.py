@@ -225,10 +225,10 @@ def largest_prompts():
     words = ["w" * choice.FACT_WORD_CHARS] * 4
     facts = {"speed": "v" * 24, "acoustic": "a" * 24, "genres": words, "instruments": words, "moods": words}
     found = [choice.Candidate("t" * choice.TITLE_CHARS, {"id": "1"}, facts)] * choice.MAX_CANDIDATES
-    tone = "x" * choice.TONE_CHARS
+    living = "x" * choice.LIVING_CHARS
     return [choice.reader_prompt(shown),
-            choice.titles_prompt("w" * 30, "p" * 150, "u" * choice.UNSAID_CHARS, tone, ["t" * 25] * 300),
-            choice.pick_prompt(shown, tone, found)]
+            choice.titles_prompt("w" * 30, "p" * 150, "u" * choice.UNSAID_CHARS, living, ["t" * 25] * 300),
+            choice.pick_prompt(shown, living, found)]
 
 
 @pytest.mark.parametrize("call", [0, 1, 2])

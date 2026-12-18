@@ -53,7 +53,7 @@ LOCK_ID = "soundtrack_replay_lock"
 # What forget leaves behind: the sum already held, so the hard total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
 FIELDS = ("date", "reason", "title", "unsaid", "post_numbers", "titles_named", "refusals", "track_id", "maker_id",
-          "tone", "candidates", "pick_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
+          "living", "candidates", "pick_why", "held_usd", "clean", "output_tokens", "thinking_tokens", "finish_reasons", "seconds",
           "catalogue", "error_class", "written_at")
 
 
