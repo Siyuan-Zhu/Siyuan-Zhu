@@ -179,6 +179,9 @@ REASONS = {
     'sources-failing': _r('owner-act', 'A source has failed seven nights in a row',
         'The edition is not held up.',
         'Run scripts/source_health.py on your Mac to see which one. Then give it a new address or replace it.'),
+    'account-list-unreadable': _r('owner-act', 'The private list of accounts could not be read',
+        'The edition is not held up. It uses the list of the last night on which it could be read, if there is one.',
+        'Look in the private list for a typing mistake, correct it and write it again.'),
     'recovered': _r('recovered', 'The edition recovered and published',
         'Today\'s edition is out. The earlier problem no longer needs action.',
         'Nothing to do.'),
@@ -384,7 +387,7 @@ def all_reasons():
 
 def resolve(*, stage, code=None, failure_category=None, error_type=None, message=None, sub_cause=None):
     """Return (public_code, Reason). Unknown input fails toward telling David."""
-    if code in ('heartbeat', 'recovered', 'sources-failing'):
+    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable'):
         return code, REASONS[code]
     if stage == 'spend_maintenance':
         known = isinstance(code, str) and code in _SPEND_CODES

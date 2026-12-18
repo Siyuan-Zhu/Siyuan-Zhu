@@ -50,7 +50,7 @@ def _night_parts():
     return rows, groups
 
 
-def _store(*, request=None, drop_post=None):
+def _store(*, request=None, drop_post=None, shown=AS_IT_WAS):
     store = InMemoryStateStore()
     run_id = f"daily_run:{DAY}:77:1"
     written = f"{DAY}T06:00:00+00:00"
@@ -58,14 +58,34 @@ def _store(*, request=None, drop_post=None):
     rows, groups = _night_parts()
     if request is None:
         night = cl.Night(DAY, written, groups, {row["url_hash"]: (i, row) for i, row in enumerate(rows)}, ["Ember"], "")
-        request = pipeline._build_packet_director_prompt(cl.themes(night, AS_IT_WAS), ["Ember"], None, written, slate=True)
+        request = pipeline._build_packet_director_prompt(cl.themes(night, shown), ["Ember"], None, written, slate=True)
     attempt = {"pass": "main", "attempt": 1, "packet": True, "request_text": request, "reply_text": "{}"}
     rows = [row for row in rows if row["url_hash"] != drop_post]
     documents = evidence_archive.archive_documents(
         date_iso=DAY, run_id=run_id, now_utc=__import__("datetime").datetime.fromisoformat(written),
-        parts={"groups": groups, "intake_rows": rows, "director_attempts": [attempt]})
+        parts={"groups": groups, "intake_rows": rows, "director_attempts": [attempt]},
+        extra={} if shown == AS_IT_WAS else {"shown_ranks": list(shown)})
     evidence_archive.write_archive(store, documents)
     return store
+
+
+def _loaded(store):
+    return cl.load_night(store, DAY, dict(cl.nights(store))[DAY])
+
+
+def test_a_night_on_which_the_rule_changed_the_five_is_still_faithful():
+    night = _loaded(_store(shown=(2, 3, 4, 5, 6)))
+    assert night.shown == (2, 3, 4, 5, 6) and cl.faithful(night)
+
+
+def test_a_night_without_shown_ranks_is_as_before():
+    night = _loaded(_store())
+    assert night.shown == AS_IT_WAS and cl.faithful(night)
+
+
+def test_a_request_that_does_not_match_the_shown_themes_is_not_faithful():
+    night = _loaded(_store(shown=(2, 3, 4, 5, 6)))
+    assert not cl.faithful(cl.dataclasses.replace(night, shown=AS_IT_WAS))
 
 
 def _reply(prompt, _n=0):

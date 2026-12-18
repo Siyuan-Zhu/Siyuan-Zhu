@@ -23,6 +23,7 @@ QUIET_DAYS = 30
 ALERT_NIGHTS = 7
 RESERVE_HOURS = 96  # as long as a world feed's posts are stored; an older link may be one such a feed brought
 OK, QUIET, NO_DATES = "ok", "quiet since ", "no dates"
+LIST = "account list"
 
 
 def state(answer: Union[str, Sequence[Mapping[str, Any]]], now: datetime) -> str:
@@ -133,6 +134,7 @@ def nights_failing(nights: Mapping[str, Mapping[str, Any]], part: str, name: str
 
 def tell_owner(store: Any, notify: Callable[..., bool] = owner_alert.notify) -> bool:
     """One private email when a source has failed seven nights in a row, and no other until it has worked again.
+    Another on the first night the account list could not be read, and no other until it has been.
 
     The log keeps who was told about, so a second run on the same date or a night without a reading sends nothing.
     That is written after sending: if the write fails, a second email is better than none. No source is named.
@@ -145,10 +147,13 @@ def tell_owner(store: Any, notify: Callable[..., bool] = owner_alert.notify) -> 
         newest = nights[max(nights)] if nights else {}
         failing = {f"{part}:{name}": nights_failing(nights, part, name)
                    for part in ("feeds", "accounts") for name in newest.get(part) or ()}
-        told = [name for name in document.get("told") or () if failing.get(name)]
+        unread = newest.get("list") not in (None, "private", "public")
+        told = [name for name in document.get("told") or () if failing.get(name) or (unread and name == LIST)]
         due = [name for name, count in failing.items() if count >= ALERT_NIGHTS and name not in told]
         sent = bool(due) and notify(stage="sources", code="sources-failing")
         kept = told + due if sent else told
+        if unread and LIST not in told and notify(stage="sources", code="account-list-unreadable"):
+            sent, kept = True, [*kept, LIST]
         if kept != (document.get("told") or []):
             store.save_calibration(LOG_DOCUMENT, {**document, "told": kept})
         return sent
