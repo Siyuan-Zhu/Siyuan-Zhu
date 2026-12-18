@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import threading
+import time
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -12,7 +13,8 @@ from scripts import choose_music as cm
 from scripts import replay_music_choice as rp
 from src.state_store import InMemoryStateStore
 from src.zeitgeist.own_group import ClosableStore
-from tests.test_choose_music import DAY, FakeJamendo, Pushed, catalogue_store, embed, record, seed
+from src.zeitgeist import run_record
+from tests.test_choose_music import DAY, FakeJamendo, Pushed, catalogue_store, embed, reason, record, seed
 from tests.test_sound_choice import POSTS, reading
 from tests.test_sound_night_guard import Raw as GuardRaw
 from tests.test_sound_night_guard import answer, real_guard
@@ -207,3 +209,108 @@ def test_a_frozen_ledger_is_still_ledger_not_clean_on_the_real_guard(tmp_path):
     made = real_deps(guard=guard, jamendo=FreezingJamendo(guard))
     line, store = one_night(tmp_path, made)
     assert line.split()[0] == "soundtrack=ledger_not_clean" and record(store)["tell_owner"] is True
+
+
+def reservations(made):
+    return made.base_guard.ledger.mutate(lambda document: len(document["reservations"]))
+
+
+class StaleStore(InMemoryStateStore):
+    """The first read of the night's record finds nothing, as a start that began before another one ended would."""
+
+    def __init__(self, watched):
+        super().__init__()
+        self.watched, self.stale = watched, True
+
+    def load_run_record(self, run_id):
+        found = super().load_run_record(run_id)
+        if run_id == self.watched and self.stale:
+            self.stale = False
+            return None
+        return found
+
+
+def test_a_start_that_did_not_make_the_record_cannot_replace_it_with_its_own_end(tmp_path):
+    store = StaleStore(cm.run_id(DAY))
+    seed(store)
+    finished = {"record_schema": 1, "kind": "soundtrack", "date": DAY, "reason": "chosen", "held_usd": ["0.03"],
+                "written_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    assert run_record.write_run_record(store, cm.run_id(DAY), finished)
+    for key in list(store._evidence_archive):
+        if key.endswith(":published:0"):
+            del store._evidence_archive[key]
+    made = real_deps()
+    line = cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed())
+    assert reason(line) == "archive_missing" and record(store)["reason"] == "chosen" and made.raw_client.sent == []
+
+
+class NoCreateStore(InMemoryStateStore):
+    """A store that cannot make a record that is not there yet."""
+
+    def __init__(self, refuse):
+        super().__init__()
+        self.refuse = refuse
+
+    def create_run_record(self, run_id, document):
+        if run_id == self.refuse:
+            raise OSError("not stored")
+        return super().create_run_record(run_id, document)
+
+
+def test_a_start_whose_record_was_not_stored_makes_no_call_and_ends_in_error(tmp_path):
+    store = NoCreateStore(cm.run_id(DAY))
+    seed(store)
+    made = real_deps()
+    line = cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed())
+    assert reason(line) == "error" and made.raw_client.sent == [] and reservations(made) == 0
+
+
+def test_a_replay_whose_lock_was_not_stored_makes_no_call_and_stops(tmp_path):
+    store = NoCreateStore(rp.LOCK_ID)
+    seed(store, "2026-12-05")
+    made = real_deps()
+    counts = rp.run_replay(store, made, ["2026-12-05"], max_usd=D("0.15"), today=datetime.date(2026, 12, 19))
+    assert counts == {"nights": 0, "calls": 0, "stopped": rp.STOP_UNSTORED}
+    assert made.raw_client.sent == [] and reservations(made) == 0
+
+
+class OrderStore(InMemoryStateStore):
+    def __init__(self):
+        super().__init__()
+        self.operations = []
+
+    def save_run_record(self, run_id, document):
+        self.operations.append(("save", run_id))
+        super().save_run_record(run_id, document)
+
+    def delete_run_record(self, run_id):
+        self.operations.append(("delete", run_id))
+        super().delete_run_record(run_id)
+
+
+def test_forget_saves_the_kept_sum_before_it_deletes_any_night():
+    store = OrderStore()
+    for day in ("2026-12-05", "2026-12-06"):
+        run_record.write_run_record(store, rp.replay_id(day), {"kind": rp.KIND, "date": day, "held_usd": ["0.03"]})
+    store.operations.clear()
+    assert rp.forget(store) == 2
+    assert store.operations[0] == ("save", rp.KEPT_ID)
+    assert {kind for kind, _ in store.operations[1:]} == {"delete"}
+
+
+def test_the_store_is_closed_after_the_timeout_so_a_worker_left_behind_changes_nothing(tmp_path):
+    store = InMemoryStateStore()
+    seed(store)
+    made = real_deps()
+    release = threading.Event()
+
+    def slow():
+        release.wait(5)
+        return made
+
+    line = cm.run_night(DAY, store, slow, root=tmp_path, push=Pushed(), total_seconds=0.2)
+    before = record(store)
+    release.set()
+    time.sleep(0.5)
+    assert reason(line) == "timeout" and before["reason"] == "timeout"
+    assert record(store) == before and made.raw_client.sent == [] and reservations(made) == 0
