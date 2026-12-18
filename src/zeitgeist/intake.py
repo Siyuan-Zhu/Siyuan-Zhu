@@ -57,7 +57,24 @@ def private_accounts(store: Any) -> Optional[Tuple[List[str], Set[str]]]:
             raise ValueError("The account list is empty or holds a malformed name")
         return chosen, set(_names(document.get("blocklist", [])))
     except Exception as exc:
-        logger.warning("Private account list unavailable (%s); using the public list", type(exc).__name__)
+        logger.warning("Private account list unavailable (%s)", type(exc).__name__)
+        return None
+
+
+def last_good_accounts(store: Any) -> Optional[Tuple[str, List[str]]]:
+    """The newest night in the private log whose list was read cleanly, and its accounts; None without one."""
+    try:
+        nights = (store.load_calibration(LOG_DOCUMENT) or {}).get("nights") or {}
+        clean = {date: _names(list(night["accounts"])) for date, night in nights.items()
+                 if night.get("list") == "private" and night.get("accounts")}
+        if not clean:
+            return None
+        date = max(clean)
+        if not all(HANDLE.fullmatch(name) for name in clean[date]):
+            raise ValueError("The logged list holds a malformed name")
+        return date, clean[date]
+    except Exception as exc:
+        logger.warning("No earlier account list could be used (%s)", type(exc).__name__)
         return None
 
 
@@ -161,6 +178,8 @@ def log_night(
             **(feeds or {}),
         }
         kept = dict(sorted(nights.items())[-LOG_NIGHTS:])
+        clean = max((night for night in nights if nights[night].get("list") == "private"), default=date)
+        kept.setdefault(clean, nights[clean])  # last_good_accounts needs it, however long ago it was
         store.save_calibration(LOG_DOCUMENT, {**document, "schema_version": 1, "nights": kept})
     except Exception as exc:
         logger.warning("Intake log not written: %s", type(exc).__name__)
