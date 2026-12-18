@@ -449,3 +449,46 @@ def test_a_day_that_ended_with_a_frozen_ledger_is_not_sent_again_after_the_ledge
     again_made = real_deps(guard=guard)
     again = rp.run_replay(store, again_made, DAYS[:1], max_usd=D("1.25"), today=TODAY)
     assert again["nights"] == 0 and again_made.raw_client.sent == []
+
+
+class BetweenDays(FakeJamendo):
+    """Does something to the store during the first night, as another start or an unlock would."""
+
+    def __init__(self, act):
+        super().__init__()
+        self.act, self.done = act, False
+
+    def live_track(self, track_id):
+        if not self.done:
+            self.done = True
+            self.act()
+        return super().live_track(track_id)
+
+
+def test_a_replay_stops_before_the_next_day_when_its_lock_is_no_longer_its_own():
+    store = InMemoryStateStore()
+    for day in DAYS[:2]:
+        seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+
+    def another_start_takes_the_lock():
+        store.delete_run_record(rp.LOCK_ID)
+        store.create_run_record(rp.LOCK_ID, {"kind": rp.LOCK_ID, "token": "another run"})
+
+    made = real_deps(jamendo=BetweenDays(another_start_takes_the_lock))
+    counts = rp.run_replay(store, made, DAYS[:2], max_usd=D("1.25"), today=TODAY)
+    assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_LOCKED} and len(made.raw_client.sent) == 3
+
+
+def test_a_replay_reads_the_sum_again_before_each_day_so_another_start_s_holds_count():
+    store = InMemoryStateStore()
+    for day in DAYS[:2]:
+        seed(store, day, posts=[f"{post} ({day})" for post in POSTS])
+
+    def another_start_holds_money():
+        run_record.write_run_record(store, rp.replay_id("2026-11-01"), {
+            "kind": rp.KIND, "date": "2026-11-01", "reason": "chosen", "held_usd": ["1.20"],
+            "written_at": "2026-12-19T01:00:00+00:00"})
+
+    made = real_deps(jamendo=BetweenDays(another_start_holds_money))
+    counts = rp.run_replay(store, made, DAYS[:2], max_usd=D("1.25"), today=TODAY)
+    assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_CAP} and len(made.raw_client.sent) == 3

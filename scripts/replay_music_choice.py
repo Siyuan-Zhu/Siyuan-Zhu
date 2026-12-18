@@ -200,7 +200,7 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
         counts["stopped"] = STOP_UNSTORED if taken is None else STOP_LOCKED
         return counts
     try:
-        return _replay_nights(store, deps, dates, max_usd, today, counts, invented)
+        return _replay_nights(store, deps, dates, max_usd, today, counts, invented, token)
     finally:
         held = store.load_run_record(LOCK_ID)
         if held is not None and held.get("token") == token:
@@ -208,9 +208,7 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 
 
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, today: date,
-                   counts: Dict[str, int], invented: Sequence[Dict[str, Any]]) -> Dict[str, int]:
-    stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
-    spent = sum((_held(record) for record in stored), Decimal("0"))
+                   counts: Dict[str, int], invented: Sequence[Dict[str, Any]], token: str) -> Dict[str, int]:
     made = catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision)
     nights = [(day, None) for day in sorted(dates)] + [(item["id"], item) for item in invented]
     failed_in_a_row = 0
@@ -218,6 +216,14 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         done = store.load_run_record(replay_id(day))
         if done is not None and _held(done) > 0 and not _unsent(done):
             continue
+        # Before each day: the lock must still be this run's, and the sum is read again, because another start may
+        # have held money since the last day.
+        lock = store.load_run_record(LOCK_ID)
+        if lock is None or lock.get("token") != token:
+            counts["stopped"] = STOP_LOCKED
+            break
+        stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
+        spent = sum((_held(record) for record in stored), Decimal("0")) - _held(done or {})
         room = max_usd - spent
         if room < sum(limits.CALL_USD, Decimal("0")):
             counts["stopped"] = STOP_CAP
@@ -227,8 +233,6 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         except OSError:
             counts["stopped"] = STOP_UNSTORED
             break
-        spent += _held(record) - _held(done or {})
-        stored.append(record)
         counts["nights"] += 1
         if item is not None:
             counts["invented"] += 1
