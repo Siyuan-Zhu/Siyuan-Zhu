@@ -162,7 +162,7 @@ def test_the_private_part_of_the_night_holds_the_titles_and_a_take_down_takes_th
 # the model in a whole night
 
 
-def test_the_four_calls_are_held_and_counted(monkeypatch, no_feed_of_the_real_days):
+def test_the_calls_are_held_and_counted(monkeypatch, no_feed_of_the_real_days):
     by(monkeypatch, "measured")
     write_feed(no_feed_of_the_real_days, (YESTERDAY, "Ember", "Warmth"))
     store = InMemoryStateStore()
@@ -171,19 +171,38 @@ def test_the_four_calls_are_held_and_counted(monkeypatch, no_feed_of_the_real_da
     monkeypatch.setattr(cm, "read_edition", lambda kept, day: dataclasses.replace(read(kept, day), post_ids=(day,)))
     raw = Model()
     raw.count_tokens = None
-    line, store, _ = run(store, raw=raw, guard=LedgerGuard("0.03", "0.04", "0.04", "0.04"))
-    assert reason(line) == "chosen" and " calls=4 held=0.15000 " in line and len(raw.prompts) == 4
-    assert record(store)["held_usd"] == ["0.03", "0.04", "0.04", "0.04"] and record(store)["nights_beside"] == [YESTERDAY]
+    line, store, _ = run(store, raw=raw, guard=LedgerGuard("0.010", "0.011", "0.012", "0.020", "0.020", "0.020", "0.015"))
+    # three rounds, three readers, and the second look, since no title won two votes of "adds"
+    assert reason(line) == "chosen" and " calls=7 held=0.10800 " in line and len(raw.prompts) == 7
+    assert record(store)["held_usd"] == ["0.010", "0.011", "0.012", "0.020", "0.020", "0.020", "0.015"] and record(store)["nights_beside"] == [YESTERDAY]
+    assert record(store)["looks"] == 1 and record(store)["roles"]["searcher_4"] == "answered"
 
 
 @pytest.mark.parametrize("fakes, said", [
-    ({}, "no_client"), ({"raw": Raw(RuntimeError("down")), "guard": LedgerGuard("0.03")}, "call_failed"),
+    ({}, "no_client"), ({"raw": Raw(RuntimeError("down")), "guard": LedgerGuard("0.02")}, "call_failed"),
     ({"raw": Raw(), "guard": LedgerGuard("9")}, "call_limit"),
 ])
 def test_a_model_that_fails_leaves_the_piece_of_the_arithmetic(monkeypatch, fakes, said):
     by(monkeypatch, "measured")
     line, store, _ = run(**fakes)
-    assert reason(line) == "chosen" and record(store)["roles"]["searcher"] == said and record(store)["chosen_by"] == "arithmetic"
+    assert reason(line) == "chosen" and record(store)["roles"]["searcher_1"] == said and record(store)["chosen_by"] == "arithmetic"
+
+
+def test_money_for_five_calls_only_gives_the_best_of_what_there_is_without_an_error(monkeypatch, no_feed_of_the_real_days):
+    by(monkeypatch, "measured")
+    write_feed(no_feed_of_the_real_days, (YESTERDAY, "Ember", "Warmth"))
+    store = InMemoryStateStore()
+    store.save_run_record("soundtrack:2026-12-02", {"kind": "soundtrack", "date": "2026-12-02", "held_usd": ["7.65"]})  # 0.10 of the month is left
+    seed(store, YESTERDAY, posts=["They counted the last coins at noon."], word="Ember")
+    read = cm.read_edition
+    monkeypatch.setattr(cm, "read_edition", lambda kept, day: dataclasses.replace(read(kept, day), post_ids=(day,)))
+    raw = Model()
+    raw.count_tokens = None
+    line, store, _ = run(store, raw=raw, guard=LedgerGuard(*["0.02"] * 10))
+    said = record(store)["roles"]
+    assert reason(line) == "chosen" and " calls=5 held=0.10000 " in line and record(store)["chosen_by"] == "arithmetic"
+    assert list(said.values()).count("month_limit") == 1 and said["searcher_4"] == "no_money" and record(store)["looks"] == 1
+    assert said["searcher_1"] == said["searcher_2"] == said["searcher_3"] == "answered"
 
 
 def test_without_money_the_model_is_not_paid_and_the_piece_stands(monkeypatch):
@@ -191,15 +210,15 @@ def test_without_money_the_model_is_not_paid_and_the_piece_stands(monkeypatch):
     store = InMemoryStateStore()
     store.save_run_record("soundtrack:2026-12-02", {"kind": "soundtrack", "date": "2026-12-02", "held_usd": ["7.75"]})
     raw = Raw()
-    line, store, _ = run(store, raw=raw, guard=LedgerGuard("0.03"))
-    assert reason(line) == "chosen" and record(store)["roles"]["searcher"] == "month_limit" and raw.prompts == []
+    line, store, _ = run(store, raw=raw, guard=LedgerGuard("0.02"))
+    assert reason(line) == "chosen" and record(store)["roles"]["searcher_1"] == "month_limit" and raw.prompts == []
 
 
 def test_a_ledger_that_did_not_settle_tells_the_owner_and_keeps_the_piece(monkeypatch):
     by(monkeypatch, "measured")
     raw = Model()
     raw.count_tokens = None
-    line, store, _ = run(raw=raw, guard=LedgerGuard("0.03", clean=False))
+    line, store, _ = run(raw=raw, guard=LedgerGuard(*["0.02"] * 10, clean=False))
     assert reason(line) == "chosen" and record(store)["tell_owner"] is True and record(store)["piece"]
 
 

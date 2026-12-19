@@ -192,3 +192,36 @@ def test_a_night_without_posts_and_a_list_without_phrases_still_give_a_ranking()
 
 def test_an_empty_list_gives_an_empty_ranking():
     assert rank(TONIGHT, [], Catalogue([], np.zeros((0, 4)), "m", "r"), reader()).titles == []
+
+
+# the lines of the searcher, looked up
+
+MORE = listed("Ember Song", "River Walk", "Coin Toss", "Old Harbour", "Rain Song", "Ledger Dust", "Market Day", "Slow Tide", "Grey Field",
+              "Open Door", "Paper Boat", "Kiln Song")
+
+
+def test_a_line_brings_its_nearest_titles_eight_at_most_and_a_title_is_shown_once_under_the_first_line_that_found_it():
+    search = measured.Search(TONIGHT, [], MORE, reader())
+    found = search.look(["river rain harbour", "river rain", "coin market ledger"])
+    flat = [title for group in found for title in group]
+    assert len(found) == 3 and all(len(group) <= measured.LOOK_BRINGS for group in found) and len(flat) == len(set(flat))
+    assert found[0][:3] == ["River Walk", "Old Harbour", "Rain Song"] and len(found[0]) == 8 and len(flat) == 11
+    assert search.look(["river rain harbour"]) == [[]]  # every title that may be shown was shown
+
+
+def test_a_title_that_says_the_night_again_is_never_brought_and_the_same_lines_bring_the_same_titles():
+    first = measured.Search(TONIGHT, [], MORE, reader()).look(["kiln song", "river rain"])
+    assert "Kiln Song" not in [title for group in first for title in group]
+    assert first == measured.Search(TONIGHT, [], MORE, reader()).look(["kiln song", "river rain"])
+
+
+def test_nothing_is_brought_from_an_empty_list_or_for_no_lines():
+    empty = Catalogue([], np.zeros((0, 4)), "m", "r")
+    assert measured.Search(TONIGHT, [], empty, reader()).look(["river"]) == [[]]
+    assert measured.Search(TONIGHT, [], MORE, reader()).look([]) == []
+    assert measured.Search(TONIGHT, [], empty, reader()).rank(["river"]).titles == []
+
+
+def test_rank_is_the_search_ranked_once_over_the_same_list_and_lines():
+    lines = ["river rain harbour", "coin market"]
+    assert measured.rank(TONIGHT, [], MORE, reader(), lines) == measured.Search(TONIGHT, [], MORE, reader()).rank(lines)

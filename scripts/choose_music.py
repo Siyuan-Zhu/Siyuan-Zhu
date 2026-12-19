@@ -309,14 +309,15 @@ def _last_word(store: Any, day: str, decision: Decision) -> str:
 
 
 def by_measure(store: Any, deps: Any, made: Any, day: str, edition: Edition, *, history: Any, marks: Any, save: Callable[[Any], None],
-               seen: Remembering, client: Any = None, left: Callable[[], float] = lambda: float("inf")) -> choice.Outcome:
+               seen: Remembering, client: Any = None, left: Callable[[], float] = lambda: float("inf"),
+               money: Callable[[], Decimal] = lambda: Decimal("Infinity")) -> choice.Outcome:
     """The night's piece by measure (src/sound/measured_night.py), with the earlier nights read for it."""
     others, note, posts_of = earlier_nights(store, day)
     save({"chooser": measured_night.MEASURED, **note})
     return measured_night.choose(
         Night(edition.word, edition.phrase, tuple(edition.posts), edition.post_ids, day), others, made, reader=deps.reader,
         plays=deps.plays, used=measured_night.used_lately(history, day), marks=marks, day=day, write_record=save, client=client,
-        posts_of=posts_of, left=left, seen=seen)
+        posts_of=posts_of, left=left, money=money, seen=seen)
 
 
 def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
@@ -382,7 +383,7 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
             clock=deps.clock, write_record=run.save, describe=seen.facts)
     else:
         outcome = by_measure(run.store, deps, made, day, edition, history=history, marks=taken.marks, save=run.save, seen=seen,
-                             client=client, left=run.left)
+                             client=client, left=run.left, money=night.left)
     if outcome.detail:
         run.save({"error_class": outcome.detail})
     reason = outcome.reason

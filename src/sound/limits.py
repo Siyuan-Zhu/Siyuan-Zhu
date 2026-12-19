@@ -111,6 +111,10 @@ class NightGuard:
             raise LimitRefused("call_limit")
         return hold
 
+    def left(self) -> Decimal:
+        """What the calls to come may still hold: the month's room or the night's limit, whichever is less, less the holds so far."""
+        return max(min(self._room, self._night_usd) - sum(self.held, Decimal("0")), Decimal("0"))
+
     def clean(self) -> bool:
         """Whether this run's own holds settled cleanly. True when it made none."""
         return not self.digests or holds_clean(self._guard, self.digests, self.before)

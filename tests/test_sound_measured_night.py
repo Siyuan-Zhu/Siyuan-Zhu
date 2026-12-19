@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import re
+from decimal import Decimal
 
 import numpy as np
 import pytest
@@ -11,7 +13,10 @@ from src.sound.catalogue import Catalogue, CatalogueError, shown_title
 from src.sound.checks import public_files
 from src.sound.measured import Night
 from tests.test_sound_measured import embed, reader
-from tests.test_sound_roles import Model, says
+from src.sound.limits import LimitRefused
+from src.zeitgeist.spend_guard import SpendBlocked
+from tests.test_sound_choice import reply
+from tests.test_sound_roles import FIRST, LINES1, LINES2, Model, says
 
 DAY = "2026-12-19"
 TONIGHT = Night("Kiln", "A small light kept going", ("The kiln stayed lit all night.", "Rain again."))
@@ -69,7 +74,7 @@ def test_the_first_title_that_passes_is_taken_and_nothing_else_is_asked():
 def test_the_record_tells_why_this_title_in_numbers():
     ended, record, _ = walk(listed("Old Kiln", *THREE), others=[Night("Coin", "A market day")])
     assert record["place"] == 1 and record["score"] == 0.8 and record["chosen_by"] == "arithmetic"
-    assert record["score_parts"] == {"near": 0.8, "said_again": 0.0, "arithmetic_place": 1}
+    assert record["score_parts"] == {"near": 0.8, "said_again": 0.0, "named_place": 1}
     assert record["said_again"] == 1 and record["other_nights"] == 1 and record["titles_ranked"] == 3 and record["passed_over"] == {}
     assert [row["n"] for row in record["ranking"]] == [1, 2, 3] and record["titles_named"] == list(THREE)
 
@@ -213,6 +218,9 @@ def test_used_lately_counts_nights_before_this_one_and_silent_nights_fill_a_plac
 LINES_FAIL = RuntimeError("no lines, so that the short list is the order given above")
 RIVALS = [Night("River", "The water rose", ("The river came up to the second step.",), day="2026-12-17"),
           Night("Coin", "A market closed", ("They counted the last coins at noon.",), day="2026-12-16")]
+CUT = reply("{", finish="MAX_TOKENS")
+NAMES = "Amber Birch Cedar Dune Elm Fern Gale Hazel Iris Jade Kelp Larch Moss Nettle".split()
+MANY = tuple(f"{name} Road" for name in NAMES)
 
 
 def voter(**titles):
@@ -225,15 +233,149 @@ def voter(**titles):
     return answer
 
 
+def number_of(title):
+    """A round 3 that puts this title first: the number that it has in the prompt."""
+    return lambda prompt: {"titles": [int(re.search(rf"^(\d+)\. {title}\n", prompt + "\n", re.M).group(1))]}
+
+
+def adding(prompt):
+    return voter(**{name + "_Road": "adds" for name in NAMES})(prompt)
+
+
 def test_the_votes_put_a_title_first_and_the_record_says_that_they_chose():
     client = Model(LINES_FAIL, [voter(Salt_Wind="adds"), voter(Salt_Wind="adds", Long_Road="names"), voter(Long_Road="names")])
     ended, record, asked = walk(listed(*THREE), client=client, others=RIVALS)
     assert ended.title == "Salt Wind" and asked == ["3"] and record["chosen_by"] == "votes" and record["place"] == 1
-    assert {name: record["score_parts"][name] for name in ("arithmetic_place", "votes_adds", "votes_belongs", "refused")} == {
-        "arithmetic_place": 3, "votes_adds": 2, "votes_belongs": 2, "refused": 0}
+    assert {name: record["score_parts"][name] for name in ("named_place", "votes_adds", "votes_belongs", "refused")} == {
+        "named_place": 3, "votes_adds": 2, "votes_belongs": 2, "refused": 0}
     assert record["nights_beside"] == ["2026-12-17", "2026-12-16"] or record["nights_beside"] == ["2026-12-16", "2026-12-17"]
-    assert set(record["reader_answers"]) == set(roles.READERS) and len(client.prompts) == 4
-    assert record["roles"] == {"searcher": "call_failed", **{role: "answered" for role in roles.READERS}}
+    assert set(record["reader_answers"]) == set(roles.READERS) and len(client.prompts) == 4 and record["looks"] == 1
+    assert record["roles"] == {"searcher_1": "call_failed", "searcher_2": "no_titles", "searcher_3": "no_titles",
+                               **{role: "answered" for role in roles.READERS}}
+
+
+def test_the_titles_that_round_3_names_go_to_the_readers_and_the_title_with_most_votes_is_taken():
+    client = Model(readers=[voter(Salt_Wind="adds", Long_Road="names")] * 3, third=number_of("Salt Wind"))
+    ended, record, asked = walk(listed(*THREE), client=client, others=RIVALS)
+    assert record["titles_named"][0] == "Salt Wind" and sorted(record["titles_named"]) == sorted(THREE)
+    assert ended.title == "Salt Wind" and record["chosen_by"] == "votes" and record["score_parts"]["votes_adds"] == 3
+    assert record["looks"] == 1 and len(client.prompts) == 6 and "searcher_4" not in record["roles"]
+
+
+def test_what_round_3_names_stands_when_the_readers_say_nothing_and_the_rest_of_the_ten_comes_from_the_ranking():
+    client = Model(third=number_of("Salt Wind"))
+    ended, record, _ = walk(listed(*THREE), client=client, others=RIVALS)
+    assert ended.title == "Salt Wind" and record["chosen_by"] == "arithmetic" and record["titles_named"][0] == "Salt Wind" and sorted(record["titles_named"]) == sorted(THREE)
+    ended, record, _ = walk(listed(*MANY), client=Model(third={"titles": [99, 0]}), others=RIVALS)
+    assert len(record["reader_answers"]["reader_1"]) == roles.TITLES and record["roles"]["searcher_3"] == "no_titles"
+
+
+def test_the_lines_by_round_the_unsaid_sentences_and_the_numbers_of_the_calls_are_kept():
+    _, record, _ = walk(listed(*THREE), client=Model(), others=RIVALS)
+    assert {name: record["search_lines"][name] for name in ("searcher_1", "searcher_2")} == {"searcher_1": LINES1, "searcher_2": LINES2}
+    assert record["unsaid"]["searcher_1"] == "A man carries water to the kiln."
+    assert set(record["output_tokens"]) == set(record["finish_reasons"]) == set(record["thinking_tokens"]) == {"1", "2", "3", "4", "5", "6", "7"}
+    assert any("search" in row["parts"] for row in record["ranking"])
+
+
+def test_round_2_sees_what_the_lines_of_round_1_brought_and_round_3_sees_all_of_it():
+    client = Model()
+    walk(listed(*THREE), client=client, others=RIVALS)
+    second, third = client.prompts[1], client.prompts[2]
+    assert "UNSAID: A man carries water to the kiln." in second and f"LINE: {LINES1[0]}\n1. " in second
+    assert all(title in second and title in third for title in THREE) and "TITLES:\n1. " in third
+
+
+def test_without_two_votes_of_adds_the_searcher_looks_again_and_the_winner_of_both_lists_is_taken():
+    client = Model(readers=[adding] * 3 + [voter()] * 3)
+    ended, record, asked = walk(listed(*MANY), client=client, others=RIVALS)
+    first, again = record["titles_named"][:roles.TITLES], record["titles_named"][roles.TITLES:]
+    assert len(first) == 10 and len(again) == 4 and not set(first) & set(again)
+    assert ended.title == again[0] and record["looks"] == 2 and record["chosen_by"] == "votes" and record["place"] == 1
+    assert record["score_parts"]["look"] == 2 and record["score_parts"]["named_place"] == 11 and record["score_parts"]["votes_adds"] == 3
+    assert len(client.prompts) == 10 and record["roles"] == {role: "answered" for role in roles.CALLS}
+    assert set(record["output_tokens"]) == {str(n) for n in range(1, 11)}
+    assert set(record["reader_answers"]) == {*roles.READERS, *roles.AGAIN_READERS}
+    assert record["reader_answers"]["reader_1b"][0]["title_number"] == 11
+    assert len(record["search_lines"]["searcher_4"]) == 12 and len(record["unsaid"]["searcher_4"]) == 3
+
+
+def test_the_second_look_is_told_in_words_what_the_readers_said_of_each_title():
+    client = Model(readers=[voter(Salt_Wind="adds"), voter(), voter()])
+    walk(listed(*THREE), client=client, others=RIVALS)
+    asked = next(prompt for prompt in client.prompts if "You searched for" in prompt)
+    assert "Salt Wind: adds something\n" in asked and "Long Road: no reader said anything clear\n" in asked
+
+
+def test_a_title_of_the_first_look_goes_before_one_of_the_second_when_the_votes_are_equal():
+    client = Model(readers=[adding] * 6)
+    ended, record, _ = walk(listed(*MANY), client=client, others=RIVALS)
+    assert ended.title == record["titles_named"][0] and record["score_parts"]["named_place"] == 1 and record["looks"] == 1
+    assert len(client.prompts) == 6
+
+
+def test_two_votes_of_adds_for_one_title_end_the_search_without_a_second_look():
+    client = Model(readers=[voter(Amber_Road="adds"), voter(Amber_Road="adds"), voter()])
+    _, record, _ = walk(listed(*MANY), client=client, others=RIVALS)
+    assert record["looks"] == 1 and len(client.prompts) == 6 and "searcher_4" not in record["roles"]
+
+
+def test_two_votes_of_adds_for_a_title_that_a_reader_refused_do_not_stop_the_second_look():
+    refusing = voter(Amber_Road={"night": "none", "unfit": "preaches"})
+    client = Model(readers=[adding] * 3 + [refusing, voter(Amber_Road="adds"), voter(Amber_Road="adds")])  # asked from the last one
+    ended, record, _ = walk(listed(*MANY), client=client, others=RIVALS)
+    assert record["looks"] == 2 and record["chosen_by"] == "votes" and ended.title == record["titles_named"][roles.TITLES]
+
+
+def test_the_second_look_never_follows_readers_that_were_cut_that_failed_or_that_were_refused():
+    for trouble in (CUT, RuntimeError("down"), SpendBlocked("no"), LimitRefused("month_limit")):
+        client = Model(readers=[trouble, trouble, voter()])  # one reader answered: no title can have two votes
+        _, record, _ = walk(listed(*MANY), client=client, others=RIVALS)
+        assert record["looks"] == 1 and len(client.prompts) == 6 and not {"searcher_4", "reader_1b"} & set(record["roles"])
+
+
+def test_every_call_cut_leaves_the_arithmetic_and_nothing_is_asked_twice():
+    client = Model(CUT, [CUT] * 6, CUT, CUT, CUT)
+    ended, record, _ = walk(listed(*THREE), client=client, others=RIVALS)
+    assert ended.title == "Quiet Harbour" and record["chosen_by"] == "arithmetic" and len(client.prompts) == 4
+    assert record["roles"] == {"searcher_1": "reply_cut", "searcher_2": "no_titles", "searcher_3": "no_titles",
+                               **{role: "reply_cut" for role in roles.READERS}}
+    assert set(record["finish_reasons"].values()) == {"MAX_TOKENS"} and record["looks"] == 1
+
+
+class Short(Model):
+    """A model whose night has money for this many calls only: from the next one our own limit refuses."""
+
+    def __init__(self, calls, **more):
+        super().__init__(**more)
+        self.calls_left = calls
+
+    def generate_content(self, **kwargs):
+        if len(self.prompts) >= self.calls_left:
+            raise LimitRefused("month_limit")
+        return super().generate_content(**kwargs)
+
+
+def test_money_for_five_calls_only_gives_the_best_of_what_there_is_and_no_error():
+    client = Short(5)
+    ended, record, _ = walk(listed(*MANY), client=client, others=RIVALS,
+                            money=lambda: Decimal("0.025") * max(5 - len(client.prompts), 0))
+    assert ended.reason == "chosen" and len(client.prompts) == 5 and record["looks"] == 1
+    assert record["roles"]["searcher_4"] == "no_money" and "month_limit" in record["roles"].values()
+    assert [role for role, said in record["roles"].items() if said == "answered"].count("reader_1") <= 1
+
+
+def test_the_four_calls_of_the_second_look_must_fit_in_the_money_that_is_left_as_one():
+    for left, looks in ((Decimal("0.099"), 1), (Decimal("0.100"), 2)):
+        client = Model()
+        _, record, _ = walk(listed(*MANY), client=client, others=RIVALS, money=lambda: left)
+        assert record["looks"] == looks and (record["roles"].get("searcher_4") == "no_money") == (looks == 1)
+
+
+def test_a_night_asks_ten_calls_at_most():
+    client = Model(readers=[adding] * 3 + [voter()] * 3)
+    walk(listed(*MANY), client=client, others=RIVALS)
+    assert len(client.prompts) <= len(roles.CALL_USD) == 10
 
 
 def test_a_title_that_a_reader_refuses_goes_behind_all_others_and_is_taken_only_when_none_is_left():
@@ -242,7 +384,7 @@ def test_a_title_that_a_reader_refuses_goes_behind_all_others_and_is_taken_only_
 
     ended, record, _ = walk(listed(*THREE), client=client(), others=RIVALS)
     assert ended.title == "Long Road" and record["chosen_by"] == "arithmetic"
-    assert record["ranking"][-1]["parts"]["refused"] == 1 and record["ranking"][-1]["parts"]["arithmetic_place"] == 1
+    assert record["ranking"][-1]["parts"]["refused"] == 1 and record["ranking"][-1]["parts"]["named_place"] == 1
     ended, _, asked = walk(listed(*THREE), client=client(), others=RIVALS, plays=lambda a: "trackid=1&" in a)
     assert ended.title == "Quiet Harbour" and asked == ["2", "3", "1"]
 
@@ -254,15 +396,15 @@ def test_a_refused_title_is_in_the_record_however_long_the_list_is(monkeypatch):
     assert [row["n"] for row in record["ranking"]][-1] == 5 and len(record["titles_named"]) == 5
 
 
-def test_the_lines_of_the_searcher_are_stored_and_bring_titles():
-    _, record, _ = walk(listed(*THREE), client=Model({"witness": ["Rain on the River"]}), others=RIVALS)
-    assert record["search_lines"] == {"witness": ["Rain on the River"]} and any("search" in row["parts"] for row in record["ranking"])
+def test_the_lines_of_the_searcher_bring_titles():
+    _, record, _ = walk(listed(*THREE), client=Model({"unsaid": "x", "lines": ["Rain on the River"]}), others=RIVALS)
+    assert record["search_lines"]["searcher_1"] == ["Rain on the River"] and any("search" in row["parts"] for row in record["ranking"])
 
 
 def test_when_every_call_fails_the_arithmetic_stands_and_the_record_says_so():
     ended, record, _ = walk(listed(*THREE), client=Model(LINES_FAIL, [RuntimeError("down")] * 3), others=RIVALS)
     assert ended.title == "Quiet Harbour" and record["chosen_by"] == "arithmetic"
-    assert set(record["roles"].values()) == {"call_failed"} and len(record["roles"]) == 4
+    assert set(record["roles"].values()) == {"call_failed", "no_titles"} and len(record["roles"]) == 6
 
 
 def test_the_posts_of_an_earlier_night_are_looked_up_and_one_that_cannot_be_read_is_passed_by(monkeypatch):
@@ -277,7 +419,7 @@ def test_the_posts_of_an_earlier_night_are_looked_up_and_one_that_cannot_be_read
 
     client = Model(LINES_FAIL)
     _, record, _ = walk(listed(*THREE), client=client, others=bare, posts_of=posts_of)
-    assert sorted(record["nights_beside"]) == ["2026-11-01", "2026-11-03"] and "All about the River tonight." in client.prompts[-1]
+    assert sorted(record["nights_beside"]) == ["2026-11-01", "2026-11-03"] and any("All about the River tonight." in p for p in client.prompts)
 
 
 def test_an_earlier_night_whose_posts_turn_out_to_be_tonights_never_stands_beside_it():
@@ -296,20 +438,32 @@ def test_a_night_that_tells_the_same_story_never_stands_beside_it(monkeypatch):
     assert record["nights_beside"] == ["2026-12-16"]
 
 
-@pytest.mark.parametrize("seconds, said", [(60.0, {"searcher": "no_time", "reader_1": "no_time"}), (120.0, {"searcher": "no_time", "reader_1": "answered"})])
-def test_the_model_is_not_asked_when_the_time_is_short(seconds, said):
-    ended, record, _ = walk(listed(*THREE), client=Model(), others=RIVALS, left=lambda: seconds)
+@pytest.mark.parametrize("seconds, said", [
+    (99.0, {"searcher_1": "no_time", "searcher_2": "no_titles", "reader_1": "no_time"}),
+    (100.0, {"searcher_1": "answered", "searcher_2": "answered", "searcher_3": "answered", "reader_1": "answered", "searcher_4": "no_time"})])
+def test_a_call_is_asked_only_when_the_time_for_it_and_for_the_walk_is_there(seconds, said):
+    ended, record, _ = walk(listed(*MANY), client=Model(), others=RIVALS, left=lambda: seconds)
     assert ended.reason == "chosen" and {role: record["roles"][role] for role in said} == said
 
 
-@pytest.mark.parametrize("twin", [
-    Night("Flood", "The water went down", ("Sand bags still lie along the quay.",), day="2026-12-15"),
-    Night("Quay", "A street of sand bags", ("The river came up to the second step.",), day="2026-12-15")])
-def test_the_two_nights_beside_tonight_never_tell_one_story_or_share_a_post(monkeypatch, twin):
-    monkeypatch.setattr(measured, "same_story", lambda one, two, made, reader: {one.word, two.word} == {"River", "Flood"})
-    monkeypatch.setattr(measured, "nearest", lambda night, others, made, reader: list(others))
-    _, record, _ = walk(listed(*THREE), client=Model(LINES_FAIL), others=[RIVALS[0], twin, RIVALS[1]])
-    assert record["nights_beside"] == ["2026-12-17", "2026-12-16"]
+def test_the_limit_of_the_searcher_holds_before_each_of_its_calls_and_the_second_look_is_left_out_first():
+    class Slow(Model):
+        def __init__(self, clock):
+            super().__init__()
+            self.clock = clock
+
+        def generate_content(self, **kwargs):
+            self.clock[0] -= 40
+            return super().generate_content(**kwargs)
+
+    clock = [300.0]
+    _, record, _ = walk(listed(*MANY), client=(client := Slow(clock)), others=RIVALS, left=lambda: clock[0])
+    # 300, 260 and 220 seconds for the rounds, 180 for the readers, and 60 left when the second look would need 160
+    assert record["roles"]["searcher_4"] == "no_time" and len(client.prompts) == 6 and record["looks"] == 1
+    clock[:] = [130.0]
+    _, record, _ = walk(listed(*MANY), client=Slow(clock), others=RIVALS, left=lambda: clock[0])
+    assert {role: record["roles"][role] for role in ("searcher_1", "searcher_2", "searcher_3", "reader_1")} == {
+        "searcher_1": "answered", "searcher_2": "no_time", "searcher_3": "no_time", "reader_1": "no_time"}
 
 
 def test_a_fault_around_the_readers_costs_the_votes_and_never_the_night(monkeypatch):
@@ -320,10 +474,11 @@ def test_a_fault_around_the_readers_costs_the_votes_and_never_the_night(monkeypa
 
 
 def test_without_a_client_the_record_says_so():
-    assert set(walk(listed(*THREE))[1]["roles"].values()) == {"no_client"}
+    ended, record, _ = walk(listed(*THREE))
+    assert set(record["roles"].values()) == {"no_client"} and len(record["roles"]) == 6 and record["looks"] == 1
 
 
-def test_a_record_that_cannot_be_kept_ends_the_night_before_the_readers_are_paid():
+def test_a_record_that_cannot_be_kept_ends_the_night_before_the_next_call_is_paid():
     def write(fields):
         raise OSError("full")
 

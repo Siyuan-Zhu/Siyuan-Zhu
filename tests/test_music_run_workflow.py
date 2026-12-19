@@ -89,8 +89,13 @@ def test_an_empty_dispatch_builds_nothing_and_asks_nothing():
     assert "if: inputs.max_usd != ''" in _step("Choose music for past nights")
     assert "if: inputs.nights != ''" in _step("Store the photographs' addresses")
     on = _text()[:_text().index("\nconcurrency:\n")]
-    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented"]
-    assert on.count("required: false") == 5
+    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice"]
+    assert on.count("required: false") == 6
+    assert "type: boolean\n        required: false\n        default: false" in on.split("      practice:")[1]
+
+
+def test_no_photograph_is_asked_for_a_practice_evening():
+    assert "if: inputs.nights != '' && !inputs.practice" in _step("Store the photographs' addresses")
 
 
 def test_the_ledger_is_refreshed_before_the_paid_step():
@@ -125,7 +130,7 @@ def _run(part, monkeypatch, env=None, now=_utc("2026-12-19T17:30"), returncode=0
     calls = []
     body = part.split("        run: |\n", 1)[1]
     code = "\n".join(line[10:] for line in body.splitlines()) + "\n"
-    for name, value in {"MUSIC_WAY": "", **(env or {})}.items():
+    for name, value in {"MUSIC_WAY": "", "MUSIC_PRACTICE": "false", **(env or {})}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(subprocess, "run", lambda command, **kw: calls.append(list(command)) or
                         subprocess.CompletedProcess(command, returncode))
@@ -164,6 +169,20 @@ def test_the_way_names_the_replay_that_is_started(monkeypatch, way, script, extr
     code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way})
     assert code == 0 and calls == [[sys.executable, f"scripts/{script}.py", "run", "--max-usd", "1", *extra]]
     assert (ROOT / f"scripts/{script}.py").is_file()
+
+
+@pytest.mark.parametrize("way, extra", [("measured", ["--practice"]), ("measured_again", ["--again", "--practice"])])
+def test_practice_adds_its_flag_for_the_ways_by_measure(monkeypatch, way, extra):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch,
+                       {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way, "MUSIC_PRACTICE": "true"})
+    assert code == 0 and calls == [[sys.executable, "scripts/replay_by_measure.py", "run", "--max-usd", "1", *extra]]
+
+
+@pytest.mark.parametrize("way, practice", [("questions", "true"), ("", "true"), ("measured", "True"), ("measured", "yes")])
+def test_practice_with_the_questions_or_in_another_form_is_refused_before_anything_is_paid(monkeypatch, way, practice):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch,
+                       {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way, "MUSIC_PRACTICE": practice})
+    assert code and calls == []
 
 
 @pytest.mark.parametrize("way, invented", [("Measured", ""), ("measure", ""), ("measured", "true"), ("measured_again", "true")])

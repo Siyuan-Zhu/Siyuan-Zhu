@@ -11,6 +11,11 @@ a key of its own, once for each start and three times at most, so that one can c
 These records have a kind, a lock and a money total of their own: the nights of replay_music_choice.py are neither read nor
 touched here. The month's ceiling is the same one.
 
+run --practice ID... does the same for practice evenings (ids such as 2026-11-24-g3, at most 30 for a start): the nights come from the
+stored evenings of kind music_practice, the rivals of an evening are the other evenings, and the records are of a kind of their own
+(soundtrack_measured_practice), so that they are never a night, never tracks used lately, and never in the month's room. Their holds
+count in the total and in max-usd all the same.
+
 offline OUT_FILE DATE... runs nights by arithmetic alone: no model, and nothing is written to the store. export OUT_FILE writes
 the stored nights. Both files are readable by the owner only, and stand only outside a git checkout. forget deletes the stored
 nights and keeps the sum they held; it refuses while a lock exists. unlock deletes the lock alone, for one that a dead run left
@@ -23,6 +28,7 @@ import collections
 import json
 import logging
 import os
+import re
 import secrets
 import sys
 import threading
@@ -40,6 +46,7 @@ sys.path.insert(0, str(ROOT))
 from scripts import choose_music as night
 from scripts import replay_music_choice as old
 from src.sound import catalogue, choice, limits, measured_night, roles
+from src.sound.measured import Night
 from src.state_store import FirestoreStateStore
 from src.zeitgeist import run_record
 from src.zeitgeist.own_group import run_with_budget
@@ -47,6 +54,12 @@ from src.zeitgeist.spend_guard import guard_genai_client
 
 KIND = "soundtrack_measured_replay"
 LOCK_ID = f"{KIND}_lock"
+# Practice evenings: their own records (never a night, never used lately, never in the month's room), made from the evenings that
+# are stored under PRACTICE_SOURCE. Their holds count in the total beside those of the replayed nights.
+PRACTICE_KIND = "soundtrack_measured_practice"
+PRACTICE_SOURCE = "music_practice"
+PRACTICE_ID = re.compile(r"2026-\d\d-\d\d(-g\d)?", re.ASCII)
+PRACTICE_MOST = 30
 # What forget leaves behind: the sum already held, so the total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
 # The total over all starts. It pays for the 27 nights whose posts are stored, at about 0.18 held for each.
@@ -55,11 +68,15 @@ AGAIN = 3
 # A night in which this many replies were cut off by their output limit stops the run: the limit is too low.
 CUT_REPLIES = 2
 LINE = "[replay_by_measure] "
+# The numbers of the calls (their place in roles.CALLS) of the searcher and of the readers.
+SEARCHER_CALLS = tuple(str(n) for n, name in enumerate(roles.CALLS, 1) if name.startswith("searcher"))
+READER_CALLS = tuple(str(n) for n, name in enumerate(roles.CALLS, 1) if name.startswith("reader"))
 
 
-def replay_id(day: str, again: int = 0) -> str:
+def replay_id(day: str, again: int = 0, practice: bool = False) -> str:
     """The key of a night. The date stands last, where the terms of the private parts look for it."""
-    return f"{KIND}:again{again}:{day}" if again else f"{KIND}:{day}"
+    kind = PRACTICE_KIND if practice else KIND
+    return f"{kind}:again{again}:{day}" if again else f"{kind}:{day}"
 
 
 def _asked(record: Optional[Dict[str, Any]]) -> bool:
@@ -73,18 +90,40 @@ def _asked(record: Optional[Dict[str, Any]]) -> bool:
     return old._held(record) > 0 if said is None else "spend_refused" not in said.values()
 
 
-def _stored(store: Any) -> List[Dict[str, Any]]:
-    return store.load_run_records(kind=KIND, limit=old.RECORD_LIMIT)
+def _stored(store: Any, practice: bool = False) -> List[Dict[str, Any]]:
+    """The records of one kind: the replayed nights, or the practice evenings."""
+    return store.load_run_records(kind=PRACTICE_KIND if practice else KIND, limit=old.RECORD_LIMIT)
+
+
+def _held_by_all(store: Any) -> Decimal:
+    """What the replayed nights and the practice evenings held together: the total counts both."""
+    return sum((old._held(record) for practice in (False, True) for record in _stored(store, practice)), Decimal("0"))
+
+
+def practice_evenings(store: Any) -> Dict[str, Night]:
+    """The stored practice evenings by their id; one that is not whole is left out."""
+    found: Dict[str, Night] = {}
+    for record in store.load_run_records(kind=PRACTICE_SOURCE, limit=old.RECORD_LIMIT):
+        day, word, sentence, posts = (record.get(name) for name in ("date", "word", "sentence", "posts"))
+        if (isinstance(day, str) and PRACTICE_ID.fullmatch(day) and isinstance(word, str) and word.strip() and isinstance(sentence, str)
+                and isinstance(posts, list) and posts and all(isinstance(post, str) for post in posts)):
+            found[day] = Night(word, sentence, tuple(posts), (), day)
+    return found
 
 
 def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[Dict[str, Any]], *, room: Optional[Decimal] = None,
-                 again: int = 0, month_usd: Optional[Decimal] = None, keep: bool = True) -> Dict[str, Any]:
+                 again: int = 0, month_usd: Optional[Decimal] = None, keep: bool = True,
+                 practice: Optional[Dict[str, Night]] = None) -> Dict[str, Any]:
     """One night through the night's own by_measure(). Returns its record, which is stored as it goes unless keep is False.
 
     history holds the replayed nights; the tracks of those before this night are not offered. room is the money left, and
     without it no model is asked. Raises OSError when the record cannot be stored.
+
+    practice, when given, holds the practice evenings by id: the night is one of them, its rivals are the others, no track is
+    held back, and the record is a practice record. The choice is given the plain date, the first ten characters of the id.
     """
-    record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "date": day, "reason": "started", "held_usd": [],
+    is_practice = practice is not None
+    record: Dict[str, Any] = {"record_schema": 1, "kind": PRACTICE_KIND if is_practice else KIND, "date": day, "reason": "started", "held_usd": [],
                               **({"again": again} if again else {})}
     one = threading.RLock()  # the readers are asked side by side, and each call is noted
 
@@ -92,7 +131,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
         with one:
             record.update(fields)
             record["written_at"] = datetime.now(timezone.utc).isoformat()
-            if keep and not run_record.write_run_record(store, replay_id(day, again), record):
+            if keep and not run_record.write_run_record(store, replay_id(day, again, is_practice), record):
                 raise OSError("record not stored")
 
     def mark_sent() -> None:
@@ -104,7 +143,9 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
         save({"reason": "source_withdrawn"})
         return record
     try:
-        edition = night.read_edition(store, day)
+        if is_practice and day not in practice:
+            raise choice.Stop("no_evening")
+        edition = None if is_practice else night.read_edition(store, day)
     except choice.Stop as stop:
         save({"reason": stop.reason})
         return record
@@ -115,12 +156,20 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
                                   call_usd=roles.CALL_USD, night_usd=roles.NIGHT_USD)
         client = guard_genai_client(old._Marking(deps.raw_client, mark_sent), guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen, began = night.Remembering(None), deps.clock()
-    outcome = night.by_measure(store, deps, made, day, edition, history=[r for r in history if not r.get("again")],
-                               marks=taken.marks, save=save, seen=seen, client=client)
+    # The night has as many seconds as the real one, and the money that its guard has left.
+    left, money = (lambda: night.TOTAL_SECONDS - (deps.clock() - began)), (guard.left if guard is not None else (lambda: Decimal("Infinity")))
+    if is_practice:
+        save({"chooser": measured_night.MEASURED})
+        outcome = measured_night.choose(
+            practice[day], [other for name, other in sorted(practice.items()) if name != day], made, reader=deps.reader, plays=deps.plays,
+            used=set(), marks=taken.marks, day=day[:10], write_record=save, client=client, left=left, money=money, seen=seen)
+    else:
+        outcome = night.by_measure(store, deps, made, day, edition, history=[r for r in history if not r.get("again")],
+                                   marks=taken.marks, save=save, seen=seen, client=client, left=left, money=money)
     save({"title": outcome.title, "clean": guard is None or guard.clean(), "seconds": round(deps.clock() - began, 1),
           **({"error_class": outcome.detail} if outcome.detail else {})})
     if keep:
-        run_with_budget(lambda: night.keep_candidates(store, deps, replay_id(day, again), record, seen), night.WRITE_SECONDS,
+        run_with_budget(lambda: night.keep_candidates(store, deps, replay_id(day, again, is_practice), record, seen), night.WRITE_SECONDS,
                         name="candidates")
     return record
 
@@ -141,8 +190,11 @@ def _failed(record: Dict[str, Any]) -> bool:
 
 
 def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, now: Callable[[], datetime], again: bool = False,
-               max_minutes: Decimal = old.DEFAULT_MINUTES, clock: Callable[[], float] = time.monotonic) -> Dict[str, int]:
-    """Replay each date not yet stored, or with again each date once more, within max_usd over all starts. Counts only."""
+               max_minutes: Decimal = old.DEFAULT_MINUTES, clock: Callable[[], float] = time.monotonic,
+               practice: bool = False) -> Dict[str, int]:
+    """Replay each date not yet stored, or with again each date once more, within max_usd over all starts. Counts only.
+
+    With practice the ids are those of practice evenings."""
     counts = {"nights": 0, "calls": 0, "stopped": 0}
     token = secrets.token_hex(8)
     taken = run_record.create_run_record(store, LOCK_ID, {"record_schema": 1, "kind": LOCK_ID, "token": token,
@@ -155,7 +207,7 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
         return (store.load_run_record(LOCK_ID) or {}).get("token") == token
 
     try:
-        _replay_nights(store, deps, sorted(dates), max_usd, now, again, max_minutes, clock, counts, ours)
+        _replay_nights(store, deps, sorted(dates), max_usd, now, again, max_minutes, clock, counts, ours, practice)
     finally:
         if ours():
             store.delete_run_record(LOCK_ID)
@@ -163,16 +215,19 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 
 
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, now: Callable[[], datetime], again: bool,
-                   max_minutes: Decimal, clock: Callable[[], float], counts: Dict[str, int], ours: Callable[[], bool]) -> None:
+                   max_minutes: Decimal, clock: Callable[[], float], counts: Dict[str, int], ours: Callable[[], bool],
+                   practice: bool = False) -> None:
     began, today, failed = clock(), now().astimezone(night.NEW_YORK).date(), 0
     made = measured_night.whole(catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision))
+    evenings = practice_evenings(store) if practice else None
     for day in dates:
-        turn = next((n for n in (range(1, AGAIN + 1) if again else (0,)) if not _asked(store.load_run_record(replay_id(day, n)))), None)
+        turn = next((n for n in (range(1, AGAIN + 1) if again else (0,))
+                     if not _asked(store.load_run_record(replay_id(day, n, practice)))), None)
         if turn is None:
             continue
-        # Before each night: the time, the lock, and the sum read again.
-        stored = _stored(store)
-        spent = sum((old._held(record) for record in stored), Decimal("0")) - old._held(store.load_run_record(replay_id(day, turn)) or {})
+        # Before each night: the time, the lock, and the sum read again, over the replayed nights and the practice evenings.
+        stored = [] if practice else _stored(store)
+        spent = _held_by_all(store) - old._held(store.load_run_record(replay_id(day, turn, practice)) or {})
         room, figure, ceiling = max_usd - spent, old.month_figure(deps.base_guard, today), old.month_ceiling(now())
         stop = (old.STOP_TIME if Decimal(str(clock() - began)) >= max_minutes * 60 else
                 old.STOP_LOCKED if not ours() else
@@ -180,7 +235,7 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
                 old.STOP_CAP if room < roles.NIGHT_USD else None)
         if stop is None:
             try:
-                record = replay_night(store, deps, made, day, stored, room=room, again=turn, month_usd=figure)
+                record = replay_night(store, deps, made, day, stored, room=room, again=turn, month_usd=figure, practice=evenings)
             except OSError:
                 stop = old.STOP_UNSTORED
             else:
@@ -193,9 +248,9 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
             return
 
 
-def report_lines(store: Any, days: Sequence[str]) -> List[str]:
+def report_lines(store: Any, days: Sequence[str], practice: bool = False) -> List[str]:
     """What is stored of these nights, as numbers and fixed codes only, so that no text can leave."""
-    records = [record for record in _stored(store) if record.get("date") in days]
+    records = [record for record in _stored(store, practice) if record.get("date") in days]
 
     def code(text: Any) -> str:
         return text if isinstance(text, str) and choice.CODE.fullmatch(text) else "other"
@@ -204,8 +259,9 @@ def report_lines(store: Any, days: Sequence[str]) -> List[str]:
         counted = collections.Counter(map(code, found))
         return f"{LINE}{name} " + (" ".join(f"{one}={counted[one]}" for one in sorted(counted)) or "none")
 
-    def tokens(call: str) -> int:
-        return max((count for record in records for count in [(record.get("output_tokens") or {}).get(call)] if type(count) is int), default=0)
+    def tokens(calls: Sequence[str]) -> int:
+        return max((count for record in records for call in calls for count in [(record.get("output_tokens") or {}).get(call)]
+                    if type(count) is int), default=0)
 
     first = {record["date"]: record for record in records if not record.get("again")}
     pairs = [(first[record["date"]], record) for record in records if record.get("again") and record["date"] in first]
@@ -214,11 +270,11 @@ def report_lines(store: Any, days: Sequence[str]) -> List[str]:
             told("chosen_by", [record["chosen_by"] for record in records if record.get("chosen_by")]),
             told("calls_said", [said for record in records for said in (record.get("roles") or {}).values()]),
             f"{LINE}again={len(pairs)} same_piece={same}",
-            f"{LINE}largest_reply_tokens searcher={tokens('1')} readers={max(tokens(call) for call in '234')}"]
+            f"{LINE}largest_reply_tokens searcher={tokens(SEARCHER_CALLS)} readers={tokens(READER_CALLS)}"]
 
 
 def export_rows(store: Any) -> List[Dict[str, Any]]:
-    return sorted((record for record in _stored(store) if record.get("run_id") != KEPT_ID),
+    return sorted((record for practice in (False, True) for record in _stored(store, practice) if record.get("run_id") != KEPT_ID),
                   key=lambda record: (str(record.get("date")), record.get("again") or 0))
 
 
@@ -237,7 +293,7 @@ def forget(store: Any, parts: Any = None) -> int:
     Raises Refused while a lock exists, and OSError, with nothing deleted, when the sum could not be kept."""
     if store.load_run_record(LOCK_ID) is not None:
         raise old.Refused(old.REFUSE_LOCKED)
-    records = _stored(store)
+    records = [record for practice in (False, True) for record in _stored(store, practice)]
     total = sum((old._held(record) for record in records), Decimal("0"))
     if not run_record.write_run_record(store, KEPT_ID, {
             "record_schema": 1, "kind": KIND, "date": "forgotten", "reason": "forgotten", "held_usd": [str(total)],
@@ -271,6 +327,15 @@ def _days(given: Sequence[str]) -> List[str]:
     return days
 
 
+def _evenings(given: Sequence[str]) -> List[str]:
+    """The ids of practice evenings, as the nights come in: from the command or from the environment, one to PRACTICE_MOST."""
+    names = [name.strip() for name in (list(given) or os.environ.get(old.DATES_ENV, "").split(",")) if name.strip()]
+    days = sorted(set(names))
+    if not 1 <= len(days) <= PRACTICE_MOST or not all(PRACTICE_ID.fullmatch(day) for day in days):
+        raise old.Refused(old.REFUSE_DATES)
+    return days
+
+
 def _firestore() -> Any:
     store = old._store()
     if not isinstance(store, FirestoreStateStore):  # only the shared store keeps the total across starts
@@ -298,15 +363,16 @@ def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
     if args.mode != "run" and os.environ.get("GITHUB_ACTIONS"):
         raise old.Refused(old.REFUSE_ACTIONS)
     if args.mode == "run":
-        cap, days = _cap(args.max_usd), _days(args.dates)
+        cap, days = _cap(args.max_usd), (_evenings if args.practice else _days)(args.dates)
         store = _firestore()
         deps = _deps(store)
         if deps.raw_client is None or deps.base_guard is None:
             raise old.Refused(old.REFUSE_CLIENT)
-        counts = run_replay(store, deps, days, max_usd=cap, again=args.again, now=lambda: datetime.now(night.NEW_YORK))
+        counts = run_replay(store, deps, days, max_usd=cap, again=args.again, practice=args.practice,
+                            now=lambda: datetime.now(night.NEW_YORK))
         stopped = counts["stopped"]
         code = 3 if stopped in (old.STOP_UNSTORED, old.STOP_HOLD, old.STOP_LOCKED) else 1 if stopped else 0
-        return [LINE + " ".join(f"{name}={count}" for name, count in counts.items()), *report_lines(store, days)], code
+        return [LINE + " ".join(f"{name}={count}" for name, count in counts.items()), *report_lines(store, days, args.practice)], code
     if args.mode == "unlock":
         store = old._store()
         found = store.load_run_record(LOCK_ID) is not None
@@ -331,6 +397,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     runner = modes.add_parser("run")
     runner.add_argument("--max-usd", required=True)
     runner.add_argument("--again", action="store_true")
+    runner.add_argument("--practice", action="store_true")
     runner.add_argument("dates", nargs="*")
     without_model = modes.add_parser("offline")
     without_model.add_argument("out_file")

@@ -6,6 +6,7 @@ name: Music Run
 # max_usd replays the music choice on past nights through the code of the night's own entry, up to that many dollars
 # (the script refuses more than 2.95 over all its starts), and stores one private record per night. way says how the choice is
 # made: by the three questions, or by measure, which has records and a total (5.00) of its own.
+# practice (with nights, a measured way and max_usd) runs the practice evenings named in nights, with records of their own; no photograph is asked for them.
 # nights alone asks Unsplash, free, for the address of each night's photograph and stores it: one private record per night.
 # Publishes nothing: no commit, no push, no README, no artifact, no recording kept. The log carries numbers only.
 # Each step holds only the keys it needs, and a step that needs none has none.
@@ -18,7 +19,7 @@ on:
         required: false
         default: "false"
       nights:
-        description: "Past nights to choose music for, as 2026-11-24, separated by commas, 14 at most"
+        description: "Past nights to choose music for, as 2026-11-24, separated by commas, 14 at most (practice: evenings such as 2026-11-24-g3, 30 at most)"
         type: string
         required: false
         default: ""
@@ -37,6 +38,11 @@ on:
         type: string
         required: false
         default: "false"
+      practice:
+        description: "Choose by measure for the stored practice evenings named in nights, with records of their own (needs a measured way)"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: readme-state-writer
@@ -117,6 +123,7 @@ jobs:
           MUSIC_MAX_USD: ${{ inputs.max_usd }}
           MUSIC_INVENTED: ${{ inputs.invented }}
           MUSIC_WAY: ${{ inputs.way }}
+          MUSIC_PRACTICE: ${{ inputs.practice }}
         shell: python
         run: |
           import os
@@ -136,10 +143,16 @@ jobs:
               command[1] = "scripts/replay_by_measure.py"
               if way == "measured_again":
                   command.append("--again")
+          if os.environ["MUSIC_PRACTICE"] not in ("true", "false", ""):
+              sys.exit("practice must be true, false or empty")
+          if os.environ["MUSIC_PRACTICE"] == "true":
+              if not way.startswith("measured"):
+                  sys.exit("practice evenings are only for the way by measure")
+              command.append("--practice")
           sys.exit(subprocess.run(command).returncode)
       - name: Store the photographs' addresses
         # After the paid step, so that a photograph that is gone cannot stop the choice. Free: one request for each night.
-        if: inputs.nights != ''
+        if: inputs.nights != '' && !inputs.practice
         env:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           SOUND_REPLAY_DATES: ${{ inputs.nights }}
