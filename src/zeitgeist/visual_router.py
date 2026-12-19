@@ -314,7 +314,6 @@ def route_and_render_visual(
 import base64
 from dataclasses import asdict, field, replace
 from datetime import datetime, timezone
-import html
 from io import BytesIO
 import json
 import math
@@ -887,52 +886,6 @@ def _render_mood_vote_bar_group(mood_votes: Dict[str, int]) -> str:
         '  </g>\n'
         '  <!-- VOTE_BAR_END -->'
     )
-
-
-def _render_daily_pulse_v2_svg(
-    *,
-    date_str: str,
-    word: str,
-    gloss: str,
-    thesis: str,
-    visual_medium: str,
-    orbit_resonance_score: float,
-    velocity_score: float,
-    palette_hex: Sequence[str],
-    attribution: Dict[str, Any],
-    webp_720x260_b64: str,
-    mood_votes: Dict[str, int],
-) -> str:
-    """Render self-contained assets/daily_pulse.svg with embedded 720x260 base64 WebP and mood vote bar."""
-    colors = list(palette_hex) if palette_hex else ["#0F172A", "#1E293B", "#38BDF8", "#10B981", "#F8FAFC"]
-    while len(colors) < 5:
-        colors.append("#38BDF8")
-
-    esc_word = html.escape(word.upper())
-    esc_gloss = html.escape(gloss[:120])
-    esc_thesis = html.escape(thesis[:135])
-    esc_medium = html.escape(visual_medium)
-    vote_bar_block = _render_mood_vote_bar_group(mood_votes)
-
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="920" height="440" viewBox="0 0 920 440" role="img" aria-label="Daily Zeitgeist Pulse: {esc_word}">
-  <rect width="920" height="440" rx="16" fill="#0B1120" stroke="#1E293B" stroke-width="1.5"/>
-  <rect x="24" y="20" width="720" height="260" rx="10" fill="#0F172A" stroke="#334155" stroke-width="1"/>
-  <image x="24" y="20" width="720" height="260" preserveAspectRatio="xMidYMid slice" href="data:image/webp;base64,{webp_720x260_b64}"/>
-  <rect x="760" y="20" width="136" height="260" rx="10" fill="#111C33" stroke="#1E293B" stroke-width="1"/>
-  <text x="776" y="48" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="10" letter-spacing="1.2">ORBIT RESONANCE</text>
-  <text x="776" y="76" fill="{colors[2]}" font-family="Inter, -apple-system, sans-serif" font-size="22" font-weight="800">{orbit_resonance_score:.2f}x</text>
-  <text x="776" y="114" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="10" letter-spacing="1.2">SURGE VELOCITY</text>
-  <text x="776" y="142" fill="{colors[3]}" font-family="Inter, -apple-system, sans-serif" font-size="22" font-weight="800">{velocity_score:.2f}</text>
-  <text x="776" y="182" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="10" letter-spacing="1.2">MEDIUM</text>
-  <text x="776" y="202" fill="#E2E8F0" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">{esc_medium}</text>
-  <text x="776" y="242" fill="#64748B" font-family="JetBrains Mono, monospace" font-size="10">{html.escape(date_str)}</text>
-  <text x="36" y="314" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="24" font-weight="800" letter-spacing="0.8">{esc_word}</text>
-  <text x="36" y="338" fill="#CBD5E1" font-family="Inter, -apple-system, sans-serif" font-size="13" font-weight="500">{esc_gloss}</text>
-  <text x="36" y="360" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="11">{esc_thesis}</text>
-  <line x1="36" y1="376" x2="884" y2="376" stroke="#1E293B" stroke-width="1"/>
-  {vote_bar_block}
-</svg>
-"""
 
 
 def update_svg_mood_vote_bar(
