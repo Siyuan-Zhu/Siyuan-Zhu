@@ -1,7 +1,7 @@
 """Understanding v1 helpers: typical-titles packet, handle blanking, echo check, realms and links.
 
 Pure functions only: no I/O, no logging. The only environment reads are in
-`understanding_v1_enabled`, `links_enabled` and `repair_enabled`.
+`understanding_v1_enabled`, `links_enabled`, `repair_enabled` and `post_text_enabled`.
 """
 
 from __future__ import annotations
@@ -24,9 +24,12 @@ from .undercurrents import find_undercurrents, source_realms_from_feeds
 SWITCH_ENV = "ZEITGEIST_UNDERSTANDING_V1"
 LINKS_ENV = "ZEITGEIST_LINKS"
 REPAIR_ENV = "ZEITGEIST_CHOSEN_GROUP_FIELDS"
+POST_TEXT_ENV = "ZEITGEIST_DIRECTOR_POST_TEXT"
 
 MAX_CLUSTERS = 5
 TITLE_CHARS = 120
+POST_CHARS = 600  # what is stored of a post of the circle; the same for every post, so that a long one takes no more room
+_FORUM_COUNTS_RE = re.compile(r"points=\d+ comments=\d+")  # the whole text of a forum post without one
 ECHO_NGRAM = 5
 LONG_HANDLE_LETTERS = 12
 
@@ -50,6 +53,11 @@ def links_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
 def repair_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
     env = os.environ if environ is None else environ
     return env.get(REPAIR_ENV) == "1"
+
+
+def post_text_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    env = os.environ if environ is None else environ
+    return env.get(POST_TEXT_ENV) == "1"
 
 
 def item_handles(item: Any) -> List[str]:
@@ -142,18 +150,36 @@ def _cut(text: str, limit: int) -> str:
     return text[:limit].rstrip()
 
 
-def _typical_titles(cluster: Any) -> List[str]:
+def _post_text(item: Any) -> str:
+    """A post as the writer reads it with the switch on: title and text, links and names out, the title once when the
+    text begins with it. The text has its own room, so that a long title cannot push out its end."""
+    title, text = (str(_get_item_field(item, key, "") or "").strip() for key in ("title", "summary"))
+    if len(text) >= POST_CHARS - 1:  # cut where it was stored, maybe inside a name
+        text = re.sub(r"[!-~]+\Z", "", text)
+    if _FORUM_COUNTS_RE.fullmatch(text):
+        text = ""
+    handles = item_handles(item)
+    own = not " ".join(text.split()).startswith(" ".join(title.split()).rstrip(".… "))
+    title, text = _clean(title, handles), _cut(_clean(text, handles), POST_CHARS)
+    if not (own and title and text):
+        return text or _cut(title, POST_CHARS)
+    title = _cut(title, TITLE_CHARS)
+    return f"{title} {text}" if title[-1] in ".!?" else f"{title}. {text}"
+
+
+def _typical_titles(cluster: Any, whole: bool = False) -> List[str]:
+    """The titles of the typical posts; with `whole`, their texts."""
     titles: List[str] = []
     for it in typical_items(list(getattr(cluster, "items", None) or [])):
-        title = _cut(_clean(_get_item_field(it, "title", ""), item_handles(it)), TITLE_CHARS)
+        title = _post_text(it) if whole else _cut(_clean(_get_item_field(it, "title", ""), item_handles(it)), TITLE_CHARS)
         if title:
             titles.append(title)
     return titles
 
 
-def _render_cluster(cluster: Any) -> str:
+def _render_cluster(cluster: Any, whole: bool = False) -> str:
     keywords = public_keywords(list(getattr(cluster, "cluster_keywords", None) or []), cluster)
-    titles = _typical_titles(cluster)
+    titles = _typical_titles(cluster, whole)
     return (
         "- Cluster {cid}: commission_score={cs:.2f}, velocity={v:.2f}, orbit_resonance={o:.2f}, "
         "keywords={kw}, sample_titles={titles}"
@@ -178,7 +204,7 @@ def render_evidence_packet(
     lines: List[str] = []
     for c in clusters:
         try:
-            lines.append(_render_cluster(c))
+            lines.append(_render_cluster(c, post_text_enabled()))
         except Exception:
             lines.append(f"- Cluster {getattr(c, 'cluster_id', '')}: unavailable")
     for link in links or ():
@@ -188,7 +214,7 @@ def render_evidence_packet(
             lines.append(f"- Link {getattr(link, 'link_id', '')}: unavailable")
     if extra_group is not None:
         try:
-            lines.append(_render_cluster(extra_group))
+            lines.append(_render_cluster(extra_group, post_text_enabled()))
         except Exception:
             lines.append(f"- Cluster {getattr(extra_group, 'cluster_id', '')}: unavailable")
     return "\n".join(lines)
@@ -222,19 +248,30 @@ def echo_violation(fields: Sequence[str], clusters: Sequence[Any], typed: Sequen
     """Why the fields may not go out, or None. An error in the check is a refusal, never a pass."""
     try:
         items = [it for c in (clusters or []) for it in (getattr(c, "items", None) or [])]
+        every = post_text_enabled()  # a writer that reads whole posts could copy any of them, not only those of the circle
+
+        def runs(text: Any) -> set:
+            low = str(text or "").lower()
+            found = _ngrams(_TOKEN_RE.findall(low), ECHO_NGRAM)
+            if every:  # and with all apostrophes alike, so that another mark does not hide a copy
+                alike = (word.strip("'") for word in _TOKEN_RE.findall(low.replace("’", "'").replace("‘", "'")))
+                found |= _ngrams([word for word in alike if word], ECHO_NGRAM)
+            return found
+
         orbit_grams: set = set()
         handles: List[str] = []
         for it in items:
             handles.extend(item_handles(it))
-            if _is_personal_orbit_item(it):
+            if every or _is_personal_orbit_item(it):
                 for key in ("title", "summary"):
-                    toks = _TOKEN_RE.findall(str(_get_item_field(it, key, "") or "").lower())
-                    orbit_grams |= _ngrams(toks, ECHO_NGRAM)
+                    orbit_grams |= runs(_get_item_field(it, key, ""))
+            if every:  # and as it was shown: without links and names, the title joined to the text
+                orbit_grams |= runs(_post_text(it))
         # Only a whole field that is exactly what the owner typed is exempt; inside a longer text nothing is.
         own = {str(t).strip().casefold() for t in typed if str(t or "").strip()}
         texts = [str(f or "") for f in (fields or []) if str(f or "").strip().casefold() not in own]
         for text in texts:
-            if _ngrams(_TOKEN_RE.findall(text.lower()), ECHO_NGRAM) & orbit_grams:
+            if runs(text) & orbit_grams:
                 return "Echoes source text"
         risky = _risky_handles(list(dict.fromkeys(handles)))
         part_sets = _handle_part_sets(risky)
