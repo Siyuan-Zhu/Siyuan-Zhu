@@ -123,6 +123,15 @@ def test_every_other_title_follows_the_short_list_once():
 # the other nights
 
 
+@pytest.mark.parametrize("title, said", [
+    ("Stayed Warm", True), ("The Kilns", True), ("A Fire Through the Night", True), ("Nobody Slept Through the Night", True),
+    ("Nobody Came", False), ("Warm Ledger", False), ("Through the", False), ("", False), ("Kiln 1961", False), ("City of the Kiln", False),
+    ("Counterpoint of a Kiln", False), ("The Kiln We’ve Kept", True),
+    ("When Will the Kiln's Night", True), ("No Kiln", False)])
+def test_a_title_whose_words_all_stand_in_the_night_repeats_it(title, said):
+    assert measured.repeats(title, TONIGHT, reader()) is said
+
+
 def test_a_night_that_shares_a_post_is_never_one_of_the_others():
     same_text = Night("Ember", "Warmth", ("nobody  SLEPT",))
     same_id = Night("Ember", "Warmth", ("Edited since",), ("h1",))

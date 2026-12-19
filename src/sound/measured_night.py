@@ -36,6 +36,8 @@ PROBE_LEFT = 20.0
 SEARCHER_LEFT = 100.0
 READERS_LEFT = 100.0
 AGAIN_LEFT = 160.0
+# So many more when a title has its votes already: a night that has a winner must not lose it to the clock.
+WINNER_LEFT = 40.0
 # How many earlier nights are looked up at most to find those that stand beside tonight.
 RIVALS_LOOKED_UP = 8
 # How many places of the ranking the private record keeps.
@@ -129,7 +131,8 @@ def choose(night: Night, others: Sequence[Night], made: Catalogue, *, reader: Re
     asked = roles.Asked(client)
 
     def told() -> Dict[str, Any]:
-        return {"roles": dict(asked.said), **{name: dict(used) for name, used in asked.used.items()}}
+        return {"roles": dict(asked.said), **{name: dict(used) for name, used in asked.used.items()},
+                **({"refused_calls": dict(asked.refused)} if asked.refused else {})}
 
     def may_ask(needed: float, *names: str, ready: bool = True) -> bool:
         """Whether these calls may go out: there is a client, there is something to ask about, and the time for them and the walk."""
@@ -160,7 +163,8 @@ def choose(night: Night, others: Sequence[Night], made: Catalogue, *, reader: Re
         return found
 
     def ranked() -> List[Ranked]:
-        """The ranking of the night: the titles of the looks as the readers voted, every other title, and last what a reader refused."""
+        """The ranking of the night: the titles of the looks as the readers voted, then every other title. What a reader refused is
+        not in it; the record keeps it, behind all others."""
         pool, apart = _without(made, used), measured.apart(night, others)
         search = measured.Search(night, apart, pool, reader)
         lines: Dict[str, List[str]] = {}
@@ -205,35 +209,53 @@ def choose(night: Night, others: Sequence[Night], made: Catalogue, *, reader: Re
                 asked.said.update({name: "error" for name in roles.READERS if name not in asked.said})
         keep(reader_answers=asked.answers, titles_named=named)
         again, votes_again = [], {}
-        if len(votes) >= roles.READERS_LEAST and not any(count["votes_adds"] >= 2 and not count["refused"] for count in roles.decide(list(votes.values()), len(named))[2]):
+
+        def look_again(why: str, spare: float) -> None:
+            """The second look: more titles, and the readers' votes for them. spare is the time that a winner keeps for its tracks."""
+            nonlocal again, votes_again
             if money() < roles.AGAIN_USD:  # its four calls must fit in what is left, as one
                 asked.said[roles.AGAIN] = "no_money"
-            elif may_ask(AGAIN_LEFT, roles.AGAIN):
-                got = asked.again(night, asked.told_of(named))
+            elif may_ask(AGAIN_LEFT + spare, roles.AGAIN):
+                got = asked.again(night, asked.told_of(named, repeats), why)
                 if got:
                     unsaid["searcher_4"], lines["searcher_4"] = got
                     keep()
                     ranking = search.rank(got[1])
                     again = [item.title for item in ranking.titles if item.title not in named][:roles.TITLES]
                     items.update({item.title: item for item in ranking.titles if item.title in again})
-            if may_ask(READERS_LEFT, *roles.AGAIN_READERS, ready=bool(again)):
+            if may_ask(READERS_LEFT + spare, *roles.AGAIN_READERS, ready=bool(again)):
                 votes_again = asked.votes(night, beside, again, again=True, first=len(named) + 1)
+
+        repeats = {n for n, title in enumerate(named) if measured.repeats(title, night, reader)}
+        free, _, counted = roles.decide(list(votes.values()), len(named), repeats, asked.vetoed)
+        few = len(free) < roles.FINALISTS and bool(votes or asked.vetoed)
+        wanted = any(roles.passes(count) and n not in repeats for n, count in enumerate(counted))
+        if few or (len(votes) >= roles.READERS_LEAST and not wanted):
+            try:
+                look_again(roles.FEW_LEFT if few else "", WINNER_LEFT if wanted else 0)
+            except Exception:  # the first look stands, whatever happens in the second; what was refused in it stays refused
+                votes_again = {}
+                asked.said.update({name: "error" for name in roles.AGAIN_READERS if name not in asked.said})
         every = named + again
         both = [(votes.get(one), votes_again.get(two)) for one, two in zip(roles.READERS, roles.AGAIN_READERS)]
+        repeats = {n for n, title in enumerate(every) if measured.repeats(title, night, reader)}
+        vetoed = {n for n in asked.vetoed if n < len(every)}
         order, refused, counts = roles.decide(
-            [(one or [roles.Vote()] * len(named)) + (two or [roles.Vote()] * len(again)) for one, two in both if one or two], len(every))
+            [(one or [roles.Vote()] * len(named)) + (two or [roles.Vote()] * len(again)) for one, two in both if one or two],
+            len(every), repeats, vetoed)
         placed = [Ranked(items[title].title, items[title].tracks, items[title].score,
-                         {**items[title].parts, "named_place": n, **({"look": 2} if n > len(named) else {}), **counts[n - 1]})
+                         {**items[title].parts, "named_place": n, **({"look": 2} if n > len(named) else {}),
+                          **({"repeats": 1} if n - 1 in repeats else {}), **counts[n - 1]})
                   for n, title in enumerate(every, 1)]
-        titles = ([placed[n] for n in order] + [item for item in found.titles if item.title not in every]
-                  + [placed[n] for n in refused])
+        titles = [placed[n] for n in order] + [item for item in found.titles if item.title not in every]
+        listed = titles + [placed[n] for n in refused]
         # A refused title may stand far down; it is kept all the same. titles_named is the titles of the looks, the first look first:
         # the numbers in the readers' answers and named_place in the ranking count in that order.
-        kept = [(n, item) for n, item in enumerate(titles, 1) if n <= KEEP or "named_place" in item.parts]
+        kept = [(n, item) for n, item in enumerate(listed, 1) if n <= KEEP or "named_place" in item.parts]
         write_record({
             **told(), "reader_answers": asked.answers, "nights_beside": [other.day for other in beside], "looks": 2 if again else 1,
             "other_nights": len(apart), "nights_that_share_a_post": len(others) - len(apart),
-            "tracks_used_lately": len(used), "titles_ranked": len(titles), "said_again": found.said_again,
+            "tracks_used_lately": len(used), "titles_ranked": len(listed), "titles_refused": len(refused), "said_again": found.said_again,
             "titles_named": every,
             "ranking": [{"n": n, "score": item.score, "parts": item.parts} for n, item in kept]})
         if seen is not None:
@@ -242,7 +264,7 @@ def choose(night: Night, others: Sequence[Night], made: Catalogue, *, reader: Re
         return titles
 
     def walk(titles: Sequence[Ranked]) -> Tuple[Optional[Tuple[int, Ranked, Dict[str, Any]]], str, Dict[str, Any]]:
-        """The first title that passes, with its place and its track; or None and the reason with its number."""
+        """The first title that passes the checks, with its place and its track; or None and the reason with its number."""
         tries = 0
         for place, item in enumerate(titles, 1):
             if measured.FLOOR is not None and item.score < measured.FLOOR:

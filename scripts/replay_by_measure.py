@@ -180,7 +180,8 @@ def _stop_after(record: Dict[str, Any]) -> Optional[int]:
     said = list((record.get("roles") or {}).values())
     if record.get("clean") is False:
         return old.STOP_HOLD
-    if "spend_refused" in said:
+    # One call refused beside others that were answered is a moment's trouble of the ledger; the next night asks the guard anew.
+    if said.count("spend_refused") > 1 or ("spend_refused" in said and "answered" not in said):
         return old.STOP_REFUSED
     return old.STOP_CUT if said.count("reply_cut") >= CUT_REPLIES else None
 

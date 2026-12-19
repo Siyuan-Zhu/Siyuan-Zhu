@@ -220,7 +220,11 @@ NIGHTS = [RIVER, TONIGHT, COIN]
     ({"night": "none", "unfit": "side"}, Vote(unfit="side")),
     ({"night": "Y", "quote": QUOTE, "does": "adds", "unfit": "hurts"}, Vote(unfit="hurts")),
     ({"night": "Y", "quote": QUOTE, "does": "adds", "unfit": "dull"}, Vote(adds=True, belongs=True)),
-    ({"night": "Y", "quote": QUOTE, "does": "adds", "unfit": ["side"]}, Vote(adds=True, belongs=True))])
+    *[({"night": "Y", "quote": QUOTE, "does": "adds", "unfit": said}, Vote(adds=True, belongs=True))
+      for said in ("unbroken", "not broken", "hurts nobody", ["not side"], {"side": False, "hurts": False}, False, 3)],
+    ({"night": "Y", "quote": QUOTE, "does": "adds", "unfit": {"side": False, "hurts": True}}, Vote(unfit="hurts")),
+    ({"night": "Y", "quote": QUOTE, "does": "adds", "unfit": ["side"]}, Vote(unfit="side")),
+    ({"night": "Y", "quote": QUOTE, "does": "adds", "unfit": "Preaches, side"}, Vote(unfit="preaches"))])
 def test_a_vote_counts_only_for_tonight_and_only_with_words_that_stand_in_its_posts(answer, vote):
     assert roles.read_vote(answer, TONIGHT, NIGHTS) == vote
 
@@ -276,6 +280,28 @@ def test_trouble_with_a_call_is_told_and_never_raised(trouble, code):
     assert asked.said == {role: code for role in (*roles.ROUNDS, roles.AGAIN, *roles.READERS)}
 
 
+def test_why_the_guard_refused_a_call_is_kept_in_its_fixed_words_and_its_text_is_not():
+    known = SpendBlocked("Shared spend ledger write outcome unknown; reconciliation required", provider_status=503, provider_error_type="ServiceUnavailable")
+    asked = roles.Asked(Model(known, readers=[SpendBlocked("private text"), LimitRefused("month_limit"), RuntimeError("down")]))
+    asked.first(TONIGHT), asked.votes(TONIGHT, [RIVER], TITLES)
+    assert asked.refused.pop("1") == {"code": "shared-ledger-write-outcome-unknown", "provider": "firestore", "status": 503,
+                                      "error_type": "ServiceUnavailable"}
+    assert list(asked.refused.values()) == [{"code": "budget-admission-rejected"}]
+
+
+def test_what_a_reader_refused_stays_refused_though_its_votes_do_not_count():
+    def short(prompt):
+        answers = says({"Zinc Road": "adds", "Moss Road": {"night": "none", "unfit": "hurts"}}.get)(prompt)
+        _, titles = shown(prompt)
+        return {n: answers[n] for n, title in titles.items() if title in ("Zinc Road", "Moss Road")}
+
+    asked = roles.Asked(Model(readers=[short] * 3))
+    assert asked.votes(TONIGHT, [RIVER], TITLES, first=11) == {} and set(asked.said.values()) == {"titles_left_out"}
+    assert asked.vetoed == {12}  # the third of these titles, counted from 0 over both looks
+    kept = asked.answers["reader_1"]
+    assert kept[0] == {"title_number": 11, "night": "unanswered"} and kept[2]["unfit"] == "hurts"
+
+
 def test_the_readers_are_asked_side_by_side():
     together = threading.Barrier(3, timeout=5)
 
@@ -324,6 +350,24 @@ def test_first_count_adds_then_belongs_then_the_order_of_the_arithmetic():
 
 def test_a_title_that_one_reader_refuses_stands_apart_from_all_others():
     assert roles.decide(votes("a-b", "a--", "r--"), 3)[:2] == ([2, 1], [0])
+
+
+def test_a_refusal_without_a_vote_keeps_the_title_out_too():
+    assert roles.decide(votes("aaa", "aa-"), 3, vetoed={0})[:2] == ([1, 2], [0]) and roles.decide([], 2, vetoed={1})[:2] == ([0], [1])
+
+
+def test_the_second_look_is_told_why_it_is_asked():
+    plain, few = roles.again_prompt(TONIGHT, []), roles.again_prompt(TONIGHT, [], roles.FEW_LEFT)
+    assert roles.NOBODY in plain and roles.FEW_LEFT not in plain and roles.FEW_LEFT in few and roles.NOBODY not in few
+    asked = roles.Asked(None)
+    asked.vetoed, asked.answers = {2}, {"reader_1": [{}, {}, {"unfit": "side"}]}
+    assert asked.told_of(["A", "B", "C"], {1, 2}) == [("A", "no reader said anything clear"), ("B", "only names it"), ("C", "unfit")]
+
+
+def test_a_title_that_only_repeats_the_night_comes_first_only_when_no_other_passes():
+    assert roles.decide(votes("aa-", "aab", "ab-"), 3, {0})[0] == [1, 0, 2]  # three votes of "adds" against two
+    assert roles.decide(votes("aa-", "a-b", "ab-"), 3, {0})[0] == [0, 1, 2]  # one vote does not pass
+    assert roles.decide(votes("ar-", "aa-", "aa-"), 3, {0})[:2] == ([0, 2], [1])  # a refused one does not pass either
 
 
 def test_without_readers_the_order_stands():
