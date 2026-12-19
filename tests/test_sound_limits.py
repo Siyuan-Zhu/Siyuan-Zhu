@@ -34,6 +34,17 @@ def test_month_room_refuses_a_figure_it_cannot_read():
         assert stopped.value.reason == "record_unreadable"
 
 
+def test_what_may_still_be_held_is_the_least_of_the_months_room_and_the_nights_limit_less_the_holds():
+    guard = limits.NightGuard(FakeGuard("0.02", "0.02"), lambda held: None, D("0.10"), call_usd=(D("0.025"),) * 10, night_usd=D("0.25"))
+    assert guard.left() == D("0.10")
+    guard.counted_genai_admission("op", {}, None)
+    assert guard.left() == D("0.08")
+    wide = limits.NightGuard(FakeGuard("0.02"), lambda held: None, D("7"), call_usd=(D("0.025"),) * 10, night_usd=D("0.25"))
+    assert wide.left() == D("0.25")
+    wide.counted_genai_admission("op", {}, None)
+    assert wide.left() == D("0.23")
+
+
 def test_month_room_never_goes_below_zero():
     assert limits.month_room([record("2026-12-01", "8")], "2026-12-19") == 0
 

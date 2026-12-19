@@ -1,6 +1,6 @@
 """The titles ranked for a night by measure: arithmetic on the vectors of texts, and no question to a model.
 
-rank() is pure: the same night, other nights, list and search lines give the same order. It reads no clock, draws nothing by
+rank() and look() are pure: the same night, other nights, list and search lines give the same order. It reads no clock, draws nothing by
 chance and asks nobody. It makes a short list and puts every other title behind it. Two ways fill the short list:
 - score_titles(), the steady formula: one score for each title. It is the one function to replace for another formula.
 - searches(): each search line and each text of the night brings its own best titles, and they are taken in turns.
@@ -35,6 +35,8 @@ TOO_NEAR_LOSS = 1.0   # this much of what is above
 # The searches: how many titles each one looks at and may bring, and what is taken off.
 LOOKED_AT = 40
 BROUGHT = 5
+# The titles that a search line shows to the searcher.
+LOOK_BRINGS = 8
 SEARCH_OTHERS = 1.0
 SEARCH_SAID = 0.5
 
@@ -324,29 +326,67 @@ def searches(lines: Sequence[str], night: Night, others: Sequence[Night], titles
 # the ranking
 
 
-def rank(night: Night, others: Sequence[Night], made: Catalogue, reader: Reader, lines: Sequence[str] = ()) -> Ranking:
-    """Every title of the list that may be taken, best first, with its score and the parts of it.
+class Search:
+    """One night's view of the list, made once: the steady scores, what the night says already, and the titles shown so far.
 
-    With search lines the short list is what the searches bring, with the best of the steady formula beside it; without them it is
-    the best of that formula. Behind it come all other titles by that formula, and last the titles that are no phrase. A title that
-    says the night again is left out, and an other night that shares a post with this one too, whoever calls. Equal scores are
-    ordered by the title key.
+    look() brings the nearest titles of search lines that were not shown yet; rank() makes the whole order.
     """
-    if not made.rows:
-        return Ranking([])
-    others, titles = apart(night, others), Titles(made, reader)
-    scores, parts = score_titles(night, others, titles, reader)
-    if np.shape(scores) != (len(made.rows),) or not np.all(np.isfinite(scores)):
-        raise ValueError("the formula did not give one number for each title")
-    say = _Said(night, titles.words)
-    said = np.array([say.title(words) for words in titles.words])
-    out = np.array([share >= SAID_SHARE or say.word(words) >= SAID_SHARE for share, words in zip(said, titles.words)], dtype=bool)
-    scores = [round(float(score), PLACES) + 0.0 for score in scores]
-    steady = sorted((row for row in range(len(scores)) if not out[row]), key=lambda row: (not titles.phrase[row], -scores[row], titles.keys[row]))
-    found = dict(searches(lines, night, others, titles, reader, said, out)[:FROM_SEARCHES]) if lines else {}
-    short = list(dict.fromkeys([*found, *steady[:FROM_FORMULA if found else FORMULA_ALONE]]))
-    return Ranking([
-        Ranked(made.rows[row]["title"], made.rows[row]["tracks"], scores[row],
-               {**{name: round(float(part[row]), PLACES) + 0.0 for name, part in parts.items()},
-                "said_again": round(float(said[row]), PLACES), **({"search": found[row]} if row in found else {})})
-        for row in dict.fromkeys([*short, *steady])], len(short), int(out.sum()))
+
+    def __init__(self, night: Night, others: Sequence[Night], made: Catalogue, reader: Reader) -> None:
+        self.night, self.made, self.reader = night, made, reader
+        self.shown: Set[int] = set()
+        self.titles = Titles(made, reader) if made.rows else None
+        if self.titles is None:
+            return
+        self.others = apart(night, others)
+        scores, self.parts = score_titles(night, self.others, self.titles, reader)
+        if np.shape(scores) != (len(made.rows),) or not np.all(np.isfinite(scores)):
+            raise ValueError("the formula did not give one number for each title")
+        say = _Said(night, self.titles.words)
+        self.said = np.array([say.title(words) for words in self.titles.words])
+        self.out = np.array([share >= SAID_SHARE or say.word(words) >= SAID_SHARE for share, words in zip(self.said, self.titles.words)],
+                            dtype=bool)
+        self.scores = [round(float(score), PLACES) + 0.0 for score in scores]
+        self.steady = sorted((row for row in range(len(self.scores)) if not self.out[row]),
+                             key=lambda row: (not self.titles.phrase[row], -self.scores[row], self.titles.keys[row]))
+
+    def look(self, lines: Sequence[str]) -> List[List[str]]:
+        """For each line its nearest titles that are not out and not shown yet; a title is shown once, under the first line."""
+        if self.titles is None or not lines:
+            return [[] for _ in lines]
+        near = np.round(self.titles.centred @ _unit(self.reader.vectors(lines) - self.titles.middle).T, PLACES)
+        found = []
+        for n in range(len(lines)):
+            rows: List[int] = []
+            for row in np.argsort(-near[:, n], kind="stable"):
+                if len(rows) == LOOK_BRINGS:
+                    break
+                if not self.out[row] and int(row) not in self.shown:
+                    rows.append(int(row))
+                    self.shown.add(int(row))
+            found.append([self.made.rows[row]["title"] for row in rows])
+        return found
+
+    def rank(self, lines: Sequence[str] = ()) -> Ranking:
+        """Every title of the list that may be taken, best first, with its score and the parts of it.
+
+        With search lines the short list is what the searches bring, with the best of the steady formula beside it; without them it
+        is the best of that formula. Behind it come all other titles by that formula. A title that says the night again is left out,
+        and an other night that shares a post with this one too, whoever calls. Equal scores are ordered by the title key.
+        """
+        if self.titles is None:
+            return Ranking([])
+        titles, found = self.titles, {}
+        if lines:
+            found = dict(searches(lines, self.night, self.others, titles, self.reader, self.said, self.out)[:FROM_SEARCHES])
+        short = list(dict.fromkeys([*found, *self.steady[:FROM_FORMULA if found else FORMULA_ALONE]]))
+        return Ranking([
+            Ranked(self.made.rows[row]["title"], self.made.rows[row]["tracks"], self.scores[row],
+                   {**{name: round(float(part[row]), PLACES) + 0.0 for name, part in self.parts.items()},
+                    "said_again": round(float(self.said[row]), PLACES), **({"search": found[row]} if row in found else {})})
+            for row in dict.fromkeys([*short, *self.steady])], len(short), int(self.out.sum()))
+
+
+def rank(night: Night, others: Sequence[Night], made: Catalogue, reader: Reader, lines: Sequence[str] = ()) -> Ranking:
+    """The ranking of a night by one search; see Search.rank."""
+    return Search(night, others, made, reader).rank(lines)

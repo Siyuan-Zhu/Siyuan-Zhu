@@ -11,7 +11,7 @@ import pytest
 from scripts import choose_music as cm
 from scripts import replay_by_measure as rm
 from scripts import replay_music_choice as old
-from src.sound import candidates, measured_night, parts, roles, withdrawn
+from src.sound import candidates, limits, measured_night, parts, roles, withdrawn
 from src.state_store import InMemoryStateStore
 from tests.test_choose_music import LedgerGuard, seed
 from tests.test_replay_music_choice import firestore
@@ -43,7 +43,7 @@ def filled(store=None):
     return store
 
 
-def fakes(model=None, price="0.04", clean=True, **more):
+def fakes(model=None, price="0.02", clean=True, **more):
     raw = model or Model(readers=[lambda prompt: {str(n): {"night": "none"} for n in range(1, 30)}] * 60)
     raw.count_tokens = None
     return measured_fakes(raw=raw, guard=LedgerGuard(*[price] * 80, clean=clean), store=stored_list(str(TODAY)), **more)[0]
@@ -55,11 +55,12 @@ def replay(store, deps, days=(D1,), cap="5.00", **more):
 
 def test_a_night_keeps_everything_that_its_choice_was_made_from():
     store = filled()
-    assert replay(store, fakes(), [D2]) == {"nights": 1, "calls": 4, "stopped": 0}
+    assert replay(store, fakes(), [D2]) == {"nights": 1, "calls": 7, "stopped": 0}
     kept = store.load_run_record(rm.replay_id(D2))
     assert kept["reason"] == "chosen" and kept["title"] and kept["chosen_by"] == "arithmetic" and kept["clean"] is True
     assert kept["search_lines"] and kept["titles_named"] and kept["nights_beside"] == [D1] and set(kept["reader_answers"]) == set(roles.READERS)
-    assert kept["held_usd"] == ["0.04"] * 4 and kept["sent"] == 4 and set(kept["output_tokens"]) == {"1", "2", "3", "4"}
+    assert kept["held_usd"] == ["0.02"] * 7 and kept["sent"] == 7 and set(kept["output_tokens"]) == {str(n) for n in range(1, 8)}
+    assert kept["looks"] == 1 and set(kept["unsaid"]) == {"searcher_1", "searcher_4"} and kept["roles"]["searcher_4"] == "answered"
     assert {"passed_over", "refusals", "ranking", "roles", "track_id", "seconds", "finish_reasons"} <= set(kept)
     assert "again" not in kept and rm.export_rows(store) == [kept]
 
@@ -86,7 +87,7 @@ def test_again_asks_the_same_night_three_times_at_most_under_keys_of_its_own_and
 
 def test_the_total_is_hard_over_all_starts_and_a_night_that_cannot_finish_is_not_started():
     store = filled()
-    assert replay(store, fakes(), POSTS, cap="0.35") == {"nights": 2, "calls": 5, "stopped": old.STOP_CAP}
+    assert replay(store, fakes(), POSTS, cap="0.35") == {"nights": 2, "calls": 10, "stopped": old.STOP_CAP}
     assert replay(store, fakes(), POSTS, cap="0.35")["stopped"] == old.STOP_CAP
     rm.forget(store)
     assert replay(store, fakes(), POSTS, cap="0.35") == {"nights": 0, "calls": 0, "stopped": old.STOP_CAP}
@@ -130,7 +131,7 @@ def test_the_month_s_ceiling_holds_here_too(monkeypatch, figure, stopped):
 
 def test_a_ledger_that_did_not_settle_replies_that_are_cut_and_calls_that_fail_twice_stop_the_run():
     cut = reply("{", finish="MAX_TOKENS")
-    assert replay(filled(), fakes(clean=False), [D2, D3]) == {"nights": 1, "calls": 4, "stopped": old.STOP_HOLD}
+    assert replay(filled(), fakes(clean=False), [D2, D3]) == {"nights": 1, "calls": 7, "stopped": old.STOP_HOLD}
     assert replay(filled(), fakes(Model(readers=[cut] * 9)), [D2, D3])["stopped"] == old.STOP_CUT
     down = RuntimeError("down")
     assert replay(filled(), fakes(Model(down, [down] * 9)), POSTS)["nights"] == 2
@@ -138,14 +139,14 @@ def test_a_ledger_that_did_not_settle_replies_that_are_cut_and_calls_that_fail_t
 
 def test_the_run_stops_by_itself_before_a_new_night_when_its_minutes_are_over():
     ticks = iter([0.0, 1.0, 76 * 60.0])
-    assert replay(filled(), fakes(), [D2, D3], clock=lambda: next(ticks)) == {"nights": 1, "calls": 4, "stopped": old.STOP_TIME}
+    assert replay(filled(), fakes(), [D2, D3], clock=lambda: next(ticks)) == {"nights": 1, "calls": 7, "stopped": old.STOP_TIME}
 
 
 def test_a_night_whose_calls_our_own_limits_refused_is_stored_and_not_run_again():
     store = filled()
     assert replay(store, fakes(price="9"), [D2])["calls"] == 0
     kept = store.load_run_record(rm.replay_id(D2))
-    assert set(kept["roles"].values()) == {"call_limit"} and "sent" not in kept and kept["reason"] == "chosen"
+    assert set(kept["roles"].values()) == {"call_limit", "no_titles"} and "sent" not in kept and kept["reason"] == "chosen"
     assert replay(store, fakes(), [D2])["nights"] == 0 and store.load_run_record(rm.replay_id(D2)) == kept
 
 
@@ -228,8 +229,8 @@ def command(monkeypatch, capsys):
 
 def test_the_command_prints_numbers_and_codes_and_no_text(command):
     code, out = command("run", "--max-usd", "5.00", D1, D2)
-    # The first night has no night before it, so only the searcher is asked.
-    assert code == 0 and out.splitlines()[0] == "[replay_by_measure] nights=2 calls=5 stopped=0"
+    # The first night has no night before it, so only the three rounds are asked; the second has all seven.
+    assert code == 0 and out.splitlines()[0] == "[replay_by_measure] nights=2 calls=10 stopped=0"
     assert "ended chosen=2" in out and "chosen_by arithmetic=2" in out
     for private in ("Word", "Maker", "Harbour", "coins", "Kiln"):
         assert private not in out
@@ -278,3 +279,162 @@ def test_forget_refuses_while_a_lock_exists_and_unlock_takes_the_lock_alone(comm
 
 def test_the_most_that_the_command_takes_is_5_dollars_and_that_pays_for_the_27_nights_of_the_exam():
     assert rm.MAX_USD == Decimal("5.00") >= 26 * Decimal("0.18") + roles.NIGHT_USD and rm.KIND in parts.KINDS and measured_night.MEASURED == "measured"
+
+
+# practice evenings
+
+P1, P2, P3 = "2026-11-24-g1", "2026-11-24-g3", "2026-11-25"
+EVENINGS = {
+    P1: ("Kiln", "A small light kept going", ["The kiln stayed lit all night.", "Nobody went to bed."]),
+    P2: ("Ember", "Warmth in a cold week", ["They fed the stove again at dawn."]),
+    P3: ("Coin", "A market closed", ["They counted the last coins at noon."]),
+}
+
+
+def practised(store=None, ids=EVENINGS):
+    """A store with the stored practice evenings: each with its word, sentence and posts, and the ids beside it."""
+    store = store or filled()
+    for day in ids:
+        word, sentence, posts = EVENINGS[day]
+        store.save_run_record(f"music_practice:{day}", {"kind": "music_practice", "date": day, "word": word, "sentence": sentence,
+                                                         "posts": posts, "beside": [other for other in EVENINGS if other != day]})
+    return store
+
+
+def practice(store, deps, days=(P1,), cap="5.00", **more):
+    return replay(store, deps, days, cap=cap, practice=True, **more)
+
+
+def test_an_evening_with_a_g_id_gets_a_piece_and_a_record_of_its_own():
+    store = practised()
+    assert practice(store, fakes(), [P2]) == {"nights": 1, "calls": 7, "stopped": 0}
+    kept = store.load_run_record(rm.replay_id(P2, practice=True))
+    assert rm.replay_id(P2, practice=True) == f"soundtrack_measured_practice:{P2}"
+    assert kept["kind"] == rm.PRACTICE_KIND == "soundtrack_measured_practice" and kept["date"] == P2 and kept["reason"] == "chosen"
+    assert kept["title"] and kept["track_id"] and kept["chosen_by"] == "arithmetic" and kept["clean"] is True and kept["looks"] == 1
+    assert sorted(kept["nights_beside"]) == sorted([P1, P3]) and kept["held_usd"] == ["0.02"] * 7
+    assert store.load_run_record(rm.replay_id(P2)) is None and rm.export_rows(store) == [kept]
+
+
+def test_the_choice_is_given_the_plain_date_and_a_night_with_an_id_that_has_a_g_ends_chosen(monkeypatch):
+    seen = []
+    real = measured_night.choose
+    monkeypatch.setattr(measured_night, "choose", lambda *a, **k: seen.append((a[0].day, k["day"])) or real(*a, **k))
+    store = practised()
+    practice(store, fakes(), [P1, P2])
+    assert seen == [(P1, "2026-11-24"), (P2, "2026-11-24")]
+    assert {store.load_run_record(rm.replay_id(day, practice=True))["reason"] for day in (P1, P2)} == {"chosen"}
+
+
+def test_practice_records_never_count_as_a_night_as_tracks_used_lately_or_in_the_months_room():
+    store = practised()
+    practice(store, fakes(), [P1, P2, P3])
+    assert store.load_run_records(kind="soundtrack", limit=50) == [] and store.load_run_records(kind=rm.KIND, limit=50) == []
+    assert limits.month_room(store.load_run_records(kind="soundtrack", limit=50), "2026-11-30") == limits.MONTH_USD
+    assert {store.load_run_record(rm.replay_id(day, practice=True))["tracks_used_lately"] for day in (P1, P2, P3)} == {0}
+    replay(store, fakes(), [D2])
+    assert store.load_run_record(rm.replay_id(D2))["tracks_used_lately"] == 0
+
+
+def test_a_replayed_night_does_not_touch_the_practice_records_and_the_other_way_round():
+    store = practised()
+    replay(store, fakes(), [D1])
+    before = store.load_run_record(rm.replay_id(D1))
+    practice(store, fakes(), [P1])
+    assert store.load_run_record(rm.replay_id(D1)) == before and len(rm.export_rows(store)) == 2
+    assert [record["date"] for record in rm._stored(store)] == [D1] and [record["date"] for record in rm._stored(store, True)] == [P1]
+
+
+def test_the_holds_of_practice_evenings_count_in_the_total_beside_those_of_replayed_nights():
+    store = practised()
+    assert practice(store, fakes(), [P1, P2, P3], cap="0.40") == {"nights": 2, "calls": 14, "stopped": old.STOP_CAP}
+    assert replay(store, fakes(), [D1], cap="0.40") == {"nights": 0, "calls": 0, "stopped": old.STOP_CAP}
+    assert rm._held_by_all(store) == Decimal("0.28")
+    assert replay(store, fakes(), [D1], cap="0.55")["nights"] == 1
+
+
+def test_forget_keeps_the_sum_of_both_and_deletes_the_practice_evenings_too():
+    store = practised()
+    replay(store, fakes(), [D1])
+    practice(store, fakes(), [P1])
+    assert rm.forget(store) == 2
+    assert store.load_run_records(kind=rm.PRACTICE_KIND, limit=50) == [] and store.load_run_record(rm.replay_id(D1)) is None
+    assert store.load_run_record(rm.KEPT_ID)["held_usd"] == [str(Decimal("0.06") + Decimal("0.14"))]
+    assert practice(store, fakes(), [P2], cap="0.30")["stopped"] == old.STOP_CAP
+
+
+def test_an_evening_that_is_not_stored_or_not_whole_is_not_asked_and_costs_nothing():
+    store = practised(ids=[P1, P2])
+    store.save_run_record(f"music_practice:{P3}", {"kind": "music_practice", "date": P3, "word": "Coin", "sentence": "x", "posts": []})
+    assert practice(store, fakes(), [P3, "2026-11-30"]) == {"nights": 2, "calls": 0, "stopped": 0}
+    assert store.load_run_record(rm.replay_id(P3, practice=True))["reason"] == "no_evening"
+    assert set(rm.practice_evenings(store)) == {P1, P2}
+
+
+def test_a_stored_practice_evening_is_not_asked_again_and_again_asks_it_three_times_at_most():
+    store = practised()
+    practice(store, fakes(), [P1, P2])
+    before = store.load_run_record(rm.replay_id(P1, practice=True))
+    assert practice(store, fakes(), [P1, P3])["nights"] == 1 and store.load_run_record(rm.replay_id(P1, practice=True)) == before
+    assert [practice(store, fakes(), [P2], again=True)["nights"] for _ in range(4)] == [1, 1, 1, 0]
+    assert [store.load_run_record(rm.replay_id(P2, n, True))["again"] for n in (1, 2, 3)] == [1, 2, 3]
+    assert "[replay_by_measure] again=3 same_piece=3" in rm.report_lines(store, [P2], True)
+
+
+def test_the_night_has_the_seconds_of_the_real_one_and_the_searcher_is_asked_only_while_they_last():
+    class Clocked(Model):
+        def generate_content(self, **kwargs):
+            time[0] += 100.0
+            return super().generate_content(**kwargs)
+
+    time = [0.0]
+    deps = fakes(Clocked())
+    deps.clock = lambda: time[0]
+    store = practised()
+    practice(store, deps, [P1])
+    kept = store.load_run_record(rm.replay_id(P1, practice=True))
+    assert {role: kept["roles"][role] for role in ("searcher_1", "searcher_2", "searcher_3", "reader_1")} == {
+        "searcher_1": "answered", "searcher_2": "answered", "searcher_3": "answered", "reader_1": "no_time"}
+
+
+@pytest.mark.parametrize("ids", [["2026-11-24-g3"], ["2026-11-24"], [f"2026-11-{n:02d}" for n in range(1, 23)], [f"2026-11-{n:02d}-g1" for n in range(1, 31)]])
+def test_ids_of_practice_evenings_are_taken_up_to_thirty(ids):
+    assert rm._evenings(ids) == sorted(ids)
+
+
+@pytest.mark.parametrize("ids", [[], ["2026-11-24-g10"], ["2026-11-24-x"], ["2025-11-24"], ["2026-11-24-g"], ["2026-1-24"],
+                                 ["2026-11-24 g3"], [f"2026-11-{n:02d}" for n in range(1, 31)] + ["2026-12-01"], ["2026-11-2" + chr(0x664)]])
+def test_other_ids_are_refused(ids):
+    with pytest.raises(old.Refused) as refused:
+        rm._evenings(ids)
+    assert refused.value.code == old.REFUSE_DATES
+
+
+def test_a_replay_of_real_nights_still_takes_dates_only_and_14_at_most():
+    with pytest.raises(old.Refused):
+        rm._days(["2026-11-24-g3"])
+    assert len(rm._days([f"2026-11-{n:02d}" for n in range(1, 15)])) == 14
+
+
+def test_the_command_runs_practice_evenings_and_prints_numbers_and_codes_only(command, monkeypatch):
+    practised(old._store())
+    code, out = command("run", "--max-usd", "5.00", "--practice", P1, P2)
+    assert code == 0 and out.splitlines()[0] == "[replay_by_measure] nights=2 calls=14 stopped=0" and "ended chosen=2" in out
+    assert "largest_reply_tokens searcher=" in out and "readers=" in out
+    for private in ("Kiln", "Ember", "Maker", "kiln", "stove"):
+        assert private not in out
+    assert command("run", "--max-usd", "5.00", "--practice", "2026-11-24-g10") == (2, f"[replay_by_measure] refused={old.REFUSE_DATES}\n")
+    monkeypatch.setenv(old.DATES_ENV, f"{P1}, {P3}")
+    assert "nights=1" in command("run", "--max-usd", "1", "--practice")[1]
+
+
+def test_a_take_down_reaches_a_practice_record_and_its_part():
+    store = practised()
+    deps = fakes()
+    practice(store, deps, [P1])
+    key = rm.replay_id(P1, practice=True)
+    track = store.load_run_record(key)["track_id"]
+    assert rm.PRACTICE_KIND in parts.KINDS
+    parts.clean(deps.candidate_store, store, withdrawn.TakeDowns(makers={withdrawn.folded(f"Maker {track}")}), TODAY)
+    left = store.load_run_record(key)
+    assert "track_id" not in left and "title" not in left and track not in [row["track"] for row in candidates.load(deps.candidate_store, key)["rows"]]
