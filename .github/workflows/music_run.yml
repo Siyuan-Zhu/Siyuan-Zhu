@@ -1,0 +1,130 @@
+name: Music Run
+
+# Owner-dispatched. Three separate jobs of work for the listening page, all private:
+# build_titles lists Jamendo's instrumental tracks (about 170 requests, one a second), measures their titles on the
+# runner and stores the list in the private database. No model is asked and nothing is paid.
+# max_usd replays the music choice on past nights through the code of the night's own entry, up to that many dollars
+# (the script refuses more than 2.95 over all its starts), and stores one private record per night.
+# nights alone asks Unsplash, free, for the address of each night's photograph and stores it: one private record per night.
+# Publishes nothing: no commit, no push, no README, no artifact, no recording kept. The log carries numbers only.
+# Each step holds only the keys it needs, and a step that needs none has none.
+on:
+  workflow_dispatch:
+    inputs:
+      build_titles:
+        description: "Build and store the title list first: true or false"
+        type: string
+        required: false
+        default: "false"
+      nights:
+        description: "Past nights to choose music for, as 2026-11-24, separated by commas, 14 at most"
+        type: string
+        required: false
+        default: ""
+      max_usd:
+        description: "Choose music for those nights, up to this many dollars (2.95 at most); empty skips it"
+        type: string
+        required: false
+        default: ""
+      invented:
+        description: "Also choose for the six invented days: true or false"
+        type: string
+        required: false
+        default: "false"
+
+concurrency:
+  group: readme-state-writer
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  music-run:
+    if: >-
+      github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
+      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
+      STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+      FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+      FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+      GCP_PROJECT_ID: git-readme-features
+      GOOGLE_CLOUD_PROJECT: git-readme-features
+      FIRESTORE_PROJECT_ID: git-readme-features
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Refuse at night and before today's edition
+        # It shares the edition's queue and may take 90 minutes, so it starts only from 05:00 to 21:59 in New York, and
+        # only when today's edition is on main: the newest date in the public feed (data/pulse_feed.json, entries, date) is
+        # today's in New York. A feed that cannot be read refuses too. The checkout is the commit of the dispatch, so a run
+        # that was started before the edition and waited for it refuses: start it again.
+        shell: python
+        run: |
+          import datetime
+          import json
+          import sys
+          from zoneinfo import ZoneInfo
+          now = datetime.datetime.now(ZoneInfo("America/New_York"))
+          if not 5 <= now.hour <= 21:
+              sys.exit("refused: it is not 05:00 to 21:59 in New York")
+          try:
+              with open("data/pulse_feed.json", encoding="utf-8") as feed:
+                  newest = max(entry["date"] for entry in json.load(feed)["entries"])
+          except Exception:
+              newest = None
+          if newest != now.date().isoformat():
+              sys.exit("refused: today's edition is not on main")
+      - run: pip install -r requirements.txt
+      - run: "pip install --require-hashes --only-binary=:all: --no-deps -r requirements-music.txt"
+      - name: Build the title list
+        if: inputs.build_titles == 'true'
+        env:
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+        run: python scripts/build_music_catalogue.py
+      - name: Refresh the spend ledger
+        if: inputs.max_usd != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
+          ZEITGEIST_LIVE_LLM: "1"
+          TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+        run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
+      - name: Choose music for past nights
+        if: inputs.max_usd != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+          ZEITGEIST_LIVE_LLM: "1"
+          SOUND_REPLAY_DATES: ${{ inputs.nights }}
+          MUSIC_MAX_USD: ${{ inputs.max_usd }}
+          MUSIC_INVENTED: ${{ inputs.invented }}
+        shell: python
+        run: |
+          import os
+          import subprocess
+          import sys
+          command = [sys.executable, "scripts/replay_music_choice.py", "run", "--max-usd", os.environ["MUSIC_MAX_USD"].strip()]
+          if os.environ["MUSIC_INVENTED"] not in ("true", "false", ""):
+              sys.exit("invented must be true, false or empty")
+          if os.environ["MUSIC_INVENTED"] == "true":
+              command.append("--invented")
+          sys.exit(subprocess.run(command).returncode)
+      - name: Store the photographs' addresses
+        # After the paid step, so that a photograph that is gone cannot stop the choice. Free: one request for each night.
+        if: inputs.nights != ''
+        env:
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          SOUND_REPLAY_DATES: ${{ inputs.nights }}
+        run: python scripts/store_photo_addresses.py

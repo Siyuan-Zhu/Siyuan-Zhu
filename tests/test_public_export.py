@@ -56,20 +56,42 @@ def source_checkout(tmp_path_factory):
     return source
 
 
+_BLOBS = {}
+
+
+def git_blob_from_one_process(root, source_sha, path):
+    """The same bytes as export._git_blob, but one git process for the whole commit, not one for each file."""
+    key = (str(root), source_sha)
+    if key not in _BLOBS:
+        names = [n for n in export._git(root, "ls-tree", "-r", "--name-only", "-z", source_sha).split(b"\0") if n]
+        request = b"".join(source_sha.encode() + b":" + n + b"\n" for n in names)
+        out = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input=request, capture_output=True, check=True).stdout
+        found, at = {}, 0
+        for name in names:
+            end = out.index(b"\n", at)
+            size = int(out[at:end].split()[2])
+            found[name.decode()] = out[end + 1:end + 1 + size]
+            at = end + size + 2
+        _BLOBS[key] = found
+    return _BLOBS[key][path]
+
+
 def test_the_exported_tree_builds_the_listening_page(source_checkout, tmp_path):
     # The page's style, scripts and fonts are part of its code.
     records = tmp_path / "records"
     plates = tmp_path / "plates"
     for folder in (records, plates):
         folder.mkdir()
-    code = (
-        "import json, pathlib, sys\n"
-        "from tests.listen_records import night\n"
-        "pathlib.Path(sys.argv[1], '2030-02-03.json').write_text(json.dumps(night()), 'utf-8')\n"
-    )
-    subprocess.run([sys.executable, "-B", "-c", code, str(records)], cwd=source_checkout, check=True, capture_output=True)
     for name in ("2030-02-03.webp", "2030-02-03-dark.webp"):
         Image.new("RGB", (40, 40)).save(plates / name)
+    code = (
+        "import hashlib, json, pathlib, sys\n"
+        "from tests.listen_records import night\n"
+        "plates = {name: hashlib.sha256(pathlib.Path(sys.argv[2], f'2030-02-03{ending}.webp').read_bytes()).hexdigest()\n"
+        "          for name, ending in (('light', ''), ('dark', '-dark'))}\n"
+        "pathlib.Path(sys.argv[1], '2030-02-03.json').write_text(json.dumps({**night(), 'plates': plates}), 'utf-8')\n"
+    )
+    subprocess.run([sys.executable, "-B", "-c", code, str(records), str(plates)], cwd=source_checkout, check=True, capture_output=True)
     built = subprocess.run(
         [sys.executable, "-B", "-m", "src.sound.listen_page", "--records", str(records),
          "--plates", str(plates), "--out", str(tmp_path / "site")],
@@ -81,6 +103,7 @@ def test_the_exported_tree_builds_the_listening_page(source_checkout, tmp_path):
 @pytest.fixture
 def accepted(tmp_path, source_checkout, monkeypatch):
     monkeypatch.setattr(export, "ROOT", source_checkout)
+    monkeypatch.setattr(export, "_git_blob", git_blob_from_one_process)
     root, source, target, previous = inputs.__wrapped__(tmp_path)
     for path in root.glob("assets/**/*.webp"):
         Image.new("RGB", (48, 32), "#556677").save(path, format="WEBP")

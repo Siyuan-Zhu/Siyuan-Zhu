@@ -2,7 +2,7 @@
 import pytest
 
 from src.sound.edition import contrast, read_night
-from tests.listen_records import TEMPLATES, night
+from tests.listen_records import IXID, TEMPLATES, night
 
 DIRECTION_OVERRIDE = chr(0x202E)
 HALF_CHARACTER = chr(0xD800)
@@ -37,7 +37,6 @@ def test_something_else_is_refused(value):
     (("date",), "2030-2-3", "date"),
     (("word",), " Lantern", "word"),
     (("word",), "Lan" + DIRECTION_OVERRIDE + "tern", "hidden character"),
-    (("alt",), "", "alt"),
     (("height",), float("nan"), "height"),
     (("photo_width",), True, "photo_width"),
     (("centred",), 1, "centred"),
@@ -56,6 +55,13 @@ def test_something_else_is_refused(value):
     (("recording", "address"), "https://example.org/song.mp3", "not on the named source"),
     (("recording", "address"), "https://prod-1.storage.jamendo.com/?trackid=1000002&format=mp32", "not the credited track"),
     (("recording", "seconds"), 0, "seconds"),
+    (("recording", "seconds"), 223.0, "seconds"),
+    (("piece", "word"), "LANTERN", "another edition"),
+    (("piece", "title"), "The Door" + chr(0xA0) + "Left Open", "piece"),
+    (("recording", "shape"), [0.5] * 119, "shape"),
+    (("recording", "shape"), [0.5] * 121, "shape"),
+    (("recording", "shape"), [0.555] * 120, "shape"),
+    (("schema_version",), True, "unsupported record"),
     (("recording", "shape"), [0.5] * 3, "shape"),
     (("recording", "shape"), [2] * 120, "shape"),
 ])
@@ -112,7 +118,7 @@ def test_no_value_anywhere_breaks_the_reader(template, wrong):
 
 
 @pytest.mark.parametrize("ending, allowed", [
-    ("", True), ("&from=app-devsite", True), ("&from=nMVdXt%3D%3D%7CKq3P%2FMM", True),
+    ("", True), ("&from=app-devsite", False), ("&from=nMVdXt%3D%3D%7CKq3P%2FMM", True),
     ("&from=", False), ("&from=a&from=b", False), ("&from=a&to=b", False), ("&from=" + "a" * 201, False), ("&from=a b", False),
 ])
 def test_jamendo_s_own_mark_may_follow_the_credited_track(ending, allowed):
@@ -128,6 +134,8 @@ def test_jamendo_s_own_mark_may_follow_the_credited_track(ending, allowed):
 @pytest.mark.parametrize("address, allowed", [
     ("a/ab/Sample_Piece_(1).ogg", True), ("a/ab/Sample_Piece_%281%29.ogg", True),
     ("transcoded/a/ab/Sample_Piece_%281%29.ogg/Sample_Piece_%281%29.ogg.mp3", True),
+    ("transcoded/a/ab/Sample_Piece_%281%29.ogg/Sample_Piece_%281%29.ogg.thetext", False),
+    ("transcoded/a/ab/Sample_Piece_%281%29.ogg/Sample_Piece_%281%29.ogg.mp33", False),
     ("a/ab/sample_Piece_(1).ogg", False), ("a/ab/Another_Piece.ogg", False), ("transcoded/a/ab/Another_Piece.ogg/Sample_Piece_%281%29.ogg", False),
 ])
 def test_a_wikimedia_recording_must_be_the_credited_file(address, allowed):
@@ -139,6 +147,34 @@ def test_a_wikimedia_recording_must_be_the_credited_file(address, allowed):
     else:
         with pytest.raises(ValueError, match="not the credited"):
             read_night(record)
+
+
+@pytest.mark.parametrize("name, ending, allowed", [
+    ("src", "", True), ("src", f"?ixid={IXID}&ixlib=rb-4.1.0&fit=crop&crop=entropy,edges", True),
+    ("src", "?", False), ("src", "?ixid=" + IXID + "&client_id=abc", False), ("src", "?ixid=" + IXID + "&ixid=" + IXID, False),
+    ("src", "?ixid=" + IXID + "&ref=averyexample", False), ("src", "?client%5Fid=abc", False), ("src", "?ixid=" + IXID + "&averyexample", False),
+    ("profile", "?client_id=abc", False), ("profile", "?ref=averyexample", False), ("page", "?ref=averyexample", False),
+])
+def test_an_unsplash_link_holds_only_the_known_names_and_each_once(name, ending, allowed):
+    record = night()
+    record["photo"][name] = record["photo"][name].partition("?")[0] + ending
+    if allowed:
+        assert read_night(record).photo_src.endswith(ending)
+    else:
+        with pytest.raises(ValueError, match=name):
+            read_night(record)
+
+
+@pytest.mark.parametrize("ending", ["?client_id=abc", "?ref=averyexample", "?"])
+def test_a_wikimedia_recording_and_its_credit_have_no_query(ending):
+    record = night()
+    record["piece"] |= {"source": "Wikimedia Commons", "url": "https://commons.wikimedia.org/wiki/File:Sample.ogg"}
+    record["recording"]["address"] = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Sample.ogg"
+    assert read_night(record).audio
+    for part, key in (("recording", "address"), ("piece", "url")):
+        changed = {**record, part: {**record[part], key: record[part][key] + ending}}
+        with pytest.raises(ValueError):
+            read_night(changed)
 
 
 def test_the_photographer_s_two_links_cannot_be_exchanged():
@@ -183,4 +219,12 @@ def test_a_record_must_say_that_it_has_no_music(missing):
     record = without_music(night())
     del record[missing]
     with pytest.raises(ValueError):
+        read_night(record)
+
+
+def test_a_wikimedia_recording_ends_in_mp3_or_ogg_also_when_the_credit_names_the_same_file():
+    record = night()
+    record["piece"] |= {"source": "Wikimedia Commons", "url": "https://commons.wikimedia.org/wiki/File:Sample.thetext"}
+    record["recording"]["address"] = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Sample.thetext"
+    with pytest.raises(ValueError, match="not the credited"):
         read_night(record)
