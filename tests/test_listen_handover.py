@@ -439,7 +439,7 @@ def with_choice(reason, **changes):
 
 
 @pytest.mark.parametrize("template", listen_records.TEMPLATES)
-@pytest.mark.parametrize("reason", ["no_title_fits", "timeout"])
+@pytest.mark.parametrize("reason", ["nothing_unsaid", "quote_not_found", "no_title_fits", "none_fits", "none_passed_checks"])
 def test_a_night_whose_choice_ended_without_a_piece_is_written_without_music(reason, template, tmp_path):
     root = make_root(tmp_path, template)
     (root / SOUNDTRACK_PATH).unlink()
@@ -453,13 +453,23 @@ def test_a_night_whose_choice_ended_without_a_piece_is_written_without_music(rea
 
 
 @pytest.mark.parametrize("store", [
-    store_with(), with_choice("started"), with_choice("chosen"), with_choice("publish_failed"),
+    store_with(), with_choice("started"), with_choice("chosen"), with_choice("publish_failed"), with_choice("timeout"),
+    with_choice("error"), with_choice("call_failed"), with_choice("spend_refused"), with_choice("ledger_not_clean"),
+    with_choice("stale_edition"), with_choice("something_new"),
     with_choice(None), with_choice(""), with_choice("no_title_fits", date="2030-02-02"), with_choice("no_title_fits", kind="other"),
 ])
 def test_a_missing_piece_is_never_taken_for_a_night_without_music(store, tmp_path):
     root = make_root(tmp_path)
     (root / SOUNDTRACK_PATH).unlink()
     assert_refused(root, "no_piece", store)
+
+
+@pytest.mark.parametrize("reason", ["timeout", "error", "call_failed", "reply_unreadable", "month_limit", "ledger_not_clean", "something_new"])
+def test_a_failure_leaves_the_music_of_a_good_night_in_its_record(reason, tmp_path):
+    root = make_root(tmp_path)
+    answer = handover.join(DAY, with_choice(reason), root)
+    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
+    assert record["piece"]["title"] == "The Door Left Open" and record["recording"]["seconds"] == 223
 
 
 @pytest.mark.parametrize("silent", [True, False])

@@ -34,8 +34,10 @@ WITHDRAWN = "withdrawn:{day}"
 JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
 # Every reason the edition's half can give; anything else is printed as "other".
 HALF_REASONS = frozenset({"no_photograph", "no_address", "no_template", "no_text", "unknown_font", "too_many_lines", "failed"})
-# The stored choice of a night ends with one reason. Each of them means a night without music, but for these.
-NOT_WITHOUT_MUSIC = frozenset({"started", "chosen", "publish_failed"})
+# The stored choice of a night ends with one reason. Only these mean that the choice looked and found no music for the
+# night. Every other reason (a failure, a time-out, a start, a choice that is still to be published, a reason that is new)
+# says nothing about the music, so the night's record stays as it is.
+WITHOUT_MUSIC = frozenset({"nothing_unsaid", "quote_not_found", "no_title_fits", "none_fits", "none_passed_checks"})
 # The edition's finished plates and the name each gets here; the page builder reads these names.
 PLATES = (("assets/daily_pulse_light.webp", ""), ("assets/daily_pulse_dark.webp", "-dark"))
 
@@ -135,11 +137,11 @@ def _feed(root: Path) -> dict[str, Any]:
 
 
 def _without_music(saved: Any, day: str) -> bool:
-    """Whether the night's stored choice has ended and says that there is no music."""
+    """Whether the night's stored choice has ended with one of the reasons that mean there is no music."""
     if not isinstance(saved, dict) or saved.get("kind") != "soundtrack" or saved.get("date") != day:
         return False
     reason = saved.get("reason")
-    return isinstance(reason, str) and reason != "" and reason not in NOT_WITHOUT_MUSIC
+    return isinstance(reason, str) and reason in WITHOUT_MUSIC
 
 
 def _phrase_lines(raw: list, phrase: str) -> Iterator[dict]:
