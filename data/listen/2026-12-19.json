@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-19",
+  "word": "Proscenium",
+  "phrase": "Suburban curiosity framed as comic stagecraft.",
+  "template": "S1_BLEED",
+  "centred": false,
+  "height": 1016.57,
+  "photo_width": 1200,
+  "photo_height": 800,
+  "lines": {
+    "word": {
+      "text": "Proscenium",
+      "align": "left",
+      "x": 58,
+      "base": 890.75,
+      "size": 70,
+      "tracking": 0.1,
+      "upper": true,
+      "font": "instr",
+      "weight": null,
+      "lh": 73.5,
+      "asc": 70,
+      "desc": 22,
+      "cap": 50
+    },
+    "phrase": [
+      {
+        "text": "Suburban curiosity",
+        "align": "right",
+        "x": 1142,
+        "base": 890.75,
+        "size": 46,
+        "tracking": 0,
+        "upper": false,
+        "font": "corm_i",
+        "weight": 400,
+        "lh": 58.88,
+        "asc": 43,
+        "desc": 14,
+        "cap": 28
+      },
+      {
+        "text": "framed as comic stagecraft.",
+        "align": "right",
+        "x": 1142,
+        "base": 949.63,
+        "size": 46,
+        "tracking": 0,
+        "upper": false,
+        "font": "corm_i",
+        "weight": 400,
+        "lh": 58.88,
+        "asc": 43,
+        "desc": 14,
+        "cap": 28
+      }
+    ]
+  },
+  "ink": null,
+  "colours": {
+    "light": {
+      "word": null,
+      "ink": "#1c1e22",
+      "bg": "#edf3fc",
+      "bg_play": "#dce1e9",
+      "quiet": "#5d626b",
+      "accent": "#44649a"
+    },
+    "dark": {
+      "word": null,
+      "ink": "#e3e6ec",
+      "bg": "#0b1018",
+      "bg_play": "#03050b",
+      "quiet": "#818690",
+      "accent": "#6586bf"
+    }
+  },
+  "photo": {
+    "src": "https://images.unsplash.com/photo-1790612829394-a6bf0f9c641a?ixid=M3wxMTE2MzQ2fDB8MXxhbGx8fHx8fHx8fHwxNzk3NzEyNDkxfA&ixlib=rb-4.1.0&fit=crop&crop=entropy,edges",
+    "name": "WindowSeat Photography",
+    "profile": "https://unsplash.com/@windowseatphotography",
+    "page": "https://unsplash.com/photos/ZiXYaWNvWy0"
+  },
+  "piece": null,
+  "recording": null,
+  "publication_id": "8d4d7529a472a75b5a10",
+  "plates": {
+    "light": "49a5fa4a7a740ba1dcd68567ed865bfe3004daed4bb60c39ddc0e6e3f0596942",
+    "dark": "8fbfb66f11e6ed4f3139cf196b6b179ea4f9efc7011def2a23dd867ac6ddc67c"
+  }
+}
