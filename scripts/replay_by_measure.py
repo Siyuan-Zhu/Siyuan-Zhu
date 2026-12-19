@@ -58,7 +58,7 @@ LOCK_ID = f"{KIND}_lock"
 # are stored under PRACTICE_SOURCE. Their holds count in the total beside those of the replayed nights.
 PRACTICE_KIND = "soundtrack_measured_practice"
 PRACTICE_SOURCE = "music_practice"
-PRACTICE_ID = re.compile(r"2026-\d\d-\d\d(-g\d)?", re.ASCII)
+PRACTICE_ID = re.compile(r"2026-\d\d-\d\d(-g[1-9]\d?)?", re.ASCII)
 PRACTICE_MOST = 30
 # What forget leaves behind: the sum already counted, so the total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
