@@ -856,6 +856,7 @@ def test_the_next_written_night_removes_what_a_crash_left(tmp_path):
     folder.mkdir()
     for name in (f"{DAY}.webp.tmp", "2030-02-02-dark.webp.tmp", "2030-02-02.json.tmp", "notes.tmp"):
         (folder / name).write_text("half", encoding="utf-8")
+        os.utime(folder / name, (1, 1))  # an earlier run, long ago
     answer = handover.join(DAY, store_with(), root)
     assert [name for name in listen_files(root) if name.endswith(".tmp")] == ["notes.tmp"]
     assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
@@ -887,7 +888,7 @@ def test_a_crash_at_any_step_leaves_the_old_night_or_one_that_the_checks_refuse(
             return real(*arguments)
         return step
     monkeypatch.setattr(handover.os, "replace", stopping(os.replace))
-    monkeypatch.setattr(handover.Path, "write_bytes", stopping(handover.Path.write_bytes))
+    monkeypatch.setattr(handover.os, "open", stopping(os.open))
     with pytest.raises(KeyboardInterrupt):
         handover.join(DAY, store_with(), root)
     monkeypatch.undo()
@@ -950,10 +951,42 @@ def test_an_old_temporary_file_is_replaced_and_a_link_in_its_place_is_never_foll
     outside.write_text("kept")
     (folder / f"{DAY}.json.tmp").symlink_to(outside)
     (folder / f"{DAY}.webp.tmp").write_bytes(b"left by a crash")
+    for path in folder.glob("*.tmp"):
+        os.utime(path, (1, 1), follow_symlinks=False)  # long ago
     written(root)
     assert outside.read_text() == "kept"
     assert listen_files(root) == [f"{DAY}-dark.webp", f"{DAY}.json", f"{DAY}.webp"]
     assert not (folder / f"{DAY}.json").is_symlink() and (folder / f"{DAY}.webp").read_bytes() == LIGHT
+
+
+def test_each_run_has_temporary_names_of_its_own_and_leaves_those_of_a_run_that_is_still_going(tmp_path, monkeypatch):
+    root = make_root(tmp_path)
+    folder = root / "data/listen"
+    folder.mkdir(parents=True)
+    (folder / f"{DAY}.json.0123456789abcdef.tmp").write_bytes(b"another run, now")
+    seen = []
+    real = os.replace
+    monkeypatch.setattr(handover.os, "replace", lambda source, target: (seen.append(os.path.basename(source)), real(source, target))[1])
+    written(root)
+    written(root)
+    assert len(seen) == 6 and len(set(seen)) == 6 and all(name.endswith(".tmp") for name in seen)
+    assert (folder / f"{DAY}.json.0123456789abcdef.tmp").read_bytes() == b"another run, now"
+    assert listen_files(root) == [f"{DAY}-dark.webp", f"{DAY}.json", f"{DAY}.json.0123456789abcdef.tmp", f"{DAY}.webp"]
+
+
+def test_a_temporary_file_that_cannot_be_removed_never_turns_a_complete_write_into_a_failure(tmp_path, monkeypatch):
+    root = make_root(tmp_path)
+    folder = root / "data/listen"
+    folder.mkdir(parents=True)
+    (folder / f"{DAY}.webp.tmp").write_bytes(b"left by a crash")
+    os.utime(folder / f"{DAY}.webp.tmp", (1, 1))
+
+    def refuse(self, *args, **kwargs):
+        raise PermissionError("private text")
+    monkeypatch.setattr(type(folder), "unlink", refuse)
+    answer = handover.join(DAY, store_with(), root)
+    assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
+    assert (folder / f"{DAY}.webp").read_bytes() == LIGHT
 
 
 def test_an_import_that_fails_gives_the_answer_line_and_nothing_else():

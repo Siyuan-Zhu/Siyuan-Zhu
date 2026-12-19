@@ -15,6 +15,8 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
+import time
 from typing import Any, Iterator, Mapping
 
 from src.sound.edition import NotPlayable, Night, audio, read_night
@@ -219,26 +221,45 @@ def _plates(root: Path, day: str, publication_id: str) -> list[bytes]:
     return plates
 
 
+_TEMPORARY = re.compile(r"(\d{4}-\d{2}-\d{2}(?:\.json|\.webp|-dark\.webp))(?:\.([0-9a-f]{16}))?\.tmp")
+STALE_SECONDS = 3600
+
+
+def _tidy(folder: Path, token: str) -> None:
+    """Remove this run's temporary files, and those that an earlier run left more than an hour ago. Never raises: a file that
+    stays is only a file, and the files of a run that is still going are not touched."""
+    try:
+        now = time.time()
+        for path in folder.glob("*.tmp"):
+            found = _TEMPORARY.fullmatch(path.name)
+            try:
+                if found and listen_night(found[1]) and (found[2] == token or path.lstat().st_mtime < now - STALE_SECONDS):
+                    path.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def _write(root: Path, day: str, record: dict, plates: list[bytes]) -> list[str]:
-    """All three files under temporary names first, then each in its place by a rename, the record last.
+    """All three files under temporary names of this run first, then each in its place by a rename, the record last.
 
     A crash leaves the old night, or new plates beside a record that does not name them, which every check refuses.
     """
     folder = root / FOLDER
     names = [f"{day}.webp", f"{day}-dark.webp", f"{day}.json"]
     folder.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_hex(8)
     try:
         for name, content in zip(names, [*plates, public_json(record)]):
-            temporary = folder / f"{name}.tmp"
-            temporary.unlink(missing_ok=True)  # never through a link
-            temporary.write_bytes(content)
+            # A name of this run only, made new and never through a link.
+            descriptor = os.open(folder / f"{name}.{token}.tmp", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(content)
         for name in names:
-            os.replace(folder / f"{name}.tmp", folder / name)
+            os.replace(folder / f"{name}.{token}.tmp", folder / name)
     finally:
-        # Also what an earlier crash left; a temporary file was never in the repository.
-        for path in folder.glob("*.tmp"):
-            if listen_night(path.name.removesuffix(".tmp")):
-                path.unlink()
+        _tidy(folder, token)
     return [f"{FOLDER}/{name}" for name in (names[2], *names[:2])]
 
 
