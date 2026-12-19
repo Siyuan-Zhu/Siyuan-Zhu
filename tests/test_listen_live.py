@@ -61,7 +61,8 @@ def test_one_lost_request_refuses_nothing(world, capsys):
             return Answer(0)
         return real(method, address, headers)
 
-    assert live.main(["--repo-root", str(root)], fetch=fetch) == 0 and len(lost) == 3
+    assert live.main(["--repo-root", str(root)], fetch=fetch) == 0
+    assert lost == [f"{SITE}/{DAY}/", f"{SITE}/", f"{SITE}/{DAY}/plate-dark.webp", f"{SITE}/{DAY}/plate.webp"]
 
 
 def front_of_yesterday(world):
