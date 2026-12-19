@@ -118,7 +118,7 @@ def test_no_value_anywhere_breaks_the_reader(template, wrong):
 
 
 @pytest.mark.parametrize("ending, allowed", [
-    ("", True), ("&from=app-devsite", True), ("&from=nMVdXt%3D%3D%7CKq3P%2FMM", True),
+    ("", True), ("&from=app-devsite", False), ("&from=nMVdXt%3D%3D%7CKq3P%2FMM", True),
     ("&from=", False), ("&from=a&from=b", False), ("&from=a&to=b", False), ("&from=" + "a" * 201, False), ("&from=a b", False),
 ])
 def test_jamendo_s_own_mark_may_follow_the_credited_track(ending, allowed):

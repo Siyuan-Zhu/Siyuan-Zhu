@@ -216,6 +216,19 @@ def _holds_client_id(address: str) -> bool:
     return True  # coded so deeply that nobody can say
 
 
+def _is_account_mark(address: str) -> bool:
+    """Whether the address says "from" an app of the form app-NAME, in any percent-coding. Such a name is an account's."""
+    for mark in re.findall(r"[?&]from=([^&#]*)", address):
+        for _ in range(8):
+            if re.fullmatch(r"app-[A-Za-z0-9]+", mark, re.I):
+                return True
+            decoded = unquote(mark)
+            if decoded == mark:
+                break
+            mark = decoded
+    return False
+
+
 def audio(recording: Mapping, piece: Mapping) -> str:
     """The address the page plays: the recording's "address", which must be the very recording that the credit links to."""
     address = _text(recording, "address", 600)
@@ -223,8 +236,8 @@ def audio(recording: Mapping, piece: Mapping) -> str:
     if RECORDING_HOSTS.get(host) != piece["source"]:
         raise NotPlayable("the recording is not on the named source")
     if host == JAMENDO_HOST:
-        if _holds_client_id(address):
-            raise ValueError("the recording address holds the client id")
+        if _holds_client_id(address) or _is_account_mark(address):
+            raise ValueError("the recording address holds the client id or the form of one")
         track = str(piece["url"]).rpartition("/")[2]
         # Jamendo adds a mark of its own to the address it gives out.
         if not re.fullmatch(rf"https://{re.escape(JAMENDO_HOST)}/\?trackid={re.escape(track)}&format=mp32(?:&from=[A-Za-z0-9%._~-]{{1,200}})?", address):

@@ -113,6 +113,13 @@ def test_a_client_id_in_a_stream_address_leaves_out_the_recording_and_the_night(
     assert check(tmp_path, files, FEED) == {"recording": "wrong_file", DAY: "wrong_file"}
 
 
+@pytest.mark.parametrize("mark", ["app-a1b2c3", "app%2Da1b2c3"])
+def test_the_form_of_the_account_mark_leaves_out_the_recording_without_the_variable(mark, tmp_path, monkeypatch):
+    monkeypatch.delenv("JAMENDO_CLIENT_ID", raising=False)
+    files = {RECORDING_PATH: json.dumps(recording(stream_url=STREAM + "&from=" + mark))}
+    assert check(tmp_path, files) == {"recording": "wrong_file"}
+
+
 def test_a_recording_alone_is_kept(tmp_path):
     assert check(tmp_path, {RECORDING_PATH: json.dumps(recording(loudness=None))}) == {}
 

@@ -577,6 +577,23 @@ def test_a_recording_address_that_holds_the_client_id_is_refused_before_anything
     assert_refused(root, "record_refused")
 
 
+@pytest.mark.parametrize("mark", ["app-a1b2c3", "APP-A1B2C3", "app%2Da1b2c3", "app%252Da1b2c3", "%61pp-7"])
+def test_a_recording_address_with_the_form_of_the_account_mark_is_refused_even_without_the_variable(mark, tmp_path, monkeypatch):
+    monkeypatch.delenv("JAMENDO_CLIENT_ID", raising=False)
+    root = make_root(tmp_path)
+    change_file(root, RECORDING_PATH, stream_url=listen_records.night()["recording"]["address"] + "&from=" + mark)
+    monkeypatch.setattr(handover, "_write", lambda *_: pytest.fail("a file was written"))
+    assert_refused(root, "record_refused")
+
+
+@pytest.mark.parametrize("mark", ["a%2Fb", "application", "app_1", "app-", "app-a%2Fb", "my-app-1", "ap-p1"])
+def test_a_recording_address_with_another_mark_is_kept_without_the_variable(mark, tmp_path, monkeypatch):
+    monkeypatch.delenv("JAMENDO_CLIENT_ID", raising=False)
+    root = make_root(tmp_path)
+    change_file(root, RECORDING_PATH, stream_url=listen_records.night()["recording"]["address"] + "&from=" + mark)
+    assert isinstance(handover.join(DAY, store_with(), root), list)
+
+
 def test_a_recording_address_with_another_mark_is_kept_whatever_the_client_id(tmp_path, monkeypatch):
     monkeypatch.setenv("JAMENDO_CLIENT_ID", CLIENT_ID)
     root = make_root(tmp_path)
