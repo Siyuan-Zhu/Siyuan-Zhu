@@ -67,12 +67,36 @@ def may_be_sung(track) -> bool:
                 or track["vocalinstrumental"] != "instrumental")
 
 
+# What a maker writes beside the name of a piece: its number on a record, a kind of take, a guest, an offer. Only by its form: at the
+# start, in brackets, after a dash or a bar at the end, or as a fixed saying. The title stands in public as its maker wrote it, so a track with such a note is not offered.
+_KIND = (r"(?:demo|sketch|draft|wip|unfinished|preview|excerpt|version|ver|mix|remix|rmx|edit|remaster(?:ed)?|instrumental|full track"
+         r"|extended|bonus|cover|take ?\d+)")
+_ALONE = r"(?:live|original|short|long|full|piano|acoustic)"
+_MAKERS_NOTE = re.compile(
+    r"\A\d{1,2}(?:\s*[-–—]|\.)\s+\D"
+    rf"|[(\[][^)\]]*\b(?:{_KIND}\b|(?:feat|ft|prod)\b|live (?:at|in|from|on|session)\b|royalty.free)"
+    rf"|[(\[]\s*(?:recorded )?{_ALONE}\s*(?:[)\]]|\Z)"
+    rf"|(?:\s[-–—]+|[/|])\s*(?:(?:[^-–—/|]*\s)?{_KIND}|{_ALONE})\W*\Z"
+    r"|//\s*\w+(?: \w+)?\W*\Z"
+    r"|\bfirst release\b|\bmy (?:first|second|new|latest|last) (?:track|song|piece|upload|single)\b"
+    r"|\broyalty.free\b|\bno copyright\b|\bfree download\b|\b(?:stock|background) music\b|\bwww\.|https?:", re.I)
+
+
+def has_a_makers_note(track) -> bool:
+    """Whether the title holds more than the name of the piece: a note of its maker, or the maker's own name beside it."""
+    title, maker = track["title"], re.escape(track["maker"].strip())
+    return bool(_MAKERS_NOTE.search(title) or maker and re.search(
+        rf"\bby\s+{maker}\W*\Z|\A{maker}\s*[-–—:|]+\s*\w|\w\s+[-–—|]+\s*{maker}\W*\Z", title, re.I))
+
+
 def refusal(track) -> str | None:
     """Why the list leaves a track out, or None. Asked once, here: a night trusts the list and asks Jamendo's API nothing."""
     if catalogue.shown_title(track) is None:
         return "title_length_or_licence"
     if may_be_sung(track):
         return "may_be_sung"
+    if has_a_makers_note(track):
+        return "makers_note"
     if not track["stream_url"]:
         return "no_stream"
     if not track["loudness"]:
