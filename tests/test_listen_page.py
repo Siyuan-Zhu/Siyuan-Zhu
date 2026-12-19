@@ -1,4 +1,5 @@
 """The listening page: one night to HTML and style, and the folder that is uploaded."""
+import hashlib
 from html import escape
 from html.parser import HTMLParser
 import json
@@ -9,7 +10,8 @@ import pytest
 
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, SITE, build_site, main, night_css, night_html
-from tests.listen_records import IXID, TEMPLATES, night
+from tests import listen_records
+from tests.listen_records import IXID, TEMPLATES
 
 ALLOWED_HOSTS = {"", "readmeproject.app", "github.com", "images.unsplash.com", "unsplash.com", "www.jamendo.com",
                  "prod-1.storage.jamendo.com", "creativecommons.org"}
@@ -45,13 +47,23 @@ def page(record, dark_plate=True):
     return Page(night_html(read_night(record), Files(), dark_plate))
 
 
+PLATE_NAMES = ("2030-02-03.webp", "2030-02-03-dark.webp", "2030-02-04.webp", "2030-02-04-dark.webp", "2030-02-05.webp", "2030-02-05-dark.webp")
+
+
 @pytest.fixture
 def plates(tmp_path):
     folder = tmp_path / "plates"
     folder.mkdir()
-    for name in ("2030-02-03.webp", "2030-02-03-dark.webp", "2030-02-04.webp"):
+    for name in PLATE_NAMES:
         (folder / name).write_bytes(name.encode())
     return folder
+
+
+def night(template="S1_PLATE", date="2030-02-03"):
+    """The invented record, with the checksums of the two plates that the fixture holds for its date."""
+    record = listen_records.night(template, date)
+    return record | {"plates": {name: hashlib.sha256(f"{date}{ending}.webp".encode()).hexdigest()
+                                for name, ending in (("light", ""), ("dark", "-dark"))}}
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -204,7 +216,7 @@ def test_the_site_shows_the_newest_night_first_and_keeps_the_others(tmp_path, pl
     assert newest == (out / "2030-02-04/index.html").read_text("utf-8")
     assert f'<link rel="canonical" href="{SITE}/2030-02-04/">' in newest
     assert (out / "2030-02-03/plate-dark.webp").read_bytes() == b"2030-02-03-dark.webp"
-    assert not (out / "2030-02-04/plate-dark.webp").exists()
+    assert (out / "2030-02-04/plate-dark.webp").read_bytes() == b"2030-02-04-dark.webp"
 
 
 def test_every_file_a_page_names_is_in_the_folder_and_nothing_else_is(tmp_path, plates):
@@ -223,10 +235,27 @@ def test_every_file_a_page_names_is_in_the_folder_and_nothing_else_is(tmp_path, 
 def test_a_wrong_night_is_left_out_and_named(tmp_path, plates):
     broken, no_plate = night("S1_FRAME", "2030-02-04"), night("S1_PLATE", "2030-02-05")
     broken["word"] = ""
+    (plates / "2030-02-05.webp").unlink()
     report = build_site([night(), broken, no_plate, night(), "text"], plates, tmp_path / "site")
     assert report.nights == ["2030-02-03"]
     assert [date for date, _ in report.left_out] == ["2030-02-04", "2030-02-05", "2030-02-03", "?"]
     assert "word" in report.left_out[0][1] and "plate" in report.left_out[1][1] and "second" in report.left_out[2][1]
+
+
+@pytest.mark.parametrize("name", ["2030-02-03.webp", "2030-02-03-dark.webp"])
+def test_a_plate_that_is_not_the_one_the_record_names_gets_no_page(name, tmp_path, plates):
+    """After a crash between two renames of the join, one plate is new and the other still the old night's."""
+    (plates / name).write_bytes(b"the plate of another night")
+    report = build_site([night(), night("S1_FRAME", "2030-02-04")], plates, tmp_path / "site")
+    assert report.nights == ["2030-02-04"]
+    assert [date for date, _ in report.left_out] == ["2030-02-03"] and "plate" in report.left_out[0][1]
+    assert not (tmp_path / "site/2030-02-03").exists()
+
+
+def test_a_night_whose_dark_plate_is_missing_gets_no_page(tmp_path, plates):
+    (plates / "2030-02-03-dark.webp").unlink()
+    report = build_site([night(), night("S1_FRAME", "2030-02-04")], plates, tmp_path / "site")
+    assert report.nights == ["2030-02-04"] and "plate" in report.left_out[0][1]
 
 
 def test_a_record_that_may_not_go_public_gets_no_page(tmp_path, plates):
@@ -449,7 +478,8 @@ REFUSED = r"mailto:|sendBeacon|fetch\(|XMLHttpRequest|Set-Cookie"
 def test_the_site_sells_nothing_offers_nothing_and_counts_nobody(tmp_path, plates):
     records = [(silent if number % 2 else night)(template, f"2030-03-{number:02d}") for number, template in enumerate(TEMPLATES, 1)]
     for record in records:
-        (plates / (record["date"] + ".webp")).write_bytes((plates / "2030-02-03.webp").read_bytes())
+        for ending in ("", "-dark"):
+            (plates / f"{record['date']}{ending}.webp").write_bytes(f"{record['date']}{ending}.webp".encode())
     build_site(records, plates, tmp_path / "site")
     pages = [path for path in (tmp_path / "site").rglob("*") if path.suffix in {".html", ".js", ".css", ".svg"} or path.name in {"LICENCES.txt", ".htaccess"}]
     assert len([path for path in pages if path.name == "index.html"]) == len(records) + 1
