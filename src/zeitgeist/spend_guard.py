@@ -24,6 +24,8 @@ import uuid
 
 import httpx
 
+from src.spend import ledger_fold
+
 EMBEDDING_001_MAX_COUNTED_TOKENS_PER_TEXT = 2040
 HYDROGEN_MODEL = "gemini-4-hydrogen"
 HYDROGEN_OPERATION = "generate_content:" + HYDROGEN_MODEL
@@ -169,6 +171,7 @@ class SpendBlocked(RuntimeError):
         "Billing reconciliation required": "billing-reconciliation-required",
         "Billing verification reference changed; reload before refreshing": "billing-verification-reference-changed-reload-before-refreshing",
         "Concurrent reservation contention; no provider call made": "shared-ledger-contention",
+        "The month has changed since the plan": "ledger-changed-since-plan",
         "Conflicting settled billing record": "conflicting-settled-billing-record",
         "Conflicting settlement; reconciliation required": "conflicting-settlement-reconciliation-required",
         "Explicit GCP_PROJECT_ID required for shared spend ledger": "explicit-gcp-project-id-required-for-shared-spend-ledger",
@@ -513,7 +516,9 @@ class FirestoreLedger:
         )
         self.url = self.client._base_url() + "/spend_control/" + month
 
-    def mutate(self, fn):
+    def mutate(self, fn, *, folded=None):
+        """Change the month by fn, which sees the plain form. It is written in the form in which it was found, unless
+        folded says which one it must have afterwards."""
         from src.state_store import (
             _firestore_value_to_py,
             _py_to_firestore_value,
@@ -533,11 +538,16 @@ class FirestoreLedger:
                     response.raise_for_status()
                     body = response.json()
                     update_time = body["updateTime"]
-                    candidate = {
+                    stored = {
                         k: _firestore_value_to_py(v) for k, v in body["fields"].items()
                     }
+                    candidate = ledger_fold.unfold(stored)
+                    fold = ledger_fold.is_folded(stored) if folded is None else folded
                     result = fn(candidate)
-                    fields = {k: _py_to_firestore_value(v) for k, v in candidate.items()}
+                    fields = {
+                        k: _py_to_firestore_value(v)
+                        for k, v in (ledger_fold.fold(candidate) if fold else candidate).items()
+                    }
                     try:
                         written = client.patch(
                             self.url,
@@ -577,10 +587,12 @@ class FirestoreLedger:
                             or not isinstance(acknowledgement.get("updateTime"), str)
                             or not acknowledgement["updateTime"]
                             or not isinstance(acknowledgement.get("fields"), dict)
-                            or {
-                                k: _firestore_value_to_py(v)
-                                for k, v in acknowledgement["fields"].items()
-                            }
+                            or ledger_fold.unfold(
+                                {
+                                    k: _firestore_value_to_py(v)
+                                    for k, v in acknowledgement["fields"].items()
+                                }
+                            )
                             != candidate
                         ):
                             raise ValueError("Incomplete ledger acknowledgement")

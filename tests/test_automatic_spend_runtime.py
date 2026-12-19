@@ -499,6 +499,8 @@ def firestore_size(value):
         return 1
     if isinstance(value, (int, float)):
         return 8
+    if isinstance(value, bytes):
+        return len(value)
     if isinstance(value, str):
         return len(value.encode()) + 1
     if isinstance(value, list):

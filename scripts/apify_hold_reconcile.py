@@ -19,7 +19,7 @@ import hashlib
 import json
 import os
 import httpx
-from src.state_store import _commit_documents, PublicationOutcomeUnknown
+from src.state_store import PublicationOutcomeUnknown
 from src.zeitgeist import provider_lifecycle as lifecycle
 from src.zeitgeist.automatic_spend import _time, admit_usage_receipt, digest, validate_policy
 from src.zeitgeist.automatic_spend_runtime import PrivateFirestoreStore
@@ -181,8 +181,7 @@ def reconcile(hold, store, policy_sha, *, fetch_run, reader_fingerprint=None, ol
                 'before_sha256': digest(ledger), 'after_sha256': digest(after)}
     if apply:
         try:
-            _commit_documents(store.client, [('spend_control', hold.month, after, ledger_snapshot),
-                                             ('spend_control', hold.receipt_id, document, prior)])
+            store.commit([(hold.month, after, ledger_snapshot), (hold.receipt_id, document, prior)])
         except PublicationOutcomeUnknown:
             pass
         if journal.get().to_dict() != document or store.read(hold.month).to_dict() != after:

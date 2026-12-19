@@ -15,6 +15,7 @@ from typing import Callable, Mapping
 from .calls import Call, Hold, Receipt, Refusal, Settlement
 from .guard import Guard
 from .ledger import StoreUnavailable, month_id
+from .ledger_fold import unfold
 from .limits import CODE_MAXIMUM
 
 SWITCH = "ZEITGEIST_SPEND_SHADOW"
@@ -170,7 +171,7 @@ def own_holds(client, owner, now):
     for month in months:
         document = client.get_document(OLD_COLLECTION, month)
         if document.exists:
-            found.update({name: record for name, record in (document.to_dict().get("reservations") or {}).items()
+            found.update({name: record for name, record in (unfold(document.to_dict()).get("reservations") or {}).items()
                           if isinstance(record, dict) and record.get("execution_owner") == owner})
     return found
 
