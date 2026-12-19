@@ -2,7 +2,7 @@
 """Build the music catalogue and store it, replacing the set before it.
 
 Lists Jamendo's instrumental tracks year by year (about 170 requests, one a second), keeps the
-ones we may offer, embeds their titles on this machine and writes the set to the private
+ones without a voice that our pages can show and play, embeds their titles on this machine and writes the set to the private
 Firestore collection. The client id is read from JAMENDO_CLIENT_ID and is never printed.
 Needs the fastembed package, which only this script and the nightly chooser import. It reaches Firestore through
 the state store, so the job needs the same sign-in as the edition.
@@ -11,18 +11,20 @@ the state store, so the job needs the same sign-in as the edition.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import datetime
 import hashlib
 import importlib.metadata
 import os
 from pathlib import Path
+import re
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.sound import catalogue, jamendo, withdrawn
+from src.sound import catalogue, checks, jamendo, withdrawn
 from src.sound.parts import FirestoreStore
 
 MODEL = "BAAI/bge-small-en-v1.5"
@@ -52,6 +54,38 @@ def collect(client, years) -> list[dict]:
     return tracks
 
 
+# Tags and titles that tell of a voice, as makers write them: malevocals, voixfemme, throatsinging, raphiphop; not trap, singing bowl.
+_VOICE_TAG = re.compile(r"vo[ck]al|voice|voix|^voz\Z|singer|singing(?!bowl)|choir|choral|^chor(us)?\Z|^chants?\Z|spoken|speech|lyrics"
+                        r"|capp?ella|^opera\Z|operatic|^songs?\Z|(?<![bcst])rap(?!id|h)", re.I)
+_VOICE_TITLE = re.compile(r"\b(vocals?|lyrics?|a ?capp?ella)\b", re.I)
+
+
+def may_be_sung(track) -> bool:
+    """Any sign of a voice in what the source says of a track."""
+    return bool(checks.SUNG_TAGS & {tag.casefold() for tag in track["tags"]} or any(map(_VOICE_TAG.search, track["tags"]))
+                or _VOICE_TITLE.search(track["title"]) or track["lang"] or track["gender"] or track["lyrics"]
+                or track["vocalinstrumental"] != "instrumental")
+
+
+def refusal(track) -> str | None:
+    """Why the list leaves a track out, or None. Asked once, here: a night trusts the list and asks Jamendo's API nothing."""
+    if catalogue.shown_title(track) is None:
+        return "title_length_or_licence"
+    if may_be_sung(track):
+        return "may_be_sung"
+    if not track["stream_url"]:
+        return "no_stream"
+    if not track["loudness"]:
+        return "no_loudness"
+    if catalogue.DOLLAR in track["maker"]:
+        return "not_public"
+    try:
+        checks.public_files("2000-01-01", "Word", track)  # the date and the word are stand-ins
+    except ValueError:
+        return "not_public"
+    return None
+
+
 def run(client, embed, store, years, today: datetime.date, *, model: str, revision: str, accept_smaller: bool = False) -> dict:
     """List, filter, embed and store. Nothing is written unless the whole listing succeeded.
 
@@ -60,14 +94,24 @@ def run(client, embed, store, years, today: datetime.date, *, model: str, revisi
     tracks = collect(client, years)
     if not tracks:
         raise jamendo.JamendoError("no tracks were listed")
-    made = catalogue.build(tracks, embed, model=model, revision=revision)
+    refused = Counter()
+    kept = []
+    for track in tracks:
+        why = refusal(track)
+        if why:
+            refused[why] += 1
+        else:
+            kept.append(track)
+    if not kept:
+        raise jamendo.JamendoError("every track was left out")
+    made = catalogue.build(kept, embed, model=model, revision=revision)
     before = catalogue.stored_count(store)
     if before and len(made.rows) * 2 < before and not (accept_smaller and made.rows):
         # A listing in which most years came back empty is not a new list: the old one stays.
         raise jamendo.JamendoError(f"the new list holds {len(made.rows)} titles and the old one {before}; "
                                    "--accept-smaller takes it all the same")
     catalogue.save(store, made, today)
-    return {"tracks": len(tracks), "titles": len(made.rows)}
+    return {"tracks": len(tracks), "titles": len(made.rows), "refused": dict(sorted(refused.items()))}
 
 
 class ModelFilesError(Exception):
@@ -206,7 +250,8 @@ def main(argv: list[str] | None = None) -> int:
     except jamendo.JamendoError as error:
         print(f"catalogue not built: {error}", file=sys.stderr)
         return 1
-    print(f"catalogue built: {summary['titles']} titles from {summary['tracks']} tracks")
+    refused = " ".join(f"{why}={count}" for why, count in summary["refused"].items())
+    print(f"catalogue built: {summary['titles']} titles from {summary['tracks']} tracks; left out: {refused or 'none'}")
     return 0
 
 

@@ -11,8 +11,17 @@ from src.sound import catalogue
 BY4 = "https://creativecommons.org/licenses/by/4.0/"
 
 
-def track(title="Slow Tide", id="1", maker_id="10", seconds=200, licence_url=BY4):
-    return {"id": id, "title": title, "maker_id": maker_id, "seconds": seconds, "licence_url": licence_url}
+def track(title="Slow Tide", id="1", maker_id="10", seconds=200, licence_url=BY4, **changes):
+    """A track as jamendo.list_page gives it."""
+    return {"id": id, "title": title, "maker_id": maker_id, "seconds": seconds, "licence_url": licence_url, "maker": "A Maker",
+            "url": f"https://www.jamendo.com/track/{id}", "loudness": [10] * 120, "tags": {"ambient"}, "lang": "", "gender": "",
+            "stream_url": f"https://prod-1.storage.jamendo.com/?trackid={id}&format=mp32&from=Ab%2Bc-d", "lyrics": False,
+            "vocalinstrumental": "instrumental", "facts": {}, **changes}
+
+
+def kept(**changes):
+    """What the list keeps of that track."""
+    return {key: track(**changes)[key] for key in catalogue.KEPT}
 
 
 def test_a_plain_track_is_kept_with_its_title_as_shown():
@@ -59,9 +68,8 @@ def test_tracks_with_the_same_title_share_one_row_and_a_track_is_listed_once():
         track("Intro", id="4"),
     ])
     assert [r["title"] for r in rows] == ["Caf\xe9 Rain", "Slow Tide"]
-    assert rows[0]["tracks"] == [
-        {"id": "1", "maker_id": "1", "seconds": 200}, {"id": "2", "maker_id": "2", "seconds": 200},
-    ]
+    assert rows[0]["tracks"] == [kept(title="Caf\xe9 Rain", id="1", maker_id="1"), kept(title="cafe rain", id="2", maker_id="2")]
+    assert set(rows[0]["tracks"][0]) == {"id", "title", "maker_id", "seconds", "maker", "licence_url", "url", "stream_url", "loudness"}
 
 
 WORDS = ["harbour", "forest", "winter", "engine", "lantern"]
@@ -105,7 +113,7 @@ def test_nearest_titles_are_the_unsaid_ones_first_then_the_phrase_ones_without_r
     assert titles[:2] == ["Forest Walk", "Lantern Forest"]
     assert titles[2:] == ["Harbour Winter", "Harbour Lights"]
     assert [item["n"] for item in found] == [1, 2, 3, 4]
-    assert found[0]["tracks"] == [{"id": "2", "maker_id": "10", "seconds": 200}]
+    assert found[0]["tracks"] == [kept(title="Forest Walk", id="2", maker_id="10")]
     assert len(asked) == 1 and all(text.startswith(catalogue.QUERY_PREFIX) for text in asked[0])
 
 

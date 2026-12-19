@@ -1,6 +1,8 @@
-"""The live check of one track before it may be offered: is it still what the catalogue says, and wordless?
+"""What a track must pass before its piece goes public. Each refusal is a short fixed code.
 
-Each refusal is a short fixed code. The catalogue is a week old at most, so everything is read again from Jamendo.
+The choice by questions reads everything about a track again from Jamendo: is it still what the catalogue says, and wordless
+(judge_track)? The choice by measure (measured_night.py) trusts the catalogue, which left out what may be sung when it was built,
+and asks only whether the play address answers. Both send the track through the checks of the public files (public_files).
 """
 
 from __future__ import annotations

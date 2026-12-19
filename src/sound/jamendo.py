@@ -1,4 +1,4 @@
-"""Jamendo's public API: list pages, the live check of one track, the stream check and the loudness.
+"""Jamendo's public API: list pages with all that a night needs of a track, the live check of one track, and the stream check.
 
 The client id comes from the environment and appears only in the request address. It is never
 stored, logged or put in an error text.
@@ -27,6 +27,7 @@ REQUEST_SECONDS = 40
 PAGE_BYTES = 4_000_000
 TRACK_BYTES = 1_000_000
 PROBE_BYTES = 2001
+PROBE_SECONDS = 10
 # The terms allow one request a second at most; a little more for safety.
 GAP_SECONDS = 1.1
 PEAKS = 960
@@ -71,11 +72,11 @@ def loudness(waveform: object) -> list[int] | None:
     """120 whole numbers from 0 to 100, each the mean of eight of the 960 peaks; None if unusable."""
     try:
         peaks = json.loads(waveform)["peaks"] if isinstance(waveform, str) else None
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         return None
     if not isinstance(peaks, list) or len(peaks) != PEAKS:
         return None
-    if any(type(p) not in (int, float) for p in peaks):
+    if any(type(p) not in (int, float) or not -1e6 < p < 1e6 for p in peaks):  # NaN and endless numbers fail here too
         return None
     step = PEAKS // LOUDNESS_VALUES
     means = (sum(peaks[i : i + step]) / step for i in range(0, PEAKS, step))
@@ -147,7 +148,7 @@ class Jamendo:
         return results
 
     def list_page(self, year: int, offset: int) -> tuple[list[dict], bool]:
-        """Up to 200 instrumental tracks released in a year whose licence needs no share-alike.
+        """Up to 200 instrumental tracks released in a year whose licence needs no share-alike, each as live_track gives it.
 
         Records that lack an id, a title, a maker or a length are left out. The flag says whether
         another page may follow: the page was full before the unusable records were dropped.
@@ -155,10 +156,35 @@ class Jamendo:
         query = {
             "vocalinstrumental": "instrumental", "ccnc": "false", "ccnd": "false", "ccsa": "false",
             "limit": str(PAGE_SIZE), "offset": str(offset), "order": "id", "type": "single albumtrack",
-            "datebetween": f"{year}-01-01_{year}-12-31",
+            "datebetween": f"{year}-01-01_{year}-12-31", "include": "musicinfo lyrics", "audioformat": "mp32",
         }
         raws = self._results(query, PAGE_BYTES)
-        return [track for track in map(_basic, raws) if track], len(raws) >= PAGE_SIZE
+        return [track for track in map(self._whole, raws) if track], len(raws) >= PAGE_SIZE
+
+    def _whole(self, raw: object) -> dict | None:
+        """All that is read of one record, or None when it lacks an id, a title, a maker or a length."""
+        track = _basic(raw)
+        if not track:
+            return None
+        info = raw.get("musicinfo") if isinstance(raw.get("musicinfo"), dict) else {}
+        tags = info.get("tags") if isinstance(info.get("tags"), dict) else {}
+        return {
+            **track,
+            "maker": plain_title(raw.get("artist_name")),
+            "url": TRACK_PAGE.format(id=track["id"]),
+            "stream_url": checked_stream(raw.get("audio"), track["id"], self._client_id),
+            "tags": {str(tag) for group in tags.values() if isinstance(group, list) for tag in group},
+            "lang": str(info.get("lang") or ""),
+            "gender": str(info.get("gender") or ""),
+            "vocalinstrumental": str(info.get("vocalinstrumental") or ""),
+            "lyrics": bool(str(raw.get("lyrics") or "").strip()),
+            "facts": {
+                "speed": str(info.get("speed") or ""), "acoustic": str(info.get("acousticelectric") or ""),
+                "genres": _words(tags.get("genres")), "instruments": _words(tags.get("instruments")),
+                "moods": _words(tags.get("vartags")),
+            },
+            "loudness": loudness(raw.get("waveform")),
+        }
 
     def live_track(self, track_id: str) -> dict | None:
         """The track as Jamendo shows it now, or None if it is gone."""
@@ -167,33 +193,14 @@ class Jamendo:
         # Without a named format Jamendo gives the smaller file (mp31), which the listening page refuses.
         query = {"id": str(track_id), "include": "musicinfo lyrics", "audioformat": "mp32", "limit": "1"}
         for raw in self._results(query, TRACK_BYTES):
-            track = _basic(raw)
+            track = self._whole(raw)
             if not track or track["id"] != str(track_id):
                 continue
-            info = raw.get("musicinfo") if isinstance(raw.get("musicinfo"), dict) else {}
-            tags = info.get("tags") if isinstance(info.get("tags"), dict) else {}
-            address = checked_stream(raw.get("audio"), track["id"], self._client_id)
-            if address:
-                self._streams[track["id"]] = address
+            if track["stream_url"]:
+                self._streams[track["id"]] = track["stream_url"]
             else:
                 self._streams.pop(track["id"], None)
-            return {
-                **track,
-                "maker": plain_title(raw.get("artist_name")),
-                "url": TRACK_PAGE.format(id=track["id"]),
-                "stream_url": address,
-                "tags": {str(tag) for group in tags.values() if isinstance(group, list) for tag in group},
-                "lang": str(info.get("lang") or ""),
-                "gender": str(info.get("gender") or ""),
-                "vocalinstrumental": str(info.get("vocalinstrumental") or ""),
-                "lyrics": bool(str(raw.get("lyrics") or "").strip()),
-                "facts": {
-                    "speed": str(info.get("speed") or ""), "acoustic": str(info.get("acousticelectric") or ""),
-                    "genres": _words(tags.get("genres")), "instruments": _words(tags.get("instruments")),
-                    "moods": _words(tags.get("vartags")),
-                },
-                "loudness": loudness(raw.get("waveform")),
-            }
+            return track
         return None
 
     def stream_ok(self, track_id: str) -> bool:
@@ -205,7 +212,20 @@ class Jamendo:
             status, headers, _ = self._get(address, {"Range": "bytes=0-2000"}, PROBE_BYTES)
         except JamendoError:
             return False
-        return status == 206 and headers.get("content-type", "").split(";")[0].strip().lower() == "audio/mpeg"
+        return _plays(status, headers)
+
+
+def _plays(status: int, headers: dict) -> bool:
+    return status == 206 and headers.get("content-type", "").split(";")[0].strip().lower() == "audio/mpeg"
+
+
+def stream_answers(address: str, *, transport: Callable = urllib_transport) -> bool:
+    """Whether a play address from the list answers a short range request with music. It needs no client id and never raises."""
+    try:
+        status, headers, _ = transport(address, {"User-Agent": USER_AGENT, "Range": "bytes=0-2000"}, PROBE_SECONDS, PROBE_BYTES)
+        return _plays(status, headers)
+    except Exception:
+        return False
 
 
 def _words(value: object) -> list[str]:

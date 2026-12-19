@@ -24,7 +24,7 @@ import sys
 import time
 from contextlib import redirect_stderr
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -34,8 +34,9 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.sound import candidates, catalogue, checks, choice, limits, parts, withdrawn
+from src.sound import candidates, catalogue, checks, choice, limits, measured_night, parts, roles, withdrawn
 from src.sound import jamendo as jamendo_api
+from src.sound.measured import Night, Reader
 from src.sound.public_state import Report, make_right
 from src.zeitgeist import evidence_archive, listen_handover, run_record
 from src.zeitgeist.own_group import ClosableStore, run_with_budget
@@ -60,6 +61,11 @@ PAGE_NOTE_KIND = "soundtrack_page"
 # The time that one of the last writes (the night's own record, tried twice, and the note) may take; one that is slower is left behind.
 WRITE_SECONDS = 10.0
 NEW_YORK = ZoneInfo("America/New_York")
+# The published word and sentence of every edition. The other nights of a choice by measure: this many before the night. Those of
+# the last days before it come with their posts too, because they may share a post with it.
+FEED = ROOT / "data/pulse_feed.json"
+EARLIER_NIGHTS = 30
+NEAR_DAYS = 7
 
 
 def run_id(day: str) -> str:
@@ -79,6 +85,7 @@ class Edition:
     phrase: str
     posts: List[str]
     run_id: str = ""
+    post_ids: Tuple[str, ...] = ()
 
 
 def _archive_parts(store: Any, meta_id: str) -> Dict[str, List[Any]]:
@@ -119,18 +126,61 @@ def read_edition(store: Any, day: str) -> Edition:
         group_id = _group_of(commission.get("selected_cluster_id"), daily[0].get("links"))
         group = next(g for g in parts["groups"] if g["cluster_id"] == group_id)
         rows = {row["url_hash"]: row for row in parts["intake_rows"]}
-        posts = []
+        posts, post_ids = [], []
         for url_hash in group["item_hashes"]:
             row = rows.get(url_hash)
             if row:
                 title = (row.get("title") or "").strip()
                 body = (row.get("summary_clean") or row.get("summary") or "").strip()
                 posts.append(title if body in ("", title) else f"{title}\n{body}")
+                post_ids.append(str(url_hash))
         if not isinstance(word, str) or not word.strip() or not isinstance(phrase, str):
             raise ValueError("no word")
     except Exception:
         raise choice.Stop("archive_missing") from None
-    return Edition(word, phrase, posts, str(daily[0]["run_id"]))
+    return Edition(word, phrase, posts, str(daily[0]["run_id"]), tuple(post_ids))
+
+
+class _ListedOnce:
+    """The store for reading several editions: the records of the runs are listed once, not again for each edition."""
+
+    def __init__(self, store: Any) -> None:
+        self._daily = store.load_run_records(kind="daily_run", limit=RECORD_LIMIT)
+        self.load_evidence_archive_doc = store.load_evidence_archive_doc
+
+    def load_run_records(self, **_: Any) -> List[Dict[str, Any]]:
+        return self._daily
+
+
+def earlier_nights(store: Any, day: str) -> Tuple[List[Night], Dict[str, Any], Callable[[Night], Night]]:
+    """The editions before this night, newest first; what could not be read, for the night's record; and the function that gives
+    one of them with its posts, which raises when they cannot be read.
+
+    Word and sentence come from the public feed, posts from the private archive. The nights of the last days bring their posts at
+    once; one of them whose posts cannot be read is left out, because it may share a post with this night. Nothing here ends a night.
+    """
+    listed: List[_ListedOnce] = []
+
+    def posts_of(night: Night) -> Night:
+        if not listed:
+            listed.append(_ListedOnce(store))
+        edition = read_edition(listed[0], night.day)
+        return Night(night.word, night.sentence, tuple(edition.posts), edition.post_ids, night.day)
+
+    try:
+        entries = [(entry["date"], entry["word"], entry["gloss"]) for entry in json.loads(FEED.read_text(encoding="utf-8"))["entries"]]
+        entries = sorted((entry for entry in entries if entry[0] < day), reverse=True)[:EARLIER_NIGHTS]
+        first_near = str(date.fromisoformat(day) - timedelta(days=NEAR_DAYS))
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], {"nights_unread": 0, "feed_unread": True}, posts_of
+    nights, unread = [], 0
+    for when, word, sentence in entries:
+        night = Night(word, sentence, day=when)
+        try:
+            nights.append(posts_of(night) if when >= first_near else night)
+        except Exception:
+            unread += 1
+    return nights, {"nights_unread": unread}, posts_of
 
 
 # the night
@@ -149,6 +199,9 @@ class Deps:
     jamendo: Any
     candidate_store: Any
     clock: Callable[[], float] = time.monotonic
+    # Only for a choice by measure: whether a play address answers, and how texts are read (measured.Reader).
+    plays: Any = None
+    reader: Any = None
 
 
 class Remembering:
@@ -191,6 +244,7 @@ class Run:
         self.night: Optional[limits.NightGuard] = None
         self.deps: Any = None
         self.seen: Optional[Remembering] = None
+        self.left: Callable[[], float] = lambda: float("inf")
 
     def start(self, fields: Any) -> bool:
         """Make the record with a create-only write; False when one is already there. Raises if it was not kept."""
@@ -254,9 +308,23 @@ def _last_word(store: Any, day: str, decision: Decision) -> str:
     return _night_taken_down(taken, day) or ("none_passed_checks" if named else "chosen")
 
 
+def by_measure(store: Any, deps: Any, made: Any, day: str, edition: Edition, *, history: Any, marks: Any, save: Callable[[Any], None],
+               seen: Remembering, client: Any = None, left: Callable[[], float] = lambda: float("inf")) -> choice.Outcome:
+    """The night's piece by measure (src/sound/measured_night.py), with the earlier nights read for it."""
+    others, note, posts_of = earlier_nights(store, day)
+    save({"chooser": measured_night.MEASURED, **note})
+    return measured_night.choose(
+        Night(edition.word, edition.phrase, tuple(edition.posts), edition.post_ids, day), others, made, reader=deps.reader,
+        plays=deps.plays, used=measured_night.used_lately(history, day), marks=marks, day=day, write_record=save, client=client,
+        posts_of=posts_of, left=left, seen=seen)
+
+
 def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
-    """Steps 1 to 7. Raises choice.Stop for a night that ends before the three calls."""
+    """Steps 1 to 7. Raises choice.Stop for a night that ends before the three calls.
+
+    A night by measure needs no call: money, the client and the ledger can take the model away from it, never the night."""
     day = run.day
+    asks = measured_night.way() == measured_night.QUESTIONS
     earlier = run.store.load_run_record(run_id(day))
     if earlier is not None and not _retryable(earlier):
         raise choice.Stop("already_tried")
@@ -275,8 +343,10 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     try:
         room = limits.month_room(history, day)
     except limits.LimitRefused as error:
-        raise choice.Stop(error.reason) from None
-    if room < sum(limits.CALL_USD, Decimal("0")):
+        if asks:
+            raise choice.Stop(error.reason) from None
+        room = Decimal("0")
+    if asks and room < sum(limits.CALL_USD, Decimal("0")):
         # Start no night that cannot finish: a call sent and then refused is money spent for nothing.
         raise choice.Stop("month_limit")
     if earlier is not None:
@@ -295,24 +365,30 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     try:
         made = catalogue.load(deps.catalogue_store, today=date.fromisoformat(day), model=deps.model,
                               revision=deps.revision)
+        made = made if asks else measured_night.whole(made)
     except catalogue.CatalogueError as error:
         raise choice.Stop(error.reason) from None
     run.save({"catalogue": f"{made.model} {made.revision}"})
-    night = run.night = limits.NightGuard(deps.base_guard, lambda holds: run.save({"held_usd": holds}), room)
-    client = guard_genai_client(deps.raw_client, night, request_timeout_seconds=REQUEST_SECONDS)
-    used_tracks, used_makers = checks.recently_used(history, date.fromisoformat(day))
+    money = {} if asks else {"call_usd": roles.CALL_USD, "night_usd": roles.NIGHT_USD}
+    night = run.night = limits.NightGuard(deps.base_guard, lambda holds: run.save({"held_usd": holds}), room, **money)
+    client = None if deps.raw_client is None else guard_genai_client(deps.raw_client, night, request_timeout_seconds=REQUEST_SECONDS)
     seen = run.seen = Remembering(deps.jamendo)
-    outcome = choice.choose(
-        edition.posts, edition.word, edition.phrase, client=client,
-        nearest=lambda unsaid, phrase: seen.found(catalogue.nearest_titles(made, deps.embed, unsaid, phrase)),
-        check_track=lambda track: seen.said(track, checks.judge_track(track, seen, used_tracks, used_makers, taken.marks)),
-        clock=deps.clock, write_record=run.save, describe=seen.facts)
+    if asks:
+        used_tracks, used_makers = checks.recently_used(history, date.fromisoformat(day))
+        outcome = choice.choose(
+            edition.posts, edition.word, edition.phrase, client=client,
+            nearest=lambda unsaid, phrase: seen.found(catalogue.nearest_titles(made, deps.embed, unsaid, phrase)),
+            check_track=lambda track: seen.said(track, checks.judge_track(track, seen, used_tracks, used_makers, taken.marks)),
+            clock=deps.clock, write_record=run.save, describe=seen.facts)
+    else:
+        outcome = by_measure(run.store, deps, made, day, edition, history=history, marks=taken.marks, save=run.save, seen=seen,
+                             client=client, left=run.left)
     if outcome.detail:
         run.save({"error_class": outcome.detail})
     reason = outcome.reason
     if not night.clean():
         run.save({"tell_owner": True})
-        reason = "ledger_not_clean"
+        reason = "ledger_not_clean" if asks else reason
     live = seen.live.get(str(outcome.track["id"])) if reason == "chosen" else None
     return Decision(reason, edition, live)
 
@@ -372,6 +448,7 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, public: Op
     started = clock()
     closable = ClosableStore(store)
     run = Run(day, closable)
+    run.left = lambda: total_seconds - (clock() - started)
     box: Dict[str, Any] = {}
 
     def work() -> None:
@@ -466,6 +543,62 @@ def real_deps(store: Any) -> Deps:
     return Deps(raw_client=genai.Client(api_key=key), base_guard=get_spend_guard(credential_keys={"gemini": key}),
                 catalogue_store=FirestoreStore(store, COLLECTION), embed=embed, model=MODEL, revision=revision,
                 jamendo=jamendo_api.client_from_environment(), candidate_store=candidate_store(store))
+
+
+# The seconds that one play address may take to answer.
+
+
+def title_reader(embed: Any, folder: Path) -> Reader:
+    """How a night by measure reads texts: the embedding model, the words as that model's own tokenizer cuts them, and stems."""
+    from py_rust_stemmers import SnowballStemmer
+    from tokenizers import Tokenizer
+
+    tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
+    tokenizer.no_truncation()
+    tokenizer.no_padding()
+
+    def words(text: str) -> List[Tuple[str, int, bool]]:
+        read, found = tokenizer.encode(text, add_special_tokens=False), []
+        for number, piece in zip(read.ids, read.tokens):
+            if piece.startswith("##") and found:  # the rest of a word that the model does not know whole
+                found[-1] = (found[-1][0] + piece[2:], found[-1][1], False)
+            else:
+                found.append((piece, number, True))
+        return found
+
+    return Reader(embed, words, SnowballStemmer("english").stem_word)
+
+
+def measured_deps(store: Any) -> Deps:
+    """What a night by measure needs: the stored list and the embedding model. It asks Jamendo nothing and needs no id for it.
+
+    A client of the model is there only when the night has its keys; a night without one goes on by arithmetic."""
+    from scripts.build_music_catalogue import COLLECTION, MODEL, FirestoreStore, ModelFilesError, fastembed_function, model_folder
+
+    try:
+        embed, revision = fastembed_function()
+        reader = title_reader(embed, model_folder())
+    except ModelFilesError as error:
+        raise choice.Stop(error.reason) from None
+    raw = guard = None
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if key and os.environ.get("ZEITGEIST_LIVE_LLM") == "1":
+        try:
+            from google import genai
+
+            from src.zeitgeist.spend_guard import get_spend_guard
+
+            guard = get_spend_guard(credential_keys={"gemini": key})
+            raw = genai.Client(api_key=key)
+        except Exception:
+            raw = guard = None
+    return Deps(raw_client=raw, base_guard=guard, catalogue_store=FirestoreStore(store, COLLECTION), embed=embed, model=MODEL,
+                revision=revision, jamendo=None, candidate_store=candidate_store(store), plays=jamendo_api.stream_answers,
+                reader=reader)
+
+
+def deps_of_the_way(store: Any) -> Deps:
+    return real_deps(store) if measured_night.way() == measured_night.QUESTIONS else measured_deps(store)
 
 
 # The title list is rebuilt after the night when its header is older than this many days; the build has its own limit.
@@ -572,7 +705,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(LINE % ("no_time", 0, "0.00000", 0), reports[-1].line(), sep="\n", file=out)
             return 0
         # The step gets the plain store, not the one the night closes: it runs after the night's budget ends.
-        line = run_night(day, store, lambda: real_deps(store), total_seconds=seconds, public=public, public_seconds=_public_seconds())
+        line = run_night(day, store, lambda: deps_of_the_way(store), total_seconds=seconds, public=public, public_seconds=_public_seconds())
         shared = store
     except BaseException:
         line = LINE % ("error", 0, "0.00000", 0)
