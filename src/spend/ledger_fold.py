@@ -1,0 +1,76 @@
+"""The two stored forms of a month of the spend ledger.
+
+Firestore allows one document 1 MiB and 40,000 index entries, and each hold takes about 1.5 kB and 70 entries. In the folded form
+the settled holds stand together in one compressed field and the open ones stay as they are. Everything that decides about money
+sees the plain form only: the ledger and the private store unfold what they read and write it back in the form they found.
+
+A folded month has a version of its own, so code that cannot unfold it refuses it instead of counting only the open holds.
+"""
+from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+import zlib
+
+PLAIN, FOLDED = 3, 4
+FIELD = "settled_holds"
+
+
+class LedgerUnreadable(ValueError):
+    """A stored month that cannot be trusted; no paid call may start on it."""
+
+
+def is_folded(document) -> bool:
+    return document.get("schema_version") == FOLDED
+
+
+def _text(value) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def _foldable(record) -> bool:
+    """A settled hold with its amount that comes back from text as it went in. Any other stays in plain form."""
+    try:
+        return (record["status"] == "settled" and isinstance(record["provider"], str)
+                and Decimal(record["actual_gross_usd"]).is_finite() and json.loads(_text(record)) == record)
+    except (InvalidOperation, KeyError, TypeError, ValueError):
+        return False
+
+
+def _sums(records) -> dict:
+    sums = {}
+    for record in records.values():
+        sums[record["provider"]] = sums.get(record["provider"], Decimal(0)) + Decimal(record["actual_gross_usd"])
+    return {provider: str(amount) for provider, amount in sorted(sums.items())}
+
+
+def fold(document) -> dict:
+    """The folded form of a plain month. The document given is not changed."""
+    holds = document.get("reservations")
+    if document.get("schema_version") != PLAIN or FIELD in document or not isinstance(holds, dict):
+        raise LedgerUnreadable("Only a plain month can be folded")
+    settled = {name: holds[name] for name in sorted(holds) if _foldable(holds[name])}
+    text = _text(settled)
+    return {**document, "schema_version": FOLDED,
+            "reservations": {name: record for name, record in holds.items() if name not in settled},
+            FIELD: {"count": len(settled), "actual_gross_usd": _sums(settled),
+                    "sha256": hashlib.sha256(text).hexdigest(), "zlib_json": zlib.compress(text, 9)}}
+
+
+def unfold(document) -> dict:
+    """The plain form of a stored document. One that is not folded comes back as it is."""
+    if not is_folded(document):
+        if FIELD in document:
+            raise LedgerUnreadable("Both forms in one month")
+        return document
+    try:
+        kept, opened = document[FIELD], document["reservations"]
+        text = zlib.decompress(kept["zlib_json"])
+        settled = json.loads(text)
+        sound = (hashlib.sha256(text).hexdigest() == kept["sha256"] and len(settled) == kept["count"]
+                 and _sums(settled) == kept["actual_gross_usd"] and not settled.keys() & opened.keys())
+    except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError, zlib.error):
+        sound = False
+    if not sound:
+        raise LedgerUnreadable("The settled holds of the month do not agree with their count, sum or hash")
+    plain = {name: value for name, value in document.items() if name != FIELD}
+    return {**plain, "schema_version": PLAIN, "reservations": dict(sorted({**opened, **settled}.items()))}

@@ -22,6 +22,7 @@ import urllib.error
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.spend.ledger_fold import unfold
 from src.state_store import _FirestoreRestClient, _firestore_value_to_py
 from src.zeitgeist.spend_guard import BudgetGuard, MemoryLedger, SpendBlocked, money
 
@@ -73,7 +74,7 @@ def _read_shared_ledger(env, now):
         body = response.json()
     if body.get('name') != name or not isinstance(body.get('fields'), dict):
         raise RuntimeError('Unexpected canonical ledger response')
-    return {key: _firestore_value_to_py(value) for key, value in body['fields'].items()}
+    return unfold({key: _firestore_value_to_py(value) for key, value in body['fields'].items()})
 
 
 def _read_approved_policy(env, policy_sha):

@@ -14,6 +14,7 @@ from typing import Callable, Mapping
 
 import httpx
 
+from src.spend import ledger_fold
 from src.state_store import (
     PublicationConflict, PublicationOutcomeUnknown, _FirestoreRestClient,
     _commit_documents,
@@ -77,6 +78,20 @@ class MaintenanceResult:
         return []
 
 
+MONTH = re.compile(r"\d{4}-\d{2}")
+
+
+class _FoldedMonth:
+    """What read() gives for a folded month: its plain form. It tells commit() to write the month back folded."""
+    exists = True
+
+    def __init__(self, snapshot, plain):
+        self.update_time, self._plain = getattr(snapshot, "update_time", None), plain
+
+    def to_dict(self):
+        return copy.deepcopy(self._plain)
+
+
 class PrivateFirestoreStore:
     """Fixed reviewed private target; no staging namespace or environment override."""
     def __init__(self, client=None):
@@ -87,10 +102,25 @@ class PrivateFirestoreStore:
     def read(self, document_id):
         if not re.fullmatch(r"(?:\d{4}-\d{2}|policy_[a-f0-9]{64}|handoff_\d{4}-\d{2}|price_repair_20261103|apify_build_repair_20261106|price_repair_20261113|spend_successor_20261122|spend_rollback_20261122|spend_successor_20261125|spend_rollback_20261125|spend_successor_20261128|spend_rollback_20261128|spend_successor_20261128_cushion|spend_rollback_20261128_cushion|spend_successor_december_2026|spend_rollback_december_2026|spend_successor_20261210|spend_rollback_20261210|spend_successor_2027|spend_rollback_2027)", document_id):
             raise SpendBlocked("Unapproved private spend document")
-        return self.client.collection("spend_control").document(document_id).get()
+        snapshot = self.client.collection("spend_control").document(document_id).get()
+        if not MONTH.fullmatch(document_id) or not snapshot.exists:
+            return snapshot
+        stored = snapshot.to_dict()
+        try:
+            plain = ledger_fold.unfold(stored)
+        except ledger_fold.LedgerUnreadable:
+            raise SpendBlocked("Shared spend ledger unavailable or unprovisioned",
+                               provider_error_type="LedgerUnreadable") from None
+        return _FoldedMonth(snapshot, plain) if ledger_fold.is_folded(stored) else snapshot
 
     def commit(self, writes):
-        _commit_documents(self.client, [("spend_control", key, value, snapshot)
+        """Write each month in the form in which it was read; a new month takes the form of the one it comes from."""
+        source_folded = any(isinstance(snapshot, _FoldedMonth) for _key, _value, snapshot in writes)
+
+        def stored(key, value, snapshot):
+            new = MONTH.fullmatch(key) and not snapshot.exists
+            return ledger_fold.fold(value) if isinstance(snapshot, _FoldedMonth) or (new and source_folded) else value
+        _commit_documents(self.client, [("spend_control", key, stored(key, value, snapshot), snapshot)
                                        for key, value, snapshot in writes])
 
 

@@ -20,7 +20,7 @@ from pathlib import Path
 import re
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.state_store import _commit_documents, PublicationConflict, PublicationOutcomeUnknown
+from src.state_store import PublicationConflict, PublicationOutcomeUnknown
 from src.zeitgeist import spend_successor
 from src.zeitgeist.automatic_spend import _time, assert_credit_only_funding, cash_exposure, digest
 from src.zeitgeist.automatic_spend_runtime import PrivateFirestoreStore
@@ -189,8 +189,7 @@ def settle(store, policy_sha, *, month=None, apply=False, expected_plan_sha=None
                 'cash_exposure_after_usd': str(exposure_after), 'plan_sha256': plan_sha,
                 'before_sha256': digest(ledger), 'after_sha256': digest(after)}
     try:
-        _commit_documents(store.client, [('spend_control', month, after, snapshot),
-                                         ('spend_control', receipt_id(month), document, prior)])
+        store.commit([(month, after, snapshot), (receipt_id(month), document, prior)])
     except PublicationOutcomeUnknown:
         pass
     except PublicationConflict:
