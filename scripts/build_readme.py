@@ -311,9 +311,8 @@ def render_profile_markdown(
     publication_id = publication["publication_id"] if publication else ""
     pulse_sha8 = hashlib.sha256(f"{pulse_date}:{word}:{phrase}:{tally}:{publication_id}".encode("utf-8")).hexdigest()[:8]
     pulse_v = f"{pulse_date}-{pulse_sha8}"
-    plate = picture("daily_pulse", asset_prefix, word + " — " + phrase, width="100%", version=pulse_v)
-    if os.environ.get("ZEITGEIST_PLATE_OPENS_PAGE") == "1" and (address := live_page(repo_root, pulse_date, publication_id)):
-        plate = f'<a href="{address}">{plate}</a>'
+    plate = picture("daily_pulse", asset_prefix, word + " — " + phrase, width="100%", version=pulse_v,
+                    opens=live_page(repo_root, pulse_date, publication_id), title="Open this day’s page and its music")
 
     game_section = render_readme_game_section(
         game_state,

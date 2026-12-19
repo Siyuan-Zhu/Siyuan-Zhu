@@ -41,6 +41,8 @@ edition() {
   cp assets/daily_pulse_light.webp "$OUT/edition-light.webp"; cp assets/daily_pulse_dark.webp "$OUT/edition-dark.webp"
   cp README.md "$OUT/README.before"; echo "changed by hand" >> README.md
   refuse readme-changed "out of sync" "$PY" scripts/build_readme.py --check --repo-root .
+  right plate-opens-page "$PY" .claude/skills/verify/plate_link.py
+  refuse plate-of-another-day "the light plate opens no page" "$PY" .claude/skills/verify/plate_link.py --day 2026-01-01
   cp "$OUT/README.before" README.md; mv assets/daily_pulse_light.webp "$OUT/away.webp"
   refuse picture-missing "broken relative asset link" "$PY" "${links[@]}" --expected-repo-slug Siyuan-Zhu/Siyuan-Zhu
   mv "$OUT/away.webp" assets/daily_pulse_light.webp

@@ -93,7 +93,6 @@ jobs:
           ZEITGEIST_REVIEW_HOLD_DATE: "2026-11-05"
           DAILY_TRIGGER_SCHEDULE: ${{ github.event.schedule }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
-          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}

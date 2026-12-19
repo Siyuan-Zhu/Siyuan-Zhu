@@ -58,7 +58,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
-          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
           VISITOR_LOGIN: ${{ github.event.issue.user.login }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
@@ -81,7 +80,6 @@ jobs:
         id: publish
         env:
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
-          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           VISITOR_LOGIN: ${{ github.event.issue.user.login }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
@@ -145,7 +143,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
-          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
           STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
@@ -185,7 +182,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
-          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
           STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
@@ -208,7 +204,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
-          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
           STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}

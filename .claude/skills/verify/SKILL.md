@@ -28,7 +28,7 @@ This takes about 20 seconds. It copies the checkout to `../walk/copy` and works 
 
 | Part | What runs | What must be refused | Look at |
 |---|---|---|---|
-| `edition` | a day's edition from sample posts, the README, its links, a visitor's move and vote | a README changed by hand, a missing picture, a wrong date | `edition-light.webp`, `copy/README.md` |
+| `edition` | a day's edition from sample posts, the README, its links, a visitor's move and vote, the plate as a link to the page of its day | a README changed by hand, a missing picture, a wrong date, a page of another day | `edition-light.webp`, `copy/README.md` |
 | `plates` | all eight photo layouts, light and dark | a word too long for the narrow layout | `plates/sheet.png` |
 | `page` | the listening page of one night | a night without its dark plate | `page-wide.png`, `page-phone.png` |
 | `night` | a music night with scripted answers, then with no earlier night, then with a model that fails | nothing: both bad nights must still end with a piece | `night*.log` |
