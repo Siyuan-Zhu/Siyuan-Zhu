@@ -28,9 +28,9 @@ This takes about 20 seconds. It copies the checkout to `../walk/copy` and works 
 
 | Part | What runs | What must be refused | Look at |
 |---|---|---|---|
-| `edition` | a day's edition from sample posts, the README, its links, a visitor's move and vote, the plate as a link to the page of its day | a README changed by hand, a missing picture, a wrong date, a page of another day | `edition-light.webp`, `copy/README.md` |
+| `edition` | a day's edition from sample posts, the README, its links, a visitor's move and vote, the plate as a link to the site | a README changed by hand, a missing picture, a wrong date, a site that shows another day | `edition-light.webp`, `copy/README.md` |
 | `plates` | all eight photo layouts, light and dark | a word too long for the narrow layout | `plates/sheet.png` |
-| `page` | the listening page of one night | a night without its dark plate | `page-wide.png`, `page-phone.png` |
+| `page` | the listening page of one night, and the question if the site shows it | a night without its dark plate, a redirect, yesterday's front page | `page-wide.png`, `page-phone.png` |
 | `night` | a music night with scripted answers, then with no earlier night, then with a model that fails | nothing: both bad nights must still end with a piece | `night*.log` |
 
 Open the pictures and look at them. The script proves that they were made, not that they are good. If it prints `NOT SEEN`, there was no browser. Install one (on Debian: `apt-get update && apt-get install -y chromium`) or set `BROWSER` to a Chrome or Chromium, and run `page` again.

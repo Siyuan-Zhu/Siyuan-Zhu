@@ -312,7 +312,7 @@ def render_profile_markdown(
     pulse_sha8 = hashlib.sha256(f"{pulse_date}:{word}:{phrase}:{tally}:{publication_id}".encode("utf-8")).hexdigest()[:8]
     pulse_v = f"{pulse_date}-{pulse_sha8}"
     plate = picture("daily_pulse", asset_prefix, word + " — " + phrase, width="100%", version=pulse_v,
-                    opens=live_page(repo_root, pulse_date, publication_id), title="Open this day’s page and its music")
+                    opens=live_page(repo_root, pulse_date, publication_id), title="Open this day’s page")
 
     game_section = render_readme_game_section(
         game_state,

@@ -1,4 +1,4 @@
-"""The day's picture in the README opens the listening page of that same day, once the page was seen to answer."""
+"""The day's picture in the README opens the front page of the site, while the site was seen to show that same day."""
 import json
 from pathlib import Path
 import shutil
@@ -48,7 +48,7 @@ def today(root, monkeypatch, **kw):
 
 
 @pytest.mark.parametrize("kw", [{}, {"variant": "fpa-analytics", "asset_prefix": "../assets"}])
-def test_each_picture_opens_the_page_of_its_own_day_and_nothing_else_changes(profile, monkeypatch, kw):
+def test_each_picture_opens_the_site_and_nothing_else_changes(profile, monkeypatch, kw):
     """GitHub shows one theme by hiding each link that ends in the other theme's mark, so each picture has its own link."""
     root, edition = profile
     expected = before = today(root, monkeypatch, **kw)
@@ -57,8 +57,8 @@ def test_each_picture_opens_the_page_of_its_own_day_and_nothing_else_changes(pro
         start = before.index(f'<img src="{kw.get("asset_prefix", "./assets")}/daily_pulse_{theme}.webp')
         image = before[start:before.index(">", start) + 1]
         assert f'#gh-{theme}-mode-only"' in image and ' alt="' in image and before.count(image) == 1
-        address = f'https://readmeproject.app/{edition["date"]}/#gh-{theme}-mode-only'
-        expected = expected.replace(image, f'<a href="{address}" title="Open this day’s page and its music">{image}</a>')
+        address = f"https://readmeproject.app/#gh-{theme}-mode-only"
+        expected = expected.replace(image, f'<a href="{address}" title="Open this day’s page">{image}</a>')
     assert page(root, **kw) == expected
 
 
@@ -80,11 +80,6 @@ def page_of_another_edition(root, day):
 
 def page_taken_down(root, day):
     (root / f"data/listen/{day}.json").unlink()
-
-
-def without_music(root, day):
-    path = root / f"data/listen/{day}.json"
-    put(root, f"data/listen/{day}.json", {**json.loads(path.read_text()), "piece": None, "recording": None})
 
 
 def one_key_more(root, day):
@@ -110,7 +105,7 @@ def a_folder(root, day):
 
 
 @pytest.mark.parametrize("change", [
-    lost_upload, yesterdays_page, another_edition_of_the_day, page_of_another_edition, page_taken_down, without_music,
+    lost_upload, yesterdays_page, another_edition_of_the_day, page_of_another_edition, page_taken_down,
     one_key_more, not_json, a_list, too_large, a_folder], ids=lambda change: change.__name__)
 def test_no_link_when_the_page_of_this_edition_is_not_known_to_be_there(profile, monkeypatch, change):
     root, edition = profile
@@ -119,12 +114,19 @@ def test_no_link_when_the_page_of_this_edition_is_not_known_to_be_there(profile,
     assert page(root) == today(root, monkeypatch)
 
 
+def test_a_night_without_music_has_the_same_link(profile):
+    root, edition = profile
+    with_music, path = page(root), f"data/listen/{edition['date']}.json"
+    put(root, path, {**json.loads((root / path).read_text()), "piece": None, "recording": None})
+    assert page(root) == with_music
+
+
 def test_every_readme_is_built_checked_and_accepted_with_the_link(profile):
     root, edition = profile
     build_all_readmes(root, repo_slug=SLUG)
     assert check_all_readmes(root, repo_slug=SLUG)
     texts = [path.read_text() for path in (root / "README.md", *sorted((root / "variants").glob("README*.md")))]
-    assert len(texts) == 9 and all(text.count(f'<a href="{listen_page.SITE}/{edition["date"]}/#gh-') == 2 for text in texts)
+    assert len(texts) == 9 and all(text.count(f'<a href="{listen_page.SITE}/#gh-') == 2 for text in texts)
     linked = validate_release_bundle(root, SLUG)["errors"]
     lost_upload(root, edition["date"])
     assert not check_all_readmes(root, repo_slug=SLUG)

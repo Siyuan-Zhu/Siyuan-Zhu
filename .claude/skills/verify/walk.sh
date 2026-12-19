@@ -74,6 +74,9 @@ page() {
     done
     kill "$server"; wait "$server" 2>/dev/null; rm -rf "$OUT/browser"
   fi
+  right live "$PY" .claude/skills/verify/live.py "$OUT/live" right
+  refuse live-redirect "/2030-02-03/: the page answers 302" "$PY" .claude/skills/verify/live.py "$OUT/live-redirect" redirect
+  refuse live-yesterday "/: the page is not the one of this edition" "$PY" .claude/skills/verify/live.py "$OUT/live-yesterday" yesterday
   refuse page-plate-missing "no edition can be shown" "$PY" .claude/skills/verify/page.py "$OUT/page-refused" --lose-a-plate
 }
 night() {

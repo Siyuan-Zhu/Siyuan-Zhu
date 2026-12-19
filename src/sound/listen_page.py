@@ -446,6 +446,14 @@ def privacy_html(files: Mapping[str, str], music: bool) -> str:
 """
 
 
+def page_marks(night: Night) -> tuple[str, str, str]:
+    """The three lines of a page that name its edition: the title, the description and the address of the night."""
+    # The tab and a search result name the word and the date only: the piece is named by the bar, and the bar may not come.
+    return (f"<title>{escape(night.word)} · {_date_text(night.date)}</title>",
+            f'<meta name="description" content="{escape(f"{night.word}. {night.phrase}")}">',
+            f'<link rel="canonical" href="{SITE}/{night.date}/">')
+
+
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
                facts: PhotoFacts | None = None) -> str:
     """The whole page. files gives each asset's published path. A layout that is not known or not allowed gives the whole photograph."""
@@ -463,8 +471,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
         state |= {"drawing": DRAWN_LAYOUTS[layout["kind"]], "axis": _axis(night, layout)}
     attributes = "".join(f' data-{name}="{value}"' for name, value in state.items())
     word, folder = escape(night.word), f"/{night.date}/"
-    # The tab and a search result name the word and the date only: the piece is named by the bar, and the bar may not come.
-    title = f"{word} · {_date_text(night.date)}"
+    title, summary, canonical = page_marks(night)
     upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
     sound = _sound_html(night, bar) if music else ""
     fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2], SMALL_FONT))
@@ -476,7 +483,6 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
         # This one script runs before the first paint: it turns the answer, which is the photograph page, into the drawn page.
         theme += f'<script src="{files["drawn.js"]}" data-ground="{ground}"></script>\n'
         preload += "".join(f'<link rel="preload" href="{folder}{name}" as="fetch" crossorigin>\n' for name in (picture.name, picture.companion))
-    summary = escape(f"{night.word}. {night.phrase}")
     # The scripts come last, and the browser is told that they are the least urgent: the words and the colours first, the picture next.
     scripts = f'<script src="{files["engraving.js"]}" defer></script>\n' if layout else ""
     scripts += "".join(f'<script src="{files[name]}" defer fetchpriority="low"></script>\n' for name in (("picture.js", "bar.js") if music else ("picture.js",)))
@@ -488,9 +494,9 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-{theme}<title>{title}</title>
-<meta name="description" content="{summary}">
-<link rel="canonical" href="{SITE}{folder}">
+{theme}{title}
+{summary}
+{canonical}
 <link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <link rel="stylesheet" href="{files['space.css']}">

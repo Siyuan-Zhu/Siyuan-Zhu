@@ -20,7 +20,7 @@ from urllib.parse import unquote
 
 SOUNDTRACK_PATH = "data/soundtrack.json"
 RECORDING_PATH = "data/soundtrack_recording.json"
-# The edition whose listening page was seen to answer at its public address. Written last, after the page itself.
+# The edition that the public site was seen to show. Written last, by src/sound/live.py, after the upload.
 LIVE_PATH = "data/listen_live.json"
 SITE = "https://readmeproject.app"
 SCHEMA_VERSION = 1
@@ -309,21 +309,21 @@ def load_piece(root: Path | str, date: str, word: str) -> dict | None:
 
 
 def live_record(date: str, publication_id: str) -> dict:
-    """What LIVE_PATH holds once the page of this edition has answered."""
+    """What LIVE_PATH holds once the site shows this edition."""
     return {"schema_version": SCHEMA_VERSION, "date": date, "publication_id": publication_id}
 
 
 def live_page(root: Path | str, date: str, publication_id: str) -> str | None:
-    """The address of this edition's listening page, or None when it is not known to be there with its music. Never raises."""
+    """The site's front page while it is known to show this edition, else None. Never raises."""
     folder = Path(root)
     try:
         if not publication_id or _read_json(folder / LIVE_PATH) != live_record(date, publication_id):
             return None
         night = load_json((folder / "data/listen" / f"{date}.json").read_bytes())
-        there = night["publication_id"] == publication_id and night["piece"] is not None
+        there = night["publication_id"] == publication_id
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         print("[listen] the picture opens no page: invalid record", file=sys.stderr)
         return None
-    return f"{SITE}/{date}/" if there else None
+    return f"{SITE}/" if there else None

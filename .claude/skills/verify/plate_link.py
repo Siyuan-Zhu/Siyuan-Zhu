@@ -1,4 +1,4 @@
-"""plate_link.py [--day DATE]: the README when the page of the edition, or of another DATE, was seen to answer."""
+"""plate_link.py [--day DATE]: the README when the site was seen to show the edition, or the one of another DATE."""
 
 import argparse
 import json
@@ -25,7 +25,7 @@ def main() -> int:
         live.unlink()
         night.unlink()
     for theme in ("light", "dark"):
-        address = f"{soundtrack.SITE}/{edition['date']}/#gh-{theme}-mode-only"
+        address = f"{soundtrack.SITE}/#gh-{theme}-mode-only"
         if f'<a href="{address}"' not in readme:
             raise SystemExit(f"the {theme} plate opens no page")
         print(f"the {theme} plate opens {address}")
