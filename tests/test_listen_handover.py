@@ -801,3 +801,41 @@ def test_the_command_does_not_run_on_the_local_store(tmp_path, monkeypatch, caps
     monkeypatch.setattr(handover, "join", lambda *_: pytest.fail("the join ran"))
     assert write_listen_record.main([DAY]) == 1
     assert capsys.readouterr().out == "local_store\n"
+
+
+def late_text_child(marker):
+    """The real command, with a store whose join prints later in every way that Python and C allow."""
+    return ("import atexit, ctypes, runpy, sys, threading, time\n"
+            "import src.state_store as state_store\n"
+            "from src.sound import handover\n"
+            f"MARK = {marker!r}\n"
+            "WAY = sys.argv[2]\n"
+            "class Late:\n"
+            "    def __del__(self):\n"
+            "        print(MARK); print(MARK, file=sys.stderr)\n"
+            "def later():\n"
+            "    time.sleep(0.5)\n"
+            "    print(MARK, flush=True); print(MARK, file=sys.stderr, flush=True)\n"
+            "def loud_join(day, store, root):\n"
+            "    if WAY == 'thread':\n"
+            "        threading.Thread(target=later).start()\n"
+            "    if WAY == 'atexit':\n"
+            "        atexit.register(lambda: print(MARK))\n"
+            "    if WAY == 'finaliser':\n"
+            "        handover.kept = Late()\n"
+            "    if WAY == 'buffered C output':\n"
+            "        ctypes.CDLL(None).printf(MARK.encode())\n"
+            "    return ['data/listen/one.json', 'data/listen/two.webp']\n"
+            "handover.join = loud_join\n"
+            "state_store.get_state_store = lambda **_: object.__new__(state_store.FirestoreStateStore)\n"
+            "sys.argv = ['write_listen_record.py', sys.argv[1]]\n"
+            "runpy.run_path('scripts/write_listen_record.py', run_name='__main__')\n")
+
+
+@pytest.mark.parametrize("way", ["thread", "atexit", "finaliser", "buffered C output"])
+def test_the_command_prints_nothing_late_whatever_the_way_of_the_store(way):
+    marker = "private text from a store"
+    result = subprocess.run([sys.executable, "-B", "-c", late_text_child(marker), DAY, way], cwd=write_listen_record.ROOT,
+                            capture_output=True, text=True, timeout=60)
+    assert result.stdout == "data/listen/one.json\ndata/listen/two.webp\n"
+    assert result.stderr == "" and result.returncode == 0

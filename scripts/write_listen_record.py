@@ -8,7 +8,6 @@ night of the edition; without the real store the command stops.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import os
 from pathlib import Path
 import sys
@@ -20,24 +19,19 @@ if str(ROOT) not in sys.path:
 from src.sound import handover
 
 
-@contextmanager
-def _silence():
-    """Close off both outputs of the process itself, also for other programs and for code that is not Python."""
+def _nowhere() -> list[int]:
+    """Put both outputs of the process itself on /dev/null, also for other programs and for code that is not Python.
+
+    Returns copies of both, the first being where the answer goes.
+    """
     sys.stdout.flush()
     sys.stderr.flush()
     kept = [os.dup(1), os.dup(2)]
     nowhere = os.open(os.devnull, os.O_WRONLY)
-    try:
-        os.dup2(nowhere, 1)
-        os.dup2(nowhere, 2)
-        yield
-    finally:
-        sys.stdout.flush()
-        sys.stderr.flush()
-        for number, output in enumerate(kept, 1):
-            os.dup2(output, number)
-            os.close(output)
-        os.close(nowhere)
+    os.dup2(nowhere, 1)
+    os.dup2(nowhere, 2)
+    os.close(nowhere)
+    return kept
 
 
 def _join(day, store):
@@ -50,18 +44,34 @@ def _join(day, store):
     return handover.join(day, store, ROOT)
 
 
-def main(argv=None, store=None) -> int:
+def main(argv=None, store=None, final: bool = False) -> int:
+    """Run the join. Both outputs stay on /dev/null from here on, and the answer goes to the descriptor that was kept.
+
+    final is for the command line: the process then ends at once, without its exit handlers, so that nothing which a
+    thread, an exit handler, a finaliser or buffered C output writes later can reach the public log. Without it the
+    outputs come back after the answer, which is for tests that call main in their own process.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("date", help="the night, as YYYY-MM-DD")
     options = parser.parse_args(argv)
-    with _silence():
-        try:
-            answer = _join(options.date, store)
-        except BaseException:
-            answer = "not_written"
-    print(answer if isinstance(answer, str) else "\n".join(answer))
-    return 0 if isinstance(answer, list) else 1
+    kept = _nowhere()
+    try:
+        answer = _join(options.date, store)
+    except BaseException:
+        answer = "not_written"
+    code = 0 if isinstance(answer, list) else 1
+    text = (answer if isinstance(answer, str) else "\n".join(answer)) + "\n"
+    if final:
+        os.write(kept[0], text.encode())
+        os._exit(code)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    for number, output in enumerate(kept, 1):
+        os.dup2(output, number)
+        os.close(output)
+    sys.stdout.write(text)
+    return code
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(final=True))
