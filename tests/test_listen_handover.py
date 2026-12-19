@@ -917,6 +917,15 @@ def test_an_old_temporary_file_is_replaced_and_a_link_in_its_place_is_never_foll
     assert not (folder / f"{DAY}.json").is_symlink() and (folder / f"{DAY}.webp").read_bytes() == LIGHT
 
 
+def test_an_import_that_fails_gives_the_answer_line_and_nothing_else():
+    code = ("import runpy, sys\n"
+            "sys.modules['src.sound.handover'] = None\n"
+            "sys.argv = ['write_listen_record.py', sys.argv[1]]\n"
+            "runpy.run_path('scripts/write_listen_record.py', run_name='__main__')\n")
+    result = subprocess.run([sys.executable, "-B", "-c", code, DAY], cwd=write_listen_record.ROOT, capture_output=True, text=True, timeout=60)
+    assert (result.stdout, result.stderr, result.returncode) == ("not_written\n", "", 1)
+
+
 def loud_store(error):
     """The code of a store that writes private text in every way it can, and then raises."""
     return ("import logging, os, subprocess, sys\n"

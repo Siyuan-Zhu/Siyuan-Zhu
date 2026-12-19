@@ -16,8 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.sound import handover
-
 
 def _nowhere() -> list[int]:
     """Put both outputs of the process itself on /dev/null, also for other programs and for code that is not Python.
@@ -35,6 +33,9 @@ def _nowhere() -> list[int]:
 
 
 def _join(day, store):
+    # Imported here, where both outputs are off: a failing import gives the answer line and nothing else.
+    from src.sound import handover
+
     if store is None:
         from src.state_store import FirestoreStateStore, get_state_store
 
