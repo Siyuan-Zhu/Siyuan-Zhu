@@ -9,18 +9,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime
+import os
 import re
-from typing import Mapping
-import unicodedata
+from typing import Callable, Mapping
 from urllib.parse import unquote, urlsplit
 
-from src.zeitgeist.soundtrack import validate_piece
+from src.zeitgeist.soundtrack import (
+    LOUDNESS_VALUES, PHOTO_PAGE, PHOTO_PROFILE, clean_text, photo_address, validate_piece,
+)
 
 SCHEMA_VERSION = 1
 # The edition is measured on a grid this wide.
 GRID = 1200
 PHOTO_HOST = "images.unsplash.com"
 JAMENDO_HOST = "prod-1.storage.jamendo.com"
+# The environment variable that holds the client id of the Jamendo account; its value may never be in a public address.
+CLIENT_ID_VARIABLE = "JAMENDO_CLIENT_ID"
 RECORDING_HOSTS = {JAMENDO_HOST: "Jamendo", "upload.wikimedia.org": "Wikimedia Commons"}
 TEXT_CONTRAST = 4.5
 # template: the page layout that mirrors it. Three templates set the lettering on the photograph and share one.
@@ -38,7 +42,6 @@ FONTS = {
 COLOURS = {"bg", "bg_play", "ink", "quiet", "accent", "word"}
 
 _HEX = re.compile(r"#[0-9a-f]{6}")
-_HIDDEN = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 
 
 @dataclass(frozen=True)
@@ -96,8 +99,8 @@ def _text(record: Mapping, name: str, limit: int) -> str:
     value = record.get(name)
     if not isinstance(value, str) or not value or value != value.strip() or len(value) > limit:
         raise ValueError(f"{name} must be 1 to {limit} characters without outer spaces")
-    if any(unicodedata.category(char) in _HIDDEN for char in value):
-        raise ValueError(f"{name} holds a hidden character")
+    if value != clean_text(value):
+        raise ValueError(f"{name} holds a hidden character or another space than a single plain one")
     return value
 
 
@@ -123,11 +126,10 @@ def _mapping(record: Mapping, name: str) -> Mapping:
     return record[name]
 
 
-def _link(record: Mapping, name: str, host: str) -> str:
+def _form(record: Mapping, name: str, right: Callable[[str], object]) -> str:
     value = _text(record, name, 600)
-    parts = urlsplit(value)
-    if parts.scheme != "https" or parts.netloc != host or parts.fragment or not re.fullmatch(r"[A-Za-z0-9:/?&=%@._~+,!-]+", value):
-        raise ValueError(f"{name} must be a plain https address on {host}")
+    if not right(value):
+        raise ValueError(f"{name} does not have the form of its address")
     return value
 
 
@@ -194,24 +196,60 @@ def _colours(record: Mapping) -> dict[str, dict[str, str | None]]:
     return {theme: dict(raw) for theme, raw in themes.items()}
 
 
-def _audio(recording: Mapping, piece: Mapping) -> str:
-    """The address the page plays. It must be the very recording that the credit links to."""
-    host = urlsplit(_text(recording, "address", 600)).netloc
+class NotPlayable(ValueError):
+    """The recording is on a host that is not the piece's named source."""
+
+
+def _holds_client_id(address: str) -> bool:
+    """Whether the account's client id, when this process knows it, is in the address, as written or in any percent-coding."""
+    client_id = os.environ.get(CLIENT_ID_VARIABLE, "").strip().lower()
+    if not client_id:
+        return False
+    text = address
+    for _ in range(8):
+        if client_id in text.lower():
+            return True
+        decoded = unquote(text)
+        if decoded == text:
+            return False
+        text = decoded
+    return True  # coded so deeply that nobody can say
+
+
+def _is_account_mark(address: str) -> bool:
+    """Whether the address says "from" an app of the form app-NAME, in any percent-coding. Such a name is an account's."""
+    for mark in re.findall(r"[?&]from=([^&#]*)", address):
+        for _ in range(8):
+            if re.fullmatch(r"app-[A-Za-z0-9]+", mark, re.I):
+                return True
+            decoded = unquote(mark)
+            if decoded == mark:
+                break
+            mark = decoded
+    return False
+
+
+def audio(recording: Mapping, piece: Mapping) -> str:
+    """The address the page plays: the recording's "address", which must be the very recording that the credit links to."""
+    address = _text(recording, "address", 600)
+    host = urlsplit(address).netloc
     if RECORDING_HOSTS.get(host) != piece["source"]:
-        raise ValueError("the recording is not on the named source")
-    address = _link(recording, "address", host)
+        raise NotPlayable("the recording is not on the named source")
     if host == JAMENDO_HOST:
-        track = re.fullmatch(r"/track/([0-9]+)(?:/[^/]*)?", urlsplit(str(piece["url"])).path)
+        if _holds_client_id(address) or _is_account_mark(address):
+            raise ValueError("the recording address holds the client id or the form of one")
+        track = str(piece["url"]).rpartition("/")[2]
         # Jamendo adds a mark of its own to the address it gives out.
-        if not track or not re.fullmatch(rf"https://{re.escape(JAMENDO_HOST)}/\?trackid={track[1]}&format=mp32(?:&from=[A-Za-z0-9%._~-]{{1,200}})?", address):
+        if not re.fullmatch(rf"https://{re.escape(JAMENDO_HOST)}/\?trackid={re.escape(track)}&format=mp32(?:&from=[A-Za-z0-9%._~-]{{1,200}})?", address):
             raise ValueError("the recording is not the credited track")
     else:
-        # .../commons/a/ab/NAME, or .../commons/transcoded/a/ab/NAME/NAME.mp3
+        # .../commons/a/ab/NAME, or .../commons/transcoded/a/ab/NAME/NAME.mp3; a query or a fragment has no place in it.
+        plain = re.fullmatch(r"https://[A-Za-z0-9:/%._~+,!-]+\.(?:mp3|ogg)", address)
         credited = unquote(urlsplit(str(piece["url"])).path).removeprefix("/wiki/File:").replace(" ", "_")
         credited = credited[:1].upper() + credited[1:]
         name = re.fullmatch(r"/wikipedia/commons/(?:[0-9a-f]/[0-9a-f]{2}/([^/]+)|transcoded/[0-9a-f]/[0-9a-f]{2}/([^/]+)/\2\.[a-z0-9]+)",
                             unquote(urlsplit(address).path))
-        if not name or credited in {".", ".."} or (name[1] or name[2]) != credited:
+        if not plain or not name or credited in {".", ".."} or (name[1] or name[2]) != credited:
             raise ValueError("the recording is not the credited file")
     return address
 
@@ -220,9 +258,10 @@ def _shape(recording: Mapping) -> tuple[float, ...] | None:
     raw = recording.get("shape")
     if raw is None:
         return None
-    if not isinstance(raw, list) or not 40 <= len(raw) <= 240:
-        raise ValueError("shape must be 40 to 240 numbers")
-    return tuple(_number({"shape": value}, "shape", 0, 1) for value in raw)
+    shape = tuple(_number({"shape": value}, "shape", 0, 1) for value in raw) if isinstance(raw, list) else ()
+    if len(shape) != LOUDNESS_VALUES or any(round(value, 2) != value for value in shape):
+        raise ValueError(f"shape must be {LOUDNESS_VALUES} whole hundredths")
+    return shape
 
 
 def _music(record: Mapping, date: str, word: str) -> tuple:
@@ -230,15 +269,19 @@ def _music(record: Mapping, date: str, word: str) -> tuple:
     if {"piece", "recording"} <= record.keys() and record["piece"] is None and record["recording"] is None:
         return None, None, 0, None
     piece = validate_piece(record.get("piece"))
-    if piece["date"] != date or piece["word"].casefold() != word.casefold():
+    if piece != record["piece"]:
+        raise ValueError("the piece holds another space than a single plain one")
+    if piece["date"] != date or piece["word"] != word:
         raise ValueError("the piece belongs to another edition")
     recording = _mapping(record, "recording")
-    return piece, _audio(recording, piece), int(_number(recording, "seconds", 10, 3600)), _shape(recording)
+    if type(recording.get("seconds")) is not int or not 10 <= recording["seconds"] <= 3600:
+        raise ValueError("seconds must be a whole number from 10 to 3600")
+    return piece, audio(recording, piece), recording["seconds"], _shape(recording)
 
 
 def read_night(record: object) -> Night:
     """The checked edition behind one page. Raises ValueError with the reason."""
-    if not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION:
+    if not isinstance(record, dict) or type(record.get("schema_version")) is not int or record["schema_version"] != SCHEMA_VERSION:
         raise ValueError("unsupported record")
     date = _text(record, "date", 10)
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
@@ -250,15 +293,15 @@ def read_night(record: object) -> Night:
     word_line, phrase_lines = _lettering(record, word, phrase)
     photo = _mapping(record, "photo")
     piece, audio, seconds, shape = _music(record, date, word)
-    profile, photo_page = _link(photo, "profile", "unsplash.com"), _link(photo, "page", "unsplash.com")
-    if not urlsplit(profile).path.startswith("/@") or not urlsplit(photo_page).path.startswith("/photos/"):
-        raise ValueError("the photographer's profile or the photograph's page is something else")
+    photographer = _text(photo, "name", 120)
     return Night(
-        date=datetime.date.fromisoformat(date), word=word, phrase=phrase, alt=_text(record, "alt", 400), template=template,
+        date=datetime.date.fromisoformat(date), word=word, phrase=phrase, template=template,
+        # What the picture shows is not published with the edition, so the page can say only this.
+        alt=f"The photograph for {word}, by {photographer}.",
         centred=_flag(record, "centred"), height=_number(record, "height", 200, 4000),
         photo_width=_number(record, "photo_width", 200, GRID), photo_height=_number(record, "photo_height", 100, 2400),
         word_line=word_line, phrase_lines=phrase_lines, ink=_ink(record) if LAYOUTS[template] == "photo" else None,
-        colours=_colours(record), photo_src=_link(photo, "src", PHOTO_HOST), photographer=_text(photo, "name", 120),
-        profile=profile, photo_page=photo_page,
+        colours=_colours(record), photo_src=_form(photo, "src", photo_address), photographer=photographer,
+        profile=_form(photo, "profile", PHOTO_PROFILE.fullmatch), photo_page=_form(photo, "page", PHOTO_PAGE.fullmatch),
         piece=piece, audio=audio, seconds=seconds, shape=shape,
     )
