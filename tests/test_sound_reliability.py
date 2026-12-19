@@ -234,7 +234,7 @@ class Chaos:
         if kind == "maker":
             withdrawn.take_down(store, f"withdrawn:t-{day}", {"kind": "music_withdrawn", "track": None, "maker": maker_of(day)})
         elif kind == "jamendo":
-            withdrawn.take_down(store, cm.JAMENDO_WITHDRAWN, {"kind": "all_jamendo_withdrawn"})
+            withdrawn.take_down(store, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
         else:
             withdrawn.take_down(store, f"withdrawn:{day}", {"kind": "music_withdrawn", "date": day, "track": None, "maker": None})
 
@@ -1087,7 +1087,7 @@ def a_night(world, index, rng, fault):
         world.start(day=day)
         end, broken = state(world, day, whole=True, **kwargs)
     if taken:
-        withdrawn.undo(world.store.raw(), cm.JAMENDO_WITHDRAWN)  # the owner takes this one back, so that later nights have music
+        withdrawn.undo(world.store.raw(), "withdrawn:all-jamendo")  # the owner takes this one back, so that later nights have music
     page = public_view(world, day)["page"]
     return {"night": index, "day": day, "fault": fault, "plan": detail, "end": end,
             "music": bool(page and page["piece"]), "paid": world.paid(day), "broken": [list(item) for item in broken]}

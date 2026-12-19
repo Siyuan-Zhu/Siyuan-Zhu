@@ -153,7 +153,7 @@ def rebuild_if_old(state, today: datetime.date, *, after_days: int = 7, build=_b
     The words are fresh, source_withdrawn, rebuilt, model_files and failed. A build that fails leaves the old list.
     """
     try:
-        if withdrawn.standing(state, "withdrawn:all-jamendo") is not None:
+        if "jamendo" in withdrawn.checked(state, count_needed=False).sources:
             return "source_withdrawn"
         store = FirestoreStore(state, COLLECTION)
         age = catalogue.header_age_days(store, today)
@@ -185,9 +185,12 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(state, FirestoreStateStore):
         print("catalogue not built: the Firestore state store is needed", file=sys.stderr)
         return 2
-    if withdrawn.standing(state, "withdrawn:all-jamendo") is not None:
-        # The record is written by the take-down tool; nothing is asked of Jamendo while it stands.
-        print("catalogue not built: source_withdrawn", file=sys.stderr)
+    try:
+        stop = "source_withdrawn" if "jamendo" in withdrawn.checked(state, count_needed=False).sources else ""
+    except withdrawn.Unsure as error:
+        stop = error.reason
+    if stop:  # nothing is asked of Jamendo while it is taken down, or while that is not sure
+        print(f"catalogue not built: {stop}", file=sys.stderr)
         return 1
     today = datetime.date.today()
     try:

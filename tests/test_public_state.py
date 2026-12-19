@@ -503,7 +503,9 @@ def test_the_two_record_files_follow_the_newest_night_of_the_public_feed_and_an_
     world.put({"data/pulse_feed.json": json.dumps({"entries": entries})})
     assert world.right(music=False, pages=False).line().startswith("music_public=main_clean") and set(PIECE_FILES) <= world.paths()
     report = world.right(music=True, pages=True)
-    assert report.line() == "music_public=main_clean silenced=0 added=0 unclear=0 page=no_half"
+    assert report.line() == "music_public=main_clean silenced=0 added=0 unclear=0 page=no_half left=result_not_known" and set(PIECE_FILES) <= world.paths()
+    world.store.save_run_record("soundtrack:2026-12-20", {"kind": "soundtrack", "date": "2026-12-20", "reason": "none_fits"})
+    assert world.right(music=True, pages=True).line() == "music_public=main_clean silenced=0 added=0 unclear=0 page=no_half"
     assert not set(PIECE_FILES) & world.paths() and world.show(NIGHTS[2])["piece"]
 
 

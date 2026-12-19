@@ -36,7 +36,7 @@ def test_the_choice_refuses_what_a_take_down_names_and_nothing_else(kind, change
     track_id = TRACK.rsplit("/", 1)[1]
     jamendo = FakeJamendo(live(id=track_id, maker=MAKER, url=TRACK, stream_url=listen_records.night()["recording"]["address"]))
     listed = {"id": track_id, "maker_id": "70", "seconds": 200, "title": "Slow Tide"}
-    answer = checks.judge_track(listed, jamendo, set(), set(), withdrawn.load_marks(store))
+    answer = checks.judge_track(listed, jamendo, set(), set(), withdrawn.checked(store, count_needed=False).marks)
     assert answer == ("withdrawn" if named else None)
 
 

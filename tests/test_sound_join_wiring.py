@@ -471,7 +471,8 @@ def test_what_every_ending_makes_public_and_pays(name, page, switch, tmp_path, m
     # The music that was there stays unless a take-down names it; else the piece of the stored result; else none.
     named = page == PAGES[3] or name in ("withdrawn", "source_withdrawn")
     maker = GONE if page != "no page" and not named else "A Maker" if name in ("chosen", "already_tried") else None
-    assert piece_maker(root) == maker
+    # Without a result of tonight nothing is written into the record files, not even from the page.
+    assert piece_maker(root) == (None if page == PAGES[4] and record(store) is None else maker)
     if switch == "on":
         assert (shown(root)["piece"] or {}).get("maker") == maker
         assert shown(root)["publication_id"] == (NEW_PUBLICATION if page == "old page" else PUBLICATION)

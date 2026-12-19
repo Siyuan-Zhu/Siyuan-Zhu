@@ -222,7 +222,8 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
         if not run_record.write_run_record(store, replay_id(day), record):
             raise OSError("record not stored")
 
-    if night.withdrawn.standing(store, night.JAMENDO_WITHDRAWN) is not None:
+    taken = night.withdrawn.checked(store, count_needed=False)
+    if "jamendo" in taken.sources:
         save({"reason": "source_withdrawn"})
         return record
     try:
@@ -242,12 +243,11 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
 
     client = guard_genai_client(_Marking(deps.raw_client, mark_sent), guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen = night.Remembering(deps.jamendo)
-    taken_down = night.withdrawn.load_marks(store)
     used_tracks, used_makers = night.checks.recently_used(earlier, date.today() if invented else date.fromisoformat(day))
     outcome = choice.choose(
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: seen.found(catalogue.nearest_titles(made, deps.embed, unsaid, phrase)),
-        check_track=lambda track: seen.said(track, night.checks.judge_track(track, seen, used_tracks, used_makers, taken_down)),
+        check_track=lambda track: seen.said(track, night.checks.judge_track(track, seen, used_tracks, used_makers, taken.marks)),
         clock=deps.clock, write_record=save, describe=seen.facts)
     clean = guard.clean()
     save({"title": outcome.title, "clean": clean, **({"error_class": outcome.detail} if outcome.detail else {})})
