@@ -744,22 +744,25 @@ def test_a_start_for_a_withdrawn_date_ends_as_withdrawn_before_any_call_and_stor
 @pytest.mark.parametrize("told,ending", [
     ({"kind": "music_withdrawn", "names": "night", "date": DAY}, "withdrawn"), ({"kind": "music_withdrawn", "date": DAY, "maker": "Someone"}, "withdrawn"),
     ({"kind": "page_withdrawn", "date": DAY}, "withdrawn"), ({"kind": "music_withdrawn", "names": "source", "source": "Jamendo"}, "source_withdrawn"),
-    ({"kind": "all_jamendo_withdrawn"}, "source_withdrawn")], ids=["night", "old record", "page", "source", "all"])
+    ({"kind": "all_jamendo_withdrawn"}, "source_withdrawn"), ({"kind": "of_a_new_kind", "at": "2026-12-19"}, "withdrawn")],
+    ids=["night", "old record", "page", "source", "all", "of a kind that nobody reads"])
 @pytest.mark.parametrize("when", ["before", "during"])
 def test_a_night_taken_down_under_any_name_is_never_paid_and_never_goes_out(told, ending, when):
     store = counted(InMemoryStateStore())
     seed(store)
     made, factory = deps_for()
     answer = made.raw_client.generate_content
+    # The writer refuses a kind that nobody reads, so that one comes from another hand.
+    take_down = store.save_run_record if told["kind"] == "of_a_new_kind" else lambda *entry: withdrawn_list.take_down(store, *entry)
 
     def generate_content(**kwargs):
         reply = answer(**kwargs)
         if not made.raw_client.script:
-            withdrawn_list.take_down(store, "withdrawn:by-request-7", told)
+            take_down("withdrawn:by-request-7", told)
         return reply
 
     if when == "before":
-        withdrawn_list.take_down(store, "withdrawn:by-request-7", told)
+        take_down("withdrawn:by-request-7", told)
     made.raw_client.generate_content = generate_content
     line = cm.run_night(DAY, store, factory)
     assert reason(line) == ending and (" calls=0 " if when == "before" else " calls=3 ") in line

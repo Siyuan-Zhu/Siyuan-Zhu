@@ -1,4 +1,6 @@
 """The list of take-downs as the public state reads it: what each record reaches, and when the list is not trusted."""
+from pathlib import Path
+import re
 import traceback
 
 import pytest
@@ -200,6 +202,38 @@ def test_a_count_that_is_missing_or_spoilt_is_trouble_and_never_zero(count):
     assert stop.value.reason == "take_downs_not_counted"
 
 
+def test_a_reader_that_puts_nothing_out_may_come_before_the_first_count_but_a_count_that_is_there_guards_it_too():
+    store = InMemoryStateStore()
+    store.save_run_record("withdrawn:a:2", {"kind": "all_jamendo_withdrawn"})
+    assert withdrawn.checked(store, count_needed=False).sources == {"jamendo"} and store.load_run_record(withdrawn.COUNT_ID) is None
+    store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    read, store.load_run_records = store.load_run_records, lambda **how: []  # cut short, and no count to tell
+    assert withdrawn.checked(store, count_needed=False).sources == {"jamendo"}
+    store.load_run_records = read
+    for count, reason in ((3, "take_downs_missing"), ("3", "take_downs_not_counted")):
+        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "count": count})
+        with pytest.raises(withdrawn.Unsure) as stop:
+            withdrawn.checked(store, count_needed=False)
+        assert stop.value.reason == reason
+
+
+@pytest.mark.parametrize("told,seen", [
+    ({"run_id": "withdrawn:a", "kind": "new"}, 1), ({"kind": "new", "at": "2030-02-02"}, 1), ({"at": "2030-02-02"}, 1),
+    ({"kind": "soundtrack", "run_id": "soundtrack:a", "at": "2030-02-02"}, 0), ({"kind": "soundtrack", "written_at": "2030-02-02"}, 0)])
+def test_an_entry_of_a_kind_that_nobody_reads_is_seen_by_its_name_or_by_its_time(told, seen):
+    store = store_with(music())
+    store.save_run_record("withdrawn:b", told)
+    taken = withdrawn.checked(store)
+    assert taken.unread == seen and taken.tracks == {"1000001"}
+
+
+def test_no_file_but_the_list_s_own_and_the_take_down_tool_looks_for_a_take_down_by_its_name():
+    root = Path(withdrawn.__file__).parents[2]
+    looked = [str(path.relative_to(root)) for folder in ("src", "scripts") for path in (root / folder).rglob("*.py")
+              if path.name not in ("withdrawn.py", "withdraw_music.py") and re.search(r"withdrawn\.standing\(|load_run_record\(f?[\"']withdrawn:", path.read_text(encoding="utf-8"))]
+    assert looked == []
+
+
 @pytest.mark.parametrize("error", [RuntimeError, SystemExit, OSError])
 @pytest.mark.parametrize("read", ["load_run_records", "load_run_record"])
 def test_a_store_that_fails_gives_a_fixed_word_and_never_its_own_text(error, read):
@@ -288,7 +322,7 @@ def test_an_undone_take_down_reaches_nothing_and_stays_in_the_list_and_in_the_co
     assert withdrawn.undo(store, "withdrawn:a")
     taken = withdrawn.checked(store)
     assert [item for item in ALL if taken.name(*item)] == [item for item in ALL if item[1]["maker"] == "Someone"]
-    assert taken.marks == ({"1000001"}, {"someone"}) == withdrawn.load_marks(store) and not taken.nameless
+    assert taken.marks == ({"1000001"}, {"someone"}) == withdrawn.checked(store, count_needed=False).marks and not taken.nameless
     assert store.load_run_record("withdrawn:a") and count_of(store) == 3
     assert withdrawn.standing(store, "withdrawn:a") is None and withdrawn.standing(store, "withdrawn:b")
 

@@ -44,6 +44,8 @@ STEP_SECONDS = 150.0
 # The branch that the site is made from.
 PUBLIC_BRANCH = "main"
 
+NO_MUSIC = (None, None)
+
 Edits = dict[str, "bytes | None"]  # a path to its new content, or to None when the file goes
 
 
@@ -62,6 +64,7 @@ class Report:
     silenced: set[str] = field(default_factory=set)
     added: set[str] = field(default_factory=set)
     page: str = ""  # why the newest night has no new page
+    left: str = ""  # why the two record files stay as they are though they are not tonight's
     current: bool = False  # the newest night is public as its result says
     trouble: set[str] = field(default_factory=set)
     unclear: int = 0
@@ -71,8 +74,9 @@ class Report:
         """main_clean says that the branch is right. It is not the word for a take-down that is done: the site is asked for that."""
         word = "trouble:" + ",".join(sorted(self.trouble)) if self.trouble else "main_clean"
         page = f" page={self.page}" if self.page else ""
+        left = f" left={self.left}" if self.left else ""
         cleaned = f" cleaned={self.cleaned}" if self.cleaned else ""
-        return f"music_public={word} silenced={len(self.silenced)} added={len(self.added)} unclear={self.unclear}{page}{cleaned}"
+        return f"music_public={word} silenced={len(self.silenced)} added={len(self.added)} unclear={self.unclear}{page}{left}{cleaned}"
 
 
 def _ours(path: str) -> bool:
@@ -210,16 +214,17 @@ def _silence(branch: Branch, taken: withdrawn.TakeDowns, report: Report) -> Edit
     return edits
 
 
-def _results(store: Any) -> dict[str, tuple[Any, Any]]:
-    """The music of each night whose stored result is a piece."""
+def _results(store: Any) -> dict[str, tuple]:
+    """What each finished night says: the piece and the recording that it stored, or nothing when it ended without music. A night
+    that is still running, or that died, is not in it."""
     try:
         records = store.load_run_records(limit=withdrawn.WHOLE_LIST)
     except (Exception, SystemExit):
         raise Trouble("results_unread") from None
     if not any(record.get("kind") == withdrawn.COUNT_KIND for record in records):  # its name ends the list: without it the list is short
         raise Trouble("results_unread")
-    return {record["date"]: (record.get("piece"), record.get("recording")) for record in reversed(records)
-            if record.get("kind") == RESULT_KIND and record.get("reason") == "chosen" and isinstance(record.get("date"), str)}
+    return {record["date"]: (record.get("piece"), record.get("recording")) if record["reason"] == "chosen" else () for record in reversed(records)
+            if record.get("kind") == RESULT_KIND and record.get("reason") not in (None, "", "started") and isinstance(record.get("date"), str)}
 
 
 def _lay(folder: Path, files: Mapping[str, bytes | None]) -> None:
@@ -231,8 +236,11 @@ def _lay(folder: Path, files: Mapping[str, bytes | None]) -> None:
 
 def _add(branch: Branch, store: Any, taken: withdrawn.TakeDowns, results: Mapping[str, tuple], pages: bool, report: Report) -> Edits:
     """What the newest night of the public feed must have, and the music that an older silent page never got. Facts are compared,
-    not bytes: an older page is written only when it lacks its piece, the two record files only when they hold other music."""
-    late, report.page = report.page == "timeout", ""
+    not bytes: an older page is written only when it lacks its piece, the two record files only when they hold other music.
+
+    Only a finished result of tonight changes the two record files here. What is missing, cannot be read, is not finished or does
+    not fit is not known: the files stay, and the report says it."""
+    late, report.page, report.left = report.page == "timeout", "", ""
     edits: Edits = {}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:  # a page part that was left behind may still write
         folder = Path(scratch)
@@ -243,14 +251,21 @@ def _add(branch: Branch, store: Any, taken: withdrawn.TakeDowns, results: Mappin
         day = max(feed)
         word = handover.feed_values(feed[day])["word"]
         held = tuple(branch.json(path) for path in PIECE_FILES)
-        # The record files first, because a person may have put a piece there; then the page; then the stored result.
-        offers = (held, handover.music_of_page(branch.json(f"{FOLDER}/{day}.json") or {}), results.get(day, (None, None)))
-        music = next((offer for offer in offers if handover.fits(day, word, *offer) and not taken.name(day, *offer)), (None, None))
+        told = results.get(day)
+        # The record files first, because a person may have put a piece there; then the page; then the stored result. A night whose
+        # page was taken down gets nothing back: what is there may only stay.
+        offers = [held] if day in taken.pages else [held, handover.music_of_page(branch.json(f"{FOLDER}/{day}.json") or {}), told or NO_MUSIC]
+        music = next((offer for offer in offers if handover.fits(day, word, *offer) and not taken.name(day, *offer)), NO_MUSIC)
         files = {path: part and public_json(part) for path, part in zip(PIECE_FILES, music)}
-        if not music[0] and not all(held) and any(part == {} or part and part.get("date") == day for part in held):
-            report.trouble.add("half_a_piece")  # a person's, or a spoilt one: nothing goes because something is missing
+        known = told is not None and (not told or handover.fits(day, word, *told))
+        a_pair = held == NO_MUSIC or all(held) and handover.fits(held[0].get("date"), held[0].get("word"), *held)
+        if known and (music != NO_MUSIC or a_pair):
+            if held != music:
+                edits.update(files)
+        elif not a_pair:
+            report.trouble.add("not_a_pair" if all(held) else "half_a_piece")  # a person's, or a spoilt one: nothing goes for that
         elif held != music:
-            edits.update(files)
+            report.left = "result_not_known"
         if pages:
             _lay(folder, {**files, **{path: branch.read(path) for path in branch.files(day)}})
             made: dict[str, Any] = {}
@@ -264,7 +279,7 @@ def _add(branch: Branch, store: Any, taken: withdrawn.TakeDowns, results: Mappin
                 report.page = answer
     for night in branch.nights() if pages else ():
         path = f"{FOLDER}/{night}.json"
-        page, lost = branch.json(path), results.get(night, (None, None))
+        page, lost = branch.json(path), results.get(night) or NO_MUSIC
         if night == day or not page or page.get("piece") or not handover.fits(night, page.get("word"), *lost) or taken.name(night, *lost):
             continue
         record = {**page, "piece": lost[0], "recording": handover.page_sound(lost[1])}
@@ -297,7 +312,7 @@ def make_right(root: Path | str, store: Any, *, music: bool = False, pages: bool
         nonlocal taken
         taken = withdrawn.checked(store)
         report.unclear = taken.unclear
-        if taken.nameless:
+        if taken.nameless or taken.unread:
             report.trouble.add("take_down_without_a_name")
         _put_right(branch, lambda: _silence(branch, taken, report), "Take the music out that was taken down", report.silenced)
         return taken
@@ -305,7 +320,7 @@ def make_right(root: Path | str, store: Any, *, music: bool = False, pages: bool
     try:
         take_down()
         # A take-down that cannot be understood may mean the very piece that would go out now.
-        if music and not taken.nameless:
+        if music and not (taken.nameless or taken.unread):
             results = _results(store)
             went = True
             try:

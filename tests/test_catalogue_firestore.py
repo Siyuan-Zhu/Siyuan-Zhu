@@ -154,11 +154,15 @@ def test_the_builder_refuses_a_store_that_is_not_firestore_before_it_lists_anyth
     assert build.main([]) == 2
 
 
-def test_the_builder_stops_before_its_first_request_while_all_jamendo_is_withdrawn(monkeypatch, capsys):
+@pytest.mark.parametrize("stored,word", [
+    ({"withdrawn:all-jamendo": {"kind": "all_jamendo_withdrawn"}}, "source_withdrawn"), ({"withdrawn:all-jamendo:2": {"kind": "all_jamendo_withdrawn"}}, "source_withdrawn"),
+    ({"withdrawn_count": {"kind": "take_down_count", "count": 1, "ids": []}}, "take_downs_missing")], ids=["its own name", "a second name", "a short list"])
+def test_the_builder_stops_before_its_first_request_while_all_jamendo_is_withdrawn(stored, word, monkeypatch, capsys):
     from tests.test_firestore_store import _RecordingFirestoreClient
 
     state = FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
-    state.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    for key, told in stored.items():
+        state.save_run_record(key, told)
     asked = []
 
     class Client:
@@ -170,4 +174,4 @@ def test_the_builder_stops_before_its_first_request_while_all_jamendo_is_withdra
     monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: Client())
     monkeypatch.setattr(build, "fastembed_function", lambda: pytest.fail("the model was loaded"))
     assert build.main([]) == 1
-    assert asked == [] and capsys.readouterr().err.strip() == "catalogue not built: source_withdrawn"
+    assert asked == [] and capsys.readouterr().err.strip() == f"catalogue not built: {word}"

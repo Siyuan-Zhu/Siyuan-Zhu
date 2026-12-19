@@ -5,8 +5,8 @@ The take-down tool (it is not on this branch) keeps one private record for each 
 and the maker. A track or a maker named in any of them is never offered again, however long ago.
 
 The records are one list, and nothing in it is ever deleted: a take-down that was a mistake is undone by an entry of its own. The
-list is written only through take_down() and undo(), which count the entry in the same act, and read through checked(), which
-trusts no list that may be short.
+list is written only through take_down() and undo(), which count the entry in the same act, and read only through checked(), which
+reads all of it and trusts no list that may be short. No caller looks for an entry by its name.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ ALL_KIND = "all_jamendo_withdrawn"
 # The undo of one take-down: an entry of its own beside it, with a mark of the take-down exactly as it stood.
 UNDONE_KIND, UNDONE_END = "take_down_undone", ":undone"
 LISTED = (*KINDS, ALL_KIND, UNDONE_KIND)
+# How every entry's name begins, whatever its kind.
+PREFIX = "withdrawn:"
+ALL_ID = PREFIX + "all-jamendo"
 # A list is read whole: take-downs have no written_at, so they sort last and a smaller limit would cut them first.
 WHOLE_LIST = 100_000
 # How many entries the list has held at least, and the names of those that have one. Firestore lists by name and its list can end
@@ -70,16 +73,12 @@ def _standing(records: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 
 def standing(store: Any, key: str) -> Mapping[str, Any] | None:
-    """The record under this name, whatever it is; None when there is none or it is undone. Raises what the store raises."""
+    """The record under this one name, for the writer and the undo; None when there is none or it is undone. Never the question what is
+    taken down: the same thing can be taken down under another name, and checked() reads them all. Raises what the store raises."""
     record = store.load_run_record(key)
     if record is None or (store.load_run_record(key + UNDONE_END) or {}).get("undoes") == _mark(record):
         return None
     return record
-
-
-def load_marks(store: Any) -> Marks:
-    """The marks of every take-down that stands, counted or not. Raises when the store does: a caller that cannot read them offers nothing."""
-    return withdrawn_marks(record for record in _standing(_read(store)[0]) if record["kind"] in KINDS)
 
 
 def names(marks: Marks, track_page: object, maker: object) -> bool:
@@ -111,6 +110,7 @@ class TakeDowns:
     marks: Marks = field(default_factory=lambda: (set(), set()))  # what the choice never offers again, which is more
     unclear: int = 0  # old records that were read in the narrowest sure way
     nameless: int = 0  # records that name nothing that can be read
+    unread: int = 0  # entries of a kind that nobody reads: each may mean anything, so nothing new goes out
 
     def add(self, record: Mapping[str, Any]) -> None:
         night, track, maker = record.get("date"), _track_key(record.get("track")), folded(record.get("maker"))
@@ -155,25 +155,37 @@ class Unsure(Exception):
         self.reason = reason
 
 
-def _read(store: Any) -> tuple[list[Mapping[str, Any]], bool]:
-    """The entries of the list, and whether the store's answer reached the list's end."""
+def _read(store: Any) -> tuple[list[Mapping[str, Any]], bool, int]:
+    """The entries of the list, whether the store's answer reached the list's end, and how many entries are of a kind that nobody reads."""
     try:
         listed = [record for record in store.load_run_records(limit=WHOLE_LIST) if isinstance(record, dict)]
     except (Exception, SystemExit):
         raise Unsure("take_downs_unread") from None
-    return [record for record in listed if record.get("kind") in LISTED], any(record.get("kind") == COUNT_KIND for record in listed)
+    entries = [record for record in listed if record.get("kind") in LISTED]
+    others = [record for record in listed if record.get("kind") not in (*LISTED, COUNT_KIND)]
+    return entries, len(entries) + len(others) < len(listed), sum(map(_like_an_entry, others))
+
+
+def _like_an_entry(record: Mapping[str, Any]) -> bool:
+    """By its name; without one in it, by its time, which take-downs alone keep as "at" (every other record has a written_at)."""
+    if "run_id" in record:
+        return str(record["run_id"]).startswith(PREFIX)
+    return "at" in record and "written_at" not in record
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _counted(store: Any) -> tuple[int, set[str]]:
-    """The stored number of entries and the names of those that have one."""
+def _counted(store: Any, needed: bool = True) -> tuple[int, set[str]] | None:
+    """The stored number of entries and the names of those that have one; None when no count was ever made and none is needed."""
     try:
-        held = store.load_run_record(COUNT_ID) or {}
+        held = store.load_run_record(COUNT_ID)
     except (Exception, SystemExit):
         raise Unsure("take_downs_unread") from None
+    if held is None and not needed:
+        return None
+    held = held or {}
     number, ids = held.get("count"), held.get("ids", [])
     if type(number) is not int or number < 0 or not isinstance(ids, list):
         raise Unsure("take_downs_not_counted")
@@ -190,7 +202,7 @@ def _ids(records: Iterable[Mapping[str, Any]]) -> set[str]:
 
 def first_count(store: Any) -> int | None:
     """Store the number of entries for the first time, on purpose; None when a count is there already."""
-    records, _ = _read(store)
+    records, *_ = _read(store)
     try:
         return len(records) if store.create_run_record(COUNT_ID, _count(len(records), _ids(records))) else None
     except (Exception, SystemExit):
@@ -270,14 +282,18 @@ def undo(store: Any, key: str) -> bool:
     return True
 
 
-def checked(store: Any) -> TakeDowns:
-    """All the take-downs, or Unsure. The store can answer a short or empty list without an error, so the list must end with its
-    count, hold at least as many entries as were counted, and each of those that the count names. A count that is missing is
-    trouble too, never zero. The count only grows."""
-    number, ids = _counted(store)  # before the list, so that an entry that is written meanwhile is not looked for in vain
-    records, whole = _read(store)
+def checked(store: Any, count_needed: bool = True) -> TakeDowns:
+    """All the take-downs that stand, under whatever name each is kept, or Unsure: the one way to read them.
+
+    The store can answer a short or empty list without an error, so the list must end with its count, hold at least as many
+    entries as were counted, and each of those that the count names. A count that is missing is trouble too, never zero. The count
+    only grows. A caller that puts nothing out and may run before the first count says that it needs none; one that is there
+    guards that caller too, and without one the entry that matters to it most is also asked for by its name."""
+    count = _counted(store, count_needed)  # before the list, so that an entry that is written meanwhile is not looked for in vain
+    records, whole, unread = _read(store)
+    number, ids = count or (len(records), _ids(records))
     listed = _ids(records)
-    if not whole or len(records) < number or ids - listed:
+    if count and (not whole or len(records) < number or ids - listed):
         raise Unsure("take_downs_missing")
     if len(records) > number or listed - ids:
         try:
@@ -285,7 +301,12 @@ def checked(store: Any) -> TakeDowns:
         except (Exception, SystemExit):
             pass  # the old count still guards, and the next reading stores the new one
     stand = _standing(records)
-    taken = TakeDowns(marks=withdrawn_marks(record for record in stand if record["kind"] in KINDS))
+    taken = TakeDowns(marks=withdrawn_marks(record for record in stand if record["kind"] in KINDS), unread=unread)
     for record in stand:
         taken.add(record)
+    if not count:
+        try:
+            taken.sources |= {"jamendo"} if standing(store, ALL_ID) else set()
+        except (Exception, SystemExit):
+            raise Unsure("take_downs_unread") from None
     return taken

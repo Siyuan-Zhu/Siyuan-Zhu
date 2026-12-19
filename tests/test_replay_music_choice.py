@@ -217,7 +217,7 @@ def test_nothing_is_published_the_edition_is_not_touched_and_no_other_kind_is_st
 # The names of the night's entry that the replay uses. Everything that writes, pushes or removes a public file is in none of them.
 USED_OF_THE_NIGHT = {
     "read_edition", "Edition", "Remembering", "real_deps", "candidate_store", "keep_candidates",  # its functions and classes
-    "JAMENDO_WITHDRAWN", "NEW_YORK", "REQUEST_SECONDS", "WRITE_SECONDS",  # its constants
+    "NEW_YORK", "REQUEST_SECONDS", "WRITE_SECONDS",  # its constants
     "checks", "choice", "withdrawn"}  # the modules it has read in
 PUBLIC_WAYS = ("make_right", "build_files", "run_night")
 
@@ -531,9 +531,12 @@ def test_the_report_gives_the_largest_and_the_middle_reply_tokens_of_each_call_a
         "[replay_music_choice] reply_tokens call1 max=0 mid=0 call2 max=0 mid=0 call3 max=0 mid=0")
 
 
-def test_while_all_jamendo_is_withdrawn_a_replayed_night_ends_as_source_withdrawn_without_a_call():
+@pytest.mark.parametrize("key,told", [
+    ("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"}), ("withdrawn:all-jamendo:2", {"kind": "all_jamendo_withdrawn"}),
+    ("withdrawn:by-request-7", {"kind": "music_withdrawn", "names": "source", "source": "Jamendo"})], ids=["its own name", "a second name", "as a source"])
+def test_while_all_jamendo_is_withdrawn_a_replayed_night_ends_as_source_withdrawn_without_a_call(key, told):
     store = fresh(D1)
-    store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    store.save_run_record(key, told)
     made = deps(good())
     replay(store, made, [D1])
     assert store.load_run_record(rp.replay_id(D1))["reason"] == "source_withdrawn" and made.raw_client.prompts == []

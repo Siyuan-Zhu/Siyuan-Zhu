@@ -32,8 +32,6 @@ ROOT = Path(__file__).resolve().parents[2]
 FOLDER = "data/listen"
 FEED_PATH = "data/pulse_feed.json"
 MANIFEST_PATH = "assets/pulse_manifest.json"
-# The private record that a take-down of a night keeps.
-WITHDRAWN = "withdrawn:{day}"
 # Every reason the edition's half can give; anything else is printed as "other".
 HALF_REASONS = frozenset({"no_photograph", "no_address", "no_template", "no_text", "unknown_font", "too_many_lines", "failed"})
 # The edition's finished plates and the name each gets here; the page builder reads these names.
@@ -356,12 +354,12 @@ def join(day: str, store: Any, root: Path | str = ROOT, taken: withdrawn.TakeDow
         if (root / FOLDER).is_symlink():
             return "not_written"
         try:
-            saved, mark = store.load_run_record(f"listen:{day}"), withdrawn.standing(store, WITHDRAWN.format(day=day))
+            saved = store.load_run_record(f"listen:{day}")
             taken = taken or withdrawn.checked(store)
         except (Exception, SystemExit):
             return "no_answer"
-        # A take-down of the night's music leaves the night its page; any other take-down of the night takes the whole page.
-        if day in taken.pages or mark is not None and not (isinstance(mark, dict) and mark.get("kind") == withdrawn.KIND):
+        # A take-down of the night's music leaves the night its page; one of the page, or of a kind that nobody reads, does not.
+        if day in taken.pages or taken.unread:
             return "withdrawn"
         return _attempt(day, saved, root, feed[day], taken)
     except Exception:

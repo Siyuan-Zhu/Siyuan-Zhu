@@ -175,7 +175,10 @@ def test_three_hundred_of_the_longest_titles_with_every_track_that_is_looked_at_
 
 # 4. its removal: by name and by its term in test_sound_private_parts.py
 
-def test_a_night_during_which_all_of_the_source_is_taken_down_keeps_no_candidates():
+@pytest.mark.parametrize("key,told", [
+    ("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"}), ("withdrawn:all-jamendo:2", {"kind": "all_jamendo_withdrawn"}),
+    ("withdrawn:by-request-7", {"kind": "music_withdrawn", "names": "source", "source": "Jamendo"})], ids=["its own name", "a second name", "as a source"])
+def test_a_night_during_which_all_of_the_source_is_taken_down_keeps_no_candidates(key, told):
     store = InMemoryStateStore()
     seed(store)
     made, factory = deps_for()
@@ -183,7 +186,7 @@ def test_a_night_during_which_all_of_the_source_is_taken_down_keeps_no_candidate
 
     def taken_down_at_call_3(**kwargs):
         if len(made.raw_client.prompts) == 2:
-            store.save_run_record(cm.JAMENDO_WITHDRAWN, {"kind": "all_jamendo_withdrawn"})
+            store.save_run_record(key, told)
         return answer(**kwargs)
 
     made.raw_client.generate_content = taken_down_at_call_3

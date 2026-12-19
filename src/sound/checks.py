@@ -87,7 +87,7 @@ def judge_track(listed: Mapping[str, Any], jamendo: Any, used_tracks: Set[str], 
                 taken_down: Tuple[Set[str], Set[str]] = (set(), set())) -> Optional[str]:
     """None when the track may be offered, else why not. listed holds the catalogue track and its "title".
 
-    taken_down is withdrawn.load_marks: the track ids and maker names that may not be offered at all.
+    taken_down is the marks of withdrawn.checked: the track ids and maker names that may not be offered at all.
 
     jamendo needs live_track(id) and stream_ok(id). The stream is asked last, so a refusal costs no extra request.
     """

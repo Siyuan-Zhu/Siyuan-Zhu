@@ -59,8 +59,6 @@ CLAIM_KIND = "soundtrack_retry"
 PAGE_NOTE_KIND = "soundtrack_page"
 # The time that one of the last writes (the night's own record, tried twice, and the note) may take; one that is slower is left behind.
 WRITE_SECONDS = 10.0
-# The private record that takes every Jamendo track out of use; written by the take-down tool.
-JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
 NEW_YORK = ZoneInfo("America/New_York")
 
 
@@ -235,9 +233,9 @@ def _retryable(record: Dict[str, Any]) -> bool:
     return record.get("reason") == "model_files" and not record.get("held_usd")
 
 
-def _night_taken_down(store: Any, taken: withdrawn.TakeDowns, day: str) -> Optional[str]:
-    """The reason when a take-down stops any piece for this night, whatever name it is kept under, else None."""
-    if day in taken.nights | taken.pages or withdrawn.standing(store, f"withdrawn:{day}") is not None:
+def _night_taken_down(taken: withdrawn.TakeDowns, day: str) -> Optional[str]:
+    """The reason when a take-down stops any piece for this night, else None."""
+    if day in taken.nights | taken.pages or taken.unread:  # one that nobody reads may mean this night
         return "withdrawn"
     return "source_withdrawn" if "jamendo" in taken.sources else None
 
@@ -253,7 +251,7 @@ def _last_word(store: Any, day: str, decision: Decision) -> str:
     except withdrawn.Unsure:
         return "chosen"
     named = withdrawn.names(taken.marks, decision.live["url"], decision.live["maker"])
-    return _night_taken_down(store, taken, day) or ("none_passed_checks" if named else "chosen")
+    return _night_taken_down(taken, day) or ("none_passed_checks" if named else "chosen")
 
 
 def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
@@ -267,7 +265,7 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     except withdrawn.Unsure as error:
         # A list that may be short must not let a piece be paid for that a take-down names.
         raise choice.Stop(error.reason) from None
-    if taken_down := _night_taken_down(run.store, taken, day):
+    if taken_down := _night_taken_down(taken, day):
         raise choice.Stop(taken_down)
     edition = read_edition(run.store, day)
     if not checks.word_fits(edition.word):
@@ -325,9 +323,12 @@ def keep_candidates(store: Any, deps: Any, record_id: str, record: Dict[str, Any
 
     It may raise or hang: a caller runs it after that record is stored, in run_with_budget, where a fault costs the part only.
     """
-    if seen is None or not seen.titles or withdrawn.standing(store, JAMENDO_WITHDRAWN) is not None:
+    if seen is None or not seen.titles:
         return
-    marks = withdrawn.load_marks(store)
+    taken = withdrawn.checked(store, count_needed=False)
+    if "jamendo" in taken.sources:
+        return
+    marks = taken.marks
     makers = {track: live.get("maker") for track, live in seen.live.items() if live}
     rows = candidates.rows(seen.titles, seen.judged, record, makers)
     gone = {row["maker"] for row in rows if withdrawn.names(marks, None, row["name"])}

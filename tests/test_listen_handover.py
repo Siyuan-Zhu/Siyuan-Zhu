@@ -931,13 +931,18 @@ def test_a_take_down_of_all_of_jamendo_leaves_a_night_without_music_alone(tmp_pa
     assert isinstance(answer, list) and json.loads((root / answer[0]).read_text(encoding="utf-8"))["piece"] is None
 
 
-@pytest.mark.parametrize("run_id", [f"withdrawn:{DAY}", withdrawn.COUNT_ID])
-def test_a_take_down_that_cannot_be_read_touches_nothing(run_id, tmp_path):
+@pytest.mark.parametrize("what", ["the list", "its count"])
+def test_a_take_down_that_cannot_be_read_touches_nothing(what, tmp_path):
     class Silent(FakeStore):
         def load_run_record(self, key):
-            if key == run_id:
+            if what == "its count" and key == withdrawn.COUNT_ID:
                 raise RuntimeError("private text")
             return super().load_run_record(key)
+
+        def load_run_records(self, **how):
+            if what == "the list":
+                raise RuntimeError("private text")
+            return super().load_run_records(**how)
 
     assert_refused(make_root(tmp_path), "no_answer", Silent(store_with().records))
 
@@ -1300,7 +1305,7 @@ def test_half_a_document_touches_nothing(name, saved, tmp_path):
     assert snapshot(root) == before
 
 
-@pytest.mark.parametrize("run_id", [f"listen:{DAY}", f"withdrawn:{DAY}", withdrawn.COUNT_ID])
+@pytest.mark.parametrize("run_id", [f"listen:{DAY}", withdrawn.COUNT_ID])
 @pytest.mark.parametrize("error", [SystemExit, KeyboardInterrupt])
 def test_a_store_that_ends_the_program_inside_the_join_touches_nothing(run_id, error, tmp_path):
     class Ending(FakeStore):

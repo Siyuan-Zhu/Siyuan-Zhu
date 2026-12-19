@@ -161,12 +161,38 @@ def test_the_list_is_rebuilt_again_after_the_take_down_of_all_jamendo_was_undone
     assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "rebuilt" and spy.n == 1
 
 
-def test_no_rebuild_while_all_jamendo_is_withdrawn():
+@pytest.mark.parametrize("key,told", [
+    ("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"}), ("withdrawn:all-jamendo:2", {"kind": "all_jamendo_withdrawn"}),
+    ("withdrawn:by-request-7", {"kind": "music_withdrawn", "names": "source", "source": "Jamendo"})], ids=["its own name", "a second name", "as a source"])
+def test_no_rebuild_while_all_jamendo_is_withdrawn(key, told):
     import datetime as dt
 
-    spy = _Calls()
-    assert build.rebuild_if_old(_state_with_header(30, withdrawn=True), dt.date(2026, 11, 20), build=spy, revision="r1") == "source_withdrawn"
+    spy, state = _Calls(), _state_with_header(30)
+    state.save_run_record(key, told)
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "source_withdrawn"
     assert spy.n == 0
+
+
+def test_all_of_jamendo_taken_down_again_with_other_words_after_an_undo_stops_the_rebuild_too():
+    """The first entry is undone, so the second one, under a second name, is the only one that stands."""
+    import datetime as dt
+
+    spy, state = _Calls(), _state_with_header(30)
+    marks.first_count(state)
+    marks.take_down(state, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    marks.undo(state, "withdrawn:all-jamendo")
+    assert marks.take_down(state, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn", "why": "asked again"}) == "withdrawn:all-jamendo:2"
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "source_withdrawn" and spy.n == 0
+
+
+def test_no_rebuild_while_the_list_of_take_downs_is_not_to_be_trusted():
+    import datetime as dt
+
+    spy, state = _Calls(), _state_with_header(30)
+    marks.first_count(state)
+    marks.take_down(state, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    state.delete_run_record("withdrawn:all-jamendo")
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "failed" and spy.n == 0
 
 
 @pytest.mark.parametrize("error,word", [(RuntimeError("x"), "failed"), (build.ModelFilesError("model_files"), "model_files")])
