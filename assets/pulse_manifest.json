@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-18",
-  "word": "Bilan",
-  "gloss": "A quiet tally before charting the year ahead.",
-  "archetype": "S1_ENTRY",
+  "date": "2026-12-19",
+  "word": "Proscenium",
+  "gloss": "Suburban curiosity framed as comic stagecraft.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "e29478662a9065e87276acd78cfff7e3524fec03ea7ebbb82d5a0d9cd5ca5cb6",
-    "assets/daily_pulse_dark.webp": "749e60669b630643101559fcf2ee3d679adc63b221b3239851fbde02cade0aaf",
-    "assets/daily_pulse.svg": "dd84636d8f4d791591a206ed7badac37663e55aa29bfa18069dadd3dc6374916",
-    "assets/pulse/2026-12-18.webp": "ba7b161b35a714e252f6771972cbd739079968f309a47fce2def6f14e59148b0"
+    "assets/daily_pulse_light.webp": "49a5fa4a7a740ba1dcd68567ed865bfe3004daed4bb60c39ddc0e6e3f0596942",
+    "assets/daily_pulse_dark.webp": "8fbfb66f11e6ed4f3139cf196b6b179ea4f9efc7011def2a23dd867ac6ddc67c",
+    "assets/daily_pulse.svg": "df8f6086899f1d3e9ebfa2c1582342cc418cfb757149439a66483cf541594179",
+    "assets/pulse/2026-12-19.webp": "bd22a6eb8fecb4a0aa6a4efc6c8c2228705eeec804dd1baaa1a63f054d050ec4"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "8aqZgc2N6Zo",
-    "source_url": "https://unsplash.com/photos/8aqZgc2N6Zo",
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON D750",
+    "asset_id": "ZiXYaWNvWy0",
+    "source_url": "https://unsplash.com/photos/ZiXYaWNvWy0",
+    "camera_make": "SONY",
+    "camera_model": "ILCE-7CM2",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "f01101d1f64cc9e461bf"
+  "publication_id": "8d4d7529a472a75b5a10"
 }

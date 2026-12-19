@@ -22,7 +22,8 @@ import tempfile
 from typing import Iterable, Mapping, Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from src.sound.edition import FONTS, GRID, PHOTO_HOST, Line, Night, contrast, read_night
+from src.sound.edition import FONTS, GRID, PHOTO_HOST, Line, Night, contrast
+from src.sound.handover import check_record
 
 SITE = "https://readmeproject.app"
 EDITION = "https://github.com/Siyuan-Zhu"
@@ -330,20 +331,23 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path)
 
 
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS) -> SiteReport:
-    """Write the whole site into the empty folder out. plates holds DATE.webp and, where there is one, DATE-dark.webp."""
+    """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it."""
     out = out.resolve()
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
     report, nights = SiteReport(), {}
     for record in records:
         try:
-            night = read_night(record)
+            night = check_record(record)
             if night.date in nights:
                 raise ValueError("a second record for this date")
-            if not (plates / f"{night.date}.webp").is_file():
-                raise ValueError("the finished plate is missing")
-            for path in plates.glob(f"{night.date}*.webp"):
-                path.read_bytes()
+            for name, ending in (("light", ""), ("dark", "-dark")):
+                path = plates / f"{night.date}{ending}.webp"
+                if not path.is_file():
+                    raise ValueError("the finished plate is missing")
+                # A crash between two renames of the join leaves one new plate beside an old one.
+                if hashlib.sha256(path.read_bytes()).hexdigest() != record["plates"][name]:
+                    raise ValueError("the finished plate is not the one that the record names")
             nights[night.date] = night
         except (ValueError, OSError) as error:
             date = record.get("date") if isinstance(record, dict) else None

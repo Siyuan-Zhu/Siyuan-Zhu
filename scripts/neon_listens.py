@@ -3,15 +3,18 @@
 
 load DIR runs on the owner's machine only. It reads DIR/input.json and the files it names and stores one private
 run record per item, the audio and the photo as base64 text. input.json is
-{"hearing": [{"id", "audio"}], "days": [{"id", "word", "phrase", "photo", "clips": [file, file]}]}; any other key is
-refused, so an answer can never be uploaded with the questions.
+{"hearing": [{"id", "audio"}], "days": [{"id", "word", "phrase", "photo", "clips": [file, file]}]}, and it may hold
+"voices": [{"id", "clips": [file, file]}] too; any other key is refused, so an answer can never be uploaded with the
+questions.
 
 run --max-usd N runs in the owner-started workflow, N at most 2 dollars in total across every start. It asks every
-hearing item once, then each day with its clips as stored, then each day with them swapped, on Gemini 4 Neon through
-the spend guard, and stores each reply as a private record. A stored question is never asked again. It goes on after
-a call only if the guard settled that call's hold at or below the hold with no prompt tokens above the admitted
-count, books each call at the ledger's figure, and makes no call between 03:00 and 05:00 in New York. It prints one
-line of numbers, publishes nothing and writes no edition data.
+hearing item once, then each day with its clips as stored, then each day with them swapped, then for each voices item
+whether a human voice is in each of its two clips, on Gemini 4 Neon through the spend guard, and stores each reply as
+a private record. A stored question is never asked again. It goes on after a call only if the guard settled that
+call's hold at or below the hold with no prompt tokens above the admitted count, books each call at the ledger's figure, and makes no call between 03:00 and 05:00 in New York. It prints
+numbers only, publishes nothing and writes no edition data. The voices items have a limit of their own inside the two
+dollars, and the third unreadable reply ends them. Once the run has opened the store it deletes their clips at its end,
+also after a fault, and prints how many there were before and after; their answers stay.
 
 export FILE on the owner's machine writes one row per question, readable by the owner only, outside any git checkout:
 the stored answer and how the reply ended, or reason "not_asked".
@@ -52,10 +55,16 @@ KIND = "neon_listen"
 INPUT_KIND = "neon_listen_input"
 MODEL = NEON_MODEL
 MAX_USD = Decimal("2")
+# What the voices items may cost over all starts, inside the two dollars.
+VOICES_MAX_USD = Decimal("0.72")
+VOICES_WORDS = ("none", "heard", "unsure")
+UNREADABLE_LIMIT = 3
 # Two clips a call, each at most 40.5 seconds.
 ALLOWANCE_SECONDS = 81
 # The Neon policy's output cap: medium thinking counts against it, and a lower cap cut replies off.
 MAX_OUTPUT_TOKENS = 6000
+# Two words are the whole answer; the rest is room for medium thinking.
+VOICES_MAX_OUTPUT_TOKENS = 1500
 RECORD_LIMIT = 5000
 RECORD_BYTES = 900_000
 ANSWER_CHARS = 2000
@@ -65,6 +74,7 @@ QUIET_HOURS = range(3, 5)
 PHOTO_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 HEARING_KEYS = {"id", "audio"}
 DAY_KEYS = {"id", "word", "phrase", "photo", "clips"}
+VOICES_KEYS = {"id", "clips"}
 NO_REPLY = "no_reply:"
 
 HEARING_PROMPT = ('Listen to this recording. Which one of these instruments plays the main part: piano, guitar, '
@@ -73,21 +83,33 @@ DAY_PROMPT = ('One day is shown here as a word, a phrase and a photograph. Then 
               'and the second. One of them was chosen for this day and the other was chosen for a different day. '
               'Listen to both. Which one belongs to this day? If neither seems to fit, choose the closer one. '
               'Answer as JSON: {"belongs": 1 or 2, "why": "one short sentence"}')
+VOICES_PROMPT = ('Here are two recordings, the first and the second. Listen to each one by itself, from its start to '
+                 'its end. Is there a human voice anywhere in it? A human voice is any sound made by a person\'s voice: '
+                 'sung words, singing without words, humming, a choir, speech, or a sampled shout. For each recording '
+                 'answer "none" if there is no human voice in it, "heard" if there is one, or "unsure" if you cannot '
+                 'tell. Answer as JSON: {"first": "none" or "heard" or "unsure", "second": "none" or "heard" or '
+                 '"unsure"}')
 
 COUNTS_LINE = "[neon_listens] hearing=%d days=%d calls=%d stopped=%d"
 LOAD_LINE = "[neon_listens] hearing=%d days=%d"
+VOICES_LINE = "[neon_listens] voices=%d"
+CLIPS_LINE = "[neon_listens] clips_before=%d clips_after=%d"
 EXPORT_LINE = "[neon_listens] answers=%d"
 FORGET_LINE = "[neon_listens] forgotten=%d"
 NOT_ASKED = "not_asked"
 REFUSED_LINE = "[neon_listens] refused=%d"
 FAILED_LINE = "[neon_listens] failed=1"
 REFUSE_CAP, REFUSE_CLIENT, REFUSE_ACTIONS, REFUSE_CHECKOUT, REFUSE_EXISTS, REFUSE_HOURS, REFUSE_INPUT = range(1, 8)
-# Why a run stopped early: the cap, the spend guard, a record not stored, a hold, the quiet hours.
-STOP_CAP, STOP_BLOCKED, STOP_UNSTORED, STOP_HOLD, STOP_HOURS = range(1, 6)
+# Why a run stopped early: the cap, the spend guard, a record not stored, a hold, the quiet hours, unreadable replies.
+STOP_CAP, STOP_BLOCKED, STOP_UNSTORED, STOP_HOLD, STOP_HOURS, STOP_UNREADABLE = range(1, 7)
 
 
 class QuietHours(RuntimeError):
     """No call is made between 03:00 and 05:00 in New York."""
+
+
+class TooManyUnreadable(RuntimeError):
+    """Three replies about voices were cut, blocked or of another shape, so no more are bought."""
 
 
 class HoldNotSettled(RuntimeError):
@@ -146,6 +168,15 @@ def _audio(folder: Path, name: Any) -> Tuple[str, Any]:
     return base64.b64encode(data).decode("ascii"), seconds
 
 
+def _two_clips(folder: Path, names: Any) -> List[str]:
+    if not isinstance(names, list) or len(names) != 2:
+        raise ValueError("an item has two clips")
+    clips = [_audio(folder, name) for name in names]
+    if sum(seconds for _, seconds in clips) > ALLOWANCE_SECONDS:
+        raise ValueError("the two clips are too long")
+    return [clip for clip, _ in clips]
+
+
 def _photo(folder: Path, name: Any) -> Tuple[str, str]:
     from PIL import Image
 
@@ -174,9 +205,9 @@ def read_input(folder: Path) -> Dict[str, Dict[str, Any]]:
     """The input records by run id, checked in full before anything is stored. Raises ValueError."""
     folder = folder.expanduser().resolve()
     data = json.loads((folder / "input.json").read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or set(data) != {"hearing", "days"} or not all(
+    if not isinstance(data, dict) or set(data) - {"voices"} != {"hearing", "days"} or not all(
             isinstance(data[key], list) for key in data):
-        raise ValueError('input.json holds "hearing" and "days" only')
+        raise ValueError('input.json holds "hearing", "days" and perhaps "voices" only')
     records: Dict[str, Dict[str, Any]] = {}
     for position, item in enumerate(data["hearing"]):
         if not isinstance(item, dict) or set(item) != HEARING_KEYS:
@@ -189,15 +220,16 @@ def read_input(folder: Path) -> Dict[str, Dict[str, Any]]:
     for position, item in enumerate(data["days"]):
         if not isinstance(item, dict) or set(item) != DAY_KEYS:
             raise ValueError("a day holds id, word, phrase, photo and clips only")
-        if not isinstance(item["clips"], list) or len(item["clips"]) != 2:
-            raise ValueError("a day has two clips")
-        clips = [_audio(folder, name) for name in item["clips"]]
-        if sum(seconds for _, seconds in clips) > ALLOWANCE_SECONDS:
-            raise ValueError("the two clips are too long")
+        clips = _two_clips(folder, item["clips"])
         photo, mime = _photo(folder, item["photo"])
         records[_new_id(records, "day", item["id"])] = {
             "item": "day", "id": item["id"], "position": position, "word": _text(item["word"]),
-            "phrase": _text(item["phrase"]), "photo": photo, "photo_mime": mime, "clips": [c for c, _ in clips]}
+            "phrase": _text(item["phrase"]), "photo": photo, "photo_mime": mime, "clips": clips}
+    for position, item in enumerate(data.get("voices", [])):
+        if not isinstance(item, dict) or set(item) != VOICES_KEYS:
+            raise ValueError("a voices item holds id and clips only")
+        records[_new_id(records, "voices", item["id"])] = {"item": "voices", "id": item["id"], "position": position,
+                                                           "clips": _two_clips(folder, item["clips"])}
     for key, record in records.items():
         record.update(record_schema=1, kind=INPUT_KIND)
         if len(json.dumps({**record, "run_id": key, "written_at": _now().isoformat()}).encode("utf-8")) >= RECORD_BYTES:
@@ -224,8 +256,9 @@ def load(store: Any, folder: Path) -> Dict[str, int]:
     for key, record in new.items():
         if not run_record.write_run_record(store, key, {**record, "written_at": _now().isoformat()}):
             raise ValueError("record not stored")
-    return {"hearing": sum(r["item"] == "hearing" for r in records.values()),
-            "days": sum(r["item"] == "day" for r in records.values())}
+    items = [r["item"] for r in records.values()]
+    return {"hearing": items.count("hearing"), "days": items.count("day"),
+            **({"voices": items.count("voices")} if "voices" in items else {})}
 
 
 # run
@@ -249,6 +282,10 @@ def questions(store: Any) -> List[Tuple[str, List[Any], List[int]]]:
             asked.append((f"day:{r['id']}:{name}", [
                 DAY_PROMPT, f"Word: {r['word']}", f"Phrase: {r['phrase']}", _part(r["photo"], r["photo_mime"]),
                 "The first piece:", first, "The second piece:", second], order))
+    for r in sorted((r for r in inputs if r.get("item") == "voices"), key=lambda r: r["position"]):
+        first, second = (_part(clip, "audio/aac") for clip in r["clips"])
+        asked.append((f"voices:{r['id']}", [
+            VOICES_PROMPT, "The first recording:", first, "The second recording:", second], [0, 1]))
     return asked
 
 
@@ -286,6 +323,19 @@ def book(guard: Any, request_sha256: Optional[str], budget: Budget, store: Any, 
     return clean
 
 
+def voices_heard(record: Mapping[str, Any]) -> Optional[List[str]]:
+    """The words for the first and the second clip, or None when the stored reply is cut, missing or of another shape."""
+    if record.get("reason") != "answered" or record.get("finish_reason") != "STOP":
+        return None
+    try:
+        answer = json.loads(record.get("answer") or "")
+        # A null is no word: str() would turn it into "none".
+        words = [answer[place].strip().lower() for place in ("first", "second")]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return words if all(word in VOICES_WORDS for word in words) else None
+
+
 def ask(client: Any, budget: Budget, store: Any, question: str, contents: List[Any], order: List[int]) -> None:
     """Make one call, with no retry, and store its record at the held cost, saved before the call too as
     compare_notice.ask does."""
@@ -303,7 +353,8 @@ def ask(client: Any, budget: Budget, store: Any, question: str, contents: List[A
     try:
         reply = client.models.generate_content(
             model=MODEL, contents=contents,
-            config={"response_mime_type": "application/json", "max_output_tokens": MAX_OUTPUT_TOKENS})
+            config={"response_mime_type": "application/json",
+                    "max_output_tokens": VOICES_MAX_OUTPUT_TOKENS if item == "voices" else MAX_OUTPUT_TOKENS})
     except RecordNotStored:
         budget.release()
         raise
@@ -335,10 +386,20 @@ def run_listening(store: Any, raw_client: Any, guard: Any, *, max_usd: Decimal,
     listening = ListeningGuard(guard, budget)
     client = guard_genai_client(raw_client, listening, max_input_audio_seconds=ALLOWANCE_SECONDS)
     booked: Set[str] = set()
+    voices = [r for r in stored if r.get("item") == "voices"]
+    unreadable = sum(voices_heard(r) is None for r in voices)
     try:
         for question, contents, order in questions(store):
             if store.load_run_record(run_id(question)) is not None:
                 continue
+            about_voices = question.startswith("voices:")
+            if about_voices and "voices" not in counts:
+                # Voices come last, so what the other kinds cost is final here.
+                counts["voices"] = 0
+                others = budget.spent - sum((_money(r.get("cost_usd")) for r in voices), Decimal("0"))
+                budget.cap = min(budget.cap, others + VOICES_MAX_USD)
+            if about_voices and unreadable >= UNREADABLE_LIMIT:
+                raise TooManyUnreadable()
             if quiet(now()):
                 raise QuietHours()
             clean = False
@@ -346,10 +407,12 @@ def run_listening(store: Any, raw_client: Any, guard: Any, *, max_usd: Decimal,
                 ask(client, budget, store, question, contents, order)
             finally:
                 if budget.last is not None:
-                    counts["hearing" if question.startswith("hearing:") else "days"] += 1
+                    counts[{"hearing": "hearing", "day": "days"}.get(question.split(":")[0], "voices")] += 1
                     clean = book(guard, listening.request_sha256, budget, store, question, booked)
             if not clean:
                 raise HoldNotSettled()
+            if about_voices:
+                unreadable += voices_heard(store.load_run_record(run_id(question))) is None
     except CapReached:
         counts["stopped"] = STOP_CAP
     except SpendBlocked:
@@ -360,6 +423,8 @@ def run_listening(store: Any, raw_client: Any, guard: Any, *, max_usd: Decimal,
         counts["stopped"] = STOP_HOLD
     except QuietHours:
         counts["stopped"] = STOP_HOURS
+    except TooManyUnreadable:
+        counts["stopped"] = STOP_UNREADABLE
     counts["calls"] = budget.calls
     return counts
 
@@ -381,19 +446,35 @@ def _cap(text: str) -> Optional[Decimal]:
     return cap if cap.is_finite() and Decimal("0") < cap <= MAX_USD else None
 
 
-def _run_main(max_usd: str) -> Tuple[List[str], int]:
+def _run_main(max_usd: str, lines: List[str]) -> int:
+    """Add the lines to print to lines, so that they outlive a fault, and return the exit code."""
     cap = _cap(max_usd)
     if cap is None:
-        return [REFUSED_LINE % REFUSE_CAP], 2
+        lines.append(REFUSED_LINE % REFUSE_CAP)
+        return 2
     if quiet(_now()):
-        return [REFUSED_LINE % REFUSE_HOURS], 2
+        lines.append(REFUSED_LINE % REFUSE_HOURS)
+        return 2
     store = _store()
+    try:
+        code = _ask_main(store, cap, lines)
+    finally:
+        before, after = delete_voices(store)
+        if before:
+            lines.append(CLIPS_LINE % (before, after))
+    return 3 if after else code
+
+
+def _ask_main(store: Any, cap: Decimal, lines: List[str]) -> int:
     client, guard = _client_and_guard()
     if client is None:
-        return [REFUSED_LINE % REFUSE_CLIENT], 2
+        lines.append(REFUSED_LINE % REFUSE_CLIENT)
+        return 2
     counts = run_listening(store, client, guard, max_usd=cap, now=_now)
-    line = COUNTS_LINE % tuple(counts[name] for name in ("hearing", "days", "calls", "stopped"))
-    return [line], 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED, STOP_HOLD) else 0
+    lines.append(COUNTS_LINE % tuple(counts[name] for name in ("hearing", "days", "calls", "stopped")))
+    if "voices" in counts:
+        lines.append(VOICES_LINE % counts["voices"])
+    return 3 if counts["stopped"] in (STOP_BLOCKED, STOP_UNSTORED, STOP_HOLD, STOP_UNREADABLE) else 0
 
 
 def _load_main(folder: str) -> int:
@@ -403,10 +484,14 @@ def _load_main(folder: str) -> int:
         print(REFUSED_LINE % REFUSE_INPUT)
         return 2
     print(LOAD_LINE % (counts["hearing"], counts["days"]))
+    if "voices" in counts:
+        print(VOICES_LINE % counts["voices"])
     return 0
 
 
 def _question_key(question: str) -> Tuple[int, str]:
+    if question.startswith("voices:"):
+        return 4, question
     rank = {"stored": 1, "swapped": 2}.get(question.split(":")[-1], 3) if question.startswith("day:") else 0
     return rank, question
 
@@ -416,7 +501,7 @@ def export_rows(store: Any) -> List[Dict[str, Any]]:
     answers = {str(r.get("question")): r for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)}
     known = set(answers)
     for r in store.load_run_records(kind=INPUT_KIND, limit=RECORD_LIMIT):
-        known |= ({f"hearing:{r['id']}"} if r.get("item") == "hearing"
+        known |= ({f"{r['item']}:{r['id']}"} if r.get("item") in ("hearing", "voices")
                   else {f"day:{r['id']}:stored", f"day:{r['id']}:swapped"})
     fields = ("item", "id", "clip_order", "answer", "reason", "finish_reason", "thinking_tokens", "output_tokens",
               "model", "model_version", "cost_usd", "written_at")
@@ -437,6 +522,20 @@ def _export_main(out_file: str) -> int:
     _write_private(out, json.dumps(rows, indent=2, sort_keys=True) + "\n")
     print(EXPORT_LINE % len(rows))
     return 0
+
+
+def delete_voices(store: Any) -> Tuple[int, int]:
+    """Delete the stored clips of the voices items, never an answer or another kind. The clips before and after."""
+    def clips() -> Dict[str, int]:
+        return {r["run_id"]: len(r["clips"]) for r in store.load_run_records(kind=INPUT_KIND, limit=RECORD_LIMIT)
+                if r.get("item") == "voices"}
+    before = clips()
+    for key in before:
+        try:
+            store.delete_run_record(key)
+        except Exception:
+            continue   # the others still go, and the count after says that this one is left
+    return sum(before.values()), sum(clips().values())
 
 
 def forget(store: Any) -> int:
@@ -466,14 +565,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _load_main(args.folder) if args.mode == "load" else _export_main(args.out_file)
     # Library prints and log records can carry private text; none of it leaves this process.
     hidden = StringIO()
+    lines: List[str] = []
     logging.disable(logging.CRITICAL)
     try:
         with redirect_stdout(hidden), redirect_stderr(hidden):
             try:
-                lines, code = _run_main(args.max_usd)
+                code = _run_main(args.max_usd, lines)
             except BaseException:
                 # Interrupts included: their messages are never printed.
-                lines, code = [FAILED_LINE], 3
+                lines.append(FAILED_LINE)
+                code = 3
     finally:
         logging.disable(logging.NOTSET)
     for line in lines:

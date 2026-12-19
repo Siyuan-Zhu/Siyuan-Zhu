@@ -15,11 +15,11 @@ import pytest
 from PIL import Image
 
 from scripts import build_readme
-from src.sound.edition import read_night
+from src.sound import handover
 from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import listen_handover as H
 from src.zeitgeist import visual_router
-from tests.listen_records import night
+from tests.listen_records import IXID, night
 from tests.test_evidence_archive import _ArchiveStore, _lines
 from tests.test_run_record_wiring import SLATE, _edition_setup
 from tests.test_understanding_pipeline import _reply
@@ -56,10 +56,17 @@ def _picture(number, size):
 
 
 def _fake_photo_world(monkeypatch, raw_query):
-    """Unsplash and the photo judge, faked at the edge; the photograph's address carries raw_query."""
-    def photo(photo_id):
+    """Unsplash and the photo judge, faked at the edge; the photograph's address carries raw_query.
+
+    As at Unsplash, a search result has no exif and its address a mark with the words that were searched for."""
+    def found(photo_id):
+        item = photo(photo_id, "ixid=" + base64.urlsafe_b64encode(b"3|0000|0|1|search|7|lantern||0").decode("ascii").rstrip("="))
+        del item["exif"]
+        return item
+
+    def photo(photo_id, raw_query=raw_query):
         return {"id": photo_id, "urls": {"small": f"https://images.unsplash.com/{photo_id}_small",
-                                         "raw": f"https://images.unsplash.com/{photo_id}_raw?{raw_query}"},
+                                         "raw": f"https://images.unsplash.com/photo-{photo_id[3:]:0>13}-0123456789ab?{raw_query}"},
                 "links": {"html": f"https://unsplash.com/photos/{photo_id}",
                           "download_location": f"https://api.unsplash.com/photos/{photo_id}/download"},
                 "user": {"name": "Example Photographer", "links": {"html": "https://unsplash.com/@example"}},
@@ -68,10 +75,10 @@ def _fake_photo_world(monkeypatch, raw_query):
     def get(client, url, *, params=None, **kwargs):
         if url.endswith("/search/photos"):
             number = sum(map(ord, params["query"])) % 50
-            return SimpleNamespace(status_code=200, json=lambda: {"results": [photo(f"p{number + i}") for i in range(6)]})
+            return SimpleNamespace(status_code=200, json=lambda: {"results": [found(f"pic{number + i:05d}") for i in range(6)]})
         if "images.unsplash.com" in url:
-            number = int(url.split("/p")[-1].split("_")[0])
-            return SimpleNamespace(status_code=200, content=_picture(number, (2400, 1600) if "_raw" in url else (400, 267)))
+            number = int(re.search("(?:pic|photo-)([0-9]+)", url)[1])
+            return SimpleNamespace(status_code=200, content=_picture(number, (2400, 1600) if "/photo-" in url else (400, 267)))
         return SimpleNamespace(status_code=200, json=lambda: photo(url.rsplit("/", 1)[-1]))
 
     def judge(**kwargs):
@@ -132,7 +139,7 @@ def _stable(value):
     return value
 
 
-def _night(root, monkeypatch, capsys, switch, raw_query="ixid=keep"):
+def _night(root, monkeypatch, capsys, switch, raw_query=f"ixid={IXID}"):
     """Run one S1 photograph night; what it left, with the clock readings taken out."""
     root.mkdir()
     with monkeypatch.context() as patch:
@@ -192,12 +199,11 @@ def test_the_kept_half_is_this_nights_and_the_page_accepts_it(tmp_path, monkeypa
     half = record["half"]
     entry = on.feed["entries"][0]
     assert record["publication_id"] == entry["publication_id"] == on.state["published_pulse"]["publication_id"]
-    assert half["alt"] == ALT and half["word"] == on.result[0] and half["phrase"] == on.result[1]
-    joined = night(half["template"], half["date"])
-    joined["piece"].update(word=half["word"], date=half["date"])
-    joined.update(half)
-    assert read_night(joined).alt == ALT
-    assert KEY not in json.dumps(record)
+    joined = handover._build(None, entry["date"], half, entry, True) | {"plates": night()["plates"]}
+    shown = handover.check_record(joined)
+    assert (shown.word, shown.phrase) == on.result[:2] and shown.photographer == "Example Photographer"
+    for private in (KEY, ALT, *on.result[:2], "Example Photographer", "@example", "pic0"):
+        assert private not in json.dumps(record), private
 
 
 def test_a_switch_of_zero_is_off(tmp_path, monkeypatch, capsys):
@@ -208,8 +214,8 @@ def test_a_switch_of_zero_is_off(tmp_path, monkeypatch, capsys):
 
 
 def test_an_address_holding_the_access_key_gives_no_half(tmp_path, monkeypatch, capsys):
-    off = _night(tmp_path / "off", monkeypatch, capsys, None, raw_query=f"ixid=keep&client_id={KEY}")
-    on = _night(tmp_path / "on", monkeypatch, capsys, "1", raw_query=f"ixid=keep&client_id={KEY}")
+    off = _night(tmp_path / "off", monkeypatch, capsys, None, raw_query=f"ixid={IXID}&client_id={KEY}")
+    on = _night(tmp_path / "on", monkeypatch, capsys, "1", raw_query=f"ixid={IXID}&client_id={KEY}")
     _same_edition(off, on)
     assert _listen_lines(on) == ["listen_page=no_address"]
     assert KEY not in json.dumps(on.listen)

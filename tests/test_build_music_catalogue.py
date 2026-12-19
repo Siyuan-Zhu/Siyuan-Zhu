@@ -1,0 +1,198 @@
+"""The weekly catalogue build, with fake Jamendo, embedding and store."""
+import datetime
+import json
+import sys
+
+import numpy as np
+import pytest
+
+from scripts import build_music_catalogue as build
+from src.sound import catalogue, jamendo
+from tests.test_sound_catalogue import MemoryStore, fake_embed, track
+
+DAY = datetime.date(2026, 12, 18)
+
+
+class FakeJamendo:
+    def __init__(self, pages):
+        self.pages = pages
+        self.asked = []
+
+    def list_page(self, year, offset):
+        self.asked.append((year, offset))
+        page = self.pages.get((year, offset), [])
+        return page, len(page) >= 2
+
+
+def pages():
+    return {
+        (2020, 0): [track("Harbour Lights", id="1"), track("Forest Walk", id="2")],
+        (2020, 200): [track("Winter Engine", id="3")],
+        (2021, 0): [track("Harbour Lights", id="2"), track("Lantern Forest", id="4")],
+        (2021, 200): [],
+    }
+
+
+def test_collect_reads_each_year_until_a_page_says_no_more():
+    fake = FakeJamendo(pages())
+    tracks = build.collect(fake, [2020, 2021])
+    assert [t["id"] for t in tracks] == ["1", "2", "3", "2", "4"]
+    assert fake.asked == [(2020, 0), (2020, 200), (2021, 0), (2021, 200)]
+
+
+def test_collect_stops_a_year_that_never_ends():
+    endless = type("E", (), {"list_page": lambda self, year, offset: ([track(id=str(offset))], True)})()
+    assert len(build.collect(endless, [2020])) == build.MAX_PAGES
+
+
+def test_run_stores_a_catalogue_that_loads_back():
+    store = MemoryStore()
+    summary = build.run(FakeJamendo(pages()), fake_embed, store, [2020, 2021], DAY, model="small-model", revision="r1")
+    loaded = catalogue.load(store, today=DAY, model="small-model", revision="r1")
+    assert summary == {"tracks": 5, "titles": len(loaded.rows)} and len(loaded.rows) == 4
+
+
+def test_run_keeps_the_old_set_when_nothing_was_listed():
+    store = MemoryStore()
+    with pytest.raises(jamendo.JamendoError):
+        build.run(FakeJamendo({}), fake_embed, store, [2020], DAY, model="m", revision="r")
+    assert store.puts == []
+
+
+def stored_titles(store, count):
+    tracks = [track(f"Harbour Lights {chr(97 + n) * 3}", id=str(n + 1)) for n in range(count)]
+    catalogue.save(store, catalogue.build(tracks, fake_embed, model="m", revision="r"), DAY)
+
+
+def new_pages(count):
+    return {(2020, 0): [track(f"Winter Engine {chr(97 + n) * 3}", id=str(100 + n)) for n in range(count)]}
+
+
+def test_a_listing_under_half_of_the_old_list_is_refused_and_the_old_list_stays():
+    store = MemoryStore()
+    stored_titles(store, 6)
+    before, puts = dict(store.data), list(store.puts)
+    with pytest.raises(jamendo.JamendoError):
+        build.run(FakeJamendo(new_pages(2)), fake_embed, store, [2020], DAY, model="m", revision="r2")
+    assert store.data == before and store.puts == puts
+
+
+def test_a_listing_of_exactly_half_of_the_old_list_replaces_it():
+    store = MemoryStore()
+    stored_titles(store, 6)
+    summary = build.run(FakeJamendo(new_pages(3)), fake_embed, store, [2020], DAY, model="m", revision="r2")
+    assert summary["titles"] == 3
+    assert len(catalogue.load(store, today=DAY, model="m", revision="r2").rows) == 3
+
+
+def test_a_first_build_and_a_build_over_a_damaged_list_are_not_held_to_a_count():
+    store = MemoryStore()
+    assert build.run(FakeJamendo(new_pages(1)), fake_embed, store, [2020], DAY, model="m", revision="r")["titles"] == 1
+    store.data["header"] = b"not json"
+    assert build.run(FakeJamendo(new_pages(1)), fake_embed, store, [2020], DAY, model="m", revision="r")["titles"] == 1
+
+
+def test_the_script_imports_without_the_embedding_package():
+    assert "fastembed" not in sys.modules
+
+
+def test_without_a_client_id_the_script_stops_and_says_which_variable(monkeypatch, capsys):
+    monkeypatch.delenv("JAMENDO_CLIENT_ID", raising=False)
+    assert build.main([]) == 2
+    assert "JAMENDO_CLIENT_ID" in capsys.readouterr().err
+
+
+class _Calls:
+    def __init__(self, error=None):
+        self.n, self.error = 0, error
+
+    def __call__(self, state, today):
+        self.n += 1
+        if self.error:
+            raise self.error
+
+
+def _state_with_header(age, withdrawn=False, revision="r1", lose_part=False):
+    """A state store that holds a whole title list made age days before 20 November, with the revision given."""
+    from src.state_store import FirestoreStateStore
+    from tests.test_firestore_store import _RecordingFirestoreClient
+    import datetime as dt
+
+    state = FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
+    if age is not None:
+        store = build.FirestoreStore(state, build.COLLECTION)
+        made = catalogue.build([track("Harbour Lights", id="1"), track("Forest Walk", id="2")], fake_embed,
+                               model=build.MODEL, revision=revision)
+        catalogue.save(store, made, dt.date(2026, 11, 20) - dt.timedelta(days=age))
+        if lose_part:
+            store.delete(json.loads(store.get("header"))["parts"][0])
+    if withdrawn:
+        state.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    return state
+
+
+@pytest.mark.parametrize("age,expected,calls", [(7, "fresh", 0), (8, "rebuilt", 1), (None, "rebuilt", 1)])
+def test_the_list_is_rebuilt_only_when_its_header_is_older_than_7_days_or_missing(age, expected, calls):
+    import datetime as dt
+
+    spy = _Calls()
+    assert build.rebuild_if_old(_state_with_header(age), dt.date(2026, 11, 20), build=spy, revision="r1") == expected
+    assert spy.n == calls
+
+
+@pytest.mark.parametrize("state", [_state_with_header(1, revision="another"), _state_with_header(1, lose_part=True)],
+                         ids=["another revision", "a part is missing"])
+def test_a_new_list_that_the_chooser_would_refuse_is_rebuilt_whatever_its_age(state):
+    import datetime as dt
+
+    spy = _Calls()
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "rebuilt" and spy.n == 1
+
+
+def test_no_rebuild_while_all_jamendo_is_withdrawn():
+    import datetime as dt
+
+    spy = _Calls()
+    assert build.rebuild_if_old(_state_with_header(30, withdrawn=True), dt.date(2026, 11, 20), build=spy, revision="r1") == "source_withdrawn"
+    assert spy.n == 0
+
+
+@pytest.mark.parametrize("error,word", [(RuntimeError("x"), "failed"), (build.ModelFilesError("model_files"), "model_files")])
+def test_a_failed_rebuild_is_one_word(error, word):
+    import datetime as dt
+
+    assert build.rebuild_if_old(_state_with_header(30), dt.date(2026, 11, 20), build=_Calls(error), revision="r1") == word
+
+
+def command_with_a_shorter_listing(monkeypatch):
+    """The command on a store with six titles, for a listing that now gives two of one year."""
+    from src import state_store
+    from tests.test_firestore_store import _RecordingFirestoreClient
+
+    state = state_store.FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
+    store = build.FirestoreStore(state, build.COLLECTION)
+    old = [track(f"Winter Engine {chr(97 + n) * 3}", id=str(n + 1)) for n in range(6)]
+    catalogue.save(store, catalogue.build(old, fake_embed, model=build.MODEL, revision="r"), datetime.date.today())
+    monkeypatch.setattr(state_store, "get_state_store", lambda repo_root=None: state)
+    monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: FakeJamendo(new_pages(2)))
+    monkeypatch.setattr(build, "fastembed_function", lambda: (fake_embed, "r"))
+    return state, lambda: len(catalogue.load(store, today=datetime.date.today(), model=build.MODEL, revision="r").rows)
+
+
+def test_the_owner_can_take_a_list_that_is_truly_under_half_the_size_of_the_old_one(monkeypatch, capsys):
+    state, titles = command_with_a_shorter_listing(monkeypatch)
+    assert build.main(["--first-year", "2020"]) == 1 and titles() == 6
+    assert "--accept-smaller" in capsys.readouterr().err
+    assert build.main(["--first-year", "2020", "--accept-smaller"]) == 0 and titles() == 2
+
+
+def test_the_rebuild_of_the_night_never_takes_a_list_under_half_the_size(monkeypatch):
+    state, titles = command_with_a_shorter_listing(monkeypatch)
+    later = datetime.date.today() + datetime.timedelta(days=8)
+    assert build.rebuild_if_old(state, later, revision="r") == "failed" and titles() == 6
+
+
+def test_the_flag_does_not_take_an_empty_listing(monkeypatch):
+    state, titles = command_with_a_shorter_listing(monkeypatch)
+    monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: FakeJamendo({}))
+    assert build.main(["--first-year", "2020", "--accept-smaller"]) == 1 and titles() == 6

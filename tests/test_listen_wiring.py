@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from dataclasses import replace
@@ -13,11 +14,11 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image, ImageDraw
 
-from src.sound.edition import read_night
+from src.sound import handover
 from src.zeitgeist import listen_handover as H
 from src.zeitgeist import visual_router as VR
 from src.zeitgeist.plate import edition_look as L
-from tests.listen_records import night
+from tests.listen_records import PHOTO_SRC, feed_entry, half_of, night
 from tests.test_evidence_archive import _untimed
 from tests.test_run_record_wiring import _RecordingStore, _edition
 
@@ -25,7 +26,7 @@ WORD = "Lantern"
 GLOSS = "A light kept for whoever comes late."
 DATE = "2026-12-02"
 CREDIT = "Photograph by Avery Example"
-RAW = ("https://images.unsplash.com/photo-0000000000000-example?ixid=abc&ixlib=rb-4.1.0"
+RAW = (PHOTO_SRC +
        "&w=2400&h=1600&fit=crop&crop=entropy,edges&q=90&fm=jpg")
 ATTRIBUTION = {"photographer_name": "Avery Example", "photographer_url": "https://unsplash.com/@averyexample",
                "unsplash_url": "https://unsplash.com/photos/exampleid", "raw_crop_url": RAW}
@@ -47,10 +48,10 @@ def _draw(drawn=None, lettering="v2+caslon", photo=None):
                                    lettering=lettering, **({} if drawn is None else {"drawn": drawn}))
 
 
-def _pulse(drawn, medium="PHOTOGRAPHY", attribution=None, alt="A lamp in a window at dusk."):
+def _pulse(drawn, medium="PHOTOGRAPHY", attribution=None):
     return SimpleNamespace(date=DATE, word=WORD, gloss=GLOSS, visual_medium=medium,
                            attribution=ATTRIBUTION if attribution is None else attribution,
-                           _listen_inputs={"drawn": drawn, "alt": alt})
+                           _listen_inputs={"drawn": drawn})
 
 
 def _drawn_night(**options) -> dict:
@@ -103,25 +104,44 @@ def test_nothing_is_kept_when_nothing_drew(monkeypatch) -> None:
 # The half
 
 def _joined(half: dict) -> dict:
-    record = night(half["template"], DATE)
-    record["piece"].update(word=WORD, date=DATE)
-    record.update(half)
-    return record
+    """The record that the join builds from this half and the public feed, for a night without music."""
+    entry = feed_entry({**night(date=DATE), "word": WORD, "phrase": GLOSS})
+    return {**handover._build(None, DATE, half, entry, True), "plates": night()["plates"]}
 
 
-def test_the_half_is_the_record_without_piece_and_recording() -> None:
+def _texts(value):
+    for inner in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+        yield from _texts(inner)
+    if isinstance(value, str):
+        yield value
+
+
+def test_the_half_holds_no_text_at_all() -> None:
+    document = H.half_document(_pulse(_drawn_night()), "a" * 20)
+    assert set(document) == {"kind", "date", "publication_id", "written_at", "half", "reason"}
+    half = document["half"]
+    line = set(half_of()["lines"]["word"])
+    assert set(half) == set(half_of()) and set(half["lines"]["word"]) == line
+    assert all(set(each) == line | {"words"} for each in half["lines"]["phrase"])
+    known = re.compile(r"S1_[A-Z]+|left|right|center|[a-z]+(?:_i)?|#[0-9a-f]{6}|https://images[.]unsplash[.]com/[!-~]+")
+    assert all(known.fullmatch(text) for text in _texts(half))
+    kept = json.dumps(document)
+    for text in (WORD, "kept", "whoever", "late.", "Avery", "averyexample", "exampleid"):
+        assert text not in kept, text
+
+
+def test_the_half_joins_with_the_feed_to_a_record() -> None:
     document = H.half_document(_pulse(_drawn_night()), "a" * 20)
     half = document["half"]
-    assert set(half) == set(night()) - {"piece", "recording"}
     assert (document["kind"], document["date"], document["publication_id"], document["reason"]) == (
         "listen_half", DATE, "a" * 20, None)
-    assert read_night(_joined(half)).word == WORD
+    assert handover.check_record(_joined(half)).word == WORD
 
 
 @pytest.mark.parametrize("lettering", ["v2+caslon", "v2+instrument", "v2+caslon-roman", "v2+didone", "v2+roman"])
 def test_every_font_system_gives_a_half_the_page_accepts(lettering) -> None:
     half = H.half_document(_pulse(_drawn_night(lettering=lettering)), "a" * 20)["half"]
-    assert read_night(_joined(half)).template == half["template"]
+    assert handover.check_record(_joined(half)).template == half["template"]
 
 
 def test_the_word_colour_is_set_only_when_the_plate_coloured_the_word() -> None:
@@ -176,13 +196,8 @@ def _document_for(**changes) -> dict:
     return H.half_document(_pulse(drawn), "a" * 20)
 
 
-@pytest.mark.parametrize("field, value", [
-    ("gloss", GLOSS + " "), ("gloss", " " + GLOSS), ("word", " " + WORD), ("word", WORD + " "),
-    ("word", WORD[:3] + chr(0x200B) + WORD[3:]), ("gloss", GLOSS[:7] + chr(0x2028) + GLOSS[7:]),
-    ("word", "L" * 61), ("gloss", "A light " + "kept " * 40), ("gloss", "A light  kept for whoever comes late."),
-])
-def test_a_word_or_phrase_the_page_would_refuse_gives_no_half(field, value) -> None:
-    document = _document_for(**{field: value})
+def test_a_phrase_that_the_plate_drew_in_another_way_gives_no_half() -> None:
+    document = _document_for(gloss="A light  kept for whoever comes late.")
     assert (document["half"], document["reason"]) == (None, "no_text")
 
 
@@ -234,7 +249,7 @@ def test_one_private_record_is_saved_for_the_date(capsys) -> None:
     store = _Store()
     assert H.run_half(store, _pulse(_drawn_night()), "a" * 20) == "listen_page=ready"
     [(run_id, document)] = store.records
-    assert run_id == "listen:" + DATE and document["half"]["word"] == WORD and document["publication_id"] == "a" * 20
+    assert run_id == "listen:" + DATE and document["half"]["template"] and document["publication_id"] == "a" * 20
     assert capsys.readouterr().out == ""
 
 

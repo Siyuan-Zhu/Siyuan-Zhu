@@ -2106,7 +2106,7 @@ def select_and_render_pulse_assets(
     # the canonical/local publication boundary, or serialize it into the feed.
     published._download_ping_callback = download_ping_callback
     if listen:  # kept in memory only, for the listening page's half; never in the feed or the attribution
-        published._listen_inputs = {"drawn": drawn, "alt": ((chosen_cand or {}).get("_source_detail") or {}).get("alt_description")}
+        published._listen_inputs = {"drawn": drawn}
 
     # Rendering updates only the local projection. The orchestrator commits
     # canonical Firestore state after staged assets and README validation.
