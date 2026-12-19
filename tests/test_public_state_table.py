@@ -62,11 +62,14 @@ RESULTS = {
     "absent": (None, "not known"),
     "started": (result("started"), "not known"),
     "without a reason": ({"kind": "soundtrack", "date": DAY}, "not known"),
+    "with a number as its reason": (result(5), "not known"),
+    "with a list as its reason": (result(["none_fits"]), "not known"),
     "a piece for another word": (result("chosen", music(NEW, word="Harbour")), "not known"),
     "a piece that the cleaning took out": (result("chosen"), "not known"),
     "a piece without its recording": (result("chosen", (music(NEW)[0], None)), "not known"),
     "ended without music": (result("none_fits"), "no music"),
     "ended before any call": (result("model_files"), "no music"),
+    "ended with another word": (result("a_new_ending"), "no music"),
     "a piece": (result("chosen", music(NEW)), "piece"),
 }
 
@@ -83,7 +86,7 @@ def of_track(maker):
 # What was taken down, and which piece or recording that names.
 TAKE_DOWNS = {
     "nothing": (None, lambda facts: False),
-    "the page": ({"kind": "page_withdrawn", "date": DAY}, lambda facts: False),
+    "the page": ({"kind": "page_withdrawn", "date": DAY}, lambda facts: facts.get("date") == DAY),
     "the night": ({"kind": "music_withdrawn", "names": "night", "date": DAY}, lambda facts: facts.get("date") == DAY),
     "the night before": ({"kind": "music_withdrawn", "names": "night", "date": BEFORE}, lambda facts: facts.get("date") == BEFORE),
     "the maker in the files": of_maker(HELD),
@@ -104,10 +107,9 @@ def right_state(files, told, taken, page):
         return pair, None, {"take_down_without_a_name"}, False
     if any(names(part) for part in pair if isinstance(part, dict)):
         pair, kind = (NO_FILE, NO_FILE), "nothing"
-    free = taken != "the page"
     ours = kind == "ours" and pair
-    of_page = free and page != "no page" and not any(map(names, music(PAGES_OWN))) and music(PAGES_OWN)
-    of_result = free and says == "piece" and not any(map(names, music(NEW))) and music(NEW)
+    of_page = page != "no page" and not any(map(names, music(PAGES_OWN))) and music(PAGES_OWN)
+    of_result = says == "piece" and not any(map(names, music(NEW))) and music(NEW)
     tonight = ours or of_page or of_result or None
     if pair == tonight or kind == "nothing" and not tonight:
         return pair, tonight, set(), False
@@ -232,14 +234,13 @@ def test_a_take_down_after_the_music_went_out_wins_over_the_stored_result_at_eve
         assert held_files(cell.root) == tuple(music(NEW))
         cell.take_down(taken)
         names = TAKE_DOWNS[taken][1]
-        gone = taken == "the page" or any(map(names, music(NEW)))
+        gone = any(map(names, music(NEW)))
         if gone and not tool_died:
             put(cell.root, (NO_FILE, NO_FILE))
         for _ in range(2):
             cell.start(pages)
-            # A take-down of a page that died before its push leaves the files that are there; only a later take-down by name removes them.
-            stays = not gone or taken == "the page" and tool_died
-            assert held_files(cell.root) == (tuple(music(NEW)) if stays else (NO_FILE, NO_FILE)), (taken, tool_died)
+            # A page that is taken down takes the two record files of its date along, whether the tool lived to do it or not.
+            assert held_files(cell.root) == ((NO_FILE, NO_FILE) if gone else tuple(music(NEW))), (taken, tool_died)
             assert cell.page_music() in (("no page",) if taken == "the page" or not pages else (None,) if gone else (music(NEW)[0],)), taken
 
 

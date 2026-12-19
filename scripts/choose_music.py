@@ -289,15 +289,15 @@ def _retryable(record: Dict[str, Any]) -> bool:
 
 def _night_taken_down(taken: withdrawn.TakeDowns, day: str) -> Optional[str]:
     """The reason when a take-down stops any piece for this night, else None."""
-    if day in taken.nights | taken.pages or taken.unread:  # one that nobody reads may mean this night
+    if day in taken.nights | taken.pages:
         return "withdrawn"
     return "source_withdrawn" if "jamendo" in taken.sources else None
 
 
 def _last_word(store: Any, day: str, decision: Decision) -> str:
     """Asked last before the result is stored, because the calls take minutes: "chosen", or the reason why the piece may not go
-    out after all. Where the list of take-downs is not to be trusted now the paid piece is kept: the step that makes it public
-    reads the list itself, and puts nothing out until it can."""
+    out after all. Where the list of take-downs is not to be trusted now, or has an entry that nobody reads, the paid piece is kept:
+    the step that makes it public reads the list itself, and puts nothing out until it can."""
     if not _unchanged(store, day, decision.edition):
         return "stale_edition"
     try:
@@ -336,6 +336,8 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
         raise choice.Stop(error.reason) from None
     if taken_down := _night_taken_down(taken, day):
         raise choice.Stop(taken_down)
+    if taken.unread or taken.nameless:  # it may mean this night, or the very piece
+        raise choice.Stop("take_down_without_a_name")
     edition = read_edition(run.store, day)
     if not checks.word_fits(edition.word):
         # The public files would refuse it after three paid calls: refuse it now.

@@ -542,11 +542,20 @@ def test_while_all_jamendo_is_withdrawn_a_replayed_night_ends_as_source_withdraw
     assert store.load_run_record(rp.replay_id(D1))["reason"] == "source_withdrawn" and made.raw_client.prompts == []
 
 
+@pytest.mark.parametrize("told", [{"kind": "of_a_new_kind"}, {"kind": "music_withdrawn", "names": "photograph"}], ids=["a new kind", "names nothing"])
+def test_no_night_is_replayed_while_an_entry_that_cannot_be_understood_stands(told):
+    store, made = fresh(D1), deps(good())
+    store.save_run_record("withdrawn:by-request-7", {"run_id": "withdrawn:by-request-7", **told})
+    with pytest.raises(rp.night.withdrawn.Unsure, match="take_down_without_a_name"):
+        replay(store, made, [D1])
+    assert made.raw_client.prompts == [] and store.load_run_record(rp.replay_id(D1)) is None
+
+
 def test_a_night_is_replayed_again_after_the_take_down_of_all_jamendo_was_undone():
     store = fresh(D1)
     rp.night.withdrawn.first_count(store)
     rp.night.withdrawn.take_down(store, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
-    rp.night.withdrawn.undo(store, "withdrawn:all-jamendo")
+    rp.night.withdrawn.undo(store, "withdrawn:all-jamendo", by="the owner")
     replay(store, deps(good()), [D1])
     assert store.load_run_record(rp.replay_id(D1))["reason"] == "chosen"
 

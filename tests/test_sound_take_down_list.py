@@ -1,4 +1,6 @@
 """The list of take-downs as the public state reads it: what each record reaches, and when the list is not trusted."""
+import ast
+import copy
 from pathlib import Path
 import re
 import traceback
@@ -22,11 +24,16 @@ def piece(track=TRACK, maker=MAKER, source="Jamendo"):
 def store_with(*records, counted=None):
     store = InMemoryStateStore()
     for number, record in enumerate(records):
-        store.save_run_record(f"withdrawn:{number}", record)
+        put(store, f"withdrawn:{number}", record)
     withdrawn.first_count(store)
     if counted is not None:
-        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "count": counted})
+        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "ids": counted})
     return store
+
+
+def put(store, key, record):
+    """An entry past the writer, under its own name when it says no other."""
+    store.save_run_record(key, {"run_id": key, **record})
 
 
 def music(**fields):
@@ -60,7 +67,7 @@ ALL = [SAME_NIGHT, SAME_TRACK, SAME_MAKER, SAME_SOURCE, OTHER_SOURCE]
 ], ids=str)
 def test_a_take_down_reaches_all_of_the_one_thing_that_it_names_and_nothing_else(record, reached):
     taken = withdrawn.checked(store_with(record))
-    assert [item for item in ALL if taken.name(*item)] == reached and taken.nameless == 0
+    assert [item for item in ALL if taken.name(*item)] == reached and not taken.nameless
 
 
 def test_a_take_down_of_a_page_names_the_page_and_no_music():
@@ -77,10 +84,10 @@ def test_the_address_of_the_sound_names_the_track_and_the_source_when_the_piece_
 
 def test_an_old_record_whose_reach_is_a_reading_is_counted_and_one_that_names_nothing_is_trouble():
     taken = withdrawn.checked(store_with(music(), music(names="maker"), music(track="x", date=None, maker=""), music(names="photograph")))
-    assert (taken.unclear, taken.nameless) == (1, 2)
+    assert (taken.unclear, taken.nameless) == (1, {"withdrawn:2", "withdrawn:3"})
 
 
-# T2: the list is trusted only when it is whole: it ends with the count, and holds as many entries as were counted and each that has a name there.
+# T2: the list is trusted only when it is whole: it ends with the count, and holds each entry that the count names.
 
 
 def keep(store, key="withdrawn:a", **fields):
@@ -116,7 +123,7 @@ def test_a_list_that_ends_too_early_right_after_a_new_take_down_is_never_trusted
 
 def test_the_count_closes_the_list_so_a_take_down_that_nobody_counted_is_guarded_too():
     store = store_with()
-    store.save_run_record("withdrawn:a", music())  # by another hand than the writer, or the writer died after it
+    put(store, "withdrawn:a", music())  # by another hand than the writer, or the writer died after it
     assert reason_of(cut(store, 0)) == reason_of(cut(store, 1)) == "take_downs_missing"
     assert withdrawn.checked(cut(store, 2)).name(*SAME_NIGHT)
 
@@ -148,11 +155,11 @@ def test_an_entry_that_was_deleted_stays_trouble_when_others_come_until_it_is_wr
     store = store_with()
     keep(store)
     if counted_by == "reader":
-        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "count": 0})
+        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "ids": []})
         withdrawn.checked(store)
     store.delete_run_record("withdrawn:a")
     for key in ("withdrawn:b", "withdrawn:c"):
-        store.save_run_record(key, music(date=OTHER_NIGHT)) if by_hand else keep(store, key, date=OTHER_NIGHT)
+        put(store, key, music(date=OTHER_NIGHT)) if by_hand else keep(store, key, date=OTHER_NIGHT)
         assert reason_of(store) == "take_downs_missing"
     keep(store)
     assert withdrawn.checked(store).name(*SAME_NIGHT)
@@ -186,17 +193,17 @@ def test_a_take_down_before_the_first_count_is_kept_and_the_writer_says_that_not
 
 
 def test_a_list_that_is_empty_or_shorter_than_the_count_is_never_nothing_taken_down():
-    for records, counted in (((), 1), ((music(),), 2)):
+    for records, counted in (((), ["withdrawn:0"]), ((music(),), ["withdrawn:0", "withdrawn:1"])):
         with pytest.raises(withdrawn.Unsure) as stop:
             withdrawn.checked(store_with(*records, counted=counted))
         assert stop.value.reason == "take_downs_missing"
 
 
-@pytest.mark.parametrize("count", [None, "3", -1, True])
-def test_a_count_that_is_missing_or_spoilt_is_trouble_and_never_zero(count):
+@pytest.mark.parametrize("ids", [None, "withdrawn:a", 1, {"withdrawn:a": 1}])
+def test_a_count_that_is_missing_or_spoilt_is_trouble_and_never_zero(ids):
     store = InMemoryStateStore()
-    if count is not None:
-        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "count": count})
+    if ids is not None:
+        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "ids": ids})
     with pytest.raises(withdrawn.Unsure) as stop:
         withdrawn.checked(store)
     assert stop.value.reason == "take_downs_not_counted"
@@ -210,21 +217,40 @@ def test_a_reader_that_puts_nothing_out_may_come_before_the_first_count_but_a_co
     read, store.load_run_records = store.load_run_records, lambda **how: []  # cut short, and no count to tell
     assert withdrawn.checked(store, count_needed=False).sources == {"jamendo"}
     store.load_run_records = read
-    for count, reason in ((3, "take_downs_missing"), ("3", "take_downs_not_counted")):
-        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "count": count})
+    for ids, reason in ((["withdrawn:b"], "take_downs_missing"), ("withdrawn:b", "take_downs_not_counted")):
+        store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "ids": ids})
         with pytest.raises(withdrawn.Unsure) as stop:
             withdrawn.checked(store, count_needed=False)
         assert stop.value.reason == reason
 
 
-@pytest.mark.parametrize("told,seen", [
-    ({"run_id": "withdrawn:a", "kind": "new"}, 1), ({"kind": "new", "at": "2030-02-02"}, 1), ({"at": "2030-02-02"}, 1),
-    ({"kind": "soundtrack", "run_id": "soundtrack:a", "at": "2030-02-02"}, 0), ({"kind": "soundtrack", "written_at": "2030-02-02"}, 0)])
-def test_an_entry_of_a_kind_that_nobody_reads_is_seen_by_its_name_or_by_its_time(told, seen):
+@pytest.mark.parametrize("told,name", [
+    ({"kind": "page_withdraw", "date": NIGHT}, "unnamed"), ({"kind": "new", "written_at": "2030-02-02"}, "unnamed"), ({"date": NIGHT, "at": NIGHT}, "unnamed"), ({"junk": 1}, None),
+    ({"kind": ["music_withdrawn"]}, "unnamed"), ({"run_id": "withdrawn:b", "kind": "new"}, "withdrawn:b"), ({"run_id": "soundtrack:b", "kind": "soundtrack"}, None),
+    ({"kind": "daily_run", "written_at": "2026-11-22"}, None), ({"kind": "private_run", "written_at": "2026-11-22"}, None)], ids=str)
+def test_an_entry_of_a_kind_that_nobody_reads_is_seen_whatever_is_in_it(told, name):
     store = store_with(music())
     store.save_run_record("withdrawn:b", told)
     taken = withdrawn.checked(store)
-    assert taken.unread == seen and taken.tracks == {"1000001"}
+    assert taken.unread == ({name} if name else set()) and taken.tracks == {"1000001"}
+
+
+def test_every_program_writes_the_name_into_its_record_so_that_none_is_taken_for_a_take_down():
+    root, direct = Path(withdrawn.__file__).parents[2], set()
+    for path in (path for folder in ("src", "scripts") for path in (root / folder).rglob("*.py")):
+        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in ("save_run_record", "create_run_record"):
+                told = call.args[1]
+                named = isinstance(told, ast.Dict) and any(isinstance(key, ast.Constant) and key.value == "run_id" for key in told.keys)
+                if ast.unparse(call.func.value) != "run_record" and not named:
+                    direct.add((path.name, ast.unparse(told).split("(")[0]))
+    # A new writer uses run_record.write_run_record or create_run_record, which set the name. These pass on a record that has it, or set it.
+    assert direct == {("state_store.py", "document"), ("own_group.py", "document"), ("private_run.py", "document"), ("parts.py", "new"),
+                      ("run_record.py", "_stored_document"), ("withdrawn.py", "_entry"), ("withdrawn.py", "_count")}
+    store = store_with(music())
+    for write in (run_record.write_run_record, run_record.create_run_record):
+        assert write(store, f"of_a_new_kind:{write.__name__}", {"kind": "of_a_new_kind", "at": NIGHT})
+    assert not withdrawn.checked(store).unread
 
 
 def test_no_file_but_the_list_s_own_and_the_take_down_tool_looks_for_a_take_down_by_its_name():
@@ -247,8 +273,8 @@ def test_a_store_that_fails_gives_a_fixed_word_and_never_its_own_text(error, rea
 def test_the_count_is_made_once_on_purpose_and_then_only_grows():
     store = store_with()
     assert withdrawn.first_count(store) is None
-    store.save_run_record("withdrawn:a", music())
-    store.save_run_record("withdrawn:b", music())
+    for key in ("withdrawn:a", "withdrawn:b"):
+        put(store, key, music())
     assert withdrawn.checked(store) and store.load_run_record(withdrawn.COUNT_ID)["count"] == 2
     store.delete_run_record("withdrawn:a")
     with pytest.raises(withdrawn.Unsure):
@@ -299,8 +325,8 @@ def test_of_two_writers_at_once_under_one_name_neither_replaces_the_other():
 def test_the_undo_ends_the_one_entry_that_it_names():
     store = store_with()
     names = [withdrawn.take_down(store, "withdrawn:a", TOLD[what]) for what in ("maker", "page")]
-    assert withdrawn.undo(store, names[1]) and withdrawn.checked(store).name(*SAME_MAKER) and not withdrawn.checked(store).pages
-    assert withdrawn.undo(store, names[0]) and not withdrawn.checked(store).makers
+    assert withdrawn.undo(store, names[1], by="the owner") and withdrawn.checked(store).name(*SAME_MAKER) and not withdrawn.checked(store).pages
+    assert withdrawn.undo(store, names[0], by="the owner") and not withdrawn.checked(store).makers
 
 
 @pytest.mark.parametrize("kind", ["music_withdrawm", None, "take_down_count", "take_down_undone"])
@@ -319,7 +345,7 @@ def test_an_undone_take_down_reaches_nothing_and_stays_in_the_list_and_in_the_co
     store = store_with()
     keep(store)
     keep(store, "withdrawn:b", names="maker", maker="Someone")
-    assert withdrawn.undo(store, "withdrawn:a")
+    assert withdrawn.undo(store, "withdrawn:a", by="the owner")
     taken = withdrawn.checked(store)
     assert [item for item in ALL if taken.name(*item)] == [item for item in ALL if item[1]["maker"] == "Someone"]
     assert taken.marks == ({"1000001"}, {"someone"}) == withdrawn.checked(store, count_needed=False).marks and not taken.nameless
@@ -332,7 +358,7 @@ def test_a_take_down_of_the_same_night_after_the_undo_wins_and_can_be_undone_too
     for _ in range(2):
         keep(store)
         assert withdrawn.checked(store).name(*SAME_NIGHT) and withdrawn.standing(store, "withdrawn:a")
-        assert withdrawn.undo(store, "withdrawn:a") and not withdrawn.undo(store, "withdrawn:a")
+        assert withdrawn.undo(store, "withdrawn:a", by="the owner") and not withdrawn.undo(store, "withdrawn:a", by="the owner")
         assert not withdrawn.checked(store).name(*SAME_NIGHT)
     kept = store.load_run_record("withdrawn:a")
     store.save_run_record("withdrawn:a", {**kept, "track": COMMONS})  # changed by another hand than the writer: it wins too
@@ -342,7 +368,7 @@ def test_a_take_down_of_the_same_night_after_the_undo_wins_and_can_be_undone_too
 def test_an_undo_that_is_lost_is_trouble_and_never_a_quiet_return():
     store = store_with()
     keep(store)
-    withdrawn.undo(store, "withdrawn:a")
+    withdrawn.undo(store, "withdrawn:a", by="the owner")
     store.delete_run_record("withdrawn:a" + withdrawn.UNDONE_END)
     assert reason_of(store) == "take_downs_missing"
 
@@ -351,21 +377,167 @@ def test_an_undo_that_is_lost_is_trouble_and_never_a_quiet_return():
 def test_only_a_take_down_can_be_undone(key):
     store = store_with()
     keep(store)
-    withdrawn.undo(store, "withdrawn:a")
+    withdrawn.undo(store, "withdrawn:a", by="the owner")
     before = dict(store._run_records)
-    assert not withdrawn.undo(store, key) and store._run_records == before
+    assert not withdrawn.undo(store, key, by="the owner") and store._run_records == before
 
 
 def test_a_take_down_that_the_writer_did_not_write_can_be_undone_and_its_twin_stays():
     store = store_with(music(), music())
-    assert withdrawn.undo(store, "withdrawn:0")
+    assert withdrawn.undo(store, "withdrawn:0", by="the owner")
     assert withdrawn.checked(store).name(*SAME_NIGHT)
-    assert withdrawn.undo(store, "withdrawn:1") and not withdrawn.checked(store).name(*SAME_NIGHT)
+    assert withdrawn.undo(store, "withdrawn:1", by="the owner") and not withdrawn.checked(store).name(*SAME_NIGHT)
+
+
+def test_an_entry_of_an_unknown_kind_is_undone_by_its_name_with_who_and_when_and_every_other_entry_stays_as_it_is():
+    told = {"kind": "music_withdrawm", "date": NIGHT}
+    store = store_with(music(track=COMMONS, names="track"), told, told)  # twins: the same words under two names
+    assert withdrawn.checked(store).unread == {"withdrawn:1", "withdrawn:2"}
+    before = {key: copy.deepcopy(value) for key, value in store._run_records.items() if key != withdrawn.COUNT_ID}
+    assert withdrawn.undo(store, "withdrawn:1", by="the owner") and not withdrawn.undo(store, "withdrawn:1", by="the owner")
+    entry = store.load_run_record("withdrawn:1:undone")
+    assert entry["entry"] == "withdrawn:1" and entry["by"] == "the owner" and entry["at"] and entry["kind"] == withdrawn.UNDONE_KIND
+    assert {key: store.load_run_record(key) for key in before} == before
+    taken = withdrawn.checked(store)
+    assert taken.unread == {"withdrawn:2"} and taken.tracks == {withdrawn._track_key(COMMONS)}
+    put(store, "withdrawn:1", {**told, "date": OTHER_NIGHT})  # changed since: nobody has looked at this one
+    assert withdrawn.checked(store).unread == {"withdrawn:1", "withdrawn:2"}
+
+
+# An entry counts, and can be undone, only under its own name. Any other was made by hand, and is mended by hand.
+
+
+@pytest.mark.parametrize("held", [{}, {"run_id": "withdrawn:typo"}, {"run_id": "withdrawn:0"}], ids=["no name", "a name that is not there", "another entry's name"])
+@pytest.mark.parametrize("told", [{"kind": "page_withdraw", "date": NIGHT}, {"kind": "music_withdrawn", "names": "photograph"}, music(names="night", date=OTHER_NIGHT)],
+                         ids=["an unknown kind", "names nothing", "a whole one"])
+@pytest.mark.parametrize("first", [True, False], ids=["before the first count", "after it"])
+def test_an_entry_without_its_own_name_is_answered_but_never_counted_written_or_undone_until_a_person_mends_it(first, told, held):
+    store = store_with(music())
+    if first:
+        store.delete_run_record(withdrawn.COUNT_ID)
+    store.save_run_record("withdrawn:x", {**told, **held})
+    assert withdrawn.first_count(store) == (1 if first else None)
+    before = copy.deepcopy(store._run_records)
+    taken = withdrawn.checked(store)
+    assert "unnamed" in taken.unread | taken.nameless or OTHER_NIGHT in taken.nights
+    assert not withdrawn.undo(store, "withdrawn:x", by="the owner") and store._run_records == before
+    if told["kind"] == withdrawn.KIND:  # the same words through the writer are an entry of their own
+        assert withdrawn.take_down(store, "withdrawn:x", told) == "withdrawn:x:2" and withdrawn.undo(store, "withdrawn:x:2", by="the owner")
+        assert store.load_run_record("withdrawn:x") == before["withdrawn:x"]
+    withdrawn.checked(store)
+    for mend in (lambda: put(store, "withdrawn:x", {**told, "run_id": "withdrawn:x"}), lambda: withdrawn.undo(store, "withdrawn:x", by="the owner")):
+        mend()
+        taken = withdrawn.checked(store)
+        assert "unnamed" not in taken.unread | taken.nameless
+    assert not taken.unread and not taken.nameless and taken.nights == {NIGHT}
+
+
+def test_the_end_of_the_stop_needs_no_more_than_that_the_entry_made_by_hand_is_deleted():
+    store = store_with(music())
+    store.save_run_record("by-request-7", {"run_id": "withdrawn:typo", "kind": "page_withdrawn"})
+    assert withdrawn.checked(store).nameless == {"unnamed"}
+    store.delete_run_record("by-request-7")
+    assert not withdrawn.checked(store).nameless
+
+
+def test_an_undo_never_takes_the_place_of_anything_but_an_earlier_undo():
+    store = store_with(music())
+    for there in ({**music(), "run_id": "withdrawn:0:undone"}, {"kind": withdrawn.UNDONE_KIND}):
+        store.save_run_record("withdrawn:0:undone", there)
+        assert not withdrawn.undo(store, "withdrawn:0", by="the owner") and store.load_run_record("withdrawn:0:undone") == there
+
+
+@pytest.mark.parametrize("held", [{"run_id": "withdrawn:a"}, {}], ids=["its own name", "no name"])
+@pytest.mark.parametrize("named", [True, False])
+def test_the_writer_and_the_reader_agree_whether_an_undo_names_its_entry(named, held):
+    store, told = store_with(), {**music(), **held}
+    store.save_run_record("withdrawn:a", told)
+    put(store, "withdrawn:a:undone", {"kind": withdrawn.UNDONE_KIND, "undoes": withdrawn._mark(told), **({"entry": "withdrawn:a"} if named else {})})
+    stands = not (named and held)
+    assert withdrawn.checked(store).name(*SAME_NIGHT) is stands is (withdrawn.standing(store, "withdrawn:a") is not None)
+
+
+def test_an_undo_that_dies_at_a_write_is_trouble_and_can_be_made_again():
+    for dies_at in (withdrawn.COUNT_ID, "withdrawn:0:undone"):
+        store = store_with(music())
+
+        def save(key, record):
+            if key == dies_at:
+                raise OSError("private text")
+            InMemoryStateStore.save_run_record(store, key, record)
+
+        store.save_run_record = save
+        with pytest.raises(withdrawn.Unsure):
+            withdrawn.undo(store, "withdrawn:0", by="the owner")
+        del store.save_run_record
+        withdrawn.undo(store, "withdrawn:0", by="the owner")
+        assert not withdrawn.checked(store).nights and count_of(store) == 2
+
+
+def test_a_reading_asks_by_name_only_for_the_entries_that_are_not_counted_yet():
+    store, asked = store_with(music(), music()), []
+    load = store.load_run_record
+    store.load_run_record = lambda key: asked.append(key) or load(key)
+    put(store, "withdrawn:a", music())
+    for expected in ([withdrawn.COUNT_ID, "withdrawn:a"], [withdrawn.COUNT_ID]):
+        withdrawn.checked(store)
+        assert asked == expected
+        asked.clear()
+
+
+def test_a_caller_that_needs_no_count_stops_for_an_entry_that_names_nothing_too():
+    for told in ({"kind": "of_a_new_kind"}, music(names="photograph")):
+        with pytest.raises(withdrawn.Unsure, match="take_down_without_a_name"):
+            withdrawn.checked(store_with(told), count_needed=False)
+
+
+@pytest.mark.parametrize("count", [{"kind": withdrawn.COUNT_KIND, "count": 1}, {"kind": "spoilt"}, {"at": NIGHT}], ids=str)
+def test_an_undo_refuses_an_unknown_name_and_the_count_s_own_record_even_a_spoilt_one(count):
+    store = store_with(music())
+    store.save_run_record(withdrawn.COUNT_ID, count)
+    before = copy.deepcopy(store._run_records)
+    assert not withdrawn.undo(store, withdrawn.COUNT_ID, by="the owner") and not withdrawn.undo(store, "by-request-7", by="the owner")
+    assert store._run_records == before
+
+
+@pytest.mark.parametrize("value", [["x"], {"x": 1}], ids=["a list", "a dict"])
+@pytest.mark.parametrize("name", ["run_id", "kind", "names", "date", "track", "maker", "source", "entry", "undoes", "at"])
+@pytest.mark.parametrize("kind", [*withdrawn.LISTED, "of_a_new_kind"])
+def test_a_list_or_a_dict_in_the_place_of_a_text_holds_up_no_take_down(kind, name, value):
+    store = store_with(music(), {"kind": kind, "run_id": "withdrawn:1", name: value})
+    for count_needed in (True, False):
+        try:
+            assert withdrawn.checked(store, count_needed).name(*SAME_NIGHT)
+        except withdrawn.Unsure as stop:
+            assert not count_needed and stop.reason == "take_down_without_a_name"
+    counted = name != "run_id" and (kind != withdrawn.UNDONE_KIND or name == "kind")
+    assert withdrawn.undo(store, "withdrawn:1", by="the owner") is counted
+    assert withdrawn.checked(store).name(*SAME_NIGHT)
+
+
+def test_a_list_among_the_counted_names_is_a_name_that_is_not_there():
+    store = store_with(music())
+    store.save_run_record(withdrawn.COUNT_ID, {"kind": withdrawn.COUNT_KIND, "ids": [["x"]]})
+    assert reason_of(store) == "take_downs_missing"
+
+
+@pytest.mark.parametrize("key", ["soundtrack:a", "withdrawn:a"])
+def test_an_undo_says_who_and_takes_nothing_but_an_entry_of_this_list(key):
+    store = store_with()
+    keep(store)
+    store.save_run_record("soundtrack:a", {"kind": "soundtrack"})
+    before = copy.deepcopy(store._run_records)
+    if key == "withdrawn:a":
+        with pytest.raises(ValueError):
+            withdrawn.undo(store, key, by=" ")
+    else:
+        assert not withdrawn.undo(store, key, by="the owner")
+    assert store._run_records == before
 
 
 def test_a_count_that_cannot_be_stored_holds_up_no_take_down():
     store = store_with()
-    store.save_run_record("withdrawn:a", music())
+    put(store, "withdrawn:a", music())
     store.save_run_record = lambda *a: (_ for _ in ()).throw(OSError("private text"))
     assert withdrawn.checked(store).name(*SAME_NIGHT)
 
@@ -373,7 +545,7 @@ def test_a_count_that_cannot_be_stored_holds_up_no_take_down():
 def test_the_count_and_the_take_downs_are_never_pruned_and_are_read_past_many_newer_records():
     store = store_with(music())
     keep(store, "withdrawn:b", names="night", date=OTHER_NIGHT)
-    withdrawn.undo(store, "withdrawn:b")
+    withdrawn.undo(store, "withdrawn:b", by="the owner")
     for number in range(700):
         run_record.write_run_record(store, f"daily_run:{number}", {"kind": "daily_run", "written_at": "2020-01-01T00:00:00+00:00"})
     assert withdrawn.checked(store).name(*SAME_NIGHT)
@@ -383,8 +555,8 @@ def test_the_count_and_the_take_downs_are_never_pruned_and_are_read_past_many_ne
 
 def test_a_count_survives_the_real_store_s_own_coding():
     store = FirestoreStateStore(client=_RecordingFirestoreClient(), project_id="test-proj", canonical_only=True)
-    store.save_run_record("withdrawn:a", music())
+    put(store, "withdrawn:a", music())
     assert withdrawn.first_count(store) == 1 and withdrawn.checked(store).name(*SAME_NIGHT)
-    assert withdrawn.undo(store, "withdrawn:a") and not withdrawn.checked(store).nights
+    assert withdrawn.undo(store, "withdrawn:a", by="the owner") and not withdrawn.checked(store).nights
     keep(store)
     assert withdrawn.checked(store).nights == {NIGHT} and count_of(store) == 2

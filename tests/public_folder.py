@@ -19,8 +19,9 @@ class FolderBranch(public_state.Branch):
         assert args[:2] == ("cat-file", "blob"), args
         return (self.root / args[2]).read_bytes()
 
-    def push(self, edits, message):
+    def push(self, edits, message, last_look):
         assert all(public_state._ours(path) for path in edits)
+        last_look()
         if self.before:
             self.before(sorted(edits))
         self.pushes.append(sorted(edits))
