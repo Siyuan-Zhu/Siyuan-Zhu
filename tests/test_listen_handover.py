@@ -438,8 +438,17 @@ def with_choice(reason, **changes):
     return store
 
 
+# The reasons that mean no music was found: only these may take the music out of a record that has it.
+NO_MUSIC = ["nothing_unsaid", "quote_not_found", "no_title_fits", "none_fits", "none_passed_checks"]
+# Every other reason that the chooser (choose_music.py, choice.py, limits.py, the catalogue and the replay) can store when a
+# night ends without a piece. The night still gets its page, but a record that is there stays as it is.
+FAILED = ["reply_cut", "reply_unreadable", "archive_missing", "spend_refused", "call_failed", "month_limit", "call_limit",
+          "record_unreadable", "model_files", "catalogue_missing", "catalogue_stale", "jamendo_unreachable", "ledger_not_clean",
+          "timeout", "error", "stale_edition", "source_withdrawn", "forgotten", "something_new"]
+
+
 @pytest.mark.parametrize("template", listen_records.TEMPLATES)
-@pytest.mark.parametrize("reason", ["nothing_unsaid", "quote_not_found", "no_title_fits", "none_fits", "none_passed_checks"])
+@pytest.mark.parametrize("reason", NO_MUSIC + FAILED)
 def test_a_night_whose_choice_ended_without_a_piece_is_written_without_music(reason, template, tmp_path):
     root = make_root(tmp_path, template)
     (root / SOUNDTRACK_PATH).unlink()
@@ -453,9 +462,7 @@ def test_a_night_whose_choice_ended_without_a_piece_is_written_without_music(rea
 
 
 @pytest.mark.parametrize("store", [
-    store_with(), with_choice("started"), with_choice("chosen"), with_choice("publish_failed"), with_choice("timeout"),
-    with_choice("error"), with_choice("call_failed"), with_choice("spend_refused"), with_choice("ledger_not_clean"),
-    with_choice("stale_edition"), with_choice("something_new"),
+    store_with(), with_choice("started"), with_choice("chosen"), with_choice("publish_failed"),
     with_choice(None), with_choice(""), with_choice("no_title_fits", date="2030-02-02"), with_choice("no_title_fits", kind="other"),
 ])
 def test_a_missing_piece_is_never_taken_for_a_night_without_music(store, tmp_path):
@@ -464,12 +471,41 @@ def test_a_missing_piece_is_never_taken_for_a_night_without_music(store, tmp_pat
     assert_refused(root, "no_piece", store)
 
 
-@pytest.mark.parametrize("reason", ["timeout", "error", "call_failed", "reply_unreadable", "month_limit", "ledger_not_clean", "something_new"])
-def test_a_failure_leaves_the_music_of_a_good_night_in_its_record(reason, tmp_path):
+@pytest.mark.parametrize("with_music", [True, False])
+@pytest.mark.parametrize("reason", NO_MUSIC + FAILED)
+def test_an_ended_choice_changes_a_record_that_is_there_only_for_the_reasons_that_mean_no_music(reason, with_music, tmp_path):
     root = make_root(tmp_path)
+    store = store_with()
+    if not with_music:
+        (root / SOUNDTRACK_PATH).unlink()
+        store = with_choice("none_fits")
+    before = written(root, store)
+    assert (before["piece"] is not None) is with_music
+    files = snapshot(root)
     answer = handover.join(DAY, with_choice(reason), root)
-    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
-    assert record["piece"]["title"] == "The Door Left Open" and record["recording"]["seconds"] == 223
+    if reason in NO_MUSIC:
+        assert isinstance(answer, list) and written(root, with_choice(reason))["piece"] is None
+        assert snapshot(root)[f"{DAY}.webp"] == files[f"{DAY}.webp"]
+    else:
+        assert answer == "unchanged" and snapshot(root) == files
+
+
+@pytest.mark.parametrize("reason", FAILED)
+def test_an_ended_choice_leaves_files_that_are_there_exactly_as_they_are(reason, tmp_path):
+    root = make_root(tmp_path)
+    old_files(root)
+    before = snapshot(root)
+    assert handover.join(DAY, with_choice(reason), root) == "unchanged"
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("reason", ["started", "chosen", "publish_failed"])
+def test_a_choice_that_is_not_ended_writes_the_music_as_before_and_without_a_piece_nothing(reason, tmp_path):
+    root = make_root(tmp_path)
+    assert written(root, with_choice(reason))["piece"]["title"] == "The Door Left Open"
+    (root / SOUNDTRACK_PATH).unlink()
+    old_files(root)
+    assert_refused(root, "no_piece", with_choice(reason))
 
 
 @pytest.mark.parametrize("silent", [True, False])

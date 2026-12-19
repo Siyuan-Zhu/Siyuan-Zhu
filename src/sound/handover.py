@@ -34,9 +34,13 @@ WITHDRAWN = "withdrawn:{day}"
 JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
 # Every reason the edition's half can give; anything else is printed as "other".
 HALF_REASONS = frozenset({"no_photograph", "no_address", "no_template", "no_text", "unknown_font", "too_many_lines", "failed"})
-# The stored choice of a night ends with one reason. Only these mean that the choice looked and found no music for the
-# night. Every other reason (a failure, a time-out, a start, a choice that is still to be published, a reason that is new)
-# says nothing about the music, so the night's record stays as it is.
+# The stored choice of a night has one reason. These three mean that it has not ended with no piece: it has only started,
+# or a piece exists and its publishing is not finished.
+NOT_ENDED = frozenset({"started", "chosen", "publish_failed"})
+# Any other reason is an ended choice without a piece, and the front page shows the newest night in every case, so a night
+# without a record gets its page without music. Only these reasons mean that the choice looked and found no music; they
+# may take the music out of a record that has it. After every other reason (a failure, a time-out, a limit, a reason that is
+# new) a record that is there stays exactly as it is.
 WITHOUT_MUSIC = frozenset({"nothing_unsaid", "quote_not_found", "no_title_fits", "none_fits", "none_passed_checks"})
 # The edition's finished plates and the name each gets here; the page builder reads these names.
 PLATES = (("assets/daily_pulse_light.webp", ""), ("assets/daily_pulse_dark.webp", "-dark"))
@@ -136,12 +140,13 @@ def _feed(root: Path) -> dict[str, Any]:
         return {}
 
 
-def _without_music(saved: Any, day: str) -> bool:
-    """Whether the night's stored choice has ended with one of the reasons that mean there is no music."""
+def _ended_with(saved: Any, day: str) -> str | None:
+    """The reason of the night's stored choice when it has ended without a piece; None when it is missing, not this night's,
+    unreadable, not ended, or ended with a piece."""
     if not isinstance(saved, dict) or saved.get("kind") != "soundtrack" or saved.get("date") != day:
-        return False
+        return None
     reason = saved.get("reason")
-    return isinstance(reason, str) and reason in WITHOUT_MUSIC
+    return reason if isinstance(reason, str) and reason != "" and reason not in NOT_ENDED else None
 
 
 def _phrase_lines(raw: list, phrase: str) -> Iterator[dict]:
@@ -287,6 +292,9 @@ def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
             return "no_answer"
         if night_taken_down or isinstance(choice, dict) and choice.get("reason") == "withdrawn":
             return "withdrawn"
-        return _attempt(day, saved, root, feed, _without_music(choice, day), jamendo_taken_down)
+        ended = _ended_with(choice, day)
+        if ended not in (None, *WITHOUT_MUSIC) and os.path.lexists(root / FOLDER / f"{day}.json"):
+            return "unchanged"
+        return _attempt(day, saved, root, feed, ended is not None, jamendo_taken_down)
     except Exception:
         return "not_written"
