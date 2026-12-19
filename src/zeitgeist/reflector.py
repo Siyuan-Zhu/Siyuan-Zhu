@@ -325,6 +325,18 @@ def _may_supply_pointer(record: Mapping[str, Any], result: Mapping[str, Any]) ->
     return result.get("same_model") is False
 
 
+def _newest_records(store: Any) -> list:
+    """The newest POINTER_LOAD_LIMIT records of every kind, besides the listening page's, which take no place.
+
+    One read: the store goes through all its records for any limit.
+    """
+    from . import listen_handover, run_record
+
+    records = store.load_run_records(limit=run_record.PRUNE_LOAD_LIMIT) or ()
+    return [record for record in records
+            if not (isinstance(record, dict) and record.get("kind") == listen_handover.KIND)][:POINTER_LOAD_LIMIT]
+
+
 def _find_pointer(store: Any, now: datetime, max_age_hours: float) -> Optional[Dict[str, Any]]:
     """The newest pointer in the window, or None; raises when a store read raises."""
     from . import run_record
@@ -334,7 +346,7 @@ def _find_pointer(store: Any, now: datetime, max_age_hours: float) -> Optional[D
     window = timedelta(hours=float(max_age_hours))
     found = []
     # One read of the newest records of every kind; the kinds are filtered here.
-    for record in store.load_run_records(limit=POINTER_LOAD_LIMIT) or ():
+    for record in _newest_records(store):
         if not isinstance(record, dict) or record.get("kind") not in POINTER_KINDS:
             continue
         tests, run_id = record.get("tests"), record.get("run_id")

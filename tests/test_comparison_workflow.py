@@ -121,7 +121,8 @@ def test_the_job_checks_the_triggering_actor_beside_the_actor_as_owner_repair_do
 
 def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
     text, private = _text(), PRIVATE.read_text(encoding="utf-8")
-    assert _step_env(text)[:-2] == _step_env(private) + [
+    # The arms reorder through candidate_order and never use the returning-story rule, so its switch is not passed.
+    assert _step_env(text)[:-2] == [line for line in _step_env(private) if not line.startswith("ZEITGEIST_RETURNING_LEAD:")] + [
         "COMPARISON_ARMS: " + D + "{{ inputs.arms }}",
         "COMPARISON_REPEATS: " + D + "{{ inputs.repeats }}",
         "REFLECT: " + D + "{{ inputs.reflect }}",

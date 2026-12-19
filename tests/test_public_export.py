@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import shutil
 import os
+import sys
 
 from PIL import Image
 import pytest
@@ -53,6 +54,28 @@ def source_checkout(tmp_path_factory):
             command + list(args), env=environment, check=True, capture_output=True
         )
     return source
+
+
+def test_the_exported_tree_builds_the_listening_page(source_checkout, tmp_path):
+    # The page's style, scripts and fonts are part of its code.
+    records = tmp_path / "records"
+    plates = tmp_path / "plates"
+    for folder in (records, plates):
+        folder.mkdir()
+    code = (
+        "import json, pathlib, sys\n"
+        "from tests.listen_records import night\n"
+        "pathlib.Path(sys.argv[1], '2030-02-03.json').write_text(json.dumps(night()), 'utf-8')\n"
+    )
+    subprocess.run([sys.executable, "-B", "-c", code, str(records)], cwd=source_checkout, check=True, capture_output=True)
+    for name in ("2030-02-03.webp", "2030-02-03-dark.webp"):
+        Image.new("RGB", (40, 40)).save(plates / name)
+    built = subprocess.run(
+        [sys.executable, "-B", "-m", "src.sound.listen_page", "--records", str(records),
+         "--plates", str(plates), "--out", str(tmp_path / "site")],
+        cwd=source_checkout, capture_output=True, text=True)
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert (tmp_path / "site/2030-02-03/index.html").is_file() and list((tmp_path / "site/fonts").iterdir())
 
 
 @pytest.fixture

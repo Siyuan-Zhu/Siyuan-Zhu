@@ -119,6 +119,7 @@ def selected_source(path):
     return (
         path in STATIC_FILES | WORKFLOWS
         or path == SOUNDTRACK_PATH
+        or path.startswith("src/sound/assets/")
         or path.endswith(".py")
         and (
             path.startswith("src/")
