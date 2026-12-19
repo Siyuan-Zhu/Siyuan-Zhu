@@ -1073,8 +1073,15 @@ def test_a_notice_that_hangs_is_cut_and_one_without_time_is_not_begun(monkeypatc
     assert begun == [store]
 
 
-def test_the_notice_ends_before_the_job_does():
-    assert cm.NOTICE_SECONDS <= cm.JOB_MARGIN_SECONDS / 2
+@pytest.mark.parametrize("spent,given", [(60, [30]), (660, [30]), (680, [10]), (700, [])])
+def test_the_notice_gets_no_more_than_half_of_the_job_s_margin_and_nothing_when_that_is_used_up(monkeypatch, capsys, spent, given):
+    store, order = main_with(monkeypatch)
+    clock, asked = [1000.0], []
+    monkeypatch.delenv(cm.JOB_STARTED, raising=False)  # the setup counts as 180 of the job's 900 seconds, and its margin is 60
+    monkeypatch.setattr(cm, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    monkeypatch.setattr(cm, "refresh_catalogue", lambda *a: clock.append(clock.pop() + spent) or "timeout")
+    monkeypatch.setattr(cm, "run_with_budget", lambda fn, seconds, name: asked.append(round(seconds)) or True)
+    assert cm.main(["--date", DAY]) == 0 and asked == given
 
 
 @pytest.mark.parametrize("word", ["error", "timeout", "wrong_store", "source_withdrawn"])

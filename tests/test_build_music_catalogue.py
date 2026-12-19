@@ -426,13 +426,14 @@ def test_the_command_asks_again_when_the_take_downs_cannot_be_read_for_a_moment(
 # What a build that died has left behind goes after the next good one, and nothing else.
 
 
-LOST, OF_TODAY = "2026-12-11-0123456789ab-000", "2026-12-18-0123456789ab-000"
+# Today is the 18th. A build that began before midnight may still be writing the parts of the 17th.
+LOST, STILL_WRITTEN = "2026-12-16-0123456789ab-000", "2026-12-17-0123456789ab-000"
 
 
 def store_with_lost_parts():
     store = MemoryStore()
     stored_titles(store, 2)
-    store.data.update({LOST: b"x", OF_TODAY: b"x", build.TOLD_KEY: b"2026-12-01", "another": b"x", LOST + "-more": b"x"})
+    store.data.update({LOST: b"x", STILL_WRITTEN: b"x", build.TOLD_KEY: b"2026-12-01", "another": b"x", LOST + "-more": b"x"})
     return store
 
 
@@ -440,7 +441,7 @@ def test_a_good_build_deletes_the_parts_that_no_header_names_and_the_mark_of_the
     store = store_with_lost_parts()
     build.run(FakeJamendo(pages()), fake_embed, store, [2020, 2021], DAY, model="m", revision="r")
     named = json.loads(store.data["header"])["parts"]
-    assert set(store.data) == {"header", *named, OF_TODAY, "another", LOST + "-more"}
+    assert set(store.data) == {"header", *named, STILL_WRITTEN, "another", LOST + "-more"}
     assert len(catalogue.load(store, today=DAY, model="m", revision="r").rows) == 4
 
 
@@ -507,6 +508,53 @@ def test_a_mark_that_cannot_be_kept_means_no_notice_and_not_one_every_night(monk
     for later in range(3):
         assert not build.tell_owner(state, datetime.date(2026, 11, 20 + later), lambda **what: sent.append(what) or True, revision="r1")
     assert sent == []
+
+
+@pytest.mark.parametrize("puts_kept", [1, 0], ids=["cut after the mark", "cut at the mark"])
+def test_a_night_that_is_cut_around_the_notice_does_not_lose_it_and_a_third_night_is_silent(monkeypatch, puts_kept):
+    state, sent, real = _state_with_header(12), [], build.FirestoreStore.put
+    day = lambda n: datetime.date(2026, 11, 20 + n)
+
+    def cut(store, key, data):
+        if cut.kept == 0:
+            raise TimeoutError
+        cut.kept -= 1
+        real(store, key, data)
+
+    cut.kept = puts_kept
+    with monkeypatch.context() as first:
+        first.setattr(build.FirestoreStore, "put", cut)
+        assert not build.tell_owner(state, day(0), lambda **what: False, revision="r1")
+    tell = lambda **what: sent.append(what) or True
+    assert build.tell_owner(state, day(1), tell, revision="r1") and not build.tell_owner(state, day(2), tell, revision="r1")
+    assert len(sent) == 1
+
+
+def test_a_notice_whose_mark_is_lost_after_the_sending_comes_twice_at_most(monkeypatch):
+    state, sent, real = _state_with_header(12), [], build.FirestoreStore.put
+
+    def put(store, key, data):
+        if len(sent) == 1 and not put.later:
+            raise TimeoutError
+        real(store, key, data)
+
+    put.later = False
+    monkeypatch.setattr(build.FirestoreStore, "put", put)
+    for n in range(4):
+        build.tell_owner(state, datetime.date(2026, 11, 20 + n), lambda **what: sent.append(what) or True, revision="r1")
+        put.later = True
+    assert len(sent) == 2
+
+
+def test_the_rebuild_of_the_night_asks_a_busy_store_again(monkeypatch):
+    state, waits, errors = _state_with_header(1), [], [http_error(503), http_error(503)]
+    load, get = state.load_run_records, build.FirestoreStore.get
+    fails = lambda: (_ for _ in ()).throw(errors.pop())
+    monkeypatch.setattr(build.time, "sleep", waits.append)
+    monkeypatch.setattr(state, "load_run_records", lambda **asked: fails() if len(errors) == 2 else load(**asked))
+    monkeypatch.setattr(build.FirestoreStore, "get", lambda store, key: fails() if errors else get(store, key))
+    assert build.rebuild_if_old(state, datetime.date(2026, 11, 20), build=_Calls(), revision="r1") == "fresh"
+    assert waits == [build.PAUSES[0]] * 2
 
 
 def test_no_notice_asks_for_a_new_list_while_the_source_is_taken_down_or_that_is_not_sure(monkeypatch):

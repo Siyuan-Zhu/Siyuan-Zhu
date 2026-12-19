@@ -160,13 +160,14 @@ def refusal(track) -> str | None:
 def clean(store, today: datetime.date) -> None:
     """After a good build: delete the parts that a build which died left behind, and the mark of the owner's notice.
 
-    Only a part of an earlier day that the stored header does not name: another build of today may still be writing its own. Trouble
+    Only a part that the stored header does not name and that is two days old: another build may still be writing its own. Trouble
     here takes nothing from the new list, so it is said and not raised; the next build cleans."""
+    yesterday = str(today - datetime.timedelta(1))
     try:
         named = set(json.loads(store.get(catalogue.HEADER_KEY))["parts"])
         for key in store.keys():
             part = _PART.fullmatch(key)
-            if key == TOLD_KEY or part and part[1] < today.isoformat() and key not in named:
+            if key == TOLD_KEY or part and part[1] < yesterday and key not in named:
                 store.delete(key)
     except Exception as error:
         print(f"the parts of broken builds were not deleted: {type(error).__name__}", file=sys.stderr)
@@ -286,9 +287,9 @@ def rebuild_if_old(state, today: datetime.date, *, after_days: int = 7, build=_b
     The words are fresh, source_withdrawn, rebuilt, model_files and failed. A build that fails leaves the old list.
     """
     try:
-        if "jamendo" in withdrawn.checked(state, count_needed=False).sources:
+        if "jamendo" in withdrawn.checked(Patient(state), count_needed=False).sources:
             return "source_withdrawn"
-        store = FirestoreStore(state, COLLECTION)
+        store = Patient(FirestoreStore(state, COLLECTION))
         age = catalogue.header_age_days(store, today)
         if age is not None and age <= after_days and _usable(store, today, revision or revision_label()):
             return "fresh"
@@ -313,15 +314,18 @@ def tell_owner(state, today: datetime.date, notify=owner_alert.notify, *, revisi
         if age is not None and age <= TELL_AFTER_DAYS and _usable(store, today, revision or revision_label()):
             return False
         of = b"no list" if age is None else str(today - datetime.timedelta(age)).encode()
-        if store.get(TOLD_KEY) == of:
+        said = store.get(TOLD_KEY)
+        if said == of:
             return False
-        store.put(TOLD_KEY, of)  # first: a mark that cannot be kept must not mean a notice every night
-        if notify(stage="music", code="title-list-old"):
-            return True
-        store.delete(TOLD_KEY)
-    except Exception:
-        pass  # the night's line has said already that the rebuild failed
-    return False
+        # The mark goes first, so that one which cannot be kept never means a notice every night. A night that was cut between the two
+        # leaves "trying", and the next one sends once more: a notice may come twice, and is not lost.
+        trying = b"trying " + of
+        store.put(TOLD_KEY, of if said == trying else trying)
+        sent = notify(stage="music", code="title-list-old")
+        store.put(TOLD_KEY, of if sent else trying)
+        return sent
+    except Exception:  # the night's line has said already that the rebuild failed
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
