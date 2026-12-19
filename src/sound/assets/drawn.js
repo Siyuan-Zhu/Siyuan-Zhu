@@ -1,0 +1,178 @@
+/* The drawn page. The answer of the server is the photograph page. Before the first paint this script turns it into the drawn one;
+   whatever fails after that, it gives the photograph page back, without a word. engraving.js draws; bar.js says how far the piece is. */
+(() => {
+  const root = document.documentElement, state = root.dataset, ground = document.currentScript.dataset.ground, began = performance.now();
+  const before = {space: 'whole', place: state.place, side: state.side, template: state.template, credits: state.credits};
+  const bars = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, content: meta.content, play: meta.dataset.play}));
+  const calm = matchMedia('(prefers-reduced-motion:reduce)');
+  const soft = (value) => { const x = Math.max(0, Math.min(1, value)); return x * x * (3 - 2 * x); };
+  const style = () => getComputedStyle(root);
+  const $ = (selector) => document.querySelector(selector);
+  for (const name of Object.keys(before)) delete state[name];
+  state.layout = 'drawn';
+  state.in = 'wait';
+  for (const {meta} of bars) meta.content = meta.dataset.play = ground;
+  let figure, photograph, canvas, engraving, late = 0, given = false;
+
+  // The one way back: the photograph page, as the server sent it. The photograph is asked for only now.
+  const back = (why) => {
+    if (given) return;
+    given = true;
+    clearTimeout(late);
+    if (figure) { for (const each of figure.querySelectorAll('canvas')) each.remove(); figure.removeAttribute('role'); figure.removeAttribute('aria-label'); }
+    for (const {meta, content, play} of bars) { Object.assign(meta.dataset, {play, rest: content}); meta.content = state.state === 'plays' ? play : content; }
+    for (const name of ['in', 'layout', 'room', 'face']) delete state[name];
+    Object.assign(state, before, {picture: 'photograph', fallback: why});
+    document.dispatchEvent(new Event('photograph'));
+    dispatchEvent(new Event('resize'));
+  };
+  // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting.
+  late = setTimeout(() => back('late'), 9000);
+
+  // The strokes were cut for the word's own face. Letters of another one, when that face is late or never comes, need a place cleared for them.
+  const own = () => {
+    const {fontFamily, fontStyle} = getComputedStyle($('.word')), plain = (name) => name.replace(/["']/g, '').trim().toLowerCase(), family = plain(fontFamily.split(',')[0]);
+    return [...document.fonts].some((face) => face.status === 'loaded' && face.style === fontStyle && plain(face.family) === family);
+  };
+
+  // The share of a stroke that stays near some boxes of lettering: nothing in them, then more and more.
+  const round = (boxes, sheet, unit) => {
+    const spots = boxes.map(([left, top, right, bottom]) => [(left + right) / 2 - sheet.left, (top + bottom) / 2 - sheet.top, (right - left) / 2 + 32 * unit, (bottom - top) / 2 + 26 * unit]);
+    const heart = spots[1] || spots[0];
+    return (x, y) => {
+      let near = 0;
+      for (const [cx, cy, a, b] of spots) {
+        const q = Math.pow(Math.abs((x - cx) / a) ** 2.5 + Math.abs((y - cy) / b) ** 2.5, .4);
+        near += q <= 1 ? 1 : Math.exp(-Math.hypot(x - cx, y - cy) * (1 - 1 / q) / (30 * unit));
+      }
+      if (!near) return 1;
+      if (near >= 1) return 0;
+      // Uneven round the block, as a hand stops, and never a hole.
+      const turn = Math.atan2(y - heart[1], x - heart[0]), hand = .84 + .3 * Math.sin(3 * turn + 1) + .22 * Math.sin(7 * turn + 2) + .08 * Math.sin(13 * turn);
+      const far = Math.min(1, -Math.log(near) * 30 / 250 * Math.max(.2, hand));
+      return far ** 1.5 * (2.1 - 1.1 * far);
+    };
+  };
+
+  // Where the drawing thins out and ends, in CSS pixels of the canvas: at the edge of its sheet, round each line of lettering, above the credits.
+  // The music has a place only when its bar is on the page. fitted tells what the drawing was measured for.
+  let weigh = () => 1, fitted = '';
+  const measure = () => {
+    const kind = state.drawing, sheet = canvas.getBoundingClientRect(), unit = sheet.height / 900, wide = style().getPropertyValue('--wide').trim() === '1';
+    const range = document.createRange(), tops = [], lines = [], mine = own(), within = kind === 'sky' || kind === 'free';
+    const add = (box) => { if (box.width > 1) { tops.push(box.top); lines.push([box.left, box.top, box.right, box.bottom]); } };
+    const word = $('.word').getBoundingClientRect(), size = parseFloat(getComputedStyle($('.word')).fontSize), middle = (word.top + word.bottom) / 2;
+    const note = (...of) => { fitted = JSON.stringify([kind, wide, mine, of.flat(2).map(Math.round)]); };
+    state.face = mine ? 'own' : 'other';
+    if (!within) lines.push([word.left, middle - size * .38, word.right, middle + size * .42]);
+    range.selectNodeContents($('.phrase'));
+    for (const box of range.getClientRects()) add(box);
+    if (state.sound === 'here' && $('.title')) { range.selectNodeContents($('.title')); add(range.getBoundingClientRect()); add($('.bar').getBoundingClientRect()); }
+    if (within) {
+      // These drawings have no soft edge round the word, so the place for strange letters reaches beyond the corners of their box.
+      const air = (word.right - word.left) * .17, clear = mine ? () => 1 : round([[word.left - air, middle - size * .6, word.right + air, middle + size * .6]], sheet, unit);
+      const foot = kind === 'free' && wide ? Math.min(...tops) - sheet.top : 0;
+      weigh = foot ? (x, y) => (soft((foot + 6 * unit - y) / (210 * unit)) * .96 + .04 * soft((foot + 50 * unit - y) / (50 * unit))) * clear(x, y) : clear;
+      return note(foot, mine ? [] : [word.left - sheet.left, word.right - sheet.left]);
+    }
+    // The drawing ends above the highest of the small lines: a long name takes several.
+    const small = [$('#back'), ...document.querySelectorAll('dl > div')].map((each) => each.getBoundingClientRect()).filter((box) => box.height);
+    const foot = wide ? Math.min(...small.map((box) => box.top)) - sheet.top : 1e5, low = style().colorScheme === 'light' ? 190 : 70;
+    const inside = lines.filter((box) => box[1] < sheet.bottom);
+    if (kind === 'inside' && inside.length) {
+      // No crumbs of drawing between the lettering and an edge that is near.
+      const left = Math.min(...inside.map((box) => box[0])), right = Math.max(...inside.map((box) => box[2])), last = inside[inside.length - 1];
+      for (const box of inside) {
+        if (left - sheet.left < 170 * unit) box[0] = left;
+        if (sheet.right - right < 170 * unit) box[2] = right;
+      }
+      if (sheet.bottom - last[3] < 190 * unit) last[3] = sheet.bottom;
+    }
+    const clear = round(inside, sheet, unit);
+    weigh = (x, y) => {
+      const u = x / unit, v = y / unit, side = Math.min(u, 1350 - u) / 210, end = Math.min(v / 150, (900 - v) / low);
+      const edge = soft(1 - Math.hypot(Math.max(0, 1 - side), Math.max(0, 1 - end))) * soft((foot - y) / (36 * unit));
+      return edge && edge * clear(x, y);
+    };
+    note(foot, inside.map(([left, top, right, bottom]) => [left - sheet.left, top - sheet.top, right - sheet.left, bottom - sheet.top]));
+  };
+
+  // The colour follows the furthest place that the reader reached (bar.js sends it). In the first seconds it opens a little wider, so that the press is answered.
+  const total = () => Number($('.bar').dataset.seconds);
+  let goal = 0, colour = 0, frame = 0, last = 0;
+  const step = (now) => {
+    const part = calm.matches ? 1 : 1 - Math.exp(-Math.min(100, now - last) / 110);
+    last = now;
+    colour = Math.abs(goal - colour) < .003 ? goal : colour + (goal - colour) * part;
+    engraving.colour(colour);
+    frame = colour === goal ? 0 : requestAnimationFrame(step);
+  };
+  const follow = () => { if (engraving && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
+  document.addEventListener('reach', ({detail: {reach}}) => {
+    goal = calm.matches || reach >= 1 ? reach : .055 * (1 - (1 - Math.min(1, reach * total() / 4)) ** 2) + .945 * reach;
+    follow();
+  });
+
+  // The bar or the type has come after the drawing was measured. The old drawing lies over the new one and goes slowly, and the bar comes into its place.
+  const refit = () => {
+    const was = fitted;
+    measure();
+    if (fitted !== was) {
+      const old = canvas.cloneNode(), gone = () => old.remove();
+      old.getContext('2d').drawImage(canvas, 0, 0);
+      canvas.after(old);
+      engraving.layout().catch(() => back('canvas'));
+      if (calm.matches) gone(); else old.animate([{opacity: 1}, {opacity: 0}], {duration: 1400, easing: 'ease-in-out', fill: 'forwards'}).finished.then(gone, gone);
+    }
+    if (state.room === 'wait') state.room = 'open';
+  };
+  const changed = () => { if (!given && engraving) try { refit(); } catch { back('canvas'); } };
+  new MutationObserver(() => {
+    if (given || state.sound !== 'here' || state.in === 'wait') return;
+    state.room = 'wait';
+    changed();
+  }).observe(root, {attributeFilter: ['data-sound']});
+
+  const draw = async () => {
+    if (given) return;
+    figure = $('figure');
+    photograph = $('figure img');
+    if (style().getPropertyValue('--drawn').trim() !== '1' || !style().getPropertyValue('--size').trim()) return back('no style');
+    if (!window.engraving) return back('no script');
+    canvas = document.createElement('canvas');
+    figure.setAttribute('role', 'img');
+    figure.setAttribute('aria-label', photograph.alt);
+    figure.prepend(canvas);
+    const [made] = await Promise.all([
+      window.engraving(canvas, {file: figure.dataset.file, ink: figure.dataset.ink, night: figure.dataset.night, loose: state.drawing === 'under' || state.drawing === 'inside',
+        place: (width) => ({s: width / 1350, x: 0, y: 0}), weight: (x, y) => weigh(x, y)}),
+      Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 1200))]),
+    ]);
+    if (given) return;
+    clearTimeout(late);
+    measure();
+    // Words that a slow line has shown already do not come a second time.
+    state.in = performance.now() - began < 700 ? 'cut' : 'late';
+    await (calm.matches || document.hidden ? made.layout() : made.arrive(2200));
+    if (given) return;
+    engraving = made;
+    state.in = 'done';
+    follow();
+    refit();
+    document.fonts.addEventListener('loadingdone', changed);
+    let wait = 0, width = innerWidth, height = innerHeight;
+    const again = () => { try { measure(); made.layout().catch(() => back('canvas')); } catch { back('canvas'); } };
+    addEventListener('resize', () => {
+      clearTimeout(wait);
+      wait = setTimeout(() => {
+        // The address bar of a phone comes and goes; the picture does not follow it.
+        if (given || (innerWidth === width && innerWidth < 700 && Math.abs(innerHeight - height) < 120)) return;
+        width = innerWidth;
+        height = innerHeight;
+        again();
+      }, 120);
+    });
+    canvas.addEventListener('contextrestored', again);
+  };
+  document.addEventListener('DOMContentLoaded', () => draw().catch((error) => back(String(error.message).split(' ')[0] || 'failed')));
+})();

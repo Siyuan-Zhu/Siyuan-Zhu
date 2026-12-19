@@ -1,21 +1,28 @@
-/* The bar drives the page's own audio element. Without this script the reader gets that element's plain controls. */
+/* The bar drives the page's own audio element, which is hidden. The bar is in the page only when the recording is there and can play. */
 (() => {
   const root = document.documentElement, $ = (selector) => document.querySelector(selector);
-  const sound = $('.sound'), bar = $('.bar'), audio = $('.plain'), mark = $('.mark'), track = $('.track'), time = $('.time');
-  const title = $('.title'), status = $('[role=status]'), creditTitle = $('.ctitle');
+  const sound = $('.sound'), bar = $('.bar'), audio = $('.plain'), mark = $('.mark'), track = $('.track'), time = $('.time'), title = $('.title');
   const total = Number(bar.dataset.seconds);
   const shape = (bar.dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
-  const chrome = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, rest: meta.content, play: meta.dataset.play}));
-  // A reader may have started the plain player before this script came.
-  let started = audio.currentTime > 0 || !audio.paused, sounding = !audio.paused && audio.readyState > 2, heard = sounding;
-  let wanted = !audio.paused, broken = Boolean(audio.error), retried = false, lastSecond = -1, frame = 0, stall = 0, retry = 0;
+  const chrome = document.querySelectorAll('meta[name=theme-color]');
+  // The three states of the sound: ready, plays, paused. Once the time has moved in this play the state is "plays" until the reader stops it, the browser
+  // pauses it, the piece ends, or the page gives up for good (the second 12 s): a standstill does not change what a press does. Before the first
+  // movement it stays ready (after a first press) or paused (after a pause), and the mark says Play. At the end the bar is ready again.
+  const MOVING = 450, GIVE_UP = 12000;
+  const now = () => performance.now();
+  let stale = false, wanted = false, started = false, state = 'ready', lastByte = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
+  let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, arrived = false;
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
     const minutes = Math.floor(value / 60), seconds = Math.floor(value % 60);
     return (minutes ? minutes + (minutes === 1 ? ' minute ' : ' minutes ') : '') + seconds + (seconds === 1 ? ' second' : ' seconds');
   };
-  const playing = () => !audio.paused && !audio.ended && !audio.error;
+  const sounding = () => wanted && moved && !audio.paused && !audio.ended;
+  // The recent movement of the time decides about giving up only (check), never what the mark shows.
+  const recent = () => now() - lastMove < MOVING;
+  // After a first press the bar stays ready until the time moves; a stop in the middle of the piece, or a pause, shows paused.
+  const current = () => audio.ended ? 'ready' : sounding() ? 'plays' : wanted && state === 'ready' ? 'ready' : started ? 'paused' : 'ready';
   const setValue = () => {
     track.setAttribute('aria-valuenow', Math.floor(audio.currentTime));
     track.setAttribute('aria-valuetext', spoken(audio.currentTime) + ' of ' + spoken(total));
@@ -26,50 +33,103 @@
     const middle = part * (shape.length - 1), near = shape.slice(Math.max(0, Math.floor(middle) - 2), Math.ceil(middle) + 3);
     return near.reduce((sum, value) => sum + value, 0) / near.length;
   };
+  // The picture follows the furthest place that the reader reached: a jump back or the end takes nothing away. With reduced motion it moves in 8 steps.
+  const calm = matchMedia('(prefers-reduced-motion:reduce)');
+  let reach = 0, shown = 0;
+  const follow = (part = Math.min(1, audio.currentTime / total)) => {
+    reach = Math.max(reach, part);
+    const next = calm.matches && reach < 1 ? Math.floor(reach * 8) / 8 : reach;
+    if (next === shown) return;
+    shown = next;
+    root.style.setProperty('--reach', next.toFixed(4));
+    document.dispatchEvent(new CustomEvent('reach', {detail: {reach: next}}));
+  };
   const paint = () => {
-    const now = audio.currentTime, part = Math.min(1, now / total), second = Math.floor(now);
+    const at = audio.currentTime, part = Math.min(1, at / total), second = Math.floor(at);
+    follow(part);
     track.style.setProperty('--p', part);
     if (second === lastSecond) return;
     lastSecond = second;
     root.style.setProperty('--lv', level(part).toFixed(2));
-    time.textContent = clock(started ? now : total);
+    time.textContent = clock(started ? at : total);
     // A listener who stands on the slider hears its value every ten seconds, not every second.
     if (document.activeElement !== track || second % 10 === 0) setValue();
   };
   const show = () => {
-    const on = playing(), state = started ? 'paused' : 'rest';
-    bar.dataset.state = on ? 'playing' : state;
-    root.dataset.state = on && sounding ? 'playing' : state;
-    mark.setAttribute('aria-label', (on ? 'Pause ' : 'Play ') + mark.dataset.name);
-    for (const {meta, rest, play} of chrome) meta.content = root.dataset.state === 'playing' ? play : rest;
+    const next = current();
+    if (next !== state) {
+      state = bar.dataset.state = root.dataset.state = next;
+      // Read now and not at the start: a drawn page that goes back to the photograph changes these colours.
+      for (const meta of chrome) { const {dataset} = meta; dataset.rest ??= meta.content; meta.content = next === 'plays' ? dataset.play : dataset.rest; }
+      lastSecond = -1;
+      setValue();
+    }
+    const label = (state === 'plays' ? 'Pause ' : 'Play ') + mark.dataset.name;
+    if (mark.getAttribute('aria-label') !== label) mark.setAttribute('aria-label', label);
     cancelAnimationFrame(frame);
-    lastSecond = -1;
-    setValue();
-    paint();
-    const step = () => { paint(); if (playing()) frame = requestAnimationFrame(step); };
-    if (on) frame = requestAnimationFrame(step);
+    const step = () => { paint(); if (wanted) frame = requestAnimationFrame(step); };
+    if (wanted) frame = requestAnimationFrame(step); else paint();
+  };
+
+  // A press, a try again by itself, and the end of the tries: the sound stops, the bar stays, the mark shows play.
+  const start = () => {
+    wanted = started = true;
+    lastByte = now();
+    // The bar shows Pause when the time moves in this play, not from the last one. "Has not moved" is never recent: the clock counts from the page's start.
+    lastMove = -Infinity;
+    lastTime = audio.currentTime;
+    moved = false;
+    clearInterval(watchdog);
+    watchdog = setInterval(check, 200);
+    loading = true;
+    audio.play().catch((error) => { if (error.name === 'NotAllowedError') { wanted = false; started = audio.currentTime > 0; show(); } }).finally(() => { loading = false; });
+  };
+  const stop = () => { wanted = false; clearInterval(watchdog); clearTimeout(again); };
+  const reload = () => {
+    const at = resumeAt;
+    stale = false;
+    loading = true;
+    audio.load();
+    audio.currentTime = at;
+    lastTime = at;
+    lastMove = -Infinity;
+    start();
+  };
+  const giveUp = () => {
+    // The first try again keeps what the mark shows: the sound is still wanted, and the reader may stop it at any time.
+    if (tries === 0) { tries = 1; const was = moved; reload(); moved = was; } else { stale = true; stop(); audio.pause(); show(); }
+  };
+  // Every 200 ms while the reader wants sound: has the time moved, and did a byte come in the last 12 s?
+  const check = () => {
+    if (!wanted) return show();
+    const at = audio.currentTime;
+    if (at !== lastTime) { lastTime = at; lastMove = now(); moved = true; }
+    if (audio.readyState > 0 && !loading) resumeAt = at;
+    if (recent() && !audio.paused) tries = 0;
+    else if (now() - lastByte >= GIVE_UP) { lastByte = now(); giveUp(); return; }
+    show();
   };
   const toggle = () => {
-    clearTimeout(retry);
-    wanted = !playing();
-    if (wanted) play(); else audio.pause();
-  };
-  const play = () => {
-    if (broken) { const at = audio.currentTime; broken = false; audio.load(); audio.currentTime = at; }
-    started = true;
-    status.textContent = '';
-    audio.play().catch((error) => { if (error.name === 'NotAllowedError') { started = audio.currentTime > 0; show(); } });
+    clearTimeout(again);
+    // The mark says what a press does: while it shows Pause, a press stops the sound, even if the page was busy a moment ago and the time has not been seen to move.
+    // While the first press still loads the mark says Play, and a press on Play does not start the download again; only a sound that has gone stale (12 s) is loaded anew.
+    if (state === 'plays') { stop(); audio.pause(); } else if (stale) { tries = 0; reload(); } else if (!wanted) start();
+    show();
   };
   const seek = (value) => {
     started = true;
     audio.currentTime = Math.min(total - .25, Math.max(0, value));
+    lastTime = resumeAt = audio.currentTime;
+    follow();
+    lastByte = now();
     lastSecond = -1;
     setValue();
     paint();
+    show();
   };
 
+  // Space and Enter belong to the play control alone (a button does this itself); on the slider and elsewhere Space scrolls the page.
   mark.addEventListener('click', toggle);
-  title.addEventListener('click', toggle);
   track.addEventListener('focus', setValue);
   // A finger may be scrolling the page, so touch moves the position only after 6 px sideways or on release.
   let press = null;
@@ -89,62 +149,31 @@
     if (!press) return;
     press = null;
     seek(at(event));
-    if (!playing()) toggle();
+    if (!wanted) toggle();
   });
   for (const name of ['pointercancel', 'lostpointercapture']) track.addEventListener(name, () => { press = null; });
-  track.addEventListener('keydown', (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const now = audio.currentTime;
-    const to = {ArrowRight: now + 5, ArrowUp: now + 5, ArrowLeft: now - 5, ArrowDown: now - 5, PageUp: now + 30, PageDown: now - 30, Home: 0, End: total}[event.key];
-    const press = event.key === ' ' || event.key === 'Enter';
-    if (to === undefined && !press) return;
+  // The arrows move 5 s from the play control and from the slider; the slider also takes the larger steps.
+  bar.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const here = audio.currentTime, onSlider = event.target === track;
+    const to = {ArrowRight: here + 5, ArrowUp: here + 5, ArrowLeft: here - 5, ArrowDown: here - 5, PageUp: onSlider ? here + 30 : undefined, PageDown: onSlider ? here - 30 : undefined, Home: onSlider ? 0 : undefined, End: onSlider ? total : undefined}[event.key];
+    if (to === undefined) return;
     event.preventDefault();
-    if (to !== undefined) seek(to); else if (!event.repeat) toggle();
+    seek(to);
   });
 
-  audio.addEventListener('play', show);
-  audio.addEventListener('playing', () => { clearTimeout(stall); sounding = heard = true; status.textContent = ''; show(); });
-  audio.addEventListener('pause', () => {
-    clearTimeout(stall);
-    sounding = false;
-    if (status.textContent === waitingText) status.textContent = '';
-    show();
-  });
+  // A byte has come in: the count of 12 seconds starts again.
+  for (const name of ['progress', 'loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, () => { lastByte = now(); });
+  audio.addEventListener('timeupdate', () => { follow(); check(); });
+  // A hidden window draws no frames, a turned phone changes the size: either way the picture is brought up to the place at once.
+  for (const [target, name] of [[document, 'visibilitychange'], [window, 'resize'], [window, 'orientationchange'], [window, 'pageshow'], [calm, 'change']]) target.addEventListener(name, () => { shown = -1; follow(); });
+  // A play that someone else asked for (a media key): the page follows it. The event comes a moment after the call, so a pause in between has already been seen.
+  audio.addEventListener('play', () => { if (!wanted && !audio.paused) { start(); show(); } });
+  audio.addEventListener('pause', () => { if (wanted && !audio.ended && !loading) { stop(); show(); } });
   audio.addEventListener('seeked', show);
-  // A short wait for data changes nothing on the page.
-  const waitingText = 'Waiting for the music.';
-  const wait = () => {
-    clearTimeout(stall);
-    stall = setTimeout(() => { sounding = false; status.textContent = waitingText; show(); }, 1500);
-  };
-  audio.addEventListener('waiting', wait);
-  if (wanted && !sounding) wait();
-  audio.addEventListener('ended', () => { started = sounding = false; audio.currentTime = 0; show(); });
-  audio.addEventListener('error', () => {
-    clearTimeout(stall);
-    sounding = false;
-    const gone = audio.error && audio.error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && navigator.onLine && !heard;
-    // The browser gives a lost connection and a missing recording the same error, so the first one gets a second try.
-    if (gone && !retried) {
-      retried = broken = true;
-      // Not audio.paused: the browser pauses a player whose source failed.
-      if (wanted) retry = setTimeout(play, 800);
-      return;
-    }
-    if (!gone) {
-      broken = true;
-      status.textContent = 'The music stopped. Press play to try again.';
-      show();
-      return;
-    }
-    const held = sound.contains(document.activeElement);
-    started = false;
-    show();
-    sound.hidden = true;
-    creditTitle.hidden = false;
-    if (held) creditTitle.querySelector('a').focus();
-    status.textContent = 'The music could not play.';
-  });
+  audio.addEventListener('ended', () => { follow(1); stop(); started = false; audio.currentTime = 0; lastTime = resumeAt = 0; show(); });
+  // The browser gives a lost connection and a missing recording the same error: either way the page tries again, a little later.
+  audio.addEventListener('error', () => { if (wanted) { clearTimeout(again); again = setTimeout(() => { lastByte = -Infinity; check(); }, 800); } });
 
   // Bar 3: the recording's loudness as thin strokes, a dot where it is nearly silent.
   if (root.dataset.bar === '3') {
@@ -179,8 +208,33 @@
     fit();
   }
 
-  audio.controls = false;
-  creditTitle.hidden = true;
   show();
-  root.classList.add('ready');
+  // The ground may now change colour in a slow step (page.css, html.ready).
+  requestAnimationFrame(() => root.classList.add('ready'));
+
+  // The bar comes in last, and only when the recording is there and can play. An answer counts when the browser has the recording's metadata or
+  // its first bytes: the events loadedmetadata, loadeddata, canplay and durationchange, or a readyState above 0 when this script runs.
+  // No answer, an error or a recording of the wrong type: no bar, and nothing else is said. Safari on an iPhone may send none of these
+  // events before a press, and then the page keeps no bar.
+  // A recording that does not come: when the answer is an error, or 5 s have passed, the credit row for the music goes (the page's own end moves up).
+  const gone = () => { if (!arrived) root.dataset.music = 'gone'; };
+  audio.addEventListener('error', gone);
+  setTimeout(gone, 5000);
+  if (audio.error) gone();
+  const solid = () => !audio.error && audio.readyState >= 1;
+  const arrive = () => {
+    if (arrived || !solid()) return;
+    arrived = true;
+    delete root.dataset.music;
+    // After the picture has come (or has been given up), so that the bar is the last part of the arrival.
+    const open = () => requestAnimationFrame(() => { delete root.dataset.music; root.dataset.sound = 'here'; });
+    if (document.readyState === 'complete') open(); else { addEventListener('load', open, {once: true}); setTimeout(open, 5000); }
+  };
+  for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, arrive);
+  arrive();
+  // A browser that offers nothing before a press (Safari on an iPhone, in low power mode) gets one audio.load() after the page has loaded.
+  // If the metadata still does not come, there is no bar. Nothing is fetched by range and nothing is guessed. No real iPhone was tried.
+  let asked = false;
+  const ask = () => { if (asked || arrived || audio.error || audio.readyState >= 1) return; asked = true; audio.load(); };
+  if (document.readyState === 'complete') setTimeout(ask, 1500); else addEventListener('load', () => setTimeout(ask, 1500), {once: true});
 })();
