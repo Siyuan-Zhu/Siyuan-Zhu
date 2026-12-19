@@ -595,12 +595,17 @@ def _taken_down(store):
 
 def _short_list(store):
     seed(store)
-    store.save_run_record(withdrawn_list.COUNT_ID, {"kind": withdrawn_list.COUNT_KIND, "count": 9})
+    store.save_run_record(withdrawn_list.COUNT_ID, {"kind": withdrawn_list.COUNT_KIND, "ids": ["withdrawn:a"]})
 
 
 def _jamendo_taken_down(store):
     seed(store)
     store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+
+
+def _an_unread_entry(store):
+    seed(store)
+    store.save_run_record("withdrawn:by-request-7", {"run_id": "withdrawn:by-request-7", "kind": "of_a_new_kind"})
 
 
 def _stale(store, public):
@@ -667,6 +672,7 @@ ENDINGS = {
     "withdrawn": (_before(_taken_down), True),
     "source_withdrawn": (_before(_jamendo_taken_down), True),
     "take_downs_missing": (_before(_short_list), True),
+    "take_down_without_a_name": (_before(_an_unread_entry), True),
     "no_new_edition": (_plain(seeded=False), True),
     "already_tried": (_tried_before, True),
 }
@@ -680,6 +686,7 @@ def test_every_ending_stores_its_reason_and_then_asks_the_public_step_once(name)
     line = make(counted(store), public)
     assert reason(line) == name and len(public.asked) == 1 and public.asked[0] == record(store)
     stored = {"withdrawn": None, "source_withdrawn": None, "no_new_edition": None, "take_downs_missing": None, "already_tried": "chosen",
+              "take_down_without_a_name": None,
               "publish_failed": "chosen"}.get(name, name)
     assert (record(store) or {}).get("reason") == stored and bool(piece_in(store)) is (stored == "chosen")
 
@@ -744,36 +751,54 @@ def test_a_start_for_a_withdrawn_date_ends_as_withdrawn_before_any_call_and_stor
 @pytest.mark.parametrize("told,ending", [
     ({"kind": "music_withdrawn", "names": "night", "date": DAY}, "withdrawn"), ({"kind": "music_withdrawn", "date": DAY, "maker": "Someone"}, "withdrawn"),
     ({"kind": "page_withdrawn", "date": DAY}, "withdrawn"), ({"kind": "music_withdrawn", "names": "source", "source": "Jamendo"}, "source_withdrawn"),
-    ({"kind": "all_jamendo_withdrawn"}, "source_withdrawn"), ({"kind": "of_a_new_kind", "at": "2026-12-19"}, "withdrawn")],
-    ids=["night", "old record", "page", "source", "all", "of a kind that nobody reads"])
+    ({"kind": "all_jamendo_withdrawn"}, "source_withdrawn")],
+    ids=["night", "old record", "page", "source", "all"])
 @pytest.mark.parametrize("when", ["before", "during"])
 def test_a_night_taken_down_under_any_name_is_never_paid_and_never_goes_out(told, ending, when):
     store = counted(InMemoryStateStore())
     seed(store)
     made, factory = deps_for()
     answer = made.raw_client.generate_content
-    # The writer refuses a kind that nobody reads, so that one comes from another hand.
-    take_down = store.save_run_record if told["kind"] == "of_a_new_kind" else lambda *entry: withdrawn_list.take_down(store, *entry)
 
     def generate_content(**kwargs):
         reply = answer(**kwargs)
         if not made.raw_client.script:
-            take_down("withdrawn:by-request-7", told)
+            withdrawn_list.take_down(store, "withdrawn:by-request-7", told)
         return reply
 
     if when == "before":
-        take_down("withdrawn:by-request-7", told)
+        withdrawn_list.take_down(store, "withdrawn:by-request-7", told)
     made.raw_client.generate_content = generate_content
     line = cm.run_night(DAY, store, factory)
     assert reason(line) == ending and (" calls=0 " if when == "before" else " calls=3 ") in line
     assert record(store) is None if when == "before" else "piece" not in record(store)
 
 
+@pytest.mark.parametrize("told", [{"kind": "of_a_new_kind"}, {"kind": "music_withdrawn", "names": "photograph"}], ids=["a kind that nobody reads", "names nothing"])
+def test_an_entry_that_cannot_be_understood_stops_a_night_before_the_first_call_and_one_that_comes_later_costs_no_paid_piece(told):
+    unread = {"run_id": "withdrawn:by-request-7", **told}
+    store = counted(InMemoryStateStore())
+    store.save_run_record("withdrawn:by-request-7", unread)
+    line, store, made = night(store)
+    assert reason(line) == "take_down_without_a_name" and " calls=0 " in line and made.raw_client.prompts == [] and record(store) is None
+    withdrawn_list.undo(store, "withdrawn:by-request-7", by="the owner")
+    made, factory = deps_for()
+    answer = made.raw_client.generate_content
+
+    def generate_content(**kwargs):
+        store.save_run_record("withdrawn:by-request-8", {**unread, "run_id": "withdrawn:by-request-8"})
+        return answer(**kwargs)
+
+    made.raw_client.generate_content = generate_content
+    line = cm.run_night(DAY, store, factory, public=Public(store, current=False))
+    assert reason(line) == "publish_failed" and " calls=3 " in line and record(store)["reason"] == "chosen" and piece_in(store)
+
+
 @pytest.mark.parametrize("key,told", [(f"withdrawn:{DAY}", {"kind": "page_withdrawn", "date": DAY}), ("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})])
 def test_a_night_whose_take_down_was_undone_is_chosen_for_as_any_other_and_keeps_its_candidates(key, told):
     store = counted(InMemoryStateStore())
     withdrawn_list.take_down(store, key, told)
-    withdrawn_list.undo(store, key)
+    withdrawn_list.undo(store, key, by="the owner")
     line, store, made = night(store)
     assert reason(line) == "chosen" and made.candidate_store.data
 
@@ -1226,7 +1251,7 @@ def test_a_list_that_is_not_trusted_after_the_calls_keeps_the_paid_piece_for_the
     answer = made.raw_client.generate_content
 
     def generate_content(**kwargs):
-        store.save_run_record(withdrawn_list.COUNT_ID, {"kind": withdrawn_list.COUNT_KIND, "count": 9})
+        store.save_run_record(withdrawn_list.COUNT_ID, {"kind": withdrawn_list.COUNT_KIND, "ids": ["withdrawn:a"]})
         return answer(**kwargs)
 
     made.raw_client.generate_content = generate_content

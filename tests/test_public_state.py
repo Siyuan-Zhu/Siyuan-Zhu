@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,9 @@ from src.sound import handover, public_state, withdrawn
 from src.sound.public_state import BOT_EMAIL, FOLDER, PIECE_FILES, make_right
 from src.state_store import InMemoryStateStore
 from tests import listen_records
-from tests.test_choose_music import Bytes
+from scripts.choose_music import Edition, build_files
+from tests.test_choose_music import Bytes, live
+from tests.test_sound_join_wiring import listening_root
 
 ROOT = Path(__file__).resolve().parents[1]
 NIGHTS = ("2024-05-01", "2026-12-18", "2026-12-19")  # the first is far older than the 180 nights of the site
@@ -67,7 +70,7 @@ class World:
                 target.unlink()
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content if isinstance(content, str) else public_state.public_json(content).decode(), encoding="utf-8")
+            target.write_bytes(content if isinstance(content, bytes) else content.encode() if isinstance(content, str) else public_state.public_json(content))
         git(self.other, "add", "-A")
         git(self.other, "commit", "-qm", "somebody else")
         git(self.other, "push", "-q", "-u", "origin", "main")
@@ -111,17 +114,20 @@ def first_world(tmp_path_factory):
         return World(tmp_path_factory.mktemp("world"))
 
 
-@pytest.fixture
-def world(first_world, tmp_path):
-    made = copy.copy(first_world)
+def copied(first, base):
+    made = copy.copy(first)
     for name in ("bare", "work", "other"):
-        setattr(made, name, tmp_path / getattr(first_world, name).name)
-        shutil.copytree(getattr(first_world, name), getattr(made, name))
+        setattr(made, name, base / getattr(first, name).name)
+        shutil.copytree(getattr(first, name), getattr(made, name))
     for clone in (made.work, made.other):
         git(clone, "remote", "set-url", "origin", str(made.bare))
-    made.store = InMemoryStateStore()
-    withdrawn.first_count(made.store)
+    made.store = copy.deepcopy(first.store)
     return made
+
+
+@pytest.fixture
+def world(first_world, tmp_path):
+    return copied(first_world, tmp_path)
 
 
 class Runner:
@@ -218,6 +224,39 @@ def test_a_take_down_that_names_nothing_is_trouble_and_the_others_are_still_answ
     world.take_down("a", names="photograph")
     world.take_down("b", names="night", date=NIGHTS[0])
     assert world.right().trouble == {"take_down_without_a_name"} and world.makers()[NIGHTS[0]] is None
+
+
+def test_an_entry_of_an_unknown_kind_stops_the_music_is_named_in_the_line_and_the_next_start_after_its_undo_goes_on(world):
+    nights = with_lost_music(world, 1)
+    world.take_down("b", names="track", track="https://www.jamendo.com/track/1")
+    world.store.save_run_record("withdrawn:2026-01-02", {"run_id": "withdrawn:2026-01-02", "kind": "music_withdrawm", "date": "2026-01-02"})
+    for _ in range(2):
+        report = world.right(music=True, pages=True)
+        assert report.line().startswith("music_public=trouble:take_down_without_a_name ") and " stopped_by=withdrawn:2026-01-02" in report.line()
+        assert world.show(NIGHTS[0])["piece"] is None and world.show(nights[0])["piece"] is None  # a take-down with a name is still answered
+    assert withdrawn.undo(world.store, "withdrawn:2026-01-02", by="the owner")
+    report = world.right(music=True, pages=True)
+    assert not report.trouble and report.added == {nights[0]} and "stopped_by" not in report.line()
+    assert world.show(NIGHTS[0])["piece"] is None and world.store.load_run_record("withdrawn:2026-01-02")["kind"] == "music_withdrawm"
+
+
+def test_only_a_name_of_the_tool_s_own_forms_is_shown_in_the_public_line(world):
+    shown = ["withdrawn:2026-01-02", "withdrawn:2026-01-02:3", "withdrawn:all-jamendo"]
+    for name in (*shown, "withdrawn:some-person", "withdrawn:2026-01-02:some-person", "withdrawn:2026-01-02:" + "5" * 10, "by-request-7"):
+        world.store.save_run_record(name, {"run_id": name, "kind": "of_a_new_kind"})
+    for number, name in enumerate(("withdrawn:Some Person's name", "withdrawn:x\n::error::", ["withdrawn:2026-01-02"])):
+        world.store.save_run_record(f"withdrawn:{number}", {"run_id": name, "kind": "page_withdrawn"})
+    assert world.right().line().endswith(" stopped_by=unnamed," + ",".join(shown))
+
+
+@pytest.mark.parametrize("told", [{"kind": "music_withdrawm"}, {"names": "photograph"}], ids=["an unknown kind", "names nothing"])
+def test_a_copy_that_holds_the_name_of_a_real_take_down_is_not_shown_under_that_name(world, told):
+    world.take_down("2026-12-01", names="maker", maker=GONE)
+    copied_entry = {**world.store.load_run_record("withdrawn:2026-12-01"), **told}
+    world.store.save_run_record("withdrawn:2026-12-02", copied_entry)
+    assert world.right().line().endswith(" stopped_by=unnamed")
+    world.store.delete_run_record("withdrawn:2026-12-02")  # made by hand, so it is mended by hand
+    assert world.right().line().startswith("music_public=main_clean ") and withdrawn.checked(world.store).makers == {GONE.casefold()}
 
 
 # T2: a list that is not trusted
@@ -325,7 +364,7 @@ def test_a_commit_that_would_change_any_other_path_is_never_made(world):
     branch.fetch()
     for path in ("README.md", "data/pulse_feed.json", f"{FOLDER}/notes.json", f"{FOLDER}/a/{NIGHTS[0]}.json", "data/listen/2026-13-01.json"):
         with pytest.raises(public_state.Trouble) as stop:
-            branch.push({path: b"x", f"{FOLDER}/{NIGHTS[0]}.json": b"x"}, "m")
+            branch.push({path: b"x", f"{FOLDER}/{NIGHTS[0]}.json": b"x"}, "m", lambda: None)
         assert stop.value.code == "wrong_paths"
 
 
@@ -482,7 +521,7 @@ def test_an_undone_take_down_silences_nothing_and_the_music_comes_back_where_the
     world.take_down("b", names="track", track="https://www.jamendo.com/track/100")
     assert world.right(music=True, pages=True).silenced == {NIGHTS[2]} and world.show(nights[0])["piece"] is None
     for key in ("withdrawn:a", "withdrawn:b"):
-        assert withdrawn.undo(world.store, key)
+        assert withdrawn.undo(world.store, key, by="the owner")
     world.store.save_run_record(f"soundtrack:{nights[0]}", {"kind": "soundtrack", "date": nights[0], "reason": "chosen"})  # cleaned: no piece is left
     report = world.right(music=True, pages=True)
     assert not report.trouble and not report.silenced and report.added == {NIGHTS[2]}
@@ -523,7 +562,7 @@ def test_stored_results_that_cannot_be_read_add_nothing_and_hold_up_no_take_down
     world.take_down(names="track", track="https://www.jamendo.com/track/1")
     read, reads = world.store.load_run_records, []
     world.store.load_run_records = lambda **how: read(**how) if not reads.append(1) and len(reads) == 1 else (_ for _ in ()).throw(RuntimeError("private text"))
-    assert world.right(music=True, pages=True).trouble == {"results_unread"} and world.show(NIGHTS[0])["piece"] is None
+    assert world.right(music=True, pages=True).trouble == {"results_unread", "take_downs_unread"} and world.show(NIGHTS[0])["piece"] is None
 
 
 @pytest.mark.parametrize("lost,word", [(None, "half_a_piece"), ("{", "file_unreadable,half_a_piece")])
@@ -637,6 +676,26 @@ def test_while_a_take_down_names_nothing_no_music_goes_out_although_the_others_a
     assert world.show(nights[0])["piece"] is None and world.show(NIGHTS[0])["piece"] is None
 
 
+@pytest.mark.parametrize("readable", [True, False], ids=["nothing to push", "results that cannot be read"])
+def test_a_take_down_that_comes_while_nothing_goes_out_is_answered_by_the_same_start(world, readable):
+    with_lost_music(world, 0)
+    read, seen = world.store.load_run_records, []
+
+    def results(**how):
+        seen.append(how)
+        listed = read(**how)
+        if len(seen) == 2:  # the list of take-downs was read before
+            world.take_down(names="night", date=NIGHTS[2])
+            if not readable:
+                raise RuntimeError("private text")
+        return listed
+
+    world.store.load_run_records = results
+    report = world.right(music=True, pages=True)
+    assert report.trouble == (set() if readable else {"results_unread"}) and not report.added
+    assert world.show(NIGHTS[2])["piece"] is None and not set(PIECE_FILES) & world.paths()
+
+
 def no_push_of_the_music(command, **kwargs):
     """git as it is, but a push that carries the night's music never arrives. The take-downs have a push of their own."""
     if command[1] == "push":
@@ -661,3 +720,131 @@ def test_after_a_lost_push_of_the_music_the_record_files_lose_an_earlier_piece_o
         assert json.loads(git(world.bare, "show", f"main:{PIECE_FILES[0]}")) == json.loads(public_state.public_json(earlier[PIECE_FILES[0]]))
     assert world.right(music=True, pages=True).current
     assert json.loads(git(world.bare, "show", f"main:{PIECE_FILES[0]}")) == json.loads(public_state.public_json(result["piece"]))
+
+
+# A take-down that comes while a start is running, at every point between two of its calls to git or to the store.
+
+TONIGHT = NIGHTS[2]
+TONIGHTS_PAGE = [f"{FOLDER}/{TONIGHT}{end}" for end in (".json", ".webp", "-dark.webp")]
+# What is taken down, and whether tonight's page goes with it.
+DURING = {"the page": ({"kind": "page_withdrawn", "date": TONIGHT}, True), "the page, and the tool dies": ({"kind": "page_withdrawn", "date": TONIGHT}, True),
+          "the night": ({"names": "night", "date": TONIGHT}, False),
+          "the maker": ({"names": "maker", "maker": STAYS}, False)}
+
+
+@pytest.fixture(scope="module")
+def night_to_put_right(first_world, tmp_path_factory):
+    """Tonight's edition is out and its result is a piece, but a start died before its push: no page and no record files."""
+    base = tmp_path_factory.mktemp("night")
+    made = copied(first_world, base)
+    root = listening_root(base, made.store)
+    made.put({**{path: (root / path).read_bytes() for path in public_state.EDITION_FILES}, **dict.fromkeys(TONIGHTS_PAGE)})
+    result = dict(zip(("piece", "recording"), build_files(TONIGHT, Edition("Lantern", "A light.", []), live("1000014", title="Harbour", maker=STAYS))))
+    made.store.save_run_record(f"soundtrack:{TONIGHT}", {"kind": "soundtrack", "date": TONIGHT, "reason": "chosen", **result})
+    return made
+
+
+class EveryCall:
+    """Counts the calls of a start to git and to the store, and lets the take-down act once, just before one of them."""
+
+    def __init__(self, world, at, act):
+        self.calls, self.at, self.act, self.store, self.last_look = 0, at, act, world.store, 0
+        world.store = self
+
+    def meet(self):
+        self.calls += 1
+        if self.calls == self.at:
+            self.act()
+
+    def __call__(self, command, **kwargs):
+        self.meet()
+        return subprocess.run(command, **kwargs)
+
+    def __getattr__(self, name):
+        def call(*args, **kwargs):
+            self.meet()
+            if name == "load_run_records":
+                self.last_look = self.calls
+            return getattr(self.store, name)(*args, **kwargs)
+        return call
+
+
+def tool_acts(world, store, what):
+    """The take-down tool: its entry first, then a commit that takes away what is there; none when there is nothing."""
+    told, whole = DURING[what]
+    withdrawn.take_down(store, f"withdrawn:{TONIGHT}", {"kind": "music_withdrawn", "track": None, "maker": None, **told})
+    if what.endswith("dies"):
+        return
+    there = world.paths()
+    edits = dict.fromkeys(path for path in (*PIECE_FILES, *(TONIGHTS_PAGE if whole else ())) if path in there)
+    if not whole and TONIGHTS_PAGE[0] in there:
+        edits[TONIGHTS_PAGE[0]] = {**world.show(TONIGHT), "piece": None, "recording": None}
+    if edits:
+        world.put(edits)
+
+
+def left_over(world, what):
+    """Where the music that was taken down still stands in public, and the page when that went too."""
+    there = world.paths()
+    found = [path for path in PIECE_FILES if path in there]
+    if TONIGHTS_PAGE[0] in there and (DURING[what][1] or world.show(TONIGHT)["piece"]):
+        found.append("the page")
+    return found
+
+
+@pytest.mark.parametrize("what", DURING)
+@pytest.mark.parametrize("pages", [True, False])
+def test_a_take_down_at_any_point_of_a_running_start_wins_and_no_later_start_brings_anything_back(what, pages, night_to_put_right, tmp_path):
+    def run(at):
+        base = tmp_path / str(at)
+        base.mkdir()
+        world = copied(night_to_put_right, base)
+        store = world.store
+        calls = EveryCall(world, at, lambda: tool_acts(world, store, what))
+        report = world.right(music=True, pages=pages, run=calls)
+        if at > calls.calls:
+            tool_acts(world, store, what)
+        world.store = store
+        if at == 10 ** 6:
+            return calls.calls, calls.last_look
+        # After the start's last look only the tool itself, or the next start, can take the files away.
+        after = [] if what.endswith("dies") and at > calls.last_look else left_over(world, what)
+        later = world.right(music=True, pages=pages)
+        end = calls.calls, report.line(), after, left_over(world, what), later.trouble
+        shutil.rmtree(base, ignore_errors=True)
+        return end
+    total, last_look = run(10 ** 6)
+    with ThreadPoolExecutor(4) as pool:
+        ends = dict(zip(range(1, total + 2), pool.map(run, range(1, total + 2))))
+    assert last_look > 20 and not {at: end for at, end in ends.items() if end[2] or end[3] or end[4]}
+
+
+@pytest.mark.parametrize("pages", [True, False])
+@pytest.mark.parametrize("what", ["the page", "the night", "the maker"])
+def test_a_piece_that_is_named_while_a_start_makes_its_commit_never_reaches_the_remote(what, pages, night_to_put_right, tmp_path):
+    world = copied(night_to_put_right, tmp_path)
+    report = world.right(music=True, pages=pages, run=Runner("commit-tree", lambda: tool_acts(world, world.store, what)))
+    assert not report.trouble and STAYS not in git(world.bare, "log", "-p", "main")
+
+
+@pytest.mark.parametrize("pages", [True, False])
+def test_the_two_record_files_of_a_page_that_was_taken_down_go_at_any_later_start(pages, night_to_put_right, tmp_path):
+    world = copied(night_to_put_right, tmp_path)
+    read = world.store.load_run_records
+
+    def taken_down_and_the_store_fails():
+        tool_acts(world, world.store, "the page, and the tool dies")
+        world.store.load_run_records = lambda **_: (_ for _ in ()).throw(RuntimeError("private text"))
+
+    def run(command, **kwargs):
+        done = subprocess.run(command, **kwargs)
+        if command[1] == "push":
+            taken_down_and_the_store_fails()
+        return done
+
+    assert world.right(music=True, pages=pages, run=run).trouble == {"take_downs_unread"} and set(PIECE_FILES) <= world.paths()
+    world.store.load_run_records = read
+    for music in (False, True):  # the first is the step that only answers take-downs
+        assert not world.right(music=music, pages=music and pages).trouble and left_over(world, "the page") == []
+    world.put(world.record_files(NIGHTS[1]))  # those of another night stay
+    assert not world.right().trouble and set(PIECE_FILES) <= world.paths()

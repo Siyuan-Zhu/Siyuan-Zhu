@@ -21,7 +21,7 @@ TRACK_CHECKS = {"none_passed_checks", "jamendo_unreachable", "gone", "licence", 
                 "may_be_sung", "maker_name", "no_loudness", "track_recent", "maker_recent", "no_stream", "hidden_text", "not_public"}
 MONEY = {"spend_refused", "month_limit", "call_limit", "record_unreadable"}
 FAULTS = {"withdrawn", "source_withdrawn", "model_files", "reply_cut", "reply_unreadable", "quote_not_found", "call_failed", "error",
-          "archive_missing", "no_new_edition", "already_tried"}
+          "archive_missing", "no_new_edition", "already_tried", "take_down_without_a_name"}
 ALLOWED = JUDGEMENT | TRACK_CHECKS | MONEY | FAULTS
 # Fixed vocabularies of the reply shape, not of subjects.
 SHAPES = {"KINDS", "CONFIDENCE", "SUNG_TAGS", "SINGER_GENDERS", "LOG_ONLY", "NO_REBUILD", "NO_PAGE"}

@@ -246,7 +246,7 @@ def test_the_list_is_rebuilt_again_after_the_take_down_of_all_jamendo_was_undone
     marks.first_count(state)
     marks.take_down(state, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
     assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "source_withdrawn"
-    marks.undo(state, "withdrawn:all-jamendo")
+    marks.undo(state, "withdrawn:all-jamendo", by="the owner")
     assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "rebuilt" and spy.n == 1
 
 
@@ -269,9 +269,20 @@ def test_all_of_jamendo_taken_down_again_with_other_words_after_an_undo_stops_th
     spy, state = _Calls(), _state_with_header(30)
     marks.first_count(state)
     marks.take_down(state, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
-    marks.undo(state, "withdrawn:all-jamendo")
+    marks.undo(state, "withdrawn:all-jamendo", by="the owner")
     assert marks.take_down(state, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn", "why": "asked again"}) == "withdrawn:all-jamendo:2"
     assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "source_withdrawn" and spy.n == 0
+
+
+def test_no_rebuild_while_an_entry_of_a_kind_that_nobody_reads_stands():
+    import datetime as dt
+
+    spy, state = _Calls(), _state_with_header(30)
+    marks.first_count(state)
+    state.save_run_record("withdrawn:by-request-7", {"run_id": "withdrawn:by-request-7", "kind": "of_a_new_kind"})
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "failed" and spy.n == 0
+    marks.undo(state, "withdrawn:by-request-7", by="the owner")
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "rebuilt" and spy.n == 1
 
 
 def test_no_rebuild_while_the_list_of_take_downs_is_not_to_be_trusted():

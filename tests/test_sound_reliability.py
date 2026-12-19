@@ -1087,7 +1087,7 @@ def a_night(world, index, rng, fault):
         world.start(day=day)
         end, broken = state(world, day, whole=True, **kwargs)
     if taken:
-        withdrawn.undo(world.store.raw(), "withdrawn:all-jamendo")  # the owner takes this one back, so that later nights have music
+        withdrawn.undo(world.store.raw(), "withdrawn:all-jamendo", by="the owner")  # the owner takes this one back, so that later nights have music
     page = public_view(world, day)["page"]
     return {"night": index, "day": day, "fault": fault, "plan": detail, "end": end,
             "music": bool(page and page["piece"]), "paid": world.paid(day), "broken": [list(item) for item in broken]}

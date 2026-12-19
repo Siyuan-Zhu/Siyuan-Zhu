@@ -156,7 +156,7 @@ def test_the_builder_refuses_a_store_that_is_not_firestore_before_it_lists_anyth
 
 @pytest.mark.parametrize("stored,word", [
     ({"withdrawn:all-jamendo": {"kind": "all_jamendo_withdrawn"}}, "source_withdrawn"), ({"withdrawn:all-jamendo:2": {"kind": "all_jamendo_withdrawn"}}, "source_withdrawn"),
-    ({"withdrawn_count": {"kind": "take_down_count", "count": 1, "ids": []}}, "take_downs_missing")], ids=["its own name", "a second name", "a short list"])
+    ({"withdrawn_count": {"kind": "take_down_count", "ids": ["withdrawn:a"]}}, "take_downs_missing")], ids=["its own name", "a second name", "a short list"])
 def test_the_builder_stops_before_its_first_request_while_all_jamendo_is_withdrawn(stored, word, monkeypatch, capsys):
     from tests.test_firestore_store import _RecordingFirestoreClient
 

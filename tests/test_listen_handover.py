@@ -76,7 +76,7 @@ LIGHT, DARK = webp("#ffffff"), webp("#000000")
 LOUDNESS = [step % 101 for step in range(120)]
 
 
-COUNTED = {"kind": withdrawn.COUNT_KIND, "count": 0}
+COUNTED = {"kind": withdrawn.COUNT_KIND, "ids": []}
 
 
 class FakeStore:
@@ -87,7 +87,9 @@ class FakeStore:
         return {withdrawn.COUNT_ID: COUNTED, **self.records}.get(run_id)
 
     def load_run_records(self, *, kind=None, limit=50):
-        listed = {withdrawn.COUNT_ID: COUNTED, **self.records}.values()
+        # Every program writes the name into its record; a take-down may be made by hand.
+        listed = [{"run_id": name, **record} if isinstance(record, dict) and not name.startswith("withdrawn:") else record
+                  for name, record in {withdrawn.COUNT_ID: COUNTED, **self.records}.items()]
         return [record for record in listed if isinstance(record, dict) and kind in (None, record.get("kind"))][:limit]
 
 
@@ -905,13 +907,13 @@ def test_a_take_down_of_the_night_is_never_undone_by_a_join(kind, with_piece, tm
 def test_a_night_whose_take_down_was_undone_is_joined_as_any_other(kind, tmp_path):
     store = InMemoryStateStore()
     for key, saved in store_with().records.items():
-        store.save_run_record(key, saved)
+        store.save_run_record(key, {"run_id": key, **saved})
     withdrawn.first_count(store)
     withdrawn.take_down(store, f"withdrawn:{DAY}", {"kind": kind, "date": DAY, "track": TRACK, "maker": None})
     root = make_root(tmp_path)
     if kind == "page_withdrawn":
         assert_refused(root, "withdrawn", store)
-    withdrawn.undo(store, f"withdrawn:{DAY}")
+    withdrawn.undo(store, f"withdrawn:{DAY}", by="the owner")
     assert written(root, store)["piece"]["title"] == "The Door Left Open"
 
 

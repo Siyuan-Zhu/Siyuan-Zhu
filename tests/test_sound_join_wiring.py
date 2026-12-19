@@ -288,14 +288,14 @@ def test_a_page_with_a_piece_that_was_taken_down_goes_silent_at_any_start(what, 
     assert later_start(store, root) == []
 
 
-def test_a_night_whose_page_was_taken_down_loses_the_page_gets_no_new_one_and_no_music_is_silenced(tmp_path, monkeypatch):
+def test_a_night_whose_page_was_taken_down_loses_the_page_and_the_record_files_of_its_date_and_no_other_night_is_silenced(tmp_path, monkeypatch):
     store, root = edition_out(tmp_path, monkeypatch)
     page_with_music(store, root)
     page_of_an_old_night(root, GONE)
     store.save_run_record(f"withdrawn:{DAY}", {"kind": "page_withdrawn", "date": DAY, "track": TRACK_PAGE, "maker": GONE})
     line, calls, pushes = start(store, root)
-    assert reason(line) == "withdrawn" and calls == 0 and pushes == [PAGE_FILES] and not (root / PAGE).exists()
-    assert shown(root, OLD_FILES[1])["piece"]["maker"] == piece_maker(root) == GONE
+    assert reason(line) == "withdrawn" and calls == 0 and pushes == [sorted(NIGHT_FILES)] and not (root / PAGE).exists()
+    assert shown(root, OLD_FILES[1])["piece"]["maker"] == GONE and piece_maker(root) is None
     assert start(store, root)[2] == []
 
 
@@ -307,7 +307,7 @@ def test_the_newest_night_gets_its_page_and_its_piece_back_after_the_take_down_w
     withdrawn.take_down(store, key, kept)
     later_start(store, root)
     assert shown(root)["piece"] is None and piece_maker(root) is None
-    assert withdrawn.undo(store, key)
+    assert withdrawn.undo(store, key, by="the owner")
     assert later_start(store, root) == [sorted([PAGE, *PIECE_FILES])] and files_of(root) == before
 
 
@@ -373,7 +373,8 @@ def test_a_take_down_that_comes_while_the_piece_goes_out_is_answered_before_the_
     store, root = edition_out(tmp_path, monkeypatch)
     line, calls, pushes = start(store, root, before=lambda paths: withdraw_maker(store, DAY, "A Maker"),
                                 answers=None if when == "while the piece goes out" else [False, True, True])
-    assert reason(line) == "chosen" and pushes[-1] == sorted([PAGE, *PIECE_FILES])
+    # After a refused push the list is read again, so then the music never goes out at all.
+    assert reason(line) == "chosen" and pushes == [NIGHT_FILES, sorted([PAGE, *PIECE_FILES]) if when == "while the piece goes out" else PAGE_FILES]
     assert shown(root)["piece"] is None and piece_maker(root) is None
 
 
@@ -416,6 +417,7 @@ CALLS = {
     "jamendo_unreachable": 2, "nothing_unsaid": 1, "quote_not_found": 1, "reply_cut": 1, "reply_unreadable": 1, "call_failed": 1,
     "spend_refused": 1, "call_limit": 0, "month_limit": 0, "record_unreadable": 0, "archive_missing": 0, "catalogue_missing": 0,
     "catalogue_stale": 0, "model_files": 0, "error": 0, "timeout": 0, "withdrawn": 0, "source_withdrawn": 0, "take_downs_missing": 0,
+    "take_down_without_a_name": 0,
     "no_new_edition": 0, "already_tried": 0,
 }
 
@@ -467,6 +469,9 @@ def test_what_every_ending_makes_public_and_pays(name, page, switch, tmp_path, m
         assert len(record(store)["held_usd"]) == first_start + CALLS[name]
     if name in ("publish_failed", "take_downs_missing"):
         assert after == before
+        return
+    if name == "take_down_without_a_name":  # a take-down that can be read is answered, and nothing else is written
+        assert (after == before) is (page != PAGES[3]) and piece_maker(root) == (None if page in (PAGES[0], *PAGES[3:]) else GONE)
         return
     # The music that was there stays unless a take-down names it; else the piece of the stored result; else none.
     named = page == PAGES[3] or name in ("withdrawn", "source_withdrawn")

@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -45,6 +46,8 @@ STEP_SECONDS = 150.0
 PUBLIC_BRANCH = "main"
 
 NO_MUSIC = (None, None)
+# The names that the take-down tool gives, and the only ones that may stand in a public log: a person may have written anything into one.
+PLAIN_NAME = re.compile(r"withdrawn:([0-9]{4}-[0-9]{2}-[0-9]{2}(:[0-9]{1,3})?|all-jamendo)")
 
 Edits = dict[str, "bytes | None"]  # a path to its new content, or to None when the file goes
 
@@ -68,15 +71,18 @@ class Report:
     current: bool = False  # the newest night is public as its result says
     trouble: set[str] = field(default_factory=set)
     unclear: int = 0
+    stopped_by: set[str] = field(default_factory=set)  # the names of the entries that stop new music, until a person ends that
     cleaned: int = 0  # private documents that lost a name or were past their term
 
     def line(self) -> str:
         """main_clean says that the branch is right. It is not the word for a take-down that is done: the site is asked for that."""
         word = "trouble:" + ",".join(sorted(self.trouble)) if self.trouble else "main_clean"
         page = f" page={self.page}" if self.page else ""
+        names = {name if PLAIN_NAME.fullmatch(name) else withdrawn.UNNAMED for name in self.stopped_by}
+        stopped = f" stopped_by={','.join(sorted(names))}" if names else ""
         left = f" left={self.left}" if self.left else ""
         cleaned = f" cleaned={self.cleaned}" if self.cleaned else ""
-        return f"music_public={word} silenced={len(self.silenced)} added={len(self.added)} unclear={self.unclear}{page}{left}{cleaned}"
+        return f"music_public={word} silenced={len(self.silenced)} added={len(self.added)} unclear={self.unclear}{stopped}{page}{left}{cleaned}"
 
 
 def _ours(path: str) -> bool:
@@ -144,8 +150,9 @@ class Branch:
     def nights(self) -> list[str]:
         return sorted({night for path in self.blobs if path.startswith(FOLDER + "/") and (night := listen_night(path[len(FOLDER) + 1:]))})
 
-    def push(self, edits: Mapping[str, bytes | None], message: str) -> None:
-        """One commit with exactly these edits on top of what was fetched, pushed without force. A branch that has moved refuses it."""
+    def push(self, edits: Mapping[str, bytes | None], message: str, last_look: Callable[[], None]) -> None:
+        """One commit with exactly these edits on top of what was fetched, pushed without force. A branch that has moved refuses it.
+        last_look is called directly before the push, and stops it by raising."""
         with tempfile.TemporaryDirectory() as scratch:
             index = str(Path(scratch) / "index")
             self.git("read-tree", self.commit, index=index)
@@ -160,22 +167,24 @@ class Branch:
         if not all(_ours(path) for path in changed if path):
             raise Trouble("wrong_paths")
         made = self.git("commit-tree", tree, "-p", self.commit, "-m", message).decode().strip()
+        last_look()
         self.git("push", "--quiet", self.remote, f"{made}:refs/heads/{self.name}", code="push_failed")
 
 
-def _put_right(branch: Branch, plan: Callable[[], Edits], message: str, nights: set[str], *paths: str) -> bool:
+def _put_right(branch: Branch, plan: Callable[[], Edits], message: str, nights: set[str], *paths: str,
+               last_look: Callable[[], None] = lambda: None) -> None:
     """Fetch, work out the difference, push it; again from the start when the push did not go through, because the branch may have
-    moved or the answer may have been lost. It ends only when a new fetch shows no difference. True when there was one. The plan
-    notes the nights that it changes; when nothing went out they are none."""
+    moved, the last look may have stopped it, or the answer may have been lost. It ends only when a new fetch shows no difference.
+    The plan notes the nights that it changes; when nothing went out they are none."""
     stop = Trouble("push_failed")
     for attempt in range(ATTEMPTS + 1):
         try:
             branch.fetch(*paths)
             edits = {path: content for path, content in plan().items() if branch.read(path) != content}
             if not edits:
-                return attempt > 0
+                return
             if attempt < ATTEMPTS:
-                branch.push(edits, message)
+                branch.push(edits, message, last_look)
         except Trouble as fault:
             stop = fault
         except OSError:
@@ -201,11 +210,10 @@ def _silence(branch: Branch, taken: withdrawn.TakeDowns, report: Report) -> Edit
             continue
         if path in edits:
             report.silenced.add(night)
-    # The two record files go together when either of them is named by itself: a spoilt one must not shield the other.
-    for path in PIECE_FILES:
-        held = branch.json(path)
+    # The two record files go together when one of them is named, or has the date of a page that went: a spoilt one shields no other.
+    for held in map(branch.json, PIECE_FILES):
         unreadable = unreadable or held == {}
-        if held and taken.name(held.get("date"), held, held):
+        if held and (taken.name(held.get("date"), held, held) or str(held.get("date")) in taken.pages):
             edits.update({name: None for name in PIECE_FILES if name in branch.blobs})
             report.silenced.add(str(held.get("date")))
     if unreadable:
@@ -223,8 +231,9 @@ def _results(store: Any) -> dict[str, tuple]:
         raise Trouble("results_unread") from None
     if not any(record.get("kind") == withdrawn.COUNT_KIND for record in records):  # its name ends the list: without it the list is short
         raise Trouble("results_unread")
-    return {record["date"]: (record.get("piece"), record.get("recording")) if record["reason"] == "chosen" else () for record in reversed(records)
-            if record.get("kind") == RESULT_KIND and record.get("reason") not in (None, "", "started") and isinstance(record.get("date"), str)}
+    finished = [record for record in records if record.get("kind") == RESULT_KIND and isinstance(record.get("date"), str)
+                and isinstance(record.get("reason"), str) and record["reason"] not in ("", "started")]
+    return {record["date"]: (record.get("piece"), record.get("recording")) if record["reason"] == "chosen" else () for record in reversed(finished)}
 
 
 def _lay(folder: Path, files: Mapping[str, bytes | None]) -> None:
@@ -252,9 +261,8 @@ def _add(branch: Branch, store: Any, taken: withdrawn.TakeDowns, results: Mappin
         word = handover.feed_values(feed[day])["word"]
         held = tuple(branch.json(path) for path in PIECE_FILES)
         told = results.get(day)
-        # The record files first, because a person may have put a piece there; then the page; then the stored result. A night whose
-        # page was taken down gets nothing back: what is there may only stay.
-        offers = [held] if day in taken.pages else [held, handover.music_of_page(branch.json(f"{FOLDER}/{day}.json") or {}), told or NO_MUSIC]
+        # The record files first, because a person may have put a piece there; then the page; then the stored result.
+        offers = [] if day in taken.pages else [held, handover.music_of_page(branch.json(f"{FOLDER}/{day}.json") or {}), told or NO_MUSIC]
         music = next((offer for offer in offers if handover.fits(day, word, *offer) and not taken.name(day, *offer)), NO_MUSIC)
         files = {path: part and public_json(part) for path, part in zip(PIECE_FILES, music)}
         known = told is not None and (not told or handover.fits(day, word, *told))
@@ -305,34 +313,45 @@ def make_right(root: Path | str, store: Any, *, music: bool = False, pages: bool
     the same names out of the private records."""
     report, until = Report(), clock() + seconds
     branch = Branch(Path(root), run, lambda: until - clock())
-
     taken = None
 
-    def take_down() -> withdrawn.TakeDowns:
+    def look() -> withdrawn.TakeDowns:
+        try:
+            return withdrawn.checked(store)
+        except withdrawn.Unsure as stop:
+            raise Trouble(stop.reason) from None
+
+    def take_down() -> None:
         nonlocal taken
-        taken = withdrawn.checked(store)
+        taken = look()
         report.unclear = taken.unclear
-        if taken.nameless or taken.unread:
+        report.stopped_by = taken.nameless | taken.unread
+        if report.stopped_by:
             report.trouble.add("take_down_without_a_name")
         _put_right(branch, lambda: _silence(branch, taken, report), "Take the music out that was taken down", report.silenced)
-        return taken
+
+    def plan() -> Edits:
+        if taken.nameless or taken.unread:
+            raise Trouble("take_down_without_a_name")
+        return _add(branch, store, taken, results, pages, report)
+
+    def the_same() -> None:
+        nonlocal taken
+        before, taken = taken, look()  # a take-down may come at any time; the next attempt plans with what was read here
+        if taken != before:
+            raise Trouble("take_downs_changed")
 
     try:
         take_down()
         # A take-down that cannot be understood may mean the very piece that would go out now.
         if music and not (taken.nameless or taken.unread):
-            results = _results(store)
-            went = True
             try:
-                went = _put_right(branch, lambda: _add(branch, store, taken, results, pages, report), "Put the night's music in its place",
-                                  report.added, *EDITION_FILES)
+                results = _results(store)
+                _put_right(branch, plan, "Put the night's music in its place", report.added, *EDITION_FILES, last_look=the_same)
                 report.current = True
             except Trouble as stop:
                 report.trouble.add(stop.code)  # the music may have gone out all the same
-            if went:
-                take_down()  # one that came while the music went out
-    except withdrawn.Unsure as stop:
-        report.trouble.add(stop.reason)
+            take_down()  # one that came meanwhile
     except Trouble as stop:
         report.trouble.add(stop.code)
     except Exception:

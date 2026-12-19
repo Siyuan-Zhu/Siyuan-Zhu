@@ -13,6 +13,7 @@ from scripts import replay_by_measure as rm
 from scripts import replay_music_choice as old
 from src.sound import candidates, limits, measured_night, parts, roles, withdrawn
 from src.state_store import InMemoryStateStore
+from src.zeitgeist import run_record
 from tests.test_choose_music import LedgerGuard, seed
 from tests.test_replay_music_choice import firestore
 from tests.test_sound_choice import reply
@@ -95,8 +96,8 @@ def test_the_total_is_hard_over_all_starts_and_a_night_that_cannot_finish_is_not
 
 def test_the_two_replays_do_not_see_each_other():
     store = filled()
-    store.save_run_record(old.replay_id(D1), {"kind": old.KIND, "date": D1, "reason": "chosen", "track_id": "1", "held_usd": ["2.9"]})
-    store.save_run_record(old.LOCK_ID, {"kind": old.LOCK_ID, "token": "x"})
+    run_record.write_run_record(store, old.replay_id(D1), {"kind": old.KIND, "date": D1, "reason": "chosen", "track_id": "1", "held_usd": ["2.9"]})
+    run_record.write_run_record(store, old.LOCK_ID, {"kind": old.LOCK_ID, "token": "x"})
     assert replay(store, fakes(), [D2])["nights"] == 1
     assert store.load_run_record(rm.replay_id(D2))["tracks_used_lately"] == 0
     assert [row["track_id"] for row in old.export_rows(store)] == ["1"] and len(rm.export_rows(store)) == 1
@@ -116,7 +117,7 @@ def test_nothing_is_stored_as_a_night_and_nothing_is_written_in_the_repository(t
 
 def test_a_lock_stops_a_second_start_and_goes_with_its_own_run():
     store = filled()
-    store.save_run_record(rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "another"})
+    run_record.write_run_record(store, rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "another"})
     assert replay(store, fakes()) == {"nights": 0, "calls": 0, "stopped": old.STOP_LOCKED}
     store.delete_run_record(rm.LOCK_ID)
     replay(store, fakes())
@@ -161,7 +162,7 @@ SPEND = {"searcher": "answered", "reader_1": "spend_refused"}
     ({"reason": "started", "held_usd": ["0.04"]}, 0), ({"reason": "started", "sent": 1}, 0)])
 def test_only_a_night_refused_for_spend_or_one_that_never_came_to_its_choice_may_run_again(left, runs):
     store = filled()
-    store.save_run_record(rm.replay_id(D2), {"kind": rm.KIND, "date": D2, "held_usd": [], **left})
+    run_record.write_run_record(store, rm.replay_id(D2), {"kind": rm.KIND, "date": D2, "held_usd": [], **left})
     assert replay(store, fakes(), [D2])["nights"] == runs
 
 
@@ -270,7 +271,7 @@ def test_offline_and_export_write_a_private_file_outside_a_checkout_and_never_in
 
 def test_forget_refuses_while_a_lock_exists_and_unlock_takes_the_lock_alone(command):
     command("run", "--max-usd", "1", D1)
-    old._store().save_run_record(rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "x"})
+    run_record.write_run_record(old._store(), rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "x"})
     assert command("forget") == (2, f"[replay_by_measure] refused={old.REFUSE_LOCKED}\n")
     assert command("unlock") == (0, "[replay_by_measure] unlocked=1\n")
     assert command("forget") == (0, "[replay_by_measure] forgotten=1\n")
@@ -296,7 +297,7 @@ def practised(store=None, ids=EVENINGS):
     store = store or filled()
     for day in ids:
         word, sentence, posts = EVENINGS[day]
-        store.save_run_record(f"music_practice:{day}", {"kind": "music_practice", "date": day, "word": word, "sentence": sentence,
+        store.save_run_record(f"music_practice:{day}", {"kind": "music_practice", "run_id": f"music_practice:{day}", "date": day, "word": word, "sentence": sentence,
                                                          "posts": posts, "beside": [other for other in EVENINGS if other != day]})
     return store
 
@@ -365,7 +366,7 @@ def test_forget_keeps_the_sum_of_both_and_deletes_the_practice_evenings_too():
 
 def test_an_evening_that_is_not_stored_or_not_whole_is_not_asked_and_costs_nothing():
     store = practised(ids=[P1, P2])
-    store.save_run_record(f"music_practice:{P3}", {"kind": "music_practice", "date": P3, "word": "Coin", "sentence": "x", "posts": []})
+    store.save_run_record(f"music_practice:{P3}", {"kind": "music_practice", "run_id": f"music_practice:{P3}", "date": P3, "word": "Coin", "sentence": "x", "posts": []})
     assert practice(store, fakes(), [P3, "2026-11-30"]) == {"nights": 2, "calls": 0, "stopped": 0}
     assert store.load_run_record(rm.replay_id(P3, practice=True))["reason"] == "no_evening"
     assert set(rm.practice_evenings(store)) == {P1, P2}
