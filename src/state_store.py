@@ -734,6 +734,12 @@ class StateStore(Protocol):
         A save replaces the whole document for that id; it never merges into a stored one.
         """
 
+    def create_run_record(self, run_id: str, document: dict[str, Any]) -> bool:
+        """Save the run record only if none exists: True when this call made it, False when one was there.
+
+        The check and the write are one step, so of two starts at once only one gets True.
+        """
+
     def load_run_records(
         self, *, kind: str | None = None, limit: int = 50
     ) -> list[dict[str, Any]]:
@@ -935,6 +941,10 @@ class InMemoryStateStore:
     def load_run_record(self, run_id: str) -> dict[str, Any] | None:
         document = self._run_records.get(_run_record_id(run_id))
         return copy.deepcopy(document) if document is not None else None
+
+    def create_run_record(self, run_id: str, document: dict[str, Any]) -> bool:
+        stored = copy.deepcopy(document)
+        return self._run_records.setdefault(_run_record_id(run_id), stored) is stored
 
     def delete_run_record(self, run_id: str) -> None:
         self._run_records.pop(_run_record_id(run_id), None)
@@ -1203,6 +1213,16 @@ class JsonFileStateStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
+    def create_run_record(self, run_id: str, document: dict[str, Any]) -> bool:
+        path = self.run_records_dir / f"{_run_record_id(run_id)}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(path, "x", encoding="utf-8") as handle:
+                handle.write(json.dumps(document, indent=2) + "\n")
+        except FileExistsError:
+            return False
+        return True
+
     def load_run_record(self, run_id: str) -> dict[str, Any] | None:
         path = self.run_records_dir / f"{_run_record_id(run_id)}.json"
         if not path.exists():
@@ -1217,10 +1237,12 @@ class JsonFileStateStore:
     ) -> list[dict[str, Any]]:
         if not self.run_records_dir.is_dir():
             return []
-        documents = [
-            json.loads(path.read_text(encoding="utf-8"))
-            for path in sorted(self.run_records_dir.glob("*.json"))
-        ]
+        documents = []
+        for path in sorted(self.run_records_dir.glob("*.json")):
+            try:
+                documents.append(json.loads(path.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue  # a half-written record must not hide the others
         return _newest_run_records(documents, kind=kind, limit=limit)
 
     def save_evidence_archive_doc(self, doc_id: str, document: dict[str, Any]) -> None:
@@ -1426,6 +1448,9 @@ class _FirestoreRestDocRef:
 
     def set(self, data: dict[str, Any]) -> None:
         self._client.set_document(self._collection_id, self._doc_id, data)
+
+    def create(self, data: dict[str, Any]) -> None:
+        self._client.create_document(self._collection_id, self._doc_id, data)
 
     def delete(self) -> None:
         self._client.delete_document(self._collection_id, self._doc_id)
@@ -1652,13 +1677,33 @@ class _FirestoreRestClient:
                     raise
                 time.sleep(0.2 * (attempt + 1))
 
-    def set_document(self, collection_id: str, doc_id: str, data: dict[str, Any]) -> None:
+    def create_document(self, collection_id: str, doc_id: str, data: dict[str, Any]) -> None:
+        """Write the document only if it is absent; raises FileExistsError when it is there."""
+        try:
+            self.set_document(collection_id, doc_id, data, only_if_absent=True)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 412:
+                raise FileExistsError(doc_id) from None
+            if exc.code in (400, 409):
+                try:
+                    status = _firestore_error_status(json.loads(exc.read(65537)))
+                except Exception:
+                    status = None
+                if status in {"ALREADY_EXISTS", "FAILED_PRECONDITION"}:
+                    raise FileExistsError(doc_id) from None
+            raise
+
+    def set_document(
+        self, collection_id: str, doc_id: str, data: dict[str, Any], *, only_if_absent: bool = False
+    ) -> None:
         tok = self._resolve_token()
         url = (
             f"{self._base_url()}/"
             f"{urllib.parse.quote(collection_id, safe='')}/"
             f"{urllib.parse.quote(doc_id, safe='')}"
         )
+        if only_if_absent:
+            url += "?currentDocument.exists=false"
         body_dict = {
             "fields": {
                 str(k): _py_to_firestore_value(v, in_array=False)
@@ -2894,6 +2939,21 @@ class FirestoreStateStore:
         if not getattr(doc, "exists", False):
             return None
         return copy.deepcopy(doc.to_dict() or {})
+
+    def create_run_record(self, run_id: str, document: dict[str, Any]) -> bool:
+        doc_id = _run_record_id(run_id)
+        client = self._get_client()
+        if client is None and self._fallback_store is not None:
+            return self._fallback_store.create_run_record(doc_id, document)
+        try:
+            client.collection(self._col("run_records")).document(doc_id).create(copy.deepcopy(document))
+        except FileExistsError:
+            return False
+        except Exception as exc:
+            if type(exc).__name__ == "AlreadyExists":
+                return False
+            raise
+        return True
 
     def delete_run_record(self, run_id: str) -> None:
         doc_id = _run_record_id(run_id)

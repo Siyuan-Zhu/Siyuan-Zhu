@@ -230,5 +230,10 @@ class ClosableStore:
             raise RuntimeError("own-group budget spent")
         self._store.save_run_record(run_id, document)
 
+    def create_run_record(self, run_id: str, document: Dict[str, Any]) -> bool:
+        if self._closed.is_set():
+            raise RuntimeError("own-group budget spent")
+        return self._store.create_run_record(run_id, document)
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._store, name)

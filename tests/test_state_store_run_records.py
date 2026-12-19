@@ -239,3 +239,110 @@ def test_firestore_single_read_and_delete_without_client_use_the_fallback(monkey
     assert store.load_run_record(OLDER_ID) == OLDER
     store.delete_run_record(OLDER_ID)
     assert fallback.load_run_records() == []
+
+
+def test_create_makes_a_record_only_when_none_exists(store) -> None:
+    assert store.create_run_record(OLDER_ID, OLDER) is True
+    assert store.create_run_record(OLDER_ID, NEWER) is False
+    assert store.load_run_record(OLDER_ID) == OLDER
+
+
+def test_the_store_protocol_names_the_create_only_write() -> None:
+    assert hasattr(StateStore, "create_run_record")
+
+
+def test_firestore_without_client_creates_through_the_fallback(monkeypatch) -> None:
+    fallback = InMemoryStateStore()
+    store = FirestoreStateStore(project_id="test-proj", fallback_store=fallback)
+    monkeypatch.setattr(store, "_get_client", lambda: None)
+    assert store.create_run_record(OLDER_ID, OLDER) is True
+    assert store.create_run_record(OLDER_ID, OLDER) is False
+
+
+def test_rest_create_asks_for_an_absent_document_and_maps_a_conflict_to_exists(monkeypatch) -> None:
+    import io
+    import urllib.error
+
+    from src import state_store
+
+    client = state_store._FirestoreRestClient("test-proj", "(default)")
+    monkeypatch.setattr(client, "_resolve_token", lambda: "t")
+    seen = []
+
+    def refuse(request, timeout):
+        seen.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 409, "conflict", {}, io.BytesIO(ALREADY_EXISTS))
+
+    monkeypatch.setattr(state_store.urllib.request, "urlopen", refuse)
+    with pytest.raises(FileExistsError):
+        client.create_document("run_records", "a:1", {"kind": "x"})
+    assert seen[0].endswith("/run_records/a%3A1?currentDocument.exists=false")
+
+
+ALREADY_EXISTS = b'{"error": {"status": "ALREADY_EXISTS"}}'
+
+
+class _Answer:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return b"{}"
+
+
+def _rest_store(monkeypatch, answers):
+    """A Firestore store on the REST client, with urlopen answering from the list: a conflict (code, body) or ok."""
+    import io
+    import urllib.error
+
+    from src import state_store
+
+    client = state_store._FirestoreRestClient("test-proj", "(default)")
+    monkeypatch.setattr(client, "_resolve_token", lambda: "t")
+    seen = []
+
+    def urlopen(request, timeout):
+        seen.append((request.method, request.full_url))
+        answer = answers.pop(0)
+        if answer is not None:
+            raise urllib.error.HTTPError(request.full_url, answer[0], "x", {}, io.BytesIO(answer[1]))
+        return _Answer()
+
+    monkeypatch.setattr(state_store.urllib.request, "urlopen", urlopen)
+    return FirestoreStateStore(client=client, project_id="test-proj", canonical_only=True), seen
+
+
+def test_the_store_creates_a_run_record_through_the_rest_client_only_when_it_is_absent(monkeypatch) -> None:
+    store, seen = _rest_store(monkeypatch, [None, (409, ALREADY_EXISTS)])
+    assert store.create_run_record(OLDER_ID, OLDER) is True
+    assert store.create_run_record(OLDER_ID, OLDER) is False
+    assert all(url.endswith("?currentDocument.exists=false") for _, url in seen) and len(seen) == 2
+
+
+@pytest.mark.parametrize("code, body", [(409, ALREADY_EXISTS), (409, b'{"error": {"status": "FAILED_PRECONDITION"}}'),
+                                        (400, b'{"error": {"status": "FAILED_PRECONDITION"}}')])
+def test_only_an_already_exists_or_failed_precondition_answer_means_the_record_exists(monkeypatch, code, body) -> None:
+    store, _ = _rest_store(monkeypatch, [(code, body)])
+    assert store.create_run_record(OLDER_ID, OLDER) is False
+
+
+@pytest.mark.parametrize("body", [b"{}", b"not json", b'{"error": {"status": "ABORTED"}}',
+                                  b'{"error": {"status": "UNAVAILABLE"}}'])
+def test_any_other_conflict_answer_is_an_error_not_an_existing_record(monkeypatch, body) -> None:
+    import urllib.error
+
+    store, _ = _rest_store(monkeypatch, [(409, body)])
+    with pytest.raises(urllib.error.HTTPError):
+        store.create_run_record(OLDER_ID, OLDER)
+
+
+def test_a_half_written_record_in_the_json_store_does_not_stop_the_others(tmp_path) -> None:
+    store = JsonFileStateStore(repo_root=tmp_path)
+    store.save_run_record(OLDER_ID, OLDER)
+    store.save_run_record(NEWER_ID, NEWER)
+    broken = next(store.run_records_dir.glob("daily_run*.json"))
+    broken.write_text('{"record_schema": 1, "kind": "dai', encoding="utf-8")
+    assert [record["run_id"] if "run_id" in record else record["kind"] for record in store.load_run_records()] == ["private_run"]
