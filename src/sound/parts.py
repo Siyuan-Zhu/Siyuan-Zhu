@@ -17,7 +17,7 @@ from src.zeitgeist.soundtrack import listen_night
 COLLECTION = "soundtrack_candidates"
 # The records of the nights, and of the replayed ones, that hold the same fields.
 NIGHT_KIND = "soundtrack"
-KINDS = (NIGHT_KIND, "soundtrack_replay")
+KINDS = (NIGHT_KIND, "soundtrack_replay", "soundtrack_measured_replay")
 # The term of a part: the one that the run records have (run_record.prune_run_records) and the pages of the site.
 KEEP_DAYS = 180
 # A part with the last name there is. Firestore lists by name and its list can end early without an error, so a list without it is short.

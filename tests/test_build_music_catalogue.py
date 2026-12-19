@@ -9,7 +9,7 @@ import pytest
 from scripts import build_music_catalogue as build
 from src.sound import catalogue, jamendo
 from src.sound import withdrawn as marks
-from tests.test_sound_catalogue import MemoryStore, fake_embed, track
+from tests.test_sound_catalogue import MemoryStore, fake_embed, kept, track
 
 DAY = datetime.date(2026, 12, 18)
 
@@ -50,7 +50,62 @@ def test_run_stores_a_catalogue_that_loads_back():
     store = MemoryStore()
     summary = build.run(FakeJamendo(pages()), fake_embed, store, [2020, 2021], DAY, model="small-model", revision="r1")
     loaded = catalogue.load(store, today=DAY, model="small-model", revision="r1")
-    assert summary == {"tracks": 5, "titles": len(loaded.rows)} and len(loaded.rows) == 4
+    assert summary == {"tracks": 5, "titles": len(loaded.rows), "refused": {}} and len(loaded.rows) == 4
+    assert all(found == kept(id=found["id"], title=row["title"]) for row in loaded.rows for found in row["tracks"])
+
+
+@pytest.mark.parametrize("why,changes", [
+    ("title_length_or_licence", {"title": "Intro"}), ("title_length_or_licence", {"seconds": 30}),
+    ("title_length_or_licence", {"licence_url": "https://creativecommons.org/licenses/by-sa/4.0/"}),
+    ("may_be_sung", {"tags": {"ambient", "choir"}}), ("may_be_sung", {"lang": "en"}), ("may_be_sung", {"gender": "female"}),
+    ("may_be_sung", {"tags": {"Vocal"}}), ("may_be_sung", {"tags": {"malevocals"}}), ("may_be_sung", {"tags": {"femalesinger"}}),
+    ("may_be_sung", {"tags": {"voixfemme"}}), ("may_be_sung", {"tags": {"throatsinging"}}), ("may_be_sung", {"tags": {"cloudrap"}}),
+    ("may_be_sung", {"gender": "Female"}), ("may_be_sung", {"gender": "both"}), ("may_be_sung", {"title": "Lead Vocals (master)"}),
+    ("may_be_sung", {"lyrics": True}), ("may_be_sung", {"vocalinstrumental": ""}), ("may_be_sung", {"vocalinstrumental": "vocal"}),
+    ("no_stream", {"stream_url": None}), ("no_loudness", {"loudness": None}),
+    ("not_public", {"maker": ""}), ("not_public", {"maker": "A" + catalogue.DOLLAR + "Maker"}), ("not_public", {"maker": "A" + chr(0x200b) + "Maker"}),
+    ("not_public", {"title": "Slow" + chr(0x202e) + "Tide"}), ("not_public", {"stream_url": "https://example.org/?trackid=7&format=mp32"}),
+])
+def test_a_track_that_a_page_could_not_show_or_play_or_that_may_be_sung_is_not_in_the_list(why, changes):
+    fine = track("Harbour Lights", id="1")
+    assert build.refusal(fine) is None and build.refusal({**track(id="7"), **changes}) == why
+    store = MemoryStore()
+    pages = {(2020, 0): [fine, {**track(id="7"), **changes}]}
+    assert build.run(FakeJamendo(pages), fake_embed, store, [2020], DAY, model="m", revision="r") == {
+        "tracks": 2, "titles": 1, "refused": {why: 1}}
+    assert [row["title"] for row in catalogue.load(store, today=DAY, model="m", revision="r").rows] == ["Harbour Lights"]
+
+
+@pytest.mark.parametrize("tag", ["trap", "singingbowl", "chords", "single", "vibraphone", "rapide", "poetic", "spaceopera", "amusing"])
+def test_a_tag_that_only_looks_like_a_voice_keeps_its_track(tag):
+    assert build.refusal(track("Harbour Lights", tags={tag})) is None
+
+
+def test_a_track_keeps_its_own_title_beside_another_makers_spelling_of_it():
+    store = MemoryStore()
+    pages = {(2020, 0): [track("ALONE AGAIN", id="1", maker="First"), track("02. Alone Again", id="2", maker="Second")]}
+    build.run(FakeJamendo(pages), fake_embed, store, [2020], DAY, model="m", revision="r")
+    (row,) = catalogue.load(store, today=DAY, model="m", revision="r").rows
+    assert [(t["maker"], t["title"], catalogue.shown_title(t)) for t in row["tracks"]] == [
+        ("First", "ALONE AGAIN", "ALONE AGAIN"), ("Second", "02. Alone Again", "Alone Again")]
+
+
+def test_a_listing_of_which_every_track_is_left_out_is_no_list_even_the_first_time():
+    store = MemoryStore()
+    with pytest.raises(jamendo.JamendoError):
+        build.run(FakeJamendo({(2020, 0): [track(lang="en")]}), fake_embed, store, [2020], DAY, model="m", revision="r")
+    assert store.puts == []
+
+
+def test_a_list_of_the_first_kind_is_refused_and_built_again(monkeypatch):
+    with monkeypatch.context() as before:
+        before.setattr(catalogue, "SCHEMA_VERSION", 1)
+        state = _state_with_header(1)
+    with pytest.raises(catalogue.CatalogueError) as caught:
+        catalogue.load(build.FirestoreStore(state, build.COLLECTION), today=datetime.date(2026, 11, 20), model=build.MODEL, revision="r1")
+    spy = _Calls()
+    assert caught.value.reason == "catalogue_missing"
+    assert build.rebuild_if_old(state, datetime.date(2026, 11, 20), build=spy, revision="r1") == "rebuilt" and spy.n == 1
 
 
 def test_run_keeps_the_old_set_when_nothing_was_listed():

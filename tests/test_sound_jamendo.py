@@ -17,7 +17,9 @@ def test_loudness_is_120_whole_numbers_from_the_mean_of_eight():
     assert all(type(v) is int and 0 <= v <= 100 for v in values)
 
 
-@pytest.mark.parametrize("bad", [None, "", "not json", "{}", '{"peaks": [1, 2]}', '{"peaks": ["a"] }', 5])
+@pytest.mark.parametrize("bad", [None, "", "not json", "{}", '{"peaks": [1, 2]}', '{"peaks": ["a"] }', 5,
+                                 json.dumps({"peaks": [float("nan")] * 960}), '{"peaks": [' + ",".join(["1e999"] * 960) + "]}",
+                                 '{"peaks": [' + ",".join(["9" * 400] * 960) + "]}", "[" * 100_000])
 def test_loudness_refuses_a_waveform_that_is_not_960_peaks(bad):
     assert jamendo.loudness(bad) is None
 
@@ -86,18 +88,18 @@ def listed(**over):
     }
 
 
-def test_list_page_asks_for_instrumental_attribution_tracks_and_returns_plain_records():
+def test_list_page_asks_for_instrumental_attribution_tracks():
     made, transport, _ = client(reply([listed()]))
     tracks, more = made.list_page(2015, 400)
     assert more is False
-    assert tracks == [{
-        "id": "7", "title": "Tide \x26 Stone", "maker_id": "9", "seconds": 200,
-        "licence_url": "https://creativecommons.org/licenses/by/4.0/",
-    }]
+    basic = {"id": "7", "title": "Tide \x26 Stone", "maker_id": "9", "seconds": 200,
+             "licence_url": "https://creativecommons.org/licenses/by/4.0/", "maker": "A. Maker", "url": "https://www.jamendo.com/track/7"}
+    assert len(tracks) == 1 and basic.items() <= tracks[0].items()
     url, headers, timeout, limit = transport.asked[0]
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
     assert query["vocalinstrumental"] == ["instrumental"] and query["limit"] == ["200"] and query["offset"] == ["400"]
     assert query["datebetween"] == ["2015-01-01_2015-12-31"] and query["client_id"] == [SECRET]
+    assert query["include"] == ["musicinfo lyrics"] and query["audioformat"] == ["mp32"]
     assert headers["User-Agent"] == "Mozilla/5.0" and 0 < timeout <= 60 and limit > 0
 
 
@@ -212,6 +214,22 @@ def test_stream_check_wants_206_and_audio_mpeg_probes_the_address_jamendo_gave_a
     assert made.stream_ok("7") is False
     url, headers, timeout, limit = transport.asked[1]
     assert url == ADDRESS and SECRET not in url and headers["Range"] == "bytes=0-2000" and limit <= 4096
+
+
+def test_a_listed_track_in_the_form_that_jamendo_really_gives_holds_all_that_its_page_needs():
+    made = jamendo.Jamendo(SECRET, transport=as_jamendo, sleep=lambda seconds: None)
+    (track,), _ = made.list_page(2020, 0)
+    assert track == made.live_track("1000007")
+    piece, recording = checks.public_files("2030-02-03", "Harbour", track)
+    assert piece["maker"] == "A. Maker" and recording["stream_url"] == track["stream_url"] and len(recording["loudness"]) == 120
+
+
+def test_an_address_of_the_list_is_probed_with_one_short_request_and_trouble_is_a_no():
+    good = (206, {"content-type": "audio/mpeg; x"}, b"x")
+    transport = FakeTransport(good, (404, {"content-type": "audio/mpeg"}, b""), (206, {"content-type": "text/html"}, b"x"), OSError("down"))
+    assert [jamendo.stream_answers(ADDRESS, transport=transport) for _ in range(4)] == [True, False, False, False]
+    url, headers, timeout, limit = transport.asked[0]
+    assert url == ADDRESS and headers["Range"] == "bytes=0-2000" and timeout <= 10 and limit <= 4096
 
 
 def test_a_stream_nobody_gave_an_address_for_is_not_probed():

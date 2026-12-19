@@ -6,6 +6,7 @@ sent. A call's hold is saved before the call goes out and is never lowered after
 
 from __future__ import annotations
 
+import threading
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
@@ -72,12 +73,18 @@ class NightGuard:
         self._call_usd = tuple(call_usd)
         self._night_usd = night_usd
         self.held: List[Decimal] = []
+        # Calls that go out side by side are admitted one after the other, so that each sees the holds of those before it.
+        self._one = threading.Lock()
         # The identity of each admitted request, to find its hold in the ledger afterwards.
         self.digests: List[str] = []
         # The reservations that were there before this run's first call; they are not this run's to judge.
         self.before = reservation_ids(guard)
 
     def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **audio: Any) -> Dict[str, Any]:
+        with self._one:
+            return self._admit(operation, bounded, count_tokens, audio)
+
+    def _admit(self, operation: str, bounded: Any, count_tokens: Any, audio: Dict[str, Any]) -> Dict[str, Any]:
         counted = self._guard.counted_genai_admission(operation, bounded, count_tokens, **audio)
         hold = self._hold(counted.get("maximum"))
         if hold > self._room - sum(self.held, Decimal("0")):

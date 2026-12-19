@@ -89,8 +89,8 @@ def test_an_empty_dispatch_builds_nothing_and_asks_nothing():
     assert "if: inputs.max_usd != ''" in _step("Choose music for past nights")
     assert "if: inputs.nights != ''" in _step("Store the photographs' addresses")
     on = _text()[:_text().index("\nconcurrency:\n")]
-    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "invented"]
-    assert on.count("required: false") == 4
+    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented"]
+    assert on.count("required: false") == 5
 
 
 def test_the_ledger_is_refreshed_before_the_paid_step():
@@ -125,7 +125,7 @@ def _run(part, monkeypatch, env=None, now=_utc("2026-12-19T17:30"), returncode=0
     calls = []
     body = part.split("        run: |\n", 1)[1]
     code = "\n".join(line[10:] for line in body.splitlines()) + "\n"
-    for name, value in (env or {}).items():
+    for name, value in {"MUSIC_WAY": "", **(env or {})}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(subprocess, "run", lambda command, **kw: calls.append(list(command)) or
                         subprocess.CompletedProcess(command, returncode))
@@ -154,6 +154,21 @@ def test_the_replay_gets_its_limit_and_the_invented_days_only_for_true(monkeypat
 @pytest.mark.parametrize("invented", ["True", "yes", "1", "flase"])
 def test_another_value_for_invented_is_refused_before_anything_is_paid(monkeypatch, invented):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": invented})
+    assert code and calls == []
+
+
+@pytest.mark.parametrize("way, script, extra", [
+    ("", "replay_music_choice", []), ("questions", "replay_music_choice", []),
+    ("measured", "replay_by_measure", []), ("measured_again", "replay_by_measure", ["--again"])])
+def test_the_way_names_the_replay_that_is_started(monkeypatch, way, script, extra):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way})
+    assert code == 0 and calls == [[sys.executable, f"scripts/{script}.py", "run", "--max-usd", "1", *extra]]
+    assert (ROOT / f"scripts/{script}.py").is_file()
+
+
+@pytest.mark.parametrize("way, invented", [("Measured", ""), ("measure", ""), ("measured", "true"), ("measured_again", "true")])
+def test_another_way_or_the_invented_days_by_measure_are_refused_before_anything_is_paid(monkeypatch, way, invented):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": invented, "MUSIC_WAY": way})
     assert code and calls == []
 
 

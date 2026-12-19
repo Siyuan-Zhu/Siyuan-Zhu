@@ -1,7 +1,7 @@
 """The music catalogue: the tracks we may offer, the vectors of their titles, and the nearest titles.
 
-Only the least the search needs is kept: track id, title, maker id and length. The embedding
-model is passed in as a function, so nothing here imports it.
+A track is kept with all that its page needs, so that a night asks Jamendo's API nothing. The
+embedding model is passed in as a function, so nothing here imports it.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ NEAR_UNSAID = 250
 NEAR_PHRASE = 50
 # The phrase list is cut from this many nearest, so that titles already taken do not empty it.
 PHRASE_POOL = 400
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: a track also has its maker, licence, page, play address and loudness
 HEADER_KEY = "header"
 # A part has to fit in one document of the store (a little under 1 MiB): 900 vectors of 384 half-floats and their text.
 ROWS_PER_PART = 900
@@ -33,6 +33,8 @@ MIN_SECONDS = 90
 MAX_SECONDS = 900
 MIN_TITLE = 4
 MAX_TITLE = 80
+# What the list keeps of a track. Its title is the one that its maker gave: tracks of one row may write it differently.
+KEPT = ("id", "title", "maker_id", "seconds", "maker", "licence_url", "url", "stream_url", "loudness")
 # The public files may hold no dollar sign, so a name with one is not offered.
 DOLLAR = chr(36)
 LICENCES = {
@@ -87,7 +89,7 @@ def group_by_title(tracks) -> list[dict]:
             continue
         seen.add(track["id"])
         row = rows.setdefault(title_key(shown), {"title": shown, "tracks": []})
-        row["tracks"].append({"id": track["id"], "maker_id": track["maker_id"], "seconds": track["seconds"]})
+        row["tracks"].append({key: track[key] for key in KEPT if key in track})
     return [rows[key] for key in sorted(rows)]
 
 
