@@ -185,6 +185,12 @@ REASONS = {
     'title-list-old': _r('owner-act', 'The list of music titles could not be renewed',
         'The edition is not held up. The music uses the old list until that is 14 days old. After that the evenings are without music until a new list is made.',
         'Start the workflow Music Run with build_titles set to true. If that fails too, open its log and ask for a repair in a build session.'),
+    'take-down-unread': _r('owner-act', 'An entry in the list of music take-downs cannot be read',
+        'The edition is not held up. No new music goes out on any evening until the entry is mended. Take-downs that can be read are still answered.',
+        'Find the line music_public in the log of the run. The names after stopped_by are the entries. In a build session undo each by its name, or correct it. If it says unnamed, find it in the private store and correct it there. Do not delete it. It is done when stopped_by is gone.'),
+    'take-down-list-untrusted': _r('owner-act', 'The list of music take-downs could not be trusted on three evenings',
+        'The edition is not held up. Until the list can be trusted no new music goes out, and no take-down is answered on the public pages.',
+        'Find the line music_public in the log of the run. take_downs_missing: a counted entry is gone. take_downs_not_counted: the count is gone. take_downs_unread: the store did not answer. Ask for a repair in a build session. Compare the entries before anybody makes a new first count.'),
     'recovered': _r('recovered', 'The edition recovered and published',
         'Today\'s edition is out. The earlier problem no longer needs action.',
         'Nothing to do.'),
@@ -390,7 +396,8 @@ def all_reasons():
 
 def resolve(*, stage, code=None, failure_category=None, error_type=None, message=None, sub_cause=None):
     """Return (public_code, Reason). Unknown input fails toward telling David."""
-    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable', 'title-list-old'):
+    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable', 'title-list-old', 'take-down-unread',
+                'take-down-list-untrusted'):
         return code, REASONS[code]
     if stage == 'spend_maintenance':
         known = isinstance(code, str) and code in _SPEND_CODES
