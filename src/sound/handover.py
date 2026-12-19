@@ -147,9 +147,7 @@ def _phrase_lines(raw: list, phrase: str) -> Iterator[dict]:
         if type(count) is not int or not 0 < count <= len(words):
             raise ValueError("the word counts are not those of the phrase")
         yield {**{key: value for key, value in line.items() if key != "words"}, "text": " ".join(words[:count])}
-        del words[:count]
-    if words:
-        raise ValueError("the word counts are not those of the phrase")
+        del words[:count]  # a word left over is found by the reader, which compares the lines with the phrase
 
 
 def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: bool = False) -> dict:

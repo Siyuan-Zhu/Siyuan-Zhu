@@ -738,7 +738,7 @@ def test_a_crash_at_any_step_leaves_the_old_night_or_one_that_the_checks_refuse(
         handover.join(DAY, store_with(), root)
     monkeypatch.undo()
     after = {name: content for name, content in snapshot(root).items() if not name.endswith(".tmp")}
-    assert set(after) == set(before)
+    assert set(after) == set(before) and after[f"{DAY}.json"] == before[f"{DAY}.json"]
     feed = {DAY: feed_entry(listen_records.night("S1_PLATE", DAY))}
     left = export.check_listening_files(root, {f"data/listen/{name}": {} for name in after}, feed)
     assert after == before if done <= 3 else left == {DAY: "wrong_file"}
