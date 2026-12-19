@@ -79,7 +79,8 @@ def tell_owner(store: Any, report: Report) -> None:
 
 def tell_owner_of_the_list(store: Any, report: Report, evening: str) -> None:
     """One private notice when the list could not be trusted on three evenings without a good reading between them. It is marked
-    before and after as in tell_owner()."""
+    before and after as in tell_owner(). While the store does not answer at all no evening can be marked, so this says nothing then;
+    the edition's own alarm does."""
     untrusted = bool(report.trouble & UNTRUSTED)
     if not untrusted and report.trouble and not report.stopped_by:
         return  # the list may not have been read
@@ -104,8 +105,10 @@ def tell_owner_of_the_list(store: Any, report: Report, evening: str) -> None:
 
 
 def tell(store: Any, report: Report) -> None:
-    tell_owner(store, report)
-    tell_owner_of_the_list(store, report, datetime.now(ZoneInfo("America/New_York")).date().isoformat())
+    try:
+        tell_owner(store, report)
+    finally:  # a mark of the one that cannot be read does not silence the other
+        tell_owner_of_the_list(store, report, datetime.now(ZoneInfo("America/New_York")).date().isoformat())
 
 
 def answer(first_count: bool) -> tuple[str, int]:

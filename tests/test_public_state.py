@@ -642,6 +642,13 @@ def test_a_start_notes_the_evening_on_which_the_list_was_not_to_be_trusted(monke
     assert len(world.store.load_run_record(entry.LIST_ID)["evenings"]) == 1
 
 
+def test_a_spoilt_mark_of_the_entries_does_not_silence_the_notice_of_the_list(monkeypatch, capsys, world):
+    world.store.save_run_record(entry.TOLD_ID, {"run_id": entry.TOLD_ID, "kind": entry.TOLD_KIND, "told": None, "tried": []})
+    expected = way_in(monkeypatch, capsys, world)
+    assert expected[0] == 0 and world.store.load_run_record(entry.LIST_ID)["evenings"] == []
+    assert world.store.load_run_record(entry.TOLD_ID)["told"] is None  # the first one did break
+
+
 def test_the_notice_of_the_list_has_fixed_words_of_its_own():
     from src.zeitgeist import owner_reasons
 
