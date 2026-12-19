@@ -50,7 +50,9 @@ class Store(BaseHTTPRequestHandler):
                     return self.answer(409 if condition.get("exists") is False else 400,
                                        {"error": {"status": "ALREADY_EXISTS" if condition.get("exists") is False else "FAILED_PRECONDITION"}})
                 plain = {name: state._firestore_value_to_py(value) for name, value in fields.items()}
-                if months.firestore_document_size(path.rsplit("/", 1)[1], plain) > ledger_fold.DOCUMENT_LIMIT:
+                name, exempt = path.rsplit("/", 1)[1], ledger_fold.EXEMPT if path.startswith("spend_control/") else ()
+                if (months.firestore_document_size(name, plain) > ledger_fold.DOCUMENT_LIMIT
+                        or ledger_fold.measure(name, plain, exempt)[1] > ledger_fold.ENTRY_LIMIT):
                     return self.answer(400, {"error": {"status": "INVALID_ARGUMENT"}})
             for path, fields, _condition, mask in writes:
                 server.revision += 1
@@ -246,7 +248,45 @@ def test_no_copy_no_change_and_nothing_private_is_said(monkeypatch, store, capsy
     damaged[FIELD]["count"] += 1
     store.set_document("spend_control", "2026-10", damaged)
     assert run(capsys, "2026-10") == (1, {"mode": "stopped", "reason": "LedgerUnreadable"})
-    assert set(plan) == {"mode", "month", "to", "holds", "open", "bytes", "index_entries", "plan"}
+    assert set(plan) == {"mode", "month", "to", "holds", "open", "bytes", "index_entries", "last_write", "plan"}
+
+
+def test_going_back_leaves_room_for_the_nights_after(monkeypatch, store, capsys):
+    _guard, month = a_month(monkeypatch, 650)
+    store.set_document("spend_control", "2026-10", fold(month))
+    code, told = run(capsys, "2026-10", "--unfold")
+    assert ledger_fold.DOCUMENT_LIMIT - ledger_fold.ROOM_BYTES < told["bytes"][1] <= ledger_fold.DOCUMENT_LIMIT
+    assert code == 1 and told["mode"] == "does_not_fit"
+
+
+def test_going_back_counts_the_index_entries_too(monkeypatch, store, capsys):
+    _guard, month = a_month(monkeypatch, 20)
+    month["notes"] = {"n%05d" % number: number for number in range(17_000)}
+    store.set_document("spend_control", "2026-10", fold(month))
+    code, told = run(capsys, "2026-10", "--unfold")
+    assert told["bytes"][1] < ledger_fold.DOCUMENT_LIMIT - ledger_fold.ROOM_BYTES
+    assert told["index_entries"][1] > ledger_fold.ENTRY_LIMIT - ledger_fold.ROOM_ENTRIES
+    assert code == 1 and told["mode"] == "does_not_fit"
+
+
+def test_the_plan_and_the_write_use_the_same_database(monkeypatch, store, capsys):
+    _guard, month = a_month(monkeypatch, 20)
+    store.set_document("spend_control", "2026-10", month)
+    plan = run(capsys, "2026-10")[1]["plan"]
+    monkeypatch.setenv("FIRESTORE_DATABASE_ID", "staging")
+    assert run(capsys, "2026-10", "--apply", "--plan", plan) == (1, {"mode": "stopped", "reason": "database_differs"})
+    assert stored(store) == month
+
+
+def test_what_the_store_says_is_never_printed(monkeypatch, store, capsys):
+    _guard, month = a_month(monkeypatch, 20)
+    store.set_document("spend_control", "2026-10", month)
+    plan = run(capsys, "2026-10")[1]["plan"]
+
+    def says(*_):
+        raise RuntimeError("projects/private/databases/x: text of the store")
+    monkeypatch.setattr(script, "_archived", says)
+    assert run(capsys, "2026-10", "--apply", "--plan", plan) == (1, {"mode": "stopped", "reason": "RuntimeError"})
 
 
 def test_the_refresh_and_the_turn_of_the_month_work_on_a_folded_month(monkeypatch, store):
@@ -269,4 +309,6 @@ def test_the_room_of_a_month_is_counted_as_firestore_counts_it(monkeypatch):
     _guard, month = a_month(monkeypatch, 5)
     for form in (month, fold(month)):
         assert ledger_fold.measure("2026-10", form)[0] == months.firestore_document_size("2026-10", form)
-    assert ledger_fold.measure("2026-10", {"a": 1, "b": {"c": "x", "d": [1, 2]}})[1] == 2 * 6
+    shapes = {"a": 1, "b": {"c": "x", "d": [1, 2, 2]}, "reservations": {"r": {"s": 1}}}
+    assert ledger_fold.measure("2026-10", shapes)[1] == 2 + 2 + 2 + 2
+    assert ledger_fold.measure("2026-10", shapes, ledger_fold.EXEMPT)[1] == 2 + 2 + 2

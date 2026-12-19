@@ -13,7 +13,10 @@ import zlib
 
 PLAIN, FOLDED = 3, 4
 FIELD = "settled_holds"
-DOCUMENT_LIMIT = 1_048_576
+DOCUMENT_LIMIT, ENTRY_LIMIT = 1_048_576, 40_000
+ROOM_BYTES, ROOM_ENTRIES = 150_000, 7_000  # about 100 more holds: a month is only put in a form that leaves this much room
+EXEMPT = ("reservations",)  # spend_control.reservations is exempt from single-field indexing in the live database
+TEXT_LIMIT = 64 * 1024 * 1024  # the settled holds of one month unpack to far less; more is a damaged or hostile month
 
 
 class LedgerUnreadable(ValueError):
@@ -24,9 +27,10 @@ def is_folded(document) -> bool:
     return document.get("schema_version") == FOLDED
 
 
-def measure(month, document) -> tuple[int, int]:
+def measure(month, document, exempt=()) -> tuple[int, int]:
     """The bytes and the index entries that a stored month takes, as Firestore counts them. The limits are 1,048,576 and 40,000.
-    https://firebase.google.com/docs/firestore/storage-size"""
+    A map is indexed by its leaves, two entries each; an array by one entry for each different value; a top-level field named in
+    exempt not at all. https://firebase.google.com/docs/firestore/storage-size"""
     def size(value) -> int:
         if isinstance(value, dict):
             return sum(len(name.encode()) + 1 + size(item) for name, item in value.items())
@@ -36,11 +40,12 @@ def measure(month, document) -> tuple[int, int]:
             return len(value.encode()) + 1 if isinstance(value, str) else len(value)
         return 1 if value is None or isinstance(value, bool) else 8
 
-    def fields(value) -> int:
+    def entries(value) -> int:
         if isinstance(value, dict):
-            return 1 + sum(map(fields, value.values()))
-        return 1 + len(value) if isinstance(value, list) else 1
-    return len("spend_control") + 1 + len(month) + 1 + 16 + size(document) + 32, 2 * (fields(document) - 1)
+            return sum(map(entries, value.values()))
+        return len({json.dumps(item, sort_keys=True, default=repr) for item in value}) if isinstance(value, list) else 2
+    indexed = {name: value for name, value in document.items() if name not in exempt}
+    return len("spend_control") + 1 + len(month) + 1 + 16 + size(document) + 32, entries(indexed)
 
 
 def _text(value) -> bytes:
@@ -84,11 +89,14 @@ def unfold(document) -> dict:
         return document
     try:
         kept, opened = document[FIELD], document["reservations"]
-        text = zlib.decompress(kept["zlib_json"])
+        unpacking = zlib.decompressobj()
+        text = unpacking.decompress(kept["zlib_json"], TEXT_LIMIT)
+        if unpacking.unconsumed_tail or not unpacking.eof:
+            raise ValueError("more than the bound, or cut short")
         settled = json.loads(text)
         sound = (hashlib.sha256(text).hexdigest() == kept["sha256"] and len(settled) == kept["count"]
                  and _sums(settled) == kept["actual_gross_usd"] and not settled.keys() & opened.keys())
-    except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError, zlib.error):
+    except (ArithmeticError, AttributeError, KeyError, RecursionError, TypeError, ValueError, zlib.error):
         sound = False
     if not sound:
         raise LedgerUnreadable("The settled holds of the month do not agree with their count, sum or hash")

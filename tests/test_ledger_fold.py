@@ -388,3 +388,26 @@ def test_a_stale_apify_hold_is_settled_in_a_folded_month(monkeypatch):
     stored = wire.docs["2026-11"]
     assert result["status"] == "applied_or_reconciled" and ledger_fold.is_folded(stored) and stored["reservations"] == {}
     assert unfold(stored)["reservations"][apify.hold.RESERVATION_ID]["actual_gross_usd"] == "0.0034"
+
+
+
+def _folded_by_hand(holds, sums):
+    import hashlib, json, zlib
+    text = json.dumps(holds, sort_keys=True, separators=(",", ":")).encode()
+    return {**ledger(), "schema_version": FOLDED, "reservations": {},
+            FIELD: {"count": len(holds), "actual_gross_usd": sums, "sha256": hashlib.sha256(text).hexdigest(), "zlib_json": zlib.compress(text, 9)}}
+
+
+def test_a_month_that_would_unpack_to_more_than_its_bound_is_unreadable(monkeypatch):
+    import zlib
+    monkeypatch.setattr(ledger_fold, "TEXT_LIMIT", 1_000)
+    month = fold(ledger(**{"s%03d" % number: settled(provider_request_id="s%03d" % number) for number in range(40)}))
+    assert len(zlib.decompress(month[FIELD]["zlib_json"])) > 1_000
+    with pytest.raises(LedgerUnreadable):
+        unfold(month)
+
+
+def test_amounts_whose_sum_overflows_are_unreadable():
+    huge = {"a": settled(actual_gross_usd="9E+999999"), "b": settled(actual_gross_usd="9E+999999", provider_request_id="b")}
+    with pytest.raises(LedgerUnreadable):
+        unfold(_folded_by_hand(huge, {"gemini": "1"}))
