@@ -310,7 +310,7 @@ def _record(root: Path, day: str, half: Mapping, entry: Mapping, without_music: 
 
 
 def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_music: bool = False,
-             jamendo_withdrawn: bool = False, only: dict | None = None) -> list[str] | str:
+             jamendo_withdrawn: bool = False, only: dict | None = None, lenient: bool = False) -> list[str] | str:
     if not isinstance(saved, dict) or saved.get("kind") != "listen_half" or saved.get("date") != day:
         return "no_half"
     publication_id = saved.get("publication_id")
@@ -329,7 +329,7 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
             # The newest night always has its page. When the music is the fault, whatever it is, and no current record is there,
             # the night is built and checked again without it; a fault in the edition's own half fails that build too, and stays
             # a refusal. A choice that ends later with a piece adds the music by joining again.
-            if without_music or _current(root, day, feed[day]) is not None:
+            if without_music or not lenient and _current(root, day, feed[day]) is not None:
                 raise
             record, plates = _record(root, day, half, feed[day], True, jamendo_withdrawn, None)
     except Refused as stop:
@@ -364,8 +364,13 @@ def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
         if night_taken_down or isinstance(choice, dict) and choice.get("reason") == "withdrawn":
             return "withdrawn"
         ended = _ended_with(choice, day)
-        if ended in (None, *WITHOUT_MUSIC):
-            return _attempt(day, saved, root, feed, ended is not None, jamendo_taken_down)
+        if ended is None:
+            return _attempt(day, saved, root, feed, False, jamendo_taken_down)
+        if ended in WITHOUT_MUSIC:
+            # A valid piece for today's word wins over a stored "no music", because only a person can have put it there. Without
+            # one the night is written without music, whatever record is there. A take-down of the night was answered above, and
+            # one of all of Jamendo refuses a Jamendo piece in the build.
+            return _attempt(day, saved, root, feed, False, jamendo_taken_down, lenient=True)
         # The choice ended in a failure: a record that is current stays as it is. Any other gives way to a new one, which keeps
         # the music of the old record only while the same piece is still there for the same word.
         if feed[day].get("publication_id") and _current(root, day, feed[day]) is not None:

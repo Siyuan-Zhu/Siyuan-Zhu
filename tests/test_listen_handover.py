@@ -494,10 +494,55 @@ def test_an_ended_choice_changes_a_record_that_is_there_only_for_the_reasons_tha
     files = snapshot(root)
     answer = handover.join(DAY, with_choice(reason), root)
     if reason in NO_MUSIC:
-        assert isinstance(answer, list) and written(root, with_choice(reason))["piece"] is None
+        # A valid piece for today's word, which only a person can have put there, wins over a stored "no music".
+        assert isinstance(answer, list) and (written(root, with_choice(reason))["piece"] is not None) is with_music
         assert snapshot(root)[f"{DAY}.webp"] == files[f"{DAY}.webp"]
     else:
         assert answer == "unchanged" and snapshot(root) == files
+
+
+@pytest.mark.parametrize("record_there", ["none", "silent", "music"])
+@pytest.mark.parametrize("reason", NO_MUSIC)
+def test_a_valid_piece_for_todays_word_wins_over_a_stored_reason_of_no_music(reason, record_there, tmp_path):
+    root = make_root(tmp_path)
+    if record_there != "none":
+        (root / SOUNDTRACK_PATH).rename(tmp_path / "piece.json")
+        (root / RECORDING_PATH).rename(tmp_path / "recording.json")
+        silent_page(root, with_choice(reason))
+        (tmp_path / "piece.json").rename(root / SOUNDTRACK_PATH)
+        (tmp_path / "recording.json").rename(root / RECORDING_PATH)
+        if record_there == "music":
+            written(root)
+    record = written(root, with_choice(reason))
+    assert record["piece"]["title"] == "The Door Left Open" and record["recording"]["seconds"] == 223
+
+
+@pytest.mark.parametrize("how", ["another word", "another night", "missing", "no recording", "private title"])
+@pytest.mark.parametrize("reason", NO_MUSIC)
+def test_a_piece_that_is_not_valid_for_todays_word_does_not_win_over_a_stored_reason_of_no_music(reason, how, tmp_path):
+    root = make_root(tmp_path)
+    if how == "private title":
+        change_file(root, SOUNDTRACK_PATH, title="/home/someone/x")
+    else:
+        without_the_piece(root, how)
+    silent_page(root, with_choice(reason))
+
+
+@pytest.mark.parametrize("reason", NO_MUSIC)
+def test_a_take_down_of_all_of_jamendo_still_wins_over_a_piece_and_a_stored_reason_of_no_music(reason, tmp_path):
+    root = make_root(tmp_path)
+    store = with_take_down("withdrawn:all-jamendo", "all_jamendo_withdrawn")
+    store.records[f"soundtrack:{DAY}"] = {"kind": "soundtrack", "date": DAY, "reason": reason}
+    silent_page(root, store)
+    silent_page(root, store)
+
+
+@pytest.mark.parametrize("reason", NO_MUSIC)
+def test_a_take_down_of_the_night_still_wins_over_a_piece_and_a_stored_reason_of_no_music(reason, tmp_path):
+    root = make_root(tmp_path)
+    store = with_take_down(f"withdrawn:{DAY}", "music_withdrawn")
+    store.records[f"soundtrack:{DAY}"] = {"kind": "soundtrack", "date": DAY, "reason": reason}
+    assert_refused(root, "withdrawn", store)
 
 
 @pytest.mark.parametrize("reason", FAILED)
@@ -556,8 +601,9 @@ def test_a_failure_writes_a_record_that_is_not_current_anew_without_music_when_t
 
 def test_a_failure_writes_a_record_without_music_anew_when_the_old_one_had_none(tmp_path):
     root = make_root(tmp_path)
-    old = written(root, with_choice("none_fits"))
-    assert old["piece"] is None
+    (root / SOUNDTRACK_PATH).rename(tmp_path / "piece.json")
+    assert written(root, with_choice("none_fits"))["piece"] is None
+    (tmp_path / "piece.json").rename(root / SOUNDTRACK_PATH)
     record = after_a_failure(root, make_stale(root, "publication"), "timeout")
     assert record["piece"] is None
 
