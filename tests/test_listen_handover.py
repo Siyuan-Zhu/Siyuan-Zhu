@@ -848,6 +848,39 @@ def test_half_a_document_touches_nothing(name, saved, tmp_path):
     assert snapshot(root) == before
 
 
+@pytest.mark.parametrize("run_id", [f"soundtrack:{DAY}", f"listen:{DAY}", f"withdrawn:{DAY}", "withdrawn:all-jamendo"])
+@pytest.mark.parametrize("error", [SystemExit, KeyboardInterrupt])
+def test_a_store_that_ends_the_program_inside_the_join_touches_nothing(run_id, error, tmp_path):
+    class Ending(FakeStore):
+        def load_run_record(self, key):
+            if key == run_id:
+                raise error("private text")
+            return super().load_run_record(key)
+
+    root = make_root(tmp_path)
+    old_files(root)
+    before = snapshot(root)
+    try:
+        answer = handover.join(DAY, Ending(store_with().records), root)
+    except KeyboardInterrupt:
+        answer = "interrupted"  # an interrupt is the person's, and ends the program at once
+    assert answer in {"no_answer", "interrupted"} and snapshot(root) == before
+
+
+def test_an_old_temporary_file_is_replaced_and_a_link_in_its_place_is_never_followed(tmp_path):
+    root = make_root(tmp_path)
+    folder = root / "data/listen"
+    folder.mkdir(parents=True)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("kept")
+    (folder / f"{DAY}.json.tmp").symlink_to(outside)
+    (folder / f"{DAY}.webp.tmp").write_bytes(b"left by a crash")
+    written(root)
+    assert outside.read_text() == "kept"
+    assert listen_files(root) == [f"{DAY}-dark.webp", f"{DAY}.json", f"{DAY}.webp"]
+    assert not (folder / f"{DAY}.json").is_symlink() and (folder / f"{DAY}.webp").read_bytes() == LIGHT
+
+
 def loud_store(error):
     """The code of a store that writes private text in every way it can, and then raises."""
     return ("import logging, os, subprocess, sys\n"

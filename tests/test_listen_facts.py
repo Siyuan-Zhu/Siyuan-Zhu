@@ -55,6 +55,17 @@ def test_the_mark_of_the_photograph_may_carry_the_padding_that_its_coding_needs(
     assert len(IXID) % 4 == 3 and crop_address(PHOTO_SRC.replace(IXID, IXID + padding))
 
 
+def test_the_mark_of_the_photograph_has_exactly_one_coding_and_no_room_for_a_text_in_its_spare_bits() -> None:
+    """The last character of the mark carries two bits that mean nothing; another value there decodes to the same bytes."""
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    other = IXID[:-1] + alphabet[alphabet.index(IXID[-1]) + 1]
+    assert len(IXID) % 4 == 3 and alphabet.index(IXID[-1]) % 4 == 0
+    assert base64.urlsafe_b64decode(other + "=") == base64.urlsafe_b64decode(IXID + "=") != b""
+    assert _page_reads(src=PHOTO + "?ixid=" + IXID) and not _page_reads(src=PHOTO + "?ixid=" + other)
+    with pytest.raises(NoHalf):
+        crop_address(PHOTO_SRC.replace(IXID, other))
+
+
 @pytest.mark.parametrize("text, allowed", [
     ("3|0000|0|1|all||||||||||1700000000", True), ("3|0000|0|1|random|||", True), ("3|0000|0|0|photo-page||||en|0||", True),
     ("3|0000|0|1|search|1|lantern||0", False), ("3|0000|0|1|lantern", False), ("the-text-of-a-post", False), ("3|12a", False),
