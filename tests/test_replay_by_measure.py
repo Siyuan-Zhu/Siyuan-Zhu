@@ -297,7 +297,7 @@ def test_forget_refuses_while_a_lock_exists_and_unlock_takes_the_lock_alone(comm
     assert old._store().load_run_record(rm.KEPT_ID)["held_usd"] != ["0"]
 
 
-def test_the_most_that_the_command_takes_is_5_dollars_and_that_pays_for_the_27_nights_of_the_exam():
+def test_the_most_that_the_command_takes_is_10_dollars_and_that_pays_for_the_27_nights_of_the_exam():
     # The owner raised the total of the measured runs from 5.00 to 10.00 on 19 Dec 2026 ("add another $5 limit").
     assert rm.MAX_USD == Decimal("10.00") >= 26 * Decimal("0.18") + roles.NIGHT_USD and rm.KIND in parts.KINDS and measured_night.MEASURED == "measured"
 

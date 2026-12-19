@@ -63,7 +63,7 @@ PRACTICE_MOST = 30
 # What forget leaves behind: the sum already counted, so the total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
 # The total over all starts. It pays for the 27 nights whose posts are stored, at about 0.18 held for each.
-MAX_USD = Decimal("5.00")
+MAX_USD = Decimal("10.00")  # the owner, 19 Dec 2026: another 5.00 beside the first 5.00
 AGAIN = 3
 # A night in which this many replies were cut off by their output limit stops the run: the limit is too low.
 CUT_REPLIES = 2

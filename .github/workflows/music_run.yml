@@ -5,7 +5,7 @@ name: Music Run
 # runner and stores the list in the private database. No model is asked and nothing is paid.
 # max_usd replays the music choice on past nights through the code of the night's own entry, up to that many dollars
 # (the script refuses more than 2.95 over all its starts), and stores one private record per night. way says how the choice is
-# made: by the three questions, or by measure, which has records and a total (5.00) of its own.
+# made: by the three questions, or by measure, which has records and a total (10.00) of its own.
 # practice (with nights, a measured way and max_usd) runs the practice evenings named in nights, with records of their own; no photograph is asked for them.
 # nights alone asks Unsplash, free, for the address of each night's photograph and stores it: one private record per night.
 # Publishes nothing: no commit, no push, no README, no artifact, no recording kept. The log carries numbers only.
@@ -24,7 +24,7 @@ on:
         required: false
         default: ""
       max_usd:
-        description: "Choose music for those nights, up to this many dollars (by questions 2.95 at most, by measure 5.00); empty skips it"
+        description: "Choose music for those nights, up to this many dollars (by questions 2.95 at most, by measure 10.00); empty skips it"
         type: string
         required: false
         default: ""
