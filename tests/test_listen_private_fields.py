@@ -3,6 +3,7 @@ import base64
 import copy
 import hashlib
 import json
+import shutil
 import struct
 
 import pytest
@@ -11,15 +12,16 @@ from scripts import export_public_release as export
 from scripts import write_listen_record
 from src.sound import handover
 from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, is_webp
-from tests.listen_records import IXID, public_night
-from tests.test_listen_export import PLATES, check, listen_files, listen_record, recording, tree
-from tests.test_listen_handover import DAY, LIGHT, FakeStore, bind_plates, document, half_of, make_root, store_with
+from tests.listen_records import IXID, feed_entry, half_of, night as whole_night
+from tests.test_listen_export import LATER, PLATES, check, listen_files, listen_record, recording, tree
+from tests.test_listen_handover import DAY, LIGHT, FakeStore, bind_plates, change_entry, document, make_root, store_with
 
 MARK = "planted private text"
 RECORD_PATH = f"data/listen/{DAY}.json"
 # The places where the page shows a text of somebody else's, so a plain text passes there: no check can know better.
-# A text can also stand inside a valid value: see the last two tests.
-FREE_TEXT = {("alt",), ("photo", "name"), ("piece", "title"), ("piece", "maker")}
+# While the feed holds the night, the photographer's name must be the feed's. A text can also stand inside a valid value:
+# see the last two tests.
+FREE_TEXT = {("photo", "name"), ("piece", "title"), ("piece", "maker")}
 
 
 def objects(value, path=()):
@@ -61,13 +63,14 @@ def with_key_twice(value, path):
 
 def join_and_look(root, store, capsys, monkeypatch):
     """Run the join as the command does; whether the planted text is in a public file, the answer or the output."""
+    folder = root / "data/listen"
+    shutil.rmtree(folder, ignore_errors=True)  # a refusal leaves an earlier night where it is
     monkeypatch.setattr(write_listen_record, "ROOT", root)
     write_listen_record.main([DAY], store)
     printed = capsys.readouterr()
     answer = handover.join(DAY, store, root)
-    folder = root / "data/listen"
     files = b"".join(path.name.encode() + path.read_bytes() for path in folder.iterdir()) if folder.exists() else b""
-    return MARK in printed.out + printed.err + str(answer) + str(getattr(answer, "removed", "")) or MARK.encode() in files
+    return MARK in printed.out + printed.err + str(answer) or MARK.encode() in files
 
 
 @pytest.mark.parametrize("template", ["S1_PLATE", "S1_FRAME"])
@@ -76,10 +79,8 @@ def test_no_place_of_the_half_lets_a_private_field_through(template, tmp_path, c
     for path in objects(half):
         assert not join_and_look(root, store_with(changed(half, (*path, "planted"), MARK)), capsys, monkeypatch), path
         assert not join_and_look(root, store_with(changed(half, (*path, MARK), 1)), capsys, monkeypatch), path
-    passed = {path for path in places(half) if join_and_look(root, store_with(changed(half, path, MARK)), capsys, monkeypatch)}
-    assert passed == {path for path in FREE_TEXT if path[0] in half}
     for path in places(half):
-        for wrapped in ({"planted": MARK}, [MARK]):
+        for wrapped in (MARK, {"planted": MARK}, [MARK]):
             assert not join_and_look(root, store_with(changed(half, path, wrapped)), capsys, monkeypatch), path
 
 
@@ -109,7 +110,7 @@ def test_no_place_of_the_piece_or_the_recording_file_lets_a_private_field_throug
 
 def test_the_feed_and_the_manifest_give_nothing_away(tmp_path, capsys, monkeypatch):
     root = make_root(tmp_path)
-    feed = {"entries": [{"date": DAY, "publication_id": document(None)["publication_id"], "planted": MARK}], "planted": MARK}
+    feed = {"entries": [{**feed_entry(whole_night(date=DAY)), "planted": MARK}], "planted": MARK}
     (root / "data/pulse_feed.json").write_text(json.dumps(feed), encoding="utf-8")
     bind_plates(root, planted=MARK)
     assert not join_and_look(root, store_with(), capsys, monkeypatch)
@@ -133,7 +134,7 @@ def test_the_query_of_an_address_holds_no_private_name(query, tmp_path):
 
 @pytest.mark.parametrize("template", ["S1_PLATE", "S1_FRAME"])
 def test_no_place_of_a_committed_record_lets_a_private_field_through_the_export(template, tmp_path):
-    night = {**public_night(template, DAY), "plates": PLATES, "publication_id": "0123456789abcdef0123"}
+    night = {**whole_night(template, DAY), "plates": PLATES}
 
     def kept(text):
         return check(tmp_path, {**listen_files(), RECORD_PATH: text}, piece=False) == {}
@@ -176,7 +177,7 @@ INSIDE_VALUES = {
         f"https://images.unsplash.com/{HIDDEN_TEXT}", f"https://images.unsplash.com/photo-0000000000000-{HIDDEN_TEXT}",
         f"{PHOTO}/{HIDDEN_TEXT}", f"{PHOTO}-{HIDDEN_TEXT}", f"https://images.unsplash.com/{HIDDEN_TEXT}/photo-0000000000000-0123456789ab",
         f"https://images.unsplash.com/photo-{'1' * 40}-0123456789ab", f"https://images.unsplash.com/photo-0000000000000-{'ab' * 20}",
-        f"{PHOTO}?ixid={HIDDEN_TEXT}", f"{PHOTO}?ixid={mark_of('the text of a post')}", f"{PHOTO}?ixid={mark_of('3|0|0|1|search|1|lantern||0')}",
+        f"{PHOTO}?ixid={HIDDEN_TEXT}", f"{PHOTO}?ixid={mark_of('the text of a post')}", f"{PHOTO}?ixid={mark_of(HIDDEN_TEXT)}", f"{PHOTO}?ixid={mark_of('3|0|lantern')}", f"{PHOTO}?ixid={mark_of('3|0|0|1|search|1|lantern||0')}",
         f"{PHOTO}?ixid={mark_of('3|0|0|1|Search|1|lantern||0')}", f"{PHOTO}?ixid={mark_of(chr(7) * 5)}", f"{PHOTO}?ixid={mark_of(chr(233) * 5)}",
         f"{PHOTO}?ixid=" + "A" * 204, f"{PHOTO}?ixid={IXID}%3D%3D", f"{PHOTO}?ixid=", f"{PHOTO}?ixid=QR",
         f"{PHOTO}?ixlib={HIDDEN_TEXT}", f"{PHOTO}?ixlib=rb-4.1.{'1' * 30}", f"{PHOTO}?fit={HIDDEN_TEXT}", f"{PHOTO}?crop=entropy,{HIDDEN_TEXT}",
@@ -196,11 +197,15 @@ INSIDE_VALUES = {
 def test_a_text_inside_an_address_is_refused_by_the_join_and_the_export(path, tmp_path, capsys, monkeypatch):
     night = listen_record()
     root = make_root(tmp_path)
+    field = {"page": "artwork_url", "profile": "unsplash_profile_url"}.get(path[1])
     for value in INSIDE_VALUES[path]:
         files = {**listen_files(), RECORD_PATH: json.dumps(changed(night, path, value))}
         assert check(root / "tree", files, piece=False) == {DAY: "wrong_file"}, value
-        if path[0] == "photo":
-            assert handover.join(DAY, store_with(changed(half_of(), path, value)), root) == "record_refused", value
+        if path == ("photo", "src"):
+            assert handover.join(DAY, store_with({**half_of(), "src": value}), root) == "record_refused", value
+        elif field:
+            change_entry(root, **{field: value})
+            assert handover.join(DAY, store_with(), root) == "record_refused", value
 
 
 def test_the_photograph_s_mark_is_the_one_of_a_lookup_by_id_and_never_holds_search_words(tmp_path):
@@ -211,8 +216,8 @@ def test_the_photograph_s_mark_is_the_one_of_a_lookup_by_id_and_never_holds_sear
     assert check(tmp_path, listen_files(photo={**listen_record()["photo"], "src": searched})) == {DAY: "wrong_file"}
 
 
-@pytest.mark.parametrize("hidden", [chr(code) for code in (0x200B, 0x200C, 0x200D, 0x2060, 0xAD, 0xFEFF, 0xFE00, 0xFE0F, 0xE0100, 0xE0041, 0x34F, 0x3164, 0x2800)])
-def test_an_invisible_character_in_any_text_is_refused(hidden, tmp_path):
+@pytest.mark.parametrize("hidden", [chr(code) for code in (0x200B, 0x200C, 0x200D, 0x2060, 0xAD, 0xFEFF, 0xFE00, 0xFE0F, 0xE0100, 0xE0041, 0x34F, 0x3164, 0x2800, 0xA0, 0x2009, 0x3000)] + ["  "])
+def test_an_invisible_character_or_another_space_in_any_text_is_refused(hidden, tmp_path):
     for path in FREE_TEXT:
         assert check(tmp_path, {**listen_files(), RECORD_PATH: json.dumps(changed(listen_record(), path, "Ave" + hidden + "ry"))}, piece=False) == {DAY: "wrong_file"}, path
 
@@ -228,7 +233,7 @@ def test_digits_and_the_order_of_the_keys_carry_nothing_into_the_export(accepted
 def accepted_bytes(tmp_path):
     def written(text):
         inventory = tree(tmp_path, {**listen_files(), RECORD_PATH: text})
-        assert export.check_listening_files(tmp_path, inventory, {}) == {}
+        assert export.check_listening_files(tmp_path, inventory, LATER) == {}
         export._write_checked(tmp_path, inventory)
         return (tmp_path / RECORD_PATH).read_bytes()
     return written
@@ -252,12 +257,13 @@ def test_a_text_at_the_end_of_a_picture_is_refused_unless_the_record_names_that_
 
 # What still passes, said openly: each line is a way for a text to reach the public record.
 STILL_PASSES = {
-    "the free texts": (("alt",), "the text of a post"),
-    "bits in double spaces": (("photo", "name"), "Avery  Example"),
-    "the photographer's name in the address": (("photo", "profile"), f"https://unsplash.com/@{HIDDEN_TEXT}"),
-    "the photograph's id": (("photo", "page"), f"https://unsplash.com/photos/{HIDDEN_TEXT}"),
-    "a text without spaces in the photograph's mark": (("photo", "src"), f"{PHOTO}?ixid={mark_of(HIDDEN_TEXT)}"),
-    "a joiner that the spelling may hold": (("alt",), "می" + chr(0x200C) + "خواهم"),
+    "a title": (("piece", "title"), "the text of a post"),
+    "the photographer's name, on a night that the feed has dropped": (("photo", "name"), "the text of a post"),
+    "the profile, on such a night": (("photo", "profile"), f"https://unsplash.com/@{HIDDEN_TEXT}"),
+    "the photograph's id, on such a night": (("photo", "page"), f"https://unsplash.com/photos/{HIDDEN_TEXT}"),
+    "the publication id, on such a night": (("publication_id",), "ab" * 10),
+    "digits in the photograph's mark": (("photo", "src"), f"{PHOTO}?ixid={mark_of('3|' + '1' * 20)}"),
+    "a joiner that the spelling may hold": (("piece", "maker"), "می" + chr(0x200C) + "خواهم"),
     "a colour": (("colours", "light", "bg"), "#fffffe"),
     "a number": (("height",), listen_record()["height"] + 0.0007),
     "Jamendo's own mark": (("recording", "address"), f"https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32&from={HIDDEN_TEXT}"),

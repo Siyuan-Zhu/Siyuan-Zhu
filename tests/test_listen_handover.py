@@ -3,11 +3,10 @@ import hashlib
 import io
 import json
 import os
-import logging
 import re
 import struct
+import subprocess
 import sys
-from datetime import date, timedelta
 
 from PIL import Image
 
@@ -20,9 +19,10 @@ from src.zeitgeist import listen_handover
 from src.zeitgeist.plate import edition_lines
 from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, read_recording, validate_recording
 from tests import listen_records
+from tests.listen_records import feed_entry, half_of
 
 RECORDING = {
-    "schema_version": 1, "date": "2030-02-03", "url": "https://www.jamendo.com/track/1000001/the-door-left-open",
+    "schema_version": 1, "date": "2030-02-03", "url": "https://www.jamendo.com/track/1000001",
     "stream_url": "https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32", "seconds": 223,
     "loudness": [step % 101 for step in range(120)],
 }
@@ -61,7 +61,7 @@ def test_the_file_is_read_and_a_large_one_is_refused(tmp_path):
 
 
 DAY = "2030-02-03"
-PUBLICATION = "0123456789abcdef0123"
+PUBLICATION = listen_records.PUBLICATION
 
 
 def webp(colour):
@@ -83,11 +83,6 @@ class FakeStore:
         return self.records.get(run_id)
 
 
-def half_of(template="S1_PLATE"):
-    night = listen_records.public_night(template, DAY)
-    return {key: value for key, value in night.items() if key not in {"piece", "recording", "plates"}}
-
-
 def document(half, reason=None, kind="listen_half"):
     return {"kind": kind, "date": DAY, "publication_id": PUBLICATION, "written_at": "2030-02-03T12:00:00+00:00",
             "half": half, "reason": reason}
@@ -102,14 +97,13 @@ def bind_plates(root, **changes):
 
 
 def make_root(tmp_path, template="S1_PLATE", loudness="shape"):
-    night = listen_records.public_night(template, DAY)
+    night = listen_records.night(template, DAY)
     (tmp_path / "data").mkdir()
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/daily_pulse_light.webp").write_bytes(LIGHT)
     (tmp_path / "assets/daily_pulse_dark.webp").write_bytes(DARK)
     bind_plates(tmp_path)
-    (tmp_path / "data/pulse_feed.json").write_text(json.dumps({"entries": [
-        {"date": "2030-02-02", "publication_id": "f" * 20}, {"date": DAY, "publication_id": PUBLICATION}]}), encoding="utf-8")
+    feed_with(tmp_path, ("2030-02-02", "f" * 20), (DAY, PUBLICATION))
     (tmp_path / SOUNDTRACK_PATH).write_text(json.dumps(night["piece"]), encoding="utf-8")
     recording = {"schema_version": 1, "date": DAY, "url": night["piece"]["url"], "stream_url": night["recording"]["address"],
                  "seconds": night["recording"]["seconds"],
@@ -132,9 +126,18 @@ def change_file(root, path, **changes):
     (root / path).write_text(json.dumps({**value, **changes}), encoding="utf-8")
 
 
+def snapshot(root):
+    """Every file of the folder, byte for byte."""
+    return {name: (root / "data/listen" / name).read_bytes() for name in listen_files(root)}
+
+
 def assert_refused(root, reason, store=None):
+    """The join gives this one word, and the files of the night that were there stay as they were."""
+    if not listen_files(root):
+        old_files(root)
+    before = snapshot(root)
     assert handover.join(DAY, store or store_with(), root) == reason
-    assert listen_files(root) == []
+    assert before and snapshot(root) == before
 
 
 def test_a_matching_night_writes_the_record_and_both_plates(tmp_path):
@@ -142,7 +145,7 @@ def test_a_matching_night_writes_the_record_and_both_plates(tmp_path):
     answer = handover.join(DAY, store_with(), root)
     assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
     record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
-    expected = listen_records.public_night("S1_PLATE", DAY)
+    expected = listen_records.night("S1_PLATE", DAY)
     expected["recording"]["shape"] = [round(value / 100, 2) for value in LOUDNESS]
     expected["plates"] = {"light": hashlib.sha256(LIGHT).hexdigest(), "dark": hashlib.sha256(DARK).hexdigest()}
     assert record == {**expected, "publication_id": PUBLICATION}
@@ -174,15 +177,14 @@ def test_a_night_without_a_half_gives_the_reason_and_no_file(store, reason, tmp_
     assert_refused(make_root(tmp_path), reason, store)
 
 
-def test_another_publication_is_stale_and_its_record_and_plates_go(tmp_path):
+def test_another_publication_is_stale_and_its_record_and_plates_stay(tmp_path):
     root = make_root(tmp_path)
     feed_with(root, (DAY, "f" * 20))
     folder = root / "data/listen"
     folder.mkdir()
     for name in (f"{DAY}.json", f"{DAY}.webp", f"{DAY}-dark.webp", "2030-02-02.json"):
         (folder / name).write_text("old", encoding="utf-8")
-    assert handover.join(DAY, store_with(), root) == "stale_edition"
-    assert listen_files(root) == ["2030-02-02.json"]
+    assert_refused(root, "stale_edition")
 
 
 def test_a_missing_piece_gives_no_piece(tmp_path):
@@ -198,7 +200,7 @@ def test_a_piece_of_another_edition_gives_no_piece(change, tmp_path):
     assert_refused(root, "no_piece")
 
 
-@pytest.mark.parametrize("change", [{"date": "2030-02-02"}, {"url": "https://www.jamendo.com/track/9/other"}])
+@pytest.mark.parametrize("change", [{"date": "2030-02-02"}, {"url": "https://www.jamendo.com/track/9"}])
 def test_a_recording_of_another_night_gives_no_recording(change, tmp_path):
     root = make_root(tmp_path)
     change_file(root, RECORDING_PATH, **change)
@@ -242,17 +244,16 @@ def test_a_stream_of_another_track_is_refused_by_the_page_reader(tmp_path):
     assert_refused(root, "record_refused")
 
 
-def test_five_phrase_lines_give_too_many_lines(tmp_path):
+def test_five_phrase_lines_are_refused(tmp_path):
     half = half_of("S1_WALL")
-    half["lines"]["phrase"] = [dict(half["lines"]["phrase"][0], text=word) for word in ("A", "light", "kept", "for", "whoever")]
-    half["phrase"] = "A light kept for whoever"
-    assert_refused(make_root(tmp_path, "S1_WALL"), "too_many_lines", store_with(half))
+    half["lines"]["phrase"] = [dict(half["lines"]["phrase"][0], words=words) for words in (1, 1, 1, 1, 3)]
+    assert_refused(make_root(tmp_path, "S1_WALL"), "record_refused", store_with(half))
 
 
-def test_a_font_outside_the_page_gives_unknown_font(tmp_path):
+def test_a_font_outside_the_page_is_refused(tmp_path):
     half = half_of()
     half["lines"]["word"]["font"] = "other"
-    assert_refused(make_root(tmp_path), "unknown_font", store_with(half))
+    assert_refused(make_root(tmp_path), "record_refused", store_with(half))
 
 
 def test_a_weak_colour_is_refused_by_the_page_reader(tmp_path):
@@ -264,7 +265,7 @@ def test_a_weak_colour_is_refused_by_the_page_reader(tmp_path):
 @pytest.mark.parametrize("template, where", [
     ("S1_PLATE", ()), ("S1_PLATE", ("lines",)), ("S1_PLATE", ("lines", "word")), ("S1_PLATE", ("lines", "phrase", 0)),
     ("S1_PLATE", ("colours",)), ("S1_PLATE", ("colours", "light")), ("S1_PLATE", ("colours", "dark")),
-    ("S1_PLATE", ("photo",)), ("S1_FRAME", ("ink",)),
+    ("S1_FRAME", ("ink",)),
 ])
 def test_an_extra_key_at_any_level_is_refused(template, where, tmp_path):
     half = half_of(template)
@@ -276,7 +277,7 @@ def test_an_extra_key_at_any_level_is_refused(template, where, tmp_path):
 
 
 def test_a_half_that_already_holds_the_piece_is_refused(tmp_path):
-    half = {**half_of(), "piece": listen_records.public_night()["piece"]}
+    half = {**half_of(), "piece": listen_records.night()["piece"]}
     assert_refused(make_root(tmp_path), "record_refused", store_with(half))
 
 
@@ -296,21 +297,6 @@ def test_the_same_night_again_replaces_its_files(tmp_path):
     assert len(listen_files(root)) == 3
 
 
-def test_files_older_than_a_year_go_and_the_rest_stay(tmp_path):
-    root = make_root(tmp_path)
-    folder = root / "data/listen"
-    folder.mkdir()
-    today = date.fromisoformat(DAY)
-    old, edge = (today - timedelta(days=366)).isoformat(), (today - timedelta(days=365)).isoformat()
-    for stamp in (old, edge):
-        for name in (f"{stamp}.json", f"{stamp}.webp", f"{stamp}-dark.webp"):
-            (folder / name).write_text("x", encoding="utf-8")
-    (folder / "notes.txt").write_text("x", encoding="utf-8")
-    handover.join(DAY, store_with(), root)
-    assert listen_files(root) == sorted([f"{DAY}.json", f"{DAY}.webp", f"{DAY}-dark.webp", f"{edge}.json", f"{edge}.webp",
-                                         f"{edge}-dark.webp", "notes.txt"])
-
-
 def test_a_bad_date_gives_a_reason(tmp_path):
     assert handover.join("30-02-03", store_with(), make_root(tmp_path)) == "bad_date"
 
@@ -326,7 +312,7 @@ def test_the_script_prints_the_files_or_the_reason_and_says_which_in_its_exit_co
 
 def feed_with(root, *entries):
     (root / "data/pulse_feed.json").write_text(json.dumps({"entries": [
-        {"date": day, "publication_id": publication} for day, publication in entries]}), encoding="utf-8")
+        feed_entry({**listen_records.night(date=day), "publication_id": publication}) for day, publication in entries]}), encoding="utf-8")
 
 
 def old_files(root, day=DAY, content="old"):
@@ -343,23 +329,6 @@ def test_a_missing_or_empty_publication_id_on_either_side_is_stale(id_in_record,
     saved = document(half_of())
     saved["publication_id"] = id_in_record
     assert_refused(root, "stale_edition", FakeStore({f"listen:{DAY}": saved}))
-
-
-@pytest.mark.parametrize("half, reason", [(None, "no_photograph"), (None, None), ("piece", None)])
-def test_every_refusal_of_the_newest_night_deletes_its_old_files(half, reason, tmp_path):
-    root = make_root(tmp_path)
-    old_files(root)
-    value = {**half_of(), "piece": 1} if half == "piece" else None
-    store = FakeStore({f"listen:{DAY}": document(value, reason=reason)})
-    assert handover.join(DAY, store, root) in {"no_photograph", "no_half", "record_refused"}
-    assert listen_files(root) == []
-
-
-def test_a_missing_piece_deletes_the_old_files_of_the_newest_night(tmp_path):
-    root = make_root(tmp_path)
-    old_files(root)
-    (root / SOUNDTRACK_PATH).unlink()
-    assert_refused(root, "no_piece")
 
 
 def test_a_night_that_is_not_the_newest_touches_nothing(tmp_path):
@@ -388,8 +357,7 @@ def test_odd_values_are_refused_and_never_raise(change, tmp_path):
     half = half_of()
     change(half)
     root = make_root(tmp_path)
-    assert handover.join(DAY, store_with(half), root) in {"record_refused", "unknown_font"}
-    assert listen_files(root) == []
+    assert_refused(root, "record_refused", store_with(half))
 
 
 def test_ink_outside_the_photo_layouts_is_refused(tmp_path):
@@ -402,39 +370,6 @@ def test_a_photo_layout_without_ink_is_refused(tmp_path):
     half = half_of("S1_FRAME")
     half["ink"] = None
     assert_refused(make_root(tmp_path, "S1_FRAME"), "record_refused", store_with(half))
-
-
-def test_prune_leaves_names_that_are_not_a_night_and_deletes_old_nights(tmp_path):
-    root = make_root(tmp_path)
-    folder = root / "data/listen"
-    folder.mkdir()
-    keep = ["2020-01-01-notes.json", "2020-01-01.backup.json", "2020-01-01x.webp", "2020-01-01.tmp", "README.json", "2020-13-01.json"]
-    for name in keep + ["2020-01-01.json", "2020-01-01.webp", "2020-01-01-dark.webp"]:
-        (folder / name).write_text("x", encoding="utf-8")
-    handover.join(DAY, store_with(), root)
-    assert set(listen_files(root)) == set(keep) | {f"{DAY}.json", f"{DAY}.webp", f"{DAY}-dark.webp"}
-
-
-def test_prune_does_not_follow_links_or_stop_at_a_folder(tmp_path):
-    root = make_root(tmp_path)
-    folder = root / "data/listen"
-    folder.mkdir()
-    victim = tmp_path / "victim"
-    victim.write_text("keep", encoding="utf-8")
-    (folder / "2020-01-01.json").symlink_to(victim)
-    (folder / "2020-01-02.json").mkdir()
-    (folder / "2020-01-03.json").write_text("x", encoding="utf-8")
-    assert isinstance(handover.join(DAY, store_with(), root), list)
-    assert victim.read_text() == "keep" and (folder / "2020-01-01.json").is_symlink() and (folder / "2020-01-02.json").is_dir()
-    assert not (folder / "2020-01-03.json").exists()
-
-
-def test_a_prune_error_never_loses_the_night(tmp_path, monkeypatch):
-    root = make_root(tmp_path)
-    old_files(root, "2020-01-01")
-    monkeypatch.setattr(handover, "_prune", lambda *args: (_ for _ in ()).throw(PermissionError("no")))
-    answer = handover.join(DAY, store_with(), root)
-    assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
 
 
 def test_nothing_is_written_through_a_link(tmp_path):
@@ -461,20 +396,6 @@ def test_a_folder_that_is_a_link_is_refused(tmp_path):
     assert list(elsewhere.iterdir()) == []
 
 
-def test_a_crash_before_the_record_leaves_no_record_and_no_old_one(tmp_path, monkeypatch):
-    root = make_root(tmp_path)
-    old_files(root)
-    real = os.replace
-
-    def replace(source, target, *args):
-        if str(target).endswith(".json"):
-            raise OSError("crash")
-        return real(source, target, *args)
-    monkeypatch.setattr(handover.os, "replace", replace)
-    assert handover.join(DAY, store_with(), root) == "not_written"
-    assert not (root / f"data/listen/{DAY}.json").exists()
-
-
 @pytest.mark.parametrize("plate", [b"not a picture", webp("#ffffff")[:-4], webp("#ffffff") + b"extra", b"RIFF\x00\x00\x00\x00WEBP"])
 def test_a_plate_that_is_not_a_whole_webp_is_refused(plate, tmp_path):
     root = make_root(tmp_path)
@@ -498,7 +419,7 @@ def test_without_a_readable_feed_nothing_is_touched(content, tmp_path):
         (root / "data/pulse_feed.json").write_text(content, encoding="utf-8")
     (root / f"data/listen/{DAY}.webp.tmp").write_text("half", encoding="utf-8")
     answer = handover.join(DAY, store_with(), root)
-    assert answer == "no_feed" and answer.removed == []
+    assert answer == "no_feed"
     assert [(root / f"data/listen/{DAY}{suffix}").read_text() for suffix in (".json", ".webp", "-dark.webp")] == ["old"] * 3
     assert len(listen_files(root)) == 4
 
@@ -532,7 +453,7 @@ def test_a_night_whose_choice_ended_without_a_piece_is_written_without_music(rea
 
 
 @pytest.mark.parametrize("store", [
-    store_with(), with_choice("started"), with_choice("chosen"), with_choice("publish_failed"), with_choice("withdrawn"),
+    store_with(), with_choice("started"), with_choice("chosen"), with_choice("publish_failed"),
     with_choice(None), with_choice(""), with_choice("no_title_fits", date="2030-02-02"), with_choice("no_title_fits", kind="other"),
 ])
 def test_a_missing_piece_is_never_taken_for_a_night_without_music(store, tmp_path):
@@ -544,21 +465,94 @@ def test_a_missing_piece_is_never_taken_for_a_night_without_music(store, tmp_pat
 @pytest.mark.parametrize("silent", [True, False])
 def test_a_half_of_another_date_is_refused(silent, tmp_path):
     store = with_choice("no_title_fits" if silent else "chosen")
-    store.records[f"listen:{DAY}"] = document({**half_of(), "date": "2030-02-02"})
-    assert_refused(make_root(tmp_path), "record_refused", store)
+    store.records[f"listen:{DAY}"]["date"] = "2030-02-02"
+    assert_refused(make_root(tmp_path), "no_half", store)
 
 
-@pytest.mark.parametrize("text", ["/home/someone/x", "See %2Fhome%2Fsomeone", "See %252Fhome%252Fsomeone", "See %25252Fhome%25252Fsomeone",
-                                  "file://x", "C:" + chr(92) + "x", "ghp_" + "a" * 24])
-@pytest.mark.parametrize("where", ["alt", "name", "title"])
+@pytest.mark.parametrize("with_piece", [True, False])
+def test_a_withdrawn_choice_never_puts_the_music_back(with_piece, tmp_path):
+    root = make_root(tmp_path)
+    if not with_piece:
+        (root / SOUNDTRACK_PATH).unlink()
+    assert_refused(root, "withdrawn", with_choice("withdrawn"))
+
+
+FULL_WIDTH = chr(0xFF0F)
+PRIVATE = ["/home/someone/x", "See %2Fhome%2Fsomeone", "See %252Fhome%252Fsomeone", "See %25252Fhome%25252Fsomeone", "file://x",
+           "C:" + chr(92) + "x", "ghp_" + "a" * 24, "github_pat_" + "a" * 24, "avery@example.org", "avery%40example.org", "/var/folders/ab/cd",
+           FULL_WIDTH + "home" + FULL_WIDTH + "someone", "&#47;home&#47;someone", "&#x2F;home&#x2f;someone", "&sol;home&sol;someone",
+           "%26sol;home%26sol;someone"]
+
+
+@pytest.mark.parametrize("text", PRIVATE)
+@pytest.mark.parametrize("where", ["name", "title"])
 def test_a_private_text_is_found_before_anything_is_written(text, where, tmp_path, monkeypatch):
-    root, half = make_root(tmp_path), half_of()
+    root = make_root(tmp_path)
     if where == "title":
         change_file(root, SOUNDTRACK_PATH, title=text)
     else:
-        (half if where == "alt" else half["photo"])[where] = text
-    monkeypatch.setattr(handover, "_put", lambda *_: pytest.fail("a file was written"))
-    assert_refused(root, "private_text", store_with(half))
+        change_entry(root, unsplash_photographer=text)
+    monkeypatch.setattr(handover, "_write", lambda *_: pytest.fail("a file was written"))
+    assert_refused(root, "private_text")
+
+
+def change_entry(root, **changes):
+    """Change the newest entry of the feed."""
+    feed = json.loads((root / "data/pulse_feed.json").read_text(encoding="utf-8"))
+    feed["entries"][-1].update(changes)
+    (root / "data/pulse_feed.json").write_text(json.dumps(feed), encoding="utf-8")
+
+
+def written(root, store=None):
+    answer = handover.join(DAY, store or store_with(), root)
+    assert isinstance(answer, list), answer
+    return json.loads((root / answer[0]).read_text(encoding="utf-8"))
+
+
+def test_the_five_public_values_come_from_the_feed(tmp_path):
+    root = make_root(tmp_path, "S1_SLEEVE")
+    change_entry(root, artwork_title="Candle", gloss="One flame left on for a late guest", unsplash_photographer="Robin Sample",
+                 unsplash_profile_url="https://unsplash.com/@robinsample", artwork_url="https://unsplash.com/photos/anotherid")
+    change_file(root, SOUNDTRACK_PATH, word="Candle")
+    half = half_of("S1_SLEEVE")
+    half["lines"]["phrase"][1]["words"] = 5
+    record = written(root, store_with(half))
+    assert (record["word"], record["phrase"], record["lines"]["word"]["text"]) == ("Candle", "One flame left on for a late guest", "Candle")
+    assert [line["text"] for line in record["lines"]["phrase"]] == ["One flame left", "on for a late guest"]
+    assert {name: record["photo"][name] for name in ("name", "profile", "page")} == {
+        "name": "Robin Sample", "profile": "https://unsplash.com/@robinsample", "page": "https://unsplash.com/photos/anotherid"}
+    assert "alt" not in record and read_night(record).alt == "The photograph for Candle, by Robin Sample."
+
+
+@pytest.mark.parametrize("words", [6, 8, 0, -7, 7.0, True, "7", None, [7]])
+def test_word_counts_that_do_not_add_up_to_the_phrase_give_no_page(words, tmp_path):
+    half = half_of()
+    half["lines"]["phrase"][0]["words"] = words
+    assert_refused(make_root(tmp_path), "record_refused", store_with(half))
+
+
+def test_a_line_without_words_gives_no_page(tmp_path):
+    half = half_of("S1_SLEEVE")
+    half["lines"]["phrase"][0]["words"], half["lines"]["phrase"][1]["words"] = 0, 7
+    assert_refused(make_root(tmp_path, "S1_SLEEVE"), "record_refused", store_with(half))
+
+
+NO_BREAK, THIN = chr(0xA0), chr(0x2009)
+
+
+def test_every_other_space_becomes_one_plain_space_before_writing(tmp_path):
+    root = make_root(tmp_path)
+    change_entry(root, gloss=f"A light{NO_BREAK}kept for  whoever{THIN} comes late.", unsplash_photographer=f" Avery{NO_BREAK}{NO_BREAK}Example")
+    change_file(root, SOUNDTRACK_PATH, title=f"The{THIN}Door  Left Open", maker=f"Sample{NO_BREAK}Ensemble")
+    record = written(root)
+    assert (record["phrase"], record["photo"]["name"], record["piece"]["title"], record["piece"]["maker"]) == (
+        "A light kept for whoever comes late.", "Avery Example", "The Door Left Open", "Sample Ensemble")
+
+
+def test_a_piece_with_the_word_in_other_letters_is_another_edition_s(tmp_path):
+    root = make_root(tmp_path)
+    change_file(root, SOUNDTRACK_PATH, word="LANTERN")
+    assert_refused(root, "no_piece")
 
 
 def test_a_title_with_a_colon_and_a_quotation_mark_is_no_private_path(tmp_path):
@@ -599,7 +593,7 @@ def test_a_write_that_fails_leaves_no_temporary_file(tmp_path, monkeypatch):
 
 
 def complete_record(**changes):
-    return {**listen_records.public_night("S1_PLATE", DAY), "publication_id": PUBLICATION, **changes}
+    return {**listen_records.night("S1_PLATE", DAY), **changes}
 
 
 def test_a_record_has_the_piece_and_the_recording_or_neither():
@@ -669,36 +663,15 @@ def test_a_store_that_does_not_answer_touches_nothing(store, tmp_path):
     root = make_root(tmp_path)
     old_files(root)
     (root / f"data/listen/{DAY}.json.tmp").write_text("half", encoding="utf-8")
-    answer = handover.join(DAY, store, root)
-    assert answer == "no_answer" and answer.removed == [] and len(listen_files(root)) == 4
+    assert_refused(root, "no_answer", store)
 
 
-def test_the_command_prints_one_fixed_word_when_the_store_fails(tmp_path, monkeypatch, capfd):
-    from src import state_store
-
-    class Loud:
-        def load_run_record(self, run_id):
-            print("private text")
-            print("private text", file=sys.stderr)
-            logging.getLogger("store").error("private text")
-            raise RuntimeError("private text")
-
-    def fail(**_):
-        raise RuntimeError("private text")
-    monkeypatch.setattr(write_listen_record, "ROOT", make_root(tmp_path))
-    assert write_listen_record.main([DAY], Loud()) == 1
-    assert capfd.readouterr() == ("no_answer\n", "")
-    monkeypatch.setattr(state_store, "get_state_store", fail)
-    assert write_listen_record.main([DAY]) == 1
-    assert capfd.readouterr() == ("not_written\n", "")
-
-
-@pytest.mark.parametrize("name", ["_feed", "_clean", "_remove"])
+@pytest.mark.parametrize("name", ["_feed", "_attempt", "_write"])
 def test_an_error_in_any_step_gives_the_same_reason(name, tmp_path, monkeypatch):
     def fail(*_):
         raise RuntimeError("private text")
     monkeypatch.setattr(handover, name, fail)
-    assert handover.join(DAY, FakeStore({}), make_root(tmp_path)) == "not_written"
+    assert_refused(make_root(tmp_path), "not_written")
 
 
 @pytest.mark.parametrize("day", [None, 5, ["2030-02-03"]])
@@ -723,47 +696,108 @@ def test_only_known_reasons_of_the_half_are_passed_on(tmp_path):
         assert_refused(root, "other", FakeStore({f"listen:{DAY}": document(None, reason=reason)}))
 
 
-@pytest.mark.parametrize("store", [store_with(), FakeStore({})])
-def test_the_next_join_removes_what_a_crash_left(store, tmp_path):
+def test_the_next_written_night_removes_what_a_crash_left(tmp_path):
     root = make_root(tmp_path)
     folder = root / "data/listen"
     folder.mkdir()
     for name in (f"{DAY}.webp.tmp", "2030-02-02-dark.webp.tmp", "2030-02-02.json.tmp", "notes.tmp"):
         (folder / name).write_text("half", encoding="utf-8")
-    answer = handover.join(DAY, store, root)
+    answer = handover.join(DAY, store_with(), root)
     assert [name for name in listen_files(root) if name.endswith(".tmp")] == ["notes.tmp"]
-    # A temporary file was never in the repository, so nobody has to push its removal.
-    assert not [path for path in (answer if isinstance(answer, list) else answer.removed) if path.endswith(".tmp")]
+    assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp"]
 
 
-def test_a_crash_between_the_files_never_leaves_a_record_without_its_plates(tmp_path, monkeypatch):
-    root = make_root(tmp_path)
-    real, done = os.replace, []
-
-    def replace(source, target, *args):
-        if done:
-            raise KeyboardInterrupt
-        done.append(target)
-        return real(source, target, *args)
-    monkeypatch.setattr(handover.os, "replace", replace)
-    with pytest.raises(KeyboardInterrupt):
-        handover.join(DAY, store_with(), root)
-    assert done and f"{DAY}.json" not in listen_files(root)
-
-
-def test_the_answer_names_the_old_nights_that_went(tmp_path):
+def test_a_join_never_deletes_another_night(tmp_path):
     root = make_root(tmp_path)
     old_files(root, "2020-01-01")
+    assert len(handover.join(DAY, store_with(), root)) == 3 and len(listen_files(root)) == 6
+
+
+@pytest.mark.parametrize("done", range(6))
+def test_a_crash_at_any_step_leaves_the_old_night_or_one_that_the_checks_refuse(done, tmp_path, monkeypatch):
+    from scripts import export_public_release as export
+
+    root = make_root(tmp_path)
+    handover.join(DAY, store_with(), root)
+    before = snapshot(root)
+    for name, colour in (("light", "#336699"), ("dark", "#993366")):
+        (root / f"assets/daily_pulse_{name}.webp").write_bytes(webp(colour))
+    bind_plates(root)
+    steps = []
+
+    def stopping(real):
+        def step(*arguments):
+            if len(steps) == done:
+                raise KeyboardInterrupt
+            steps.append(1)
+            return real(*arguments)
+        return step
+    monkeypatch.setattr(handover.os, "replace", stopping(os.replace))
+    monkeypatch.setattr(handover.Path, "write_bytes", stopping(handover.Path.write_bytes))
+    with pytest.raises(KeyboardInterrupt):
+        handover.join(DAY, store_with(), root)
+    monkeypatch.undo()
+    after = {name: content for name, content in snapshot(root).items() if not name.endswith(".tmp")}
+    assert set(after) == set(before)
+    feed = {DAY: feed_entry(listen_records.night("S1_PLATE", DAY))}
+    left = export.check_listening_files(root, {f"data/listen/{name}": {} for name in after}, feed)
+    assert after == before if done <= 3 else left == {DAY: "wrong_file"}
+
+
+def halves_with_something_missing():
+    whole = document(half_of("S1_FRAME"))
+    for key in whole:
+        if key not in {"written_at", "reason"}:
+            yield "document without " + key, {name: value for name, value in whole.items() if name != key}
+    for key in whole["half"]:
+        yield "half without " + key, {**whole, "half": {name: value for name, value in whole["half"].items() if name != key}}
+    for key in whole["half"]["lines"]["word"]:
+        cut_short = json.loads(json.dumps(whole))
+        del cut_short["half"]["lines"]["word"][key]
+        yield "line without " + key, cut_short
+    yield "cut JSON", json.dumps(whole)[:200]
+    yield "cut half", {**whole, "half": json.dumps(whole["half"])[:200]}
+    yield "empty", {}
+
+
+@pytest.mark.parametrize("name, saved", list(halves_with_something_missing()))
+def test_half_a_document_touches_nothing(name, saved, tmp_path):
+    root = make_root(tmp_path, "S1_FRAME")
     old_files(root)
-    answer = handover.join(DAY, store_with(), root)
-    assert answer == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp", f"data/listen/{DAY}-dark.webp",
-                      "data/listen/2020-01-01-dark.webp", "data/listen/2020-01-01.json", "data/listen/2020-01-01.webp"]
+    before = snapshot(root)
+    assert handover.join(DAY, FakeStore({f"listen:{DAY}": saved}), root) in {"no_half", "stale_edition", "record_refused"}
+    assert snapshot(root) == before
 
 
-def test_a_refusal_names_the_files_it_removed(tmp_path):
+def loud_store(error):
+    """The code of a store that writes private text in every way it can, and then raises."""
+    return ("import logging, os, subprocess, sys\n"
+            "from scripts import write_listen_record as command\n"
+            "class Store:\n"
+            "    def load_run_record(self, run_id):\n"
+            "        print('private text'); print('private text', file=sys.stderr)\n"
+            "        os.write(1, b'private text'); os.write(2, b'private text')\n"
+            "        logging.getLogger('store').error('private text')\n"
+            "        subprocess.run([sys.executable, '-c', 'print(\"private text\")'])\n"
+            f"        raise {error}('private text')\n"
+            "command.ROOT = command.Path(sys.argv[1])\n"
+            "raise SystemExit(command.main([sys.argv[2]], Store()))\n")
+
+
+@pytest.mark.parametrize("error", ["RuntimeError", "SystemExit", "KeyboardInterrupt"])
+def test_the_command_prints_one_fixed_word_whatever_the_store_does(error, tmp_path):
     root = make_root(tmp_path)
     old_files(root)
-    (root / f"data/listen/{DAY}-dark.webp").unlink()
-    answer = handover.join(DAY, FakeStore({}), root)
-    assert answer == "no_half" and answer.removed == [f"data/listen/{DAY}.json", f"data/listen/{DAY}.webp"]
-    assert handover.join(DAY, FakeStore({}), root).removed == []
+    before = snapshot(root)
+    result = subprocess.run([sys.executable, "-B", "-c", loud_store(error), str(root), DAY], cwd=write_listen_record.ROOT,
+                            capture_output=True, text=True)
+    assert result.stdout in {"no_answer\n", "not_written\n"} and result.stderr == "" and result.returncode == 1
+    assert snapshot(root) == before
+
+
+def test_the_command_does_not_run_on_the_local_store(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("STATE_STORE_BACKEND", raising=False)
+    monkeypatch.setattr(write_listen_record, "ROOT", make_root(tmp_path))
+    monkeypatch.setattr(handover, "join", lambda *_: pytest.fail("the join ran"))
+    assert write_listen_record.main([DAY]) == 1
+    assert capsys.readouterr().out == "local_store\n"

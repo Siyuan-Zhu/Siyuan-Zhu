@@ -22,7 +22,8 @@ import tempfile
 from typing import Iterable, Mapping, Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from src.sound.edition import FONTS, GRID, PHOTO_HOST, Line, Night, contrast, read_night
+from src.sound.edition import FONTS, GRID, PHOTO_HOST, Line, Night, contrast
+from src.sound.handover import check_record
 
 SITE = "https://readmeproject.app"
 EDITION = "https://github.com/Siyuan-Zhu"
@@ -337,7 +338,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     report, nights = SiteReport(), {}
     for record in records:
         try:
-            night = read_night(record)
+            night = check_record(record)
             if night.date in nights:
                 raise ValueError("a second record for this date")
             if not (plates / f"{night.date}.webp").is_file():

@@ -15,7 +15,7 @@ import pytest
 from PIL import Image
 
 from scripts import build_readme
-from src.sound.edition import read_night
+from src.sound import handover
 from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import listen_handover as H
 from src.zeitgeist import visual_router
@@ -199,12 +199,11 @@ def test_the_kept_half_is_this_nights_and_the_page_accepts_it(tmp_path, monkeypa
     half = record["half"]
     entry = on.feed["entries"][0]
     assert record["publication_id"] == entry["publication_id"] == on.state["published_pulse"]["publication_id"]
-    assert half["alt"] == ALT and half["word"] == on.result[0] and half["phrase"] == on.result[1]
-    joined = night(half["template"], half["date"])
-    joined["piece"].update(word=half["word"], date=half["date"])
-    joined.update(half)
-    assert read_night(joined).alt == ALT
-    assert KEY not in json.dumps(record)
+    joined = handover._build(None, entry["date"], half, entry, True) | {"plates": night()["plates"]}
+    shown = handover.check_record(joined)
+    assert (shown.word, shown.phrase) == on.result[:2] and shown.photographer == "Example Photographer"
+    for private in (KEY, ALT, *on.result[:2], "Example Photographer", "@example", "pic0"):
+        assert private not in json.dumps(record), private
 
 
 def test_a_switch_of_zero_is_off(tmp_path, monkeypatch, capsys):

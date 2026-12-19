@@ -9,7 +9,7 @@ import pytest
 
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, SITE, build_site, main, night_css, night_html
-from tests.listen_records import TEMPLATES, night
+from tests.listen_records import IXID, TEMPLATES, night
 
 ALLOWED_HOSTS = {"", "readmeproject.app", "github.com", "images.unsplash.com", "unsplash.com", "www.jamendo.com",
                  "prod-1.storage.jamendo.com", "creativecommons.org"}
@@ -86,7 +86,7 @@ def test_the_date_and_the_photographer_are_shown_once(template):
 
 def test_no_text_from_outside_becomes_markup():
     record = night()
-    for name in ("word", "phrase", "alt"):
+    for name in ("word", "phrase"):
         record[name] = f"<b>{name}</b>"
     record["lines"]["word"]["text"] = record["word"]
     record["lines"]["phrase"] = [{**record["lines"]["phrase"][0], "text": record["phrase"]}]
@@ -94,7 +94,7 @@ def test_no_text_from_outside_becomes_markup():
     record["photo"]["name"] = "<b>name</b>"
     html = night_html(read_night(record), Files(), True)
     assert not Page(html).all("b") and "<b>" not in html
-    for name in ("word", "phrase", "alt", "title", "maker", "name"):
+    for name in ("word", "phrase", "title", "maker", "name"):
         assert f"&lt;b&gt;{name}&lt;/b&gt;" in html
 
 
@@ -131,7 +131,6 @@ def test_words_from_outside_cannot_become_markup():
     record = night()
     record["piece"]["title"] = '<img src=x onerror="run()">'
     record["photo"]["name"] = "<script>run()</script>"
-    record["alt"] = '"><script>run()</script>'
     built = page(record)
     assert len(built.all("img")) == 2 and [script.get("src") for script in built.all("script")] == ["/a/picture.js", "/a/bar.js"]
     assert '<img src=x onerror="run()">' in "".join(built.text)
@@ -141,8 +140,8 @@ def test_the_photograph_keeps_the_edition_s_crop_and_its_credit():
     built = page(night())
     photograph = built.all("img")[0]
     asked = parse_qs(urlsplit(photograph["src"]).query)
-    assert (asked["w"], asked["h"], asked["fit"], asked["ixid"]) == (["2080"], ["1386"], ["crop"], ["abc"])
-    assert photograph["alt"] == "A lamp in a window at dusk."
+    assert (asked["w"], asked["h"], asked["fit"], asked["ixid"]) == (["2080"], ["1386"], ["crop"], [IXID])
+    assert photograph["alt"] == "The photograph for Lantern, by Avery Example."
     links = [link["href"] for link in built.all("a") if "unsplash.com" in link["href"]]
     assert links and all("utm_source=" in link and "utm_medium=referral" in link for link in links)
 
@@ -230,6 +229,15 @@ def test_a_wrong_night_is_left_out_and_named(tmp_path, plates):
     assert "word" in report.left_out[0][1] and "plate" in report.left_out[1][1] and "second" in report.left_out[2][1]
 
 
+def test_a_record_that_may_not_go_public_gets_no_page(tmp_path, plates):
+    planted = night("S1_FRAME", "2030-02-04") | {"planted": "private text"}
+    private = night("S1_PLATE", "2030-02-04")
+    private["piece"]["title"] = "/home/someone/x"
+    for record in (planted, private):
+        report = build_site([night(), record], plates, tmp_path / str(len(record)))
+        assert report.nights == ["2030-02-03"] and [date for date, _ in report.left_out] == ["2030-02-04"]
+
+
 def test_without_any_night_no_folder_is_written(tmp_path, plates):
     with pytest.raises(ValueError, match="no edition can be shown"):
         build_site([{}], plates, tmp_path / "site")
@@ -292,7 +300,7 @@ def test_the_folder_may_be_named_through_a_link_or_as_here(tmp_path, plates, mon
 
 def test_the_photograph_keeps_the_edition_s_own_rule_for_the_crop():
     record = night()
-    record["photo"]["src"] += "&fit=crop&crop=entropy%2Cedges"
+    record["photo"]["src"] += "&fit=crop&crop=entropy,edges"
     asked = parse_qs(urlsplit(page(record).all("img")[0]["src"]).query)
     assert asked["crop"] == ["entropy,edges"]
 
@@ -320,7 +328,7 @@ def test_every_licence_is_written_beside_the_pages(tmp_path, plates):
     build_site([night()], plates, tmp_path / "site")
     text = (tmp_path / "site/LICENCES.txt").read_text("utf-8")
     assert "The Door Left Open" in text and "by Sample Ensemble, CC BY 3.0 https://creativecommons.org/licenses/by/3.0/" in text
-    assert "https://www.jamendo.com/track/1000001/the-door-left-open" in text
+    assert "https://www.jamendo.com/track/1000001" in text
 
 
 def test_the_command_reports_what_it_left_out(tmp_path, plates, capsys):
@@ -374,7 +382,7 @@ OUTSIDE = {"github.com", "unsplash.com", "images.unsplash.com", "www.jamendo.com
 PROFILE = "https://unsplash.com/@averyexample?utm_source=siyuan_zhu_profile&utm_medium=referral"
 PHOTO_PAGE = "https://unsplash.com/photos/exampleid?utm_source=siyuan_zhu_profile&utm_medium=referral"
 EDITION_LINK = "https://github.com/Siyuan-Zhu"
-TRACK = "https://www.jamendo.com/track/1000001/the-door-left-open"
+TRACK = "https://www.jamendo.com/track/1000001"
 LICENCE = "https://creativecommons.org/licenses/by/3.0/"
 DATED_TEMPLATES = {"S1_SLEEVE", "S1_WALL", "S1_ENTRY"}
 

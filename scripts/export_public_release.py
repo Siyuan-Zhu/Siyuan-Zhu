@@ -31,8 +31,8 @@ from src.state_store import JsonFileStateStore
 from src.zeitgeist.publication import verify_publication_bundle
 from src.zeitgeist.public_schema import photo_policy_projection, public_republication as _public_republication
 from src.zeitgeist.soundtrack import (
-    PRIVATE_TEXT, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, load_json, plain_piece_link, private_text,
-    public_json, read_piece, read_recording,
+    PRIVATE_TEXT, RECORDING_PATH, SOUNDTRACK_PATH, is_webp, listen_night, load_json, private_text, public_json, read_piece,
+    read_recording,
 )
 from src.zeitgeist.visual_router import update_svg_mood_vote_bar
 
@@ -131,8 +131,8 @@ def _listen_night(path):
 def check_listening_files(root, inventory, feed):
     """What to leave out of the export: {date: reason} for a listening night, {"piece": reason}, {"recording": reason}.
 
-    A night is kept whole or left out whole. The feed maps each date it still holds to its publication id; a date it
-    has dropped keeps its record. The reasons are fixed words, never text from a file.
+    A night is kept whole or left out whole. The feed maps each date it still holds to its entry; only a date older than
+    the whole feed is kept without one. The reasons are fixed words, never text from a file.
     """
     left = {}
     nights = {}
@@ -146,11 +146,9 @@ def check_listening_files(root, inventory, feed):
         if day:
             nights.setdefault(day, {})[relative[len(LISTEN_FOLDER) + 10:]] = relative
     if nights:
-        from src.sound.handover import check_record
-
         for day, files in sorted(nights.items()):
             linked = any(inventory[path].get("mode") == LINK_MODE for path in files.values())
-            reason = "wrong_file" if linked else _listening_night_reason(root, day, files, feed, check_record, piece)
+            reason = "wrong_file" if linked else _listening_night_reason(root, day, files, feed, piece)
             if reason:
                 left[day] = reason
     if RECORDING_PATH in inventory:
@@ -168,10 +166,12 @@ def _checked_piece(root, inventory):
     except Exception:
         return None
     linked = inventory[SOUNDTRACK_PATH].get("mode") == LINK_MODE
-    return None if linked or private_text(piece) or not plain_piece_link(piece) else piece
+    return None if linked or private_text(piece) else piece
 
 
-def _listening_night_reason(root, day, files, feed, check_record, piece):
+def _listening_night_reason(root, day, files, feed, piece):
+    from src.sound.handover import check_record, feed_values, record_values
+
     if set(files) != {".json", ".webp", "-dark.webp"}:
         return "incomplete"
     try:
@@ -186,7 +186,10 @@ def _listening_night_reason(root, day, files, feed, check_record, piece):
                 return "wrong_file"
     except Exception:
         return "wrong_file"
-    if day in feed and record["publication_id"] != feed[day]:
+    entry = feed.get(day)
+    if entry is None and day >= min(feed, default=""):
+        return "stale_edition"
+    if entry is not None and (record["publication_id"], record_values(record)) != (entry.get("publication_id"), feed_values(entry)):
         return "stale_edition"
     if piece and piece["date"] == day and record["piece"] not in (None, piece):
         return "not_the_piece"
@@ -442,7 +445,7 @@ def export_release(
                 raise ValueError("Pinned source changed")
             path.write_bytes(raw)
             path.chmod(0o755 if record["mode"] == "100755" else 0o644)
-        feed = {entry.get("date"): entry.get("publication_id") for entry in public["data/pulse_feed.json"]["entries"]}
+        feed = {entry.get("date"): entry for entry in public["data/pulse_feed.json"]["entries"]}
         _leave_out(candidate, inventory, check_listening_files(candidate, inventory, feed))
         _write_checked(candidate, inventory)
         bundle_files = {"assets/pulse_manifest.json", *plan["assets"]}
@@ -493,7 +496,10 @@ def export_release(
         }
         if set(files) != set(inventory) | generated:
             raise ValueError("Unexpected export inventory")
-        # The listening files have passed their own, stricter check above.
+        for relative in inventory:
+            if relative in {SOUNDTRACK_PATH, RECORDING_PATH} or _listen_night(relative) and relative.endswith(".json"):
+                if private_text(load_json((candidate / relative).read_bytes())):
+                    raise ValueError("Private text in a finished listening file")
         for relative in generated | {"PROJECTS.md", "config/orbit_sources.json"}:
             _audit_public_text(relative, (candidate / relative).read_bytes())
         promotion._bundle_bound(envelope, bundle_root)

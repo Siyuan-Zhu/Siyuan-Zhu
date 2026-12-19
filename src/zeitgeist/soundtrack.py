@@ -9,13 +9,14 @@ from __future__ import annotations
 import base64
 import binascii
 import datetime
+import html
 import io
 import json
 from pathlib import Path
 import re
 import sys
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 SOUNDTRACK_PATH = "data/soundtrack.json"
 RECORDING_PATH = "data/soundtrack_recording.json"
@@ -34,16 +35,10 @@ LICENCES = {
     "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
     "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
 }
+# The one exact form of a piece's page at each source. A new source needs its own form first.
 SOURCES = {
-    "www.jamendo.com": "Jamendo",
-    "archive.org": "Internet Archive",
-    "freemusicarchive.org": "Free Music Archive",
-    "commons.wikimedia.org": "Wikimedia Commons",
-}
-# The names that the query of a listening page's address may hold, by host. A host that is not here may have no query.
-QUERY_NAMES = {
-    "images.unsplash.com": frozenset({"ixid", "ixlib", "fit", "crop"}),
-    "prod-1.storage.jamendo.com": frozenset({"trackid", "format", "from"}),
+    "Jamendo": re.compile(r"https://www\.jamendo\.com/track/[0-9]{1,12}"),
+    "Wikimedia Commons": re.compile(r"https://commons\.wikimedia\.org/wiki/File:[^\s/?#]+"),
 }
 # The files of one listening night: its date, then .json, .webp or -dark.webp, and nothing else.
 _LISTEN_NAME = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})(\.json|\.webp|-dark\.webp)")
@@ -63,6 +58,12 @@ PRIVATE_TEXT = (
     r"(?:apify_api_|gh[pousr]_|AIza|ya29\.)[A-Za-z0-9_-]{20,}",
     r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
 )
+# The listening files are also searched for these; the edition's own pages may hold an address.
+_MORE_PRIVATE_TEXT = (
+    r"/var/folders/",
+    r"github_pat_[A-Za-z0-9_]{20,}",
+    r"[\w.+-]+@[\w-]+\.\w{2,}",
+)
 # Cc covers line breaks and tabs, Cf the direction codes; Cs cannot be written as UTF-8; Cn and Co have no known shape.
 _HIDDEN_CATEGORIES = {"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp"}
 # Letters and marks by category that show nothing: fillers and variation selectors.
@@ -75,10 +76,11 @@ _JOINING_SCRIPTS = {"ARABIC", "SYRIAC", "MANDAIC", "NKO", "MONGOLIAN", "DEVANAGA
 # The only forms in which a photograph's facts go public; there is no room in them for a sentence.
 PHOTO_PAGE = re.compile(r"https://unsplash\.com/photos/[A-Za-z0-9_-]{5,40}")
 PHOTO_PROFILE = re.compile(r"https://unsplash\.com/@[A-Za-z0-9_-]{1,60}")
-_JAMENDO_PAGE = re.compile(r"https://www\.jamendo\.com/track/[0-9]{1,12}")
-_PHOTO_SRC = re.compile(r"https://images\.unsplash\.com/photo-[0-9]{9,14}-[0-9a-f]{8,16}(?:\?.+)?")
-_PHOTO_QUERY = {"ixlib": re.compile(r"rb-[0-9]\.[0-9]\.[0-9]"), "fit": re.compile("crop"), "crop": re.compile("entropy,edges")}
-_PHOTO_MARK = re.compile(r"([A-Za-z0-9_-]{1,200})((?:%3D){0,2})")
+_PHOTO_SRC = re.compile(r"https://images\.unsplash\.com/photo-[0-9]{9,14}-[0-9a-f]{8,16}(?:\?(.+))?")
+_PHOTO_QUERY = {"ixid": re.compile(r"([A-Za-z0-9_-]{1,200})((?:%3D){0,2})"), "ixlib": re.compile(r"rb-[0-9]\.[0-9]\.[0-9]"),
+                "fit": re.compile("crop"), "crop": re.compile("entropy,edges")}
+# What a field of Unsplash's mark (ixid) may say besides a number or nothing. Search words are not in this list.
+_MARK_FIELD = re.compile("[0-9]{0,20}|all|collection|en|photo|photo-page|photo-related|photos|random")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -111,43 +113,33 @@ def is_webp(raw: bytes) -> bool:
     return True
 
 
-def known_query(address: str) -> bool:
-    """True when the address has no query, or one that holds only the names its host may have, each once."""
-    _, mark, query = address.partition("?")
-    names = [part.partition("=")[0] for part in query.split("&")] if mark else []
-    return len(names) == len(set(names)) and QUERY_NAMES.get(urlsplit(address).netloc, frozenset()).issuperset(names)
-
-
-def photo_mark(value: str) -> bool:
-    """True for Unsplash's mark (ixid), coded plain characters without a space. A mark with "search" holds search words."""
-    match = _PHOTO_MARK.fullmatch(value)
-    if not match or match[2] not in ("", "%3D" * (-len(match[1]) % 4)):
+def _photo_mark(value: str) -> bool:
+    """True for Unsplash's mark (ixid): the coded fields are empty, numbers or a few known words."""
+    text, padding = _PHOTO_QUERY["ixid"].fullmatch(value).groups()
+    needed = -len(text) % 4
+    if padding not in ("", "%3D" * needed):
         return False
     try:
-        raw = base64.urlsafe_b64decode(match[1] + "=" * (-len(match[1]) % 4))
-        text = raw.decode("ascii")
+        raw = base64.urlsafe_b64decode(text + "=" * needed)
+        fields = raw.decode("ascii").split("|")
     except (binascii.Error, UnicodeDecodeError):
         return False
-    same = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") == match[1]
-    return same and re.fullmatch("[!-~]+", text) is not None and "search" not in text.lower() and not private_text(text)
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") == text and all(map(_MARK_FIELD.fullmatch, fields))
 
 
 def photo_address(address: str) -> bool:
-    """True for a photograph's address whose path and query have only the known forms."""
-    if not _PHOTO_SRC.fullmatch(address) or not known_query(address):
+    """True for a photograph's address whose path and query have only the known forms, each name once."""
+    match = _PHOTO_SRC.fullmatch(address)
+    if not match:
         return False
-    query = address.partition("?")[2]
-    parts = [part.partition("=")[::2] for part in query.split("&")] if query else []
-    return all(photo_mark(value) if name == "ixid" else _PHOTO_QUERY[name].fullmatch(value) for name, value in parts)
-
-
-def plain_piece_link(piece: dict) -> bool:
-    """True unless a Jamendo page is named with more than its track's number: the rest of the path is free text."""
-    return piece["source"] != "Jamendo" or _JAMENDO_PAGE.fullmatch(piece["url"]) is not None
+    parts = [part.partition("=")[::2] for part in match[1].split("&")] if match[1] else []
+    return len(dict(parts)) == len(parts) and all(
+        name in _PHOTO_QUERY and _PHOTO_QUERY[name].fullmatch(value) and (name != "ixid" or _photo_mark(value))
+        for name, value in parts)
 
 
 def private_text(value: object) -> bool:
-    """Whether a text anywhere in the value holds a private path or a key, as written or percent-coded, however often."""
+    """Whether a text anywhere in the value holds a private path or a key, as written or in another coding, however often."""
     if isinstance(value, dict):
         return any(private_text(part) for pair in value.items() for part in pair)
     if isinstance(value, (list, tuple)):
@@ -155,9 +147,10 @@ def private_text(value: object) -> bool:
     if not isinstance(value, str):
         return False
     while True:
-        if any(re.search(pattern, value) for pattern in PRIVATE_TEXT):
+        if any(re.search(pattern, value) for pattern in PRIVATE_TEXT + _MORE_PRIVATE_TEXT):
             return True
-        plain = unquote(value)
+        # NFKC turns a full-width slash into a plain one.
+        plain = unicodedata.normalize("NFKC", html.unescape(unquote(value)))
         if plain == value:
             return False
         value = plain
@@ -177,6 +170,14 @@ def hidden_places(text: str) -> set[int]:
     return {at for at, char in enumerate(text)
             if (unicodedata.category(char) in _HIDDEN_CATEGORIES or ord(char) in _BLANK_CODES)
             and not (ord(char) in _JOINERS and _joins(text, at))}
+
+
+def clean_text(value: object) -> str:
+    """The text as it may be shown: no hidden character, and one plain space wherever there was any space or line break."""
+    if not isinstance(value, str):
+        return ""
+    hidden = hidden_places(value)
+    return " ".join("".join(char for at, char in enumerate(value) if at not in hidden or char.isspace()).split())
 
 
 def load_json(raw: bytes) -> object:
@@ -202,16 +203,8 @@ def _check_text(name: str, value: object, limit: int | None = None) -> str:
         raise ValueError(f"{name} is too long")
     if hidden_places(value):
         raise ValueError(f"{name} holds a hidden character")
-    return value
-
-
-def _check_link(url: str, source: str) -> None:
-    if any(char.isspace() or char in "#?" for char in url):
-        raise ValueError("url must not hold spaces, a query or a fragment")
-    parts = urlsplit(url)
-    # Comparing the raw host part also refuses a user name, a port or capitals.
-    if parts.scheme != "https" or SOURCES.get(parts.netloc) != source:
-        raise ValueError("url must be an https link on the named source")
+    # The sources write other spaces too; only single plain ones go further.
+    return " ".join(value.split())
 
 
 def validate_piece(payload: object) -> dict:
@@ -228,7 +221,8 @@ def validate_piece(payload: object) -> dict:
         raise ValueError("licence and licence_url do not match")
     if piece["credit"] not in CREDITS:
         raise ValueError("unknown credit")
-    _check_link(piece["url"], piece["source"])
+    if piece["source"] not in SOURCES or not SOURCES[piece["source"]].fullmatch(piece["url"]):
+        raise ValueError("url must be the piece's own page on the named source")
     return {"schema_version": version, **piece}
 
 
@@ -256,7 +250,7 @@ def validate_recording(payload: object) -> dict:
     datetime.date.fromisoformat(date)
     url, stream = (_check_text(name, payload[name], ADDRESS_LIMIT) for name in ("url", "stream_url"))
     for name, value in (("url", url), ("stream_url", stream)):
-        if urlsplit(value).scheme != "https":
+        if not value.startswith("https://"):
             raise ValueError(f"{name} must be an https link")
     seconds, loudness = payload["seconds"], payload["loudness"]
     if type(seconds) is not int or not 10 <= seconds <= 3600:

@@ -46,11 +46,9 @@ LICENCES = {
     "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
 }
 
-SOURCES = {
-    "www.jamendo.com": "Jamendo",
-    "archive.org": "Internet Archive",
-    "freemusicarchive.org": "Free Music Archive",
-    "commons.wikimedia.org": "Wikimedia Commons",
+PAGES_OF_PIECES = {
+    "https://www.jamendo.com/track/1000001": "Jamendo",
+    "https://commons.wikimedia.org/wiki/File:Sample_Piece_(1).ogg": "Wikimedia Commons",
 }
 
 HIDDEN = {
@@ -86,6 +84,8 @@ def bad_payloads():
         "licence link of another licence": piece(licence_url=LICENCES["CC0 1.0"]),
         "licence link over http": piece(licence_url="http://creativecommons.org/licenses/by/4.0/"),
         "licence link on another host": piece(licence_url="https://example.org/licenses/by/4.0/"),
+        "page of another archive": piece(url="https://archive.org/details/sample", source="Internet Archive"),
+        "another page of wikimedia": piece(url="https://commons.wikimedia.org/wiki/Sample", source="Wikimedia Commons"),
         "wrong host": piece(url="https://example.com/track/1"),
         "look-alike host": piece(url="https://www.jamendo.com.example.com/track/1"),
         "http link": piece(url="http://www.jamendo.com/track/1"),
@@ -125,11 +125,16 @@ def test_a_valid_piece_passes_and_every_licence_has_its_own_link():
     assert validate_piece(PIECE) == PIECE
     for licence, url in LICENCES.items():
         assert validate_piece(piece(licence=licence, licence_url=url))["licence"] == licence
-    for host, source in SOURCES.items():
-        validate_piece(piece(url="https://" + host + "/x", source=source))
-        for query in ("?client_id=abc", "?"):
+    for url, source in PAGES_OF_PIECES.items():
+        validate_piece(piece(url=url, source=source))
+        for ending in ("?client_id=abc", "?", "/the-text-of-a-post", "#x"):
             with pytest.raises(ValueError):
-                validate_piece(piece(url="https://" + host + "/x" + query, source=source))
+                validate_piece(piece(url=url + ending, source=source))
+
+
+def test_other_spaces_in_a_title_or_a_maker_become_one_plain_space():
+    read = validate_piece(piece(title="Winter" + chr(0xA0) + "Morning", maker="A.  Composer"))
+    assert (read["title"], read["maker"]) == ("Winter Morning", "A. Composer")
 
 
 def test_a_file_that_names_a_key_twice_is_not_shown(tmp_path):
