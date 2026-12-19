@@ -533,7 +533,15 @@ FULL_WIDTH = chr(0xFF0F)
 PRIVATE = ["/home/someone/x", "See %2Fhome%2Fsomeone", "See %252Fhome%252Fsomeone", "See %25252Fhome%25252Fsomeone", "file://x",
            "C:" + chr(92) + "x", "ghp_" + "a" * 24, "github_pat_" + "a" * 24, "avery@example.org", "avery%40example.org", "/var/folders/ab/cd",
            FULL_WIDTH + "home" + FULL_WIDTH + "someone", "&#47;home&#47;someone", "&#x2F;home&#x2f;someone", "&sol;home&sol;someone",
-           "%26sol;home%26sol;someone"]
+           "%26sol;home%26sol;someone", "sk-ant-" + "a" * 24, "AKIA" + "A" * 16, "xoxb-" + "1" * 12 + "-" + "a" * 12, "lin_api_" + "a" * 30,
+           "/root/x", "See %2Froot%2Fx", "@someone", "Thanks to @some_one.x", "(@someone)", "with%20%40someone"]
+
+
+@pytest.mark.parametrize("title", ["Me@Home", "Rock @ Night", "Radio 2@x", "Live @2x", "Back @ 5", "Fish@Chips Remix", "Done @"])
+def test_a_title_with_an_at_sign_that_is_not_the_form_of_a_handle_is_kept(title, tmp_path):
+    root = make_root(tmp_path)
+    change_file(root, SOUNDTRACK_PATH, title=title)
+    assert isinstance(handover.join(DAY, store_with(), root), list)
 
 
 @pytest.mark.parametrize("text", PRIVATE)

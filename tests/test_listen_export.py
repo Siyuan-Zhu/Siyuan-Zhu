@@ -252,14 +252,15 @@ def test_a_plate_that_does_not_decode_is_left_out_even_when_the_record_names_it(
     assert check(tmp_path, files) == {DAY: "wrong_file"}
 
 
-@pytest.mark.parametrize("title", ['Prelude:"x"', "A" + chr(92) + "B"])
+@pytest.mark.parametrize("title", ['Prelude:"x"', "A" + chr(92) + "B", "Me@Home", "Rock @ Night", "Live @2x"])
 def test_a_title_with_signs_that_only_look_like_a_path_is_kept(title, tmp_path):
     piece = {**PIECE, "title": title}
     files = {SOUNDTRACK_PATH: json.dumps(piece), RECORDING_PATH: json.dumps(recording()), **listen_files(piece=piece)}
     assert check(tmp_path, files, piece=False) == {}
 
 
-@pytest.mark.parametrize("title", ["/home/someone", "%2Fhome%2Fsomeone", "%252Fhome%252Fsomeone"])
+@pytest.mark.parametrize("title", ["/home/someone", "%2Fhome%2Fsomeone", "%252Fhome%252Fsomeone", "/root/x", "@someone", "sk-ant-" + "a" * 24,
+                                   "AKIA" + "A" * 16, "xoxb-" + "1" * 12 + "-" + "a" * 12, "lin_api_" + "a" * 30])
 def test_a_private_text_in_the_piece_takes_the_whole_music_of_the_night_with_it(title, tmp_path):
     piece = {**PIECE, "title": title}
     files = {SOUNDTRACK_PATH: json.dumps(piece), RECORDING_PATH: json.dumps(recording()), **listen_files(piece=piece)}

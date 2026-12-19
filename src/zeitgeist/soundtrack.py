@@ -63,6 +63,14 @@ _MORE_PRIVATE_TEXT = (
     r"/var/folders/",
     r"github_pat_[A-Za-z0-9_]{20,}",
     r"[\w.+-]+@[\w-]+\.\w{2,}",
+    r"/root/",
+    r"sk-ant-[A-Za-z0-9_-]{10,}",
+    r"\bAKIA[0-9A-Z]{16}\b",
+    r"xox[abeoprs]-[A-Za-z0-9-]{10,}",
+    r"lin_api_[A-Za-z0-9]{20,}",
+    # A handle: an at sign that opens a word and is followed by a name. One inside a word, after a slash (the photograph's
+    # profile address) or before a space or a number is not.
+    r"(?<![\w/.+@-])@[A-Za-z_][A-Za-z0-9_.]{0,29}",
 )
 # Cc covers line breaks and tabs, Cf the direction codes; Cs cannot be written as UTF-8; Cn and Co have no known shape.
 _HIDDEN_CATEGORIES = {"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp"}
