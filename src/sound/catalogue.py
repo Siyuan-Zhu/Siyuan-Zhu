@@ -200,9 +200,10 @@ def _old_parts(store) -> list[str]:
 
 
 def stored_count(store) -> int | None:
-    """The number of titles that the stored header says the set holds, or None when there is no readable header."""
+    """The number of titles in the stored set by its header, or None without a readable header of the present kind of list."""
     try:
-        count = json.loads(store.get(HEADER_KEY) or b"")["count"]
+        header = json.loads(store.get(HEADER_KEY) or b"")
+        count = header["count"] if header["schema_version"] == SCHEMA_VERSION else None
     except (ValueError, KeyError, TypeError):
         return None
     return count if type(count) is int else None

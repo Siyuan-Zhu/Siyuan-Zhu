@@ -76,7 +76,8 @@ def test_a_track_that_a_page_could_not_show_or_play_or_that_may_be_sung_is_not_i
     assert [row["title"] for row in catalogue.load(store, today=DAY, model="m", revision="r").rows] == ["Harbour Lights"]
 
 
-@pytest.mark.parametrize("tag", ["trap", "singingbowl", "chords", "single", "vibraphone", "rapide", "poetic", "spaceopera", "amusing"])
+@pytest.mark.parametrize("tag", ["trap", "singingbowl", "chords", "single", "vibraphone", "rapide", "poetic", "spaceopera", "amusing",
+                                 "terapeutica"])
 def test_a_tag_that_only_looks_like_a_voice_keeps_its_track(tag):
     assert build.refusal(track("Harbour Lights", tags={tag})) is None
 
@@ -149,21 +150,29 @@ def new_pages(count):
     return {(2020, 0): [track(f"Winter Engine {chr(97 + n) * 3}", id=str(100 + n)) for n in range(count)]}
 
 
-def test_a_listing_under_half_of_the_old_list_is_refused_and_the_old_list_stays():
+def test_a_listing_that_lost_more_than_a_quarter_of_the_old_list_is_refused_and_the_old_list_stays():
     store = MemoryStore()
-    stored_titles(store, 6)
+    stored_titles(store, 8)
     before, puts = dict(store.data), list(store.puts)
     with pytest.raises(jamendo.JamendoError):
-        build.run(FakeJamendo(new_pages(2)), fake_embed, store, [2020], DAY, model="m", revision="r2")
+        build.run(FakeJamendo(new_pages(5)), fake_embed, store, [2020], DAY, model="m", revision="r2")
     assert store.data == before and store.puts == puts
 
 
-def test_a_listing_of_exactly_half_of_the_old_list_replaces_it():
+def test_a_listing_of_three_quarters_of_the_old_list_replaces_it():
     store = MemoryStore()
-    stored_titles(store, 6)
-    summary = build.run(FakeJamendo(new_pages(3)), fake_embed, store, [2020], DAY, model="m", revision="r2")
-    assert summary["titles"] == 3
-    assert len(catalogue.load(store, today=DAY, model="m", revision="r2").rows) == 3
+    stored_titles(store, 8)
+    summary = build.run(FakeJamendo(new_pages(6)), fake_embed, store, [2020], DAY, model="m", revision="r2")
+    assert summary["titles"] == 6
+    assert len(catalogue.load(store, today=DAY, model="m", revision="r2").rows) == 6
+
+
+def test_a_list_of_another_kind_does_not_hold_up_the_first_list_of_this_kind(monkeypatch):
+    store = MemoryStore()
+    with monkeypatch.context() as before:
+        before.setattr(catalogue, "SCHEMA_VERSION", 1)
+        stored_titles(store, 8)
+    assert build.run(FakeJamendo(new_pages(2)), fake_embed, store, [2020], DAY, model="m", revision="r2")["titles"] == 2
 
 
 def test_a_first_build_and_a_build_over_a_damaged_list_are_not_held_to_a_count():
