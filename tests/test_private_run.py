@@ -14,6 +14,7 @@ import pytest
 from PIL import Image
 
 from scripts import private_run
+from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import model_choice as mc
 from src.zeitgeist import visual_router as vr
 from src.zeitgeist.collectors import pack_f16_base64
@@ -1940,3 +1941,105 @@ def test_private_run_workflow_comment_names_every_state_write():
     assert "judge_calibration" in comments
     assert "maintain_spend_control.py --apply" in comments and "spend ledger" in comments
     assert "holds" in comments
+
+
+# The returning-story rule in the private run: the Director sees what the edition's Director would see.
+
+
+class _History(RecordingStore):
+    """Run records and the one more read of the live returning-story rule."""
+
+    def __init__(self, *args, history=(), read_error=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.earlier, self.read_error = list(history), read_error
+
+    def load_run_records(self, **kwargs):
+        if self.read_error is not None:
+            raise self.read_error
+        return list(self.earlier)
+
+
+class _FirstShown(Director):
+    """The Director takes the first theme it is shown."""
+
+    def generate_content(self, *, model, contents, config):
+        first = re.search(r"- Cluster (cluster_\d+):", contents).group(1)
+        self.reply = _reply(selected_cluster_id=first, candidate_words=SLATE)
+        return super().generate_content(model=model, contents=contents, config=config)
+
+
+def _long_rows():
+    """The demo rows with enough text in each post to read (a thin theme is passed over)."""
+    rows = _rows()
+    for row in rows.values():
+        row["summary"] += " " + "Zqsummary more words to read. " * 4
+    return rows
+
+
+def _lead_of(*posts):
+    return {"kind": "daily_run", "date": "2026-11-20", "written_at": "2026-11-20T09:00:00+00:00",
+            "groups": [{"cluster_id": "led", "rank": 1, "item_hashes": list(posts), "instagram_item_hashes": []}],
+            "chosen_cluster_id": "led", "tests": {}}
+
+
+def _private(monkeypatch, store, live):
+    _photo_world(monkeypatch)
+    monkeypatch.setenv("ZEITGEIST_RUN_RECORD", "1")
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    monkeypatch.delenv("GITHUB_RUN_ATTEMPT", raising=False)
+    if live:
+        monkeypatch.setenv("ZEITGEIST_RETURNING_LEAD", "1")
+    else:
+        monkeypatch.delenv("ZEITGEIST_RETURNING_LEAD", raising=False)
+    client = _FirstShown(None)
+    result = private_run.run_private(store, genai_client=client, now=NOW, run_models=_models())
+    return result, client
+
+
+def test_the_private_run_takes_out_a_theme_with_nothing_new_as_the_edition_does(monkeypatch):
+    off = _History(rows=_long_rows())
+    _private(monkeypatch, off, live=False)
+    old_posts = next(group["item_hashes"] for group in off.records[0][1]["groups"])
+    old_id = off.records[0][1]["groups"][0]["cluster_id"]
+    store = _History(rows=_long_rows(), history=[_lead_of(*old_posts)])
+    result, client = _private(monkeypatch, store, live=True)
+    [(_, record)] = store.records
+    assert f"- Cluster {old_id}:" not in client.prompts[0]
+    assert old_id not in [group["cluster_id"] for group in record["groups"]][:5]
+    block = record["tests"]["returning_live"]
+    assert [row["cluster_id"] for row in block["taken_out"]] == [old_id] and block["status"] == "ok"
+    assert "returning_live taken_out=1" in result.lines
+    assert any(re.fullmatch(r"returning_read seconds=\d+\.\d records=1", line) for line in result.lines)
+
+
+def test_the_private_run_keeps_todays_themes_when_the_read_fails_and_says_so(monkeypatch):
+    today, base = _private(monkeypatch, _History(), live=False)
+    store = _History(read_error=ConnectionError("Zqsecret"))
+    result, client = _private(monkeypatch, store, live=True)
+    [(_, record)] = store.records
+    assert client.prompts[0] == base.prompts[0] and result.exit_code == today.exit_code
+    assert record["tests"]["returning_live"]["status"] == "failed" and record["tests"]["returning_live"]["reason"] == "ConnectionError"
+    assert "returning_live=failed error_class=ConnectionError" in result.lines
+
+
+def test_guard_with_the_switch_off_the_private_run_reads_no_earlier_nights_and_has_no_block(monkeypatch):
+    store = _History(read_error=AssertionError("must not read"))
+    result, _ = _private(monkeypatch, store, live=False)
+    [(_, record)] = store.records
+    assert "returning_live" not in record["tests"] and result.exit_code == 0
+
+
+def test_the_private_run_builds_links_from_every_theme_and_then_keeps_those_whose_themes_are_shown(monkeypatch):
+    off = _History(rows=_long_rows())
+    _private(monkeypatch, off, live=False)
+    old_posts = off.records[0][1]["groups"][0]["item_hashes"]
+    old_id = off.records[0][1]["groups"][0]["cluster_id"]
+    monkeypatch.setenv("ZEITGEIST_LINKS", "1")
+    seen = []
+    real = pipeline._night_links
+    monkeypatch.setattr(pipeline, "_night_links", lambda store, config, clusters, shown=None: (
+        seen.append(([c.cluster_id for c in clusters], None if shown is None else [c.cluster_id for c in shown])),
+        real(store, config, clusters, shown))[1])
+    _private(monkeypatch, _History(rows=_long_rows(), history=[_lead_of(*old_posts)]), live=True)
+    [(everyone, shown)] = seen
+    assert old_id in everyone and shown is not None and old_id not in shown

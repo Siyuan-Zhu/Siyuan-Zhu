@@ -160,9 +160,35 @@ def test_an_email_that_could_not_be_sent_is_tried_again_the_next_night(monkeypat
     assert _told("feeds", ["refused 403"] * 9, notify=lambda **_: next(answers)) == [8]
 
 
-def test_the_email_text_is_fixed_and_known_to_the_alert():
+def test_the_owner_is_told_once_when_the_account_list_could_not_be_read(monkeypatch):
+    _on(monkeypatch)
+    store, nights, sent = InMemoryStateStore(), {}, []
+    for day, used in enumerate(["private", "copy of 2026-12-01", "copy of 2026-12-01", "private", "public-after-failure"], 1):
+        nights[f"2026-12-{day:02d}"] = {"list": used}
+        document = store.load_calibration(intake.LOG_DOCUMENT) or {}
+        store.save_calibration(intake.LOG_DOCUMENT, {**document, "nights": nights})
+        source_health.tell_owner(store, notify=lambda **call: sent.append((day, call["code"])) or True)
+    assert sent == [(2, "account-list-unreadable"), (5, "account-list-unreadable")]
+
+
+@pytest.mark.parametrize("refused", ["sources-failing", "account-list-unreadable"])
+def test_two_emails_on_one_night_do_not_depend_on_each_other(monkeypatch, refused):
+    _on(monkeypatch)
+    store, sent = InMemoryStateStore(), []
+    nights = {date: {**night, "list": "copy of 2026-11-30"} for date, night in _nights("feeds", ["refused 403"] * 7).items()}
+    store.save_calibration(intake.LOG_DOCUMENT, {"nights": nights})
+    source_health.tell_owner(store, notify=lambda **call: sent.append(call["code"]) or call["code"] != refused)
+    assert sent == ["sources-failing", "account-list-unreadable"]
+    source_health.tell_owner(store, notify=lambda **call: sent.append(call["code"]) or True)
+    assert sent[2:] == [refused]
+    source_health.tell_owner(store, notify=lambda **call: sent.append(call["code"]) or True)
+    assert len(sent) == 3
+
+
+@pytest.mark.parametrize("code", ["sources-failing", "account-list-unreadable"])
+def test_the_email_text_is_fixed_and_known_to_the_alert(code):
     from src.zeitgeist.owner_reasons import REASONS, resolve
-    assert resolve(stage="sources", code="sources-failing") == ("sources-failing", REASONS["sources-failing"])
+    assert resolve(stage="sources", code=code) == (code, REASONS[code])
 
 
 # Every account gets its turn
