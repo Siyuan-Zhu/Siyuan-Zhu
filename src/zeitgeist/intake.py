@@ -61,18 +61,21 @@ def private_accounts(store: Any) -> Optional[Tuple[List[str], Set[str]]]:
         return None
 
 
+def _last_good(document: Mapping[str, Any]) -> Optional[Tuple[str, List[str]]]:
+    """The newest usable list in the private log, with its night. A damaged one is passed over for an older one."""
+    lists = {date: night["accounts"] for date, night in (document.get("nights") or {}).items()
+             if isinstance(night, dict) and night.get("list") == "private" and isinstance(night.get("accounts"), dict)}
+    saved = document.get("last_good")
+    if isinstance(saved, dict) and isinstance(saved.get("date"), str) and isinstance(saved.get("accounts"), list):
+        lists.setdefault(saved["date"], saved["accounts"])
+    named = {date: _names(list(accounts)) for date, accounts in lists.items()}
+    return max(((date, names) for date, names in named.items() if names and all(map(HANDLE.fullmatch, names))), default=None)
+
+
 def last_good_accounts(store: Any) -> Optional[Tuple[str, List[str]]]:
-    """The newest night in the private log whose list was read cleanly, and its accounts; None without one."""
+    """The newest night whose list was read cleanly, and its accounts; None without one."""
     try:
-        nights = (store.load_calibration(LOG_DOCUMENT) or {}).get("nights") or {}
-        clean = {date: _names(list(night["accounts"])) for date, night in nights.items()
-                 if night.get("list") == "private" and night.get("accounts")}
-        if not clean:
-            return None
-        date = max(clean)
-        if not all(HANDLE.fullmatch(name) for name in clean[date]):
-            raise ValueError("The logged list holds a malformed name")
-        return date, clean[date]
+        return _last_good(store.load_calibration(LOG_DOCUMENT) or {})
     except Exception as exc:
         logger.warning("No earlier account list could be used (%s)", type(exc).__name__)
         return None
@@ -157,6 +160,8 @@ def log_night(
     try:
         document = store.load_calibration(LOG_DOCUMENT) or {}
         nights = dict(document.get("nights") or {})
+        # Kept apart from the nights: a second run that day, or sixty bad nights, must not lose it.
+        good = (date, list(chosen)) if source == "private" and chosen else _last_good(document)
         heard, asked, rows = {_account(post) for post in posts}, set(asked), list(rows)
         result = health.get("instagram")
 
@@ -178,8 +183,7 @@ def log_night(
             **(feeds or {}),
         }
         kept = dict(sorted(nights.items())[-LOG_NIGHTS:])
-        clean = max((night for night in nights if nights[night].get("list") == "private"), default=date)
-        kept.setdefault(clean, nights[clean])  # last_good_accounts needs it, however long ago it was
-        store.save_calibration(LOG_DOCUMENT, {**document, "schema_version": 1, "nights": kept})
+        saved = {"last_good": {"date": good[0], "accounts": good[1]}} if good else {}
+        store.save_calibration(LOG_DOCUMENT, {**document, "schema_version": 1, "nights": kept, **saved})
     except Exception as exc:
         logger.warning("Intake log not written: %s", type(exc).__name__)

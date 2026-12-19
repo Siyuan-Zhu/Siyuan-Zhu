@@ -517,9 +517,11 @@ def collect_96h_signals(
         if private_list is not None:
             curated_ig_handles, blocklist_set = private_list
             select_options = {"chosen_limit": intake.ACCOUNTS_A_NIGHT,
-                              "found_limit": max(0, intake.ACCOUNTS_A_NIGHT - len(curated_ig_handles)) if blocks_known else 0}
+                              "found_limit": max(0, intake.ACCOUNTS_A_NIGHT - len(curated_ig_handles))}
             fetch_options = {"max_posts_per_handle": intake.POSTS_PER_ACCOUNT, "newer_than": intake.NEWER_THAN,
                              "keep_tagged_names": False}
+        if not blocks_known:
+            select_options["found_limit"] = 0
         combined_ig_handles = select_instagram_batch(
             orbit_roster, curated_ig_handles, blocklist=blocklist_set, **select_options)
         tier_map: Dict[str, str] = {h: "O3" for h in curated_ig_handles}
@@ -632,9 +634,9 @@ def collect_96h_signals(
         # unusable corpus before model calls or cache writes; recheck afterward.
         if ig_reason or intake.switch_on(intake.LOG) or feed_health is not None:
             intake.log_night(
-                active_store, date_str, chosen=curated_ig_handles, asked=combined_ig_handles, posts=ig_items,
-                failed=ig_failed, rows=intake.as_world(active_rows.values()), health=health, reason=ig_reason,
-                source=list_source, feeds=feed_health)
+                active_store, date_str, chosen=[name for name in curated_ig_handles if name not in blocklist_set],
+                asked=combined_ig_handles, posts=ig_items, failed=ig_failed,
+                rows=intake.as_world(active_rows.values()), health=health, reason=ig_reason, source=list_source, feeds=feed_health)
             source_health.tell_owner(active_store)
         require_live_coverage(active_rows.values())
         if embedding_run is not None:
