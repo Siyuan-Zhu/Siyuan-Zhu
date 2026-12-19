@@ -12,6 +12,8 @@ import os
 import re
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
+from .understanding import post_text_enabled
+
 SWITCH_ENV = "ZEITGEIST_NOTICE"
 PHOTOS_ENV = "ZEITGEIST_NOTICE_PHOTOS"
 ANGLES = ("said", "tension", "unsaid")
@@ -70,19 +72,34 @@ def read_candidate(line: str) -> Optional[Tuple[str, str, List[str]]]:
     return head.split(" ", 2)[2].split(":", 1)[0], head + TITLES_KEY, titles
 
 
+def _shown_number(title: str, line_head: str, posts: Mapping[str, List[Tuple[str, str]]]) -> Optional[str]:
+    """The number of the whole post that a link's title belongs to, among the groups the link names. None when no
+    post or more than one fits: two posts must never stand under one number."""
+    start = title.rstrip(".… ") or title
+    named = re.search(r"groups=(\[.*?\])", line_head)
+    fits = [(text[len(start):], number) for group in (ast.literal_eval(named.group(1)) if named else ())
+            for text, number in posts.get(group, ()) if text.startswith(start)]
+    ended = {number for rest, number in fits if not rest or rest[0] in ".!?…"}  # the title ends there
+    found = ended or {number for _, number in fits}
+    return found.pop() if len(found) == 1 else None
+
+
 def number_posts(text: str) -> Tuple[str, Dict[str, List[str]]]:
     """Number every sample title as "candidate.title"; return the text and each candidate's numbers.
 
     A title shown again keeps its first number: a link repeats the titles of the groups it joins. Raises
     ValueError when no candidate line can be read, so the caller keeps the prompt it had.
     """
-    lines, shown, first = [], {}, {}
+    lines, shown, first, posts = [], {}, {}, {}
     for line in text.split("\n"):
         candidate = read_candidate(line)
         if candidate is not None:
             candidate_id, head, titles = candidate
             position = len(shown) + 1
-            numbers = [first.setdefault(title, f"{position}.{index}") for index, title in enumerate(titles, 1)]
+            a_link = line.startswith("- Link ") and post_text_enabled()  # the themes show whole posts, a link their titles
+            numbers = [(a_link and _shown_number(title, head, posts)) or first.setdefault(title, f"{position}.{index}")
+                       for index, title in enumerate(titles, 1)]
+            posts[candidate_id] = list(zip(titles, numbers))
             shown[candidate_id] = numbers
             line = head + repr([f"{number} {title}" for number, title in zip(numbers, titles)])
         lines.append(line)
