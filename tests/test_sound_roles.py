@@ -194,6 +194,30 @@ def test_the_rounds_ask_the_model_of_the_edition_with_its_smallest_output_and_no
     assert set(asked.used["output_tokens"]) == {"1", "2", "3"}
 
 
+def test_the_readers_ask_the_model_of_the_edition_unless_a_voter_model_is_named():
+    model = Model(readers=[says(lambda title: None)] * 6)
+    asked = roles.Asked(model)
+    asked.first(TONIGHT)
+    asked.votes(TONIGHT, [RIVER], ["One", "Two"])
+    asked.again(TONIGHT, [])
+    asked.votes(TONIGHT, [RIVER], ["Three"], again=True, first=3)
+    assert model.calls == [model_choice.FLASH] * 8
+
+
+def test_a_voter_model_is_used_by_the_three_readers_and_the_three_of_the_second_look_and_by_nobody_else():
+    model = Model(readers=[says(lambda title: None)] * 6)
+    asked = roles.Asked(model, voter=model_choice.HYDROGEN)
+    unsaid, lines = asked.first(TONIGHT)
+    asked.second(TONIGHT, unsaid, [(lines[0], ["One", "Two"])])
+    asked.third(TONIGHT, ["One", "Two"])
+    asked.votes(TONIGHT, [RIVER], ["One", "Two"])
+    asked.again(TONIGHT, [])
+    asked.votes(TONIGHT, [RIVER], ["Three"], again=True, first=3)
+    searchers = [call for call, prompt in zip(model.calls, model.prompts) if "You help to place music" not in prompt]
+    readers = [call for call, prompt in zip(model.calls, model.prompts) if "You help to place music" in prompt]
+    assert searchers == [model_choice.FLASH] * 4 and readers == [model_choice.HYDROGEN] * 6
+
+
 def test_a_cut_reply_is_not_asked_again():
     model = Model(first=reply("{", finish="MAX_TOKENS"))
     asked = roles.Asked(model)

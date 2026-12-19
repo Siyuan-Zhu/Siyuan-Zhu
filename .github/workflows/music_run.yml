@@ -7,6 +7,9 @@ name: Music Run
 # (the script refuses more than 2.95 over all its starts), and stores one private record per night. way says how the choice is
 # made: by the three questions, or by measure, which has records and a total (5.00) of its own.
 # practice (with nights, a measured way and max_usd) runs the practice evenings named in nights, with records of their own; no photograph is asked for them.
+# revote_model (gemini-4-hydrogen or gemini-4-neon, with practice, nights and max_usd) asks only the three readers again, with that
+# model, on the title lists that the stored practice evenings made, instead of a fresh practice run: no searcher is asked, one private
+# record per evening, and at most 2.00 over all starts. Any other model is refused before anything is paid.
 # nights alone asks Unsplash, free, for the address of each night's photograph and stores it: one private record per night.
 # Publishes nothing: no commit, no push, no README, no artifact, no recording kept. The log carries numbers only.
 # Each step holds only the keys it needs, and a step that needs none has none.
@@ -24,7 +27,7 @@ on:
         required: false
         default: ""
       max_usd:
-        description: "Choose music for those nights, up to this many dollars (by questions 2.95 at most, by measure 5.00); empty skips it"
+        description: "Choose music for those nights, up to this many dollars (by questions 2.95 at most, by measure 5.00, revote 2.00); empty skips it"
         type: string
         required: false
         default: ""
@@ -43,6 +46,11 @@ on:
         type: boolean
         required: false
         default: false
+      revote_model:
+        description: "With practice, nights and max_usd: ask only the three readers again on the stored lists of those evenings, with gemini-4-hydrogen or gemini-4-neon; empty is off"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: readme-state-writer
@@ -75,6 +83,8 @@ jobs:
         with:
           python-version: "3.11"
       - name: Refuse at night and before today's edition
+        env:
+          MUSIC_REVOTE_MODEL: ${{ inputs.revote_model }}
         # It shares the edition's queue and may take 90 minutes, so it starts only from 05:00 to 21:59 in New York, and
         # only when today's edition is on main: the newest date in the public feed (data/pulse_feed.json, entries, date) is
         # today's in New York. A feed that cannot be read refuses too. The checkout is the commit of the dispatch, so a run
@@ -83,8 +93,11 @@ jobs:
         run: |
           import datetime
           import json
+          import os
           import sys
           from zoneinfo import ZoneInfo
+          if os.environ.get("MUSIC_REVOTE_MODEL", "") not in ("", "gemini-4-hydrogen", "gemini-4-neon"):
+              sys.exit("refused: the revote model must be gemini-4-hydrogen, gemini-4-neon or empty")
           now = datetime.datetime.now(ZoneInfo("America/New_York"))
           if not 5 <= now.hour <= 21:
               sys.exit("refused: it is not 05:00 to 21:59 in New York")
@@ -114,7 +127,7 @@ jobs:
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
         run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
       - name: Choose music for past nights
-        if: inputs.max_usd != ''
+        if: inputs.max_usd != '' && inputs.revote_model == ''
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
@@ -149,6 +162,32 @@ jobs:
               if not way.startswith("measured"):
                   sys.exit("practice evenings are only for the way by measure")
               command.append("--practice")
+          sys.exit(subprocess.run(command).returncode)
+      - name: Ask the music readers again
+        # Only the three readers, with the chosen model, on the lists of stored practice evenings; no searcher, no Jamendo key. The model
+        # is checked in the first step too, before anything is installed.
+        if: inputs.max_usd != '' && inputs.revote_model != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ZEITGEIST_LIVE_LLM: "1"
+          SOUND_REPLAY_DATES: ${{ inputs.nights }}
+          MUSIC_MAX_USD: ${{ inputs.max_usd }}
+          MUSIC_INVENTED: ${{ inputs.invented }}
+          MUSIC_PRACTICE: ${{ inputs.practice }}
+          MUSIC_REVOTE_MODEL: ${{ inputs.revote_model }}
+        shell: python
+        run: |
+          import os
+          import subprocess
+          import sys
+          model = os.environ["MUSIC_REVOTE_MODEL"]
+          if model not in ("gemini-4-hydrogen", "gemini-4-neon"):
+              sys.exit("the revote model must be gemini-4-hydrogen or gemini-4-neon")
+          if os.environ["MUSIC_PRACTICE"] != "true":
+              sys.exit("a revote is only for the stored practice evenings")
+          if os.environ["MUSIC_INVENTED"] == "true":
+              sys.exit("the invented days are not for a revote")
+          command = [sys.executable, "scripts/revote_music.py", "run", "--max-usd", os.environ["MUSIC_MAX_USD"].strip(), "--model", model]
           sys.exit(subprocess.run(command).returncode)
       - name: Store the photographs' addresses
         # After the paid step, so that a photograph that is gone cannot stop the choice. Free: one request for each night.

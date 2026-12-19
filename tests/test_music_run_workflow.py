@@ -89,9 +89,10 @@ def test_an_empty_dispatch_builds_nothing_and_asks_nothing():
     assert "if: inputs.max_usd != ''" in _step("Choose music for past nights")
     assert "if: inputs.nights != ''" in _step("Store the photographs' addresses")
     on = _text()[:_text().index("\nconcurrency:\n")]
-    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice"]
-    assert on.count("required: false") == 6
-    assert "type: boolean\n        required: false\n        default: false" in on.split("      practice:")[1]
+    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice", "revote_model"]
+    assert on.count("required: false") == 7
+    assert "type: boolean\n        required: false\n        default: false" in on.split("      practice:")[1].split("      revote_model:")[0]
+    assert 'type: string\n        required: false\n        default: ""' in on.split("      revote_model:")[1]
 
 
 def test_no_photograph_is_asked_for_a_practice_evening():
@@ -101,6 +102,7 @@ def test_no_photograph_is_asked_for_a_practice_evening():
 def test_the_ledger_is_refreshed_before_the_paid_step():
     names = [first for first, _ in _steps()]
     assert names.index("name: Refresh the spend ledger") < names.index("name: Choose music for past nights")
+    assert names.index("name: Refresh the spend ledger") < names.index("name: Ask the music readers again")
 
 
 def test_a_photograph_that_is_gone_cannot_stop_the_paid_choice():
@@ -253,3 +255,64 @@ def test_the_hour_is_checked_before_anything_is_installed_or_run():
 
 def test_no_dollar_sign_stands_outside_githubs_own_expressions():
     assert chr(36) not in _text().replace(chr(36) + "{{", "")
+
+
+# the revote: the three readers asked again, with another model, on the lists that stored practice evenings made
+
+REVOTE = "Ask the music readers again"
+REVOTE_ENV = {"MUSIC_MAX_USD": "1.50", "MUSIC_INVENTED": "", "MUSIC_PRACTICE": "true"}
+
+
+def test_the_revote_has_a_step_of_its_own_with_only_the_key_of_the_model_and_the_old_step_stands_aside_for_it():
+    assert _keys(_step(REVOTE)) == {"GEMINI_API_KEY"}
+    assert "if: inputs.max_usd != '' && inputs.revote_model != ''" in _step(REVOTE)
+    assert "if: inputs.max_usd != '' && inputs.revote_model == ''" in _step("Choose music for past nights")
+    assert "if: inputs.nights != '' && !inputs.practice" in _step("Store the photographs' addresses")
+    for line in ("SOUND_REPLAY_DATES: " + chr(36) + "{{ inputs.nights }}", "MUSIC_REVOTE_MODEL: " + chr(36) + "{{ inputs.revote_model }}"):
+        assert line in _step(REVOTE)
+
+
+@pytest.mark.parametrize("model", ["gemini-4-hydrogen", "gemini-4-neon"])
+def test_a_revote_runs_its_script_with_the_model_and_the_limit(monkeypatch, model):
+    code, calls = _run(_step(REVOTE), monkeypatch, {**REVOTE_ENV, "MUSIC_REVOTE_MODEL": model})
+    assert code == 0 and calls == [[sys.executable, "scripts/revote_music.py", "run", "--max-usd", "1.50", "--model", model]]
+    assert (ROOT / "scripts/revote_music.py").is_file()
+
+
+@pytest.mark.parametrize("model", ["", "gemini-3.8-flash", "gemini-4-hydrogen ", "Gemini-4-Neon", "gemini-4-xenon", "hydrogen"])
+def test_any_other_model_for_a_revote_is_refused_before_anything_is_paid(monkeypatch, model):
+    code, calls = _run(_step(REVOTE), monkeypatch, {**REVOTE_ENV, "MUSIC_REVOTE_MODEL": model})
+    assert code and calls == []
+
+
+@pytest.mark.parametrize("practice", ["false", "", "True", "yes"])
+def test_a_revote_is_only_for_the_stored_practice_evenings(monkeypatch, practice):
+    code, calls = _run(_step(REVOTE), monkeypatch, {**REVOTE_ENV, "MUSIC_REVOTE_MODEL": "gemini-4-neon", "MUSIC_PRACTICE": practice})
+    assert code and calls == []
+
+
+def test_a_revote_does_not_take_the_invented_days_and_a_limit_with_shell_in_it_stays_one_word(monkeypatch):
+    code, calls = _run(_step(REVOTE), monkeypatch, {**REVOTE_ENV, "MUSIC_REVOTE_MODEL": "gemini-4-neon", "MUSIC_INVENTED": "true"})
+    assert code and calls == []
+    _, calls = _run(_step(REVOTE), monkeypatch, {**REVOTE_ENV, "MUSIC_REVOTE_MODEL": "gemini-4-neon", "MUSIC_MAX_USD": "1; echo x"})
+    assert calls[0][calls[0].index("--max-usd") + 1] == "1; echo x"
+
+
+@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-xenon", "x"])
+def test_the_gate_before_any_install_or_call_refuses_a_model_that_may_not_revote(monkeypatch, tmp_path, model):
+    _feed(tmp_path, "2026-12-19")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MUSIC_REVOTE_MODEL", model)
+    assert _run(_step("Refuse at night"), monkeypatch)[0] == "refused: the revote model must be gemini-4-hydrogen, gemini-4-neon or empty"
+    for ok in ("", "gemini-4-hydrogen", "gemini-4-neon"):
+        monkeypatch.setenv("MUSIC_REVOTE_MODEL", ok)
+        assert _run(_step("Refuse at night"), monkeypatch)[0] == 0
+
+
+def test_the_revote_total_the_script_takes_is_two_dollars_at_most_and_the_description_says_so():
+    from decimal import Decimal
+
+    from scripts import revote_music
+
+    assert revote_music.MAX_USD <= Decimal("2.00")
+    assert "revote" in _text().split("      max_usd:")[1].split("      way:")[0]
