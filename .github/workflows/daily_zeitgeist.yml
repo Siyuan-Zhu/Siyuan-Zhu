@@ -62,6 +62,7 @@ jobs:
       - name: Check canonical profile and metadata without writes
         env:
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
+          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
@@ -178,6 +179,7 @@ jobs:
           ZEITGEIST_REVIEW_HOLD_DATE: "2026-11-05"
           DAILY_TRIGGER_SCHEDULE: ${{ github.event.schedule }}
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
+          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
@@ -240,6 +242,7 @@ jobs:
         env:
           ZEITGEIST_TRACK_EXECUTION: '1'
           COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
+          ZEITGEIST_PLATE_OPENS_PAGE: ${{ vars.ZEITGEIST_PLATE_OPENS_PAGE || '0' }}
           STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
           FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || secrets.GOOGLE_CLOUD_PROJECT || secrets.FIRESTORE_PROJECT_ID || 'git-readme-features' }}

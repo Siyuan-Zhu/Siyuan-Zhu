@@ -34,8 +34,8 @@ from src.sound.handover import check_record
 from src.sound.space import (
     DEFAULT_SPACE, PhotoFacts, dress, is_dark, longest_part, page_place, page_side, photo_hold, pick_space, veils,
 )
+from src.zeitgeist.soundtrack import SITE
 
-SITE = "https://readmeproject.app"
 EDITION = "https://github.com/Siyuan-Zhu"
 PRIVACY_PATH = "/privacy/"
 # The statement that the terms of the music source ask for, with music while any page of the site has music.

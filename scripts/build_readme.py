@@ -26,6 +26,7 @@ from src.game.engine import (
 )
 from src.editorial_typography import OPENING_NAME, OPENING_PERSPECTIVE, OPENING_GAME, picture, write_typography
 from src.state_store import get_state_store
+from src.zeitgeist.soundtrack import live_page
 
 
 FLAGSHIP_PROJECTS = [
@@ -310,6 +311,9 @@ def render_profile_markdown(
     publication_id = publication["publication_id"] if publication else ""
     pulse_sha8 = hashlib.sha256(f"{pulse_date}:{word}:{phrase}:{tally}:{publication_id}".encode("utf-8")).hexdigest()[:8]
     pulse_v = f"{pulse_date}-{pulse_sha8}"
+    plate = picture("daily_pulse", asset_prefix, word + " — " + phrase, width="100%", version=pulse_v)
+    if os.environ.get("ZEITGEIST_PLATE_OPENS_PAGE") == "1" and (address := live_page(repo_root, pulse_date, publication_id)):
+        plate = f'<a href="{address}">{plate}</a>'
 
     game_section = render_readme_game_section(
         game_state,
@@ -329,7 +333,7 @@ def render_profile_markdown(
 
 <h2>{picture("editorial_opening", asset_prefix, OPENING_NAME + " — " + OPENING_PERSPECTIVE + " " + OPENING_GAME)}</h2>
 
-{picture("daily_pulse", asset_prefix, word + " — " + phrase, width="100%", version=pulse_v)}
+{plate}
 
 </div>
 
