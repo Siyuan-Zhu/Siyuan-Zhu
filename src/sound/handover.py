@@ -263,6 +263,30 @@ def _write(root: Path, day: str, record: dict, plates: list[bytes]) -> list[str]
     return [f"{FOLDER}/{name}" for name in (names[2], *names[:2])]
 
 
+# The reasons why the music of a night cannot go into its record. A night without a current record gets its page then, without music.
+MUSIC_REASONS = frozenset({"no_piece", "no_recording", "source_not_playable", "source_withdrawn"})
+
+
+def _current(root: Path, day: str, entry: Mapping) -> dict | None:
+    """The night's record when it is whole and is the one for the edition and the plates as they are now; else None."""
+    folder = root / FOLDER
+    try:
+        names = (f"{day}.json", f"{day}.webp", f"{day}-dark.webp")
+        if any(not (folder / name).is_file() or (folder / name).is_symlink() for name in names):
+            return None
+        record = load_json((folder / names[0]).read_bytes())
+        if check_record(record).date.isoformat() != day:
+            return None
+        publication_id = entry.get("publication_id")
+        if not isinstance(publication_id, str) or not publication_id or record["publication_id"] != publication_id:
+            return None
+        current = {name: hashlib.sha256(raw).hexdigest() for name, raw in zip(("light", "dark"), _plates(root, day, publication_id))}
+        shown = {name: hashlib.sha256((folder / file).read_bytes()).hexdigest() for name, file in (("light", names[1]), ("dark", names[2]))}
+        return record if record["plates"] == current == shown else None
+    except Exception:
+        return None
+
+
 def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_music: bool = False,
              jamendo_withdrawn: bool = False) -> list[str] | str:
     if not isinstance(saved, dict) or saved.get("kind") != "listen_half" or saved.get("date") != day:
@@ -277,7 +301,14 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
             return "no_half"
         return reason if isinstance(reason, str) and reason in HALF_REASONS else "other"
     try:
-        record = _build(root, day, half, feed[day], without_music, jamendo_withdrawn)
+        try:
+            record = _build(root, day, half, feed[day], without_music, jamendo_withdrawn)
+        except Refused as stop:
+            # The newest night always has its page. Where music is the only thing missing and no current record is there,
+            # the page goes out without it; a choice that ends later with a piece adds the music by joining again.
+            if without_music or stop.reason not in MUSIC_REASONS or _current(root, day, feed[day]) is not None:
+                raise
+            record = _build(root, day, half, feed[day], True, jamendo_withdrawn)
         plates = _plates(root, day, publication_id)
         record["plates"] = {name: hashlib.sha256(raw).hexdigest() for name, raw in zip(("light", "dark"), plates)}
         check_record(record)

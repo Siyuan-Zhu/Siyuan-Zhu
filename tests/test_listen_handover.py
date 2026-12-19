@@ -17,7 +17,7 @@ from src.sound import handover
 from src.sound.edition import read_night
 from src.zeitgeist import listen_handover
 from src.zeitgeist.plate import edition_lines
-from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, read_recording, validate_recording
+from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH, public_json, read_recording, validate_recording
 from tests import listen_records
 from tests.listen_records import feed_entry, half_of
 
@@ -131,10 +131,20 @@ def snapshot(root):
     return {name: (root / "data/listen" / name).read_bytes() for name in listen_files(root)}
 
 
+def current_files(root, day=DAY):
+    """The night's files as a good join wrote them for the plates that the manifest names now: a current record, with music."""
+    record = {**listen_records.night("S1_PLATE", day), "plates": {"light": hashlib.sha256(LIGHT).hexdigest(), "dark": hashlib.sha256(DARK).hexdigest()}}
+    folder = root / "data/listen"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{day}.json").write_bytes(public_json(handover.public_record(record)))
+    (folder / f"{day}.webp").write_bytes(LIGHT)
+    (folder / f"{day}-dark.webp").write_bytes(DARK)
+
+
 def assert_refused(root, reason, store=None):
     """The join gives this one word, and the files of the night that were there stay as they were."""
     if not listen_files(root):
-        old_files(root)
+        current_files(root)
     before = snapshot(root)
     assert handover.join(DAY, store or store_with(), root) == reason
     assert before and snapshot(root) == before
@@ -504,7 +514,6 @@ def test_a_choice_that_is_not_ended_writes_the_music_as_before_and_without_a_pie
     root = make_root(tmp_path)
     assert written(root, with_choice(reason))["piece"]["title"] == "The Door Left Open"
     (root / SOUNDTRACK_PATH).unlink()
-    old_files(root)
     assert_refused(root, "no_piece", with_choice(reason))
 
 
@@ -521,6 +530,72 @@ def test_a_withdrawn_choice_never_puts_the_music_back(with_piece, tmp_path):
     if not with_piece:
         (root / SOUNDTRACK_PATH).unlink()
     assert_refused(root, "withdrawn", with_choice("withdrawn"))
+
+
+def silent_page(root, store):
+    """The join writes the night, and its record has no music."""
+    answer = handover.join(DAY, store, root)
+    assert isinstance(answer, list), answer
+    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
+    assert record["piece"] is None and record["recording"] is None and read_night(record).piece is None
+    return record
+
+
+def without_the_piece(root, how):
+    if how == "missing":
+        (root / SOUNDTRACK_PATH).unlink()
+    elif how == "another word":
+        change_file(root, SOUNDTRACK_PATH, word="Another")
+    elif how == "another night":
+        change_file(root, SOUNDTRACK_PATH, date="2030-02-02")
+    elif how == "no recording":
+        (root / RECORDING_PATH).unlink()
+    elif how == "not playable":
+        change_file(root, RECORDING_PATH, stream_url="https://upload.wikimedia.org/x.mp3")
+
+
+CASES = [("no choice", store_with), ("started", lambda: with_choice("started")), ("chosen", lambda: with_choice("chosen")),
+         ("publish_failed", lambda: with_choice("publish_failed"))]
+LOST = ["missing", "another word", "another night", "no recording", "not playable"]
+
+
+@pytest.mark.parametrize("how", LOST)
+@pytest.mark.parametrize("name, make", CASES)
+def test_the_newest_night_without_a_record_gets_a_page_without_music_when_its_music_is_not_there(name, make, how, tmp_path):
+    root = make_root(tmp_path)
+    without_the_piece(root, how)
+    silent_page(root, make())
+
+
+def test_the_newest_night_gets_a_page_without_music_while_all_of_jamendo_is_taken_down(tmp_path):
+    silent_page(make_root(tmp_path), with_take_down("withdrawn:all-jamendo", "all_jamendo_withdrawn"))
+
+
+@pytest.mark.parametrize("how", LOST)
+@pytest.mark.parametrize("name, make", CASES)
+def test_a_night_with_a_current_record_is_not_written_again_when_its_music_is_not_there(name, make, how, tmp_path):
+    root = make_root(tmp_path)
+    written(root)
+    without_the_piece(root, how)
+    assert_refused(root, {"no recording": "no_recording", "not playable": "source_not_playable"}.get(how, "no_piece"), make())
+
+
+def test_a_current_record_stays_while_all_of_jamendo_is_taken_down(tmp_path):
+    root = make_root(tmp_path)
+    written(root)
+    assert_refused(root, "source_withdrawn", with_take_down("withdrawn:all-jamendo", "all_jamendo_withdrawn"))
+
+
+@pytest.mark.parametrize("later", [None, "chosen"])
+def test_a_page_without_music_gets_its_music_when_the_choice_ends_later_with_a_piece(later, tmp_path):
+    root = make_root(tmp_path)
+    (root / SOUNDTRACK_PATH).rename(tmp_path / "piece.json")
+    (root / RECORDING_PATH).rename(tmp_path / "recording.json")
+    silent_page(root, with_choice("started"))
+    (tmp_path / "piece.json").rename(root / SOUNDTRACK_PATH)
+    (tmp_path / "recording.json").rename(root / RECORDING_PATH)
+    record = written(root, store_with() if later is None else with_choice(later))
+    assert record["piece"]["title"] == "The Door Left Open" and record["recording"]["seconds"] == 223
 
 
 def with_take_down(run_id, kind, **changes):
