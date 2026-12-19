@@ -237,7 +237,7 @@ def test_a_take_down_after_the_music_went_out_wins_over_the_stored_result_at_eve
             put(cell.root, (NO_FILE, NO_FILE))
         for _ in range(2):
             cell.start(pages)
-            # A take-down of a page that died before its push leaves the files that are there: the owner's question 8.
+            # A take-down of a page that died before its push leaves the files that are there; only a later take-down by name removes them.
             stays = not gone or taken == "the page" and tool_died
             assert held_files(cell.root) == (tuple(music(NEW)) if stays else (NO_FILE, NO_FILE)), (taken, tool_died)
             assert cell.page_music() in (("no page",) if taken == "the page" or not pages else (None,) if gone else (music(NEW)[0],)), taken
