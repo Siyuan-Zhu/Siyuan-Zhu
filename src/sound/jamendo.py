@@ -17,6 +17,7 @@ import urllib.request
 from typing import Callable
 
 from src.sound.edition import audio
+from src.zeitgeist.public_tariff_http import TRANSIENT_STATUSES
 
 API = "https://api.jamendo.com/v3.0/tracks/"
 TRACK_PAGE = "https://www.jamendo.com/track/{id}"
@@ -37,7 +38,11 @@ _ID = re.compile(r"\d{1,12}")
 
 
 class JamendoError(Exception):
-    """A request failed. The text never holds the client id or the address."""
+    """A request failed. The text never holds the client id or the address. passing: the same request may work a moment later."""
+
+    def __init__(self, text: str, *, passing: bool = False) -> None:
+        super().__init__(text)
+        self.passing = passing
 
 
 def https_licence(url: object) -> str:
@@ -125,7 +130,7 @@ class Jamendo:
                 url, {"User-Agent": USER_AGENT, **headers}, REQUEST_SECONDS, limit
             )
         except Exception as error:
-            raise JamendoError(f"request failed: {type(error).__name__}") from None
+            raise JamendoError(f"request failed: {type(error).__name__}", passing=True) from None
         finally:
             self._last = self._clock()
         if len(body) > limit:
@@ -136,12 +141,13 @@ class Jamendo:
         url = API + "?" + urllib.parse.urlencode({"client_id": self._client_id, "format": "json", **query})
         status, _, body = self._get(url, {}, limit)
         if status != 200:
-            raise JamendoError(f"status {status}")
+            raise JamendoError(f"status {status}", passing=status in TRANSIENT_STATUSES)
         try:
             answer = json.loads(body)
             header, results = answer["headers"], answer["results"]
-        except (ValueError, KeyError, TypeError):
-            raise JamendoError("answer is not the expected JSON") from None
+        except (ValueError, KeyError, TypeError) as error:
+            # A line that breaks in the middle of an answer gives the first part of it without an error.
+            raise JamendoError("answer is not the expected JSON", passing=isinstance(error, ValueError)) from None
         if not isinstance(header, dict) or header.get("status") != "success" or not isinstance(results, list):
             code = header.get("code") if isinstance(header, dict) else None
             raise JamendoError(f"Jamendo refused the request (code {code})")
