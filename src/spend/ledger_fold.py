@@ -13,6 +13,7 @@ import zlib
 
 PLAIN, FOLDED = 3, 4
 FIELD = "settled_holds"
+DOCUMENT_LIMIT = 1_048_576
 
 
 class LedgerUnreadable(ValueError):
@@ -21,6 +22,25 @@ class LedgerUnreadable(ValueError):
 
 def is_folded(document) -> bool:
     return document.get("schema_version") == FOLDED
+
+
+def measure(month, document) -> tuple[int, int]:
+    """The bytes and the index entries that a stored month takes, as Firestore counts them. The limits are 1,048,576 and 40,000.
+    https://firebase.google.com/docs/firestore/storage-size"""
+    def size(value) -> int:
+        if isinstance(value, dict):
+            return sum(len(name.encode()) + 1 + size(item) for name, item in value.items())
+        if isinstance(value, list):
+            return sum(map(size, value))
+        if isinstance(value, (str, bytes)):
+            return len(value.encode()) + 1 if isinstance(value, str) else len(value)
+        return 1 if value is None or isinstance(value, bool) else 8
+
+    def fields(value) -> int:
+        if isinstance(value, dict):
+            return 1 + sum(map(fields, value.values()))
+        return 1 + len(value) if isinstance(value, list) else 1
+    return len("spend_control") + 1 + len(month) + 1 + 16 + size(document) + 32, 2 * (fields(document) - 1)
 
 
 def _text(value) -> bytes:
