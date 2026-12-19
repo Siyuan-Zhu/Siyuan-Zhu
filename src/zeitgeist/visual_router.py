@@ -324,6 +324,7 @@ from typing import Any, Callable, Dict, Iterable, Sequence, Union
 
 from . import listen_handover
 from .judge_calibration import DEFAULT_MARKS
+from .look_record import keep_look
 
 # The photo gate's (meaning, composite) pass marks, or a function the gate calls for them once the
 # candidates are scored, so the marks are those of the judge that produced the final scores.
@@ -420,7 +421,12 @@ def encode_plate(plate) -> bytes:
     raise ValueError("plate exceeds the byte budget at every quality and size")
 
 
-def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso: str, history, credit: str):
+# How a plate was set, as the private record keeps it.
+LOOK_FIELDS = ("template", "voice", "gloss_face", "setting", "lettering", "colour_on", "device", "centred")
+
+
+def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso: str, history, credit: str,
+                       look: Optional[dict] = None):
     """The art director's plan, or None for rotation. Prints one line of numbers, ids and enum words."""
     outcome: Dict[str, Any] = {}
     plan = None
@@ -429,7 +435,7 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
 
         plan = art_director.direct_night(
             hero_img, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso, credit=credit,
-            history=list(history or ()), outcome=outcome)
+            history=list(history or ()), outcome=outcome, **({} if look is None else {"kept": look}))
         if outcome:
             print(art_director.outcome_line(outcome), flush=True)
     except Exception:  # the director never costs an edition
@@ -440,10 +446,11 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
 
 def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, history, credit: str,
                          director: bool = False, thesis: str = "", lettering: str = "v1",
-                         drawn: Optional[dict] = None):
+                         drawn: Optional[dict] = None, look: Optional[dict] = None):
     """Plan and draw the S1 plates; any failure returns None so the current look renders instead.
 
-    A dictionary given as drawn is filled, just before the return, with the plan that drew and what it drew.
+    A dictionary given as drawn is filled, just before the return, with the plan that drew and what it drew; one
+    given as look gets the steps of the choice and how the plate was set, in fixed words for the private record.
 
     With the director on, its plan is tried first; None or a failure to draw it means rotation decides.
     With lettering "v2", a v2 failure falls back to the v1 lettering by rotation before the
@@ -459,7 +466,7 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
                     plans = []
                     if director and li == 0:
                         chosen = _art_director_plan(hero_img, word=word, gloss=gloss, thesis=thesis,
-                                                    date_iso=date_iso, history=history, credit=credit)
+                                                    date_iso=date_iso, history=history, credit=credit, look=look)
                         if chosen is not None:
                             plans.append(replace(chosen, lettering=lett))
                     plans.append(None)  # rotation
@@ -480,6 +487,9 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
                             if drawn is not None:
                                 drawn.update(plan=plan, photo=hero_img, word=word, gloss=gloss, date_iso=date_iso,
                                              credit=credit)
+                            keep_look(look, "drawn", lambda: {
+                                "by": "rotation" if index == len(plans) - 1 else "art_director",
+                                **{name: getattr(plan, name) for name in LOOK_FIELDS}})
                             return plan.template, encoded[0], encoded[1]
                         except Exception:
                             if index == len(plans) - 1:
@@ -1621,11 +1631,13 @@ def select_and_render_pulse_assets(
     scored_candidates_out: Optional[List[Dict[str, Any]]] = None,
     pass_marks: PassMarks = DEFAULT_MARKS,
     safety_blocked_ids: Optional[set] = None,
+    look_out: Optional[dict] = None,
 ) -> PublishedPulse:
     """Run Multimodal Visual Critic Funnel, enforce 80/20 medium budget, and render 3:2 curatorial + 16:9 WebP + SVG.
 
     safety_blocked_ids is the run's set of photos in safety-blocked batches: they are excluded like feed
-    history, and this phase adds the photos of any batch it sees blocked.
+    history, and this phase adds the photos of any batch it sees blocked. look_out, when given, gets why the
+    plate looks as it does (see _render_edition_look).
     """
     import os
     from src.zeitgeist.plate.curatorial_compositor import (
@@ -1975,12 +1987,14 @@ def select_and_render_pulse_assets(
             thesis=thesis,
             lettering=edition_look_lettering(root),
             **({"drawn": drawn} if listen else {}),
+            **({} if look_out is None else {"look": look_out}),
         )
     if look_plates is not None:
         chosen_archetype, light_bytes, dark_bytes = look_plates
         (root / light_webp_rel).write_bytes(light_bytes)
         (root / dark_webp_rel).write_bytes(dark_bytes)
     else:
+        keep_look(look_out, "drawn", lambda: {"by": "older_look", "template": chosen_archetype})
         render_curatorial_plate_pair(
             hero_img,
             word=word,

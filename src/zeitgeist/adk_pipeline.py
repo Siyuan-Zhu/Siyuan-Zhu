@@ -1306,12 +1306,16 @@ class ZeitgeistADKOrchestrator:
         exception_candidates = []
         # Photos of a batch the judge safety-blocked stay out of every later photo phase of this run.
         safety_blocked_ids = set()
+        look: Optional[Dict[str, Any]] = {} if run_record.keep_look_enabled() else None
         def render_commission(current, *, photo_only=None):
             nonlocal exception_candidates
             archive_kwargs = {}
             if photo_phases is not None:
                 photo_phases.append([])
                 archive_kwargs["scored_candidates_out"] = photo_phases[-1]
+            if look is not None:
+                look.clear()  # a later render draws the edition anew
+                archive_kwargs["look_out"] = look
             try:
                 return select_and_render_pulse_assets(
                     commission=current,
@@ -1490,6 +1494,8 @@ class ZeitgeistADKOrchestrator:
             }
             if why_on:
                 self._run_record_inputs.update(photo_phases=photo_phases, published=published)
+            if look is not None:
+                self._run_record_inputs["look"] = look
         if archive_on:
             self._evidence_archive_inputs = {
                 "date_iso": date_iso, "rows": loaded_rows, "items": raw_signals, "clusters": all_clusters,
@@ -1498,6 +1504,8 @@ class ZeitgeistADKOrchestrator:
                 "recovery_trace": getattr(self, "last_photo_recovery", None),
                 "shown_ranks": [row["rank"] for row in (returning_block or {}).get("shown") or ()] or None,
             }
+            if look is not None:
+                self._evidence_archive_inputs["look"] = look
         if run_record.run_record_enabled() and own_group.own_group_enabled():
             self._own_group_inputs = {
                 "date_iso": date_iso, "run_models": run_models, "embedding_run": embedding_run,
@@ -1928,6 +1936,7 @@ def _write_daily_run_record(
     reflector_candidate: Optional[Dict[str, Any]] = None,
     photo_phases: Optional[Sequence[Sequence[Dict[str, Any]]]] = None, published: Any = None,
     all_clusters: Optional[Sequence[Any]] = None, returning_live: Optional[Dict[str, Any]] = None,
+    look: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """The edition's private run record, after its state is saved; True when written. Never raises, prints or logs.
 
@@ -1950,7 +1959,7 @@ def _write_daily_run_record(
             candidate_words=evidence["candidate_words"], chosen_cluster_id=main_commission.selected_cluster_id,
             main_commission=main_commission, prompt_sha256=evidence["prompt_sha256"],
             links=links, realm_counts=realm_counts, chosen_mapped=recorded_chosen_mapping(main_commission, [] if links_on else None),
-            reflector_candidate=reflector_candidate, why=reasons,
+            reflector_candidate=reflector_candidate, why=reasons, look=look,
             second_publisher=(second_publisher.trial(all_clusters or clusters, store) if intake.switch_on(second_publisher.TRIAL)
                               else None),
         )
@@ -1967,6 +1976,7 @@ def _evidence_archive_parts(
     main_commission: DirectorCommission, commission: DirectorCommission,
     revisions: Optional[Sequence[DirectorCommission]], photo_phases: Optional[Sequence[Sequence[Dict[str, Any]]]],
     published: Any, recovery_trace: Any, published_entry: Any, shown_ranks: Optional[Sequence[int]] = None,
+    look: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, List[Any]], Dict[str, Any]]:
     """The night's evidence as archive parts, and the meta document's own fields. Prints and logs nothing.
 
@@ -1990,6 +2000,7 @@ def _evidence_archive_parts(
         **_archive_meta_fields(),
         # With the live returning-story rule on, the ranks (in `groups`) of the themes the Director was shown.
         **({} if shown_ranks is None else {"shown_ranks": list(shown_ranks)}),
+        **({} if look is None else {"look": dict(look)}),
     }
     return parts, extra
 

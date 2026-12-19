@@ -25,6 +25,7 @@ from PIL import Image
 
 from . import edition_look as L
 from .. import model_choice
+from ..look_record import keep_look
 
 logger = logging.getLogger(__name__)
 
@@ -430,7 +431,8 @@ def _brief(session: _Session, photo: Image.Image, data: str, options: list, requ
     return brief
 
 
-def _compare(session: _Session, order: list, plates: dict, data: str, brief: dict) -> tuple[str, Optional[str]]:
+def _compare(session: _Session, order: list, plates: dict, data: str, brief: dict,
+             kept: Optional[dict] = None) -> tuple[str, Optional[str]]:
     """Plates are shown blind as A, B, C; returns the picked id and a runner-up id (or None)."""
     labels = "ABC"[:len(order)]
     images, texts = [], []
@@ -453,6 +455,10 @@ def _compare(session: _Session, order: list, plates: dict, data: str, brief: dic
     pick = out.get("pick")
     if not isinstance(pick, str) or not (pick == "neither" or pick in labels):
         raise _Stop("invalid_comparison")
+    keep_look(kept, "comparisons", lambda: [*kept.get("comparisons", ()), {
+        "order": list(order), "pick": dict(zip(labels, order), neither=pick)[pick],  # an odd pick is none
+        "plates": {oid: {"weakest": notes[lab]["weakest"], "answers": notes[lab]["answers"]}
+                   for lab, oid in zip(labels, order)}}])
     if pick == "neither":
         raise _Stop("neither")
     if notes[pick]["answers"] == "none":
@@ -466,8 +472,10 @@ def _plan_of(option: Option, colour_on: bool, ordinal: int) -> L.NightPlan:
     return to_plan(option, colour_on=colour_on, device=L.device_for(option.template, colour_on, ordinal))
 
 
-def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -> tuple[Option, bool, int]:
+def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session, kept=None) -> tuple[Option, bool, int]:
     options, required = build_options(photo, word=word, gloss=gloss, date_iso=date_iso, credit=credit, history=history)
+    keep_look(kept, "offered", lambda: [option.id for option in options])
+    keep_look(kept, "required", lambda: required)
     if len(options) < 2 or required is None:
         raise _Stop("too_few_options")
     facts = L.analyse_photo(photo)
@@ -475,6 +483,7 @@ def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -
     colour_on = facts.colour is not None and ordinal % 2 == 0
     data = json.dumps({"word": str(word)[:60], "gloss": str(gloss)[:240], "thesis_context": str(thesis)[:400]})
     brief = _brief(session, photo, data, options, required, facts)
+    keep_look(kept, "brief", lambda: {name: list(value) if isinstance(value, list) else value for name, value in brief.items()})
     by_id = {o.id: o for o in options}
     plates = {}
     for oid in brief["shortlist"]:
@@ -483,8 +492,8 @@ def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -
                                             plan=plan, scale=1, captions=False)[0]
     compare_data = json.dumps({"word": str(word)[:60], "gloss": str(gloss)[:240]})
     order = brief["shortlist"]
-    pick, runner = _compare(session, order, plates, compare_data, brief)
-    pick2, _ = _compare(session, order[::-1], plates, compare_data, brief)
+    pick, runner = _compare(session, order, plates, compare_data, brief, kept)
+    pick2, _ = _compare(session, order[::-1], plates, compare_data, brief, kept)
     if pick != pick2:
         raise _Stop("disagree")
     chosen = by_id[pick]
@@ -494,9 +503,10 @@ def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -
                           ["The plate:", "The plate, phone size:"],
                           CRITIC_PROMPT.format(data_note=DATA_NOTE, data=compare_data, flaws=" | ".join(f'"{f}"' for f in FLAWS))
                           ).get("verdict")
+    if verdict != "ok" and (not isinstance(verdict, str) or verdict not in FLAWS):
+        raise _Stop("invalid_critic")
+    keep_look(kept, "verdict", lambda: verdict)
     if verdict != "ok":
-        if not isinstance(verdict, str) or verdict not in FLAWS:
-            raise _Stop("invalid_critic")
         if runner is None:
             raise _Stop("flaw")
         chosen = by_id[runner]
@@ -512,13 +522,15 @@ def outcome_line(outcome: dict) -> str:
 def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date_iso: str, credit: str,
                  history: Sequence[str], model: str = model_choice.NEON,
                  client_factory: Optional[Callable[[], Any]] = None,
-                 clock: Callable[[], float] = time.monotonic, outcome: Optional[dict] = None) -> Optional[L.NightPlan]:
+                 clock: Callable[[], float] = time.monotonic, outcome: Optional[dict] = None,
+                 kept: Optional[dict] = None) -> Optional[L.NightPlan]:
     """The night's plan chosen by the art director, or None when rotation should decide.
 
     Exactly four model calls on the happy path (brief, two comparisons, critic). One deadline, server failure or
     stalled token count per night is retried when a call's time is left (see _retryable); any other spend block or
     error ends the director with no further calls. outcome, when given, receives the numbers, ids and enum reason
-    for the run log (calls counts attempts); nothing the model wrote is kept.
+    for the run log (calls counts attempts). kept, when given, receives the steps of the choice in fixed words, ids
+    and numbers, for the private record; nothing the model wrote freely is kept.
     """
     from ..spend_guard import SpendBlocked
 
@@ -531,7 +543,7 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
             raise _Stop("no_model")
         session = _Session((client_factory or _default_client_factory())(), used, clock)
         option, colour_on, ordinal = _decide(photo, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso,
-                                             credit=credit, history=list(history or ()), session=session)
+                                             credit=credit, history=list(history or ()), session=session, kept=kept)
         plan, pick = _plan_of(option, colour_on, ordinal), option.id
     except _Stop as stop:
         reason = stop.reason
@@ -542,8 +554,9 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
     finally:
         if session is not None:
             session.close()
+    made = {"model": used or "none", "calls": session.calls if session else 0,
+            "fallback": int(bool(run_models and run_models.fallback_fired)), "pick": pick, "reason": reason}
     if outcome is not None:
-        outcome.update({"model": used or "none", "calls": session.calls if session else 0,
-                        "fallback": int(bool(run_models and run_models.fallback_fired)), "pick": pick,
-                        "reason": reason})
+        outcome.update(made)
+    keep_look(kept, "chosen", lambda: dict(made))
     return plan

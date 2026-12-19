@@ -59,6 +59,7 @@ SWITCH_NAMES = (
     "ZEITGEIST_NOTICE",
     "ZEITGEIST_NOTICE_PHOTOS",
     "ZEITGEIST_WHY",
+    "ZEITGEIST_KEEP_LOOK",
     "ZEITGEIST_SPEND_SHADOW",
     "ZEITGEIST_LISTEN_PAGE",
     "ZEITGEIST_FAILED_NIGHT_ARCHIVE",
@@ -167,6 +168,12 @@ def _utc_iso(now_utc: datetime) -> str:
     return now_utc.astimezone(timezone.utc).isoformat()
 
 
+def keep_look_enabled(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Why the edition looks as it does is kept, on the record and in the archive, only with this switch."""
+    env = os.environ if environ is None else environ
+    return env.get("ZEITGEIST_KEEP_LOOK") == "1"
+
+
 def build_run_record(
     *,
     kind: str,
@@ -193,6 +200,7 @@ def build_run_record(
     reflector_candidate: Optional[Mapping[str, Any]] = None,
     why: Optional[Mapping[str, Any]] = None,
     second_publisher: Optional[Mapping[str, Any]] = None,
+    look: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """The record as plain values.
 
@@ -200,8 +208,8 @@ def build_run_record(
     Director's main pass when photo recovery revised it; the prompt path and attempts come from it.
     `links` and `realm_counts` are null unless the links switch gave them. `chosen_mapped` is null unless the
     links or the repair switch checked the Director's choice. `reflector_candidate` is null unless the
-    reflector's candidate switch looked for a pointed group before the Director call. `why` and
-    `second_publisher` are keys of the record only when they are given.
+    reflector's candidate switch looked for a pointed group before the Director call. `why`,
+    `second_publisher` and `look` are keys of the record only when they are given.
     """
     main = commission if main_commission is None else main_commission
     groups = [_group(rank, cluster) for rank, cluster in enumerate(list(clusters or ())[:MAX_GROUPS], 1)]
@@ -252,6 +260,8 @@ def build_run_record(
         record["why"] = dict(why)
     if second_publisher is not None:
         record["second_publisher"] = dict(second_publisher)
+    if look is not None:
+        record["look"] = dict(look)
     return _plain(record)
 
 

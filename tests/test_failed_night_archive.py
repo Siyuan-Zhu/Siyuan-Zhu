@@ -32,7 +32,7 @@ OLD_SWITCH = evidence_archive.SWITCH_ENV
 LATER_SWITCHES = ("ZEITGEIST_NOTICE", "ZEITGEIST_NOTICE_PHOTOS", "ZEITGEIST_WHY",
                   "ZEITGEIST_SECOND_PUBLISHER_TRIAL", "ZEITGEIST_SOURCE_HEALTH", "ZEITGEIST_SPEND_SHADOW",
                   "ZEITGEIST_STAND_INS", "ZEITGEIST_RETURNING_LEAD_TRIAL", "ZEITGEIST_RETURNING_LEAD",
-                  "ZEITGEIST_LISTEN_PAGE", "ZEITGEIST_DIRECTOR_POST_TEXT")
+                  "ZEITGEIST_LISTEN_PAGE", "ZEITGEIST_DIRECTOR_POST_TEXT", "ZEITGEIST_KEEP_LOOK")
 
 # Fingerprints taken from main (b07c994) before the change: the published night with the evidence archive on and
 # with it off, a failed publication and a failed Director call with the evidence archive on. The one key left out
