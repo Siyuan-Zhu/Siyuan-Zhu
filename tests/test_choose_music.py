@@ -1,4 +1,4 @@
-"""The night's entry: every reason, the files, the push, the limits. Fakes only; nothing is sent or paid for."""
+"""The night's entry: every reason, the stored result, the limits. Fakes only; nothing is sent or paid for."""
 from __future__ import annotations
 
 import datetime
@@ -17,6 +17,8 @@ import pytest
 
 from scripts import choose_music as cm
 from src.sound import catalogue, jamendo, limits
+from src.sound import withdrawn as withdrawn_list
+from src.sound.public_state import Report
 from src.state_store import FirestoreStateStore, InMemoryStateStore
 from tests.test_firestore_store import _RecordingFirestoreClient
 from src.zeitgeist import evidence_archive, run_record
@@ -41,6 +43,7 @@ def seed(store, day=DAY, posts=POSTS, word="Kiln", selected="c1", links=None):
         store.save_evidence_archive_doc(doc_id, doc)
     run_record.write_run_record(store, rid, {"kind": "daily_run", "date": day, "links": links,
                                              "written_at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
+    counted(store)
 
 
 class Bytes:
@@ -58,6 +61,9 @@ class Bytes:
 
     def keys(self):
         return list(self.data)
+
+    def items(self):
+        return dict(sorted(self.data.items()))
 
 
 def embed(texts):
@@ -156,23 +162,30 @@ def deps_for(script=None, *, prices=("0.03", "0.03", "0.03"), clean=True, store=
     return made, (lambda: made)
 
 
-class Pushed:
-    def __init__(self, ok=True):
-        self.calls, self.ok = [], ok
+class Public:
+    """The step that makes the public state right, as the night sees it: it notes the stored record of the night when it is asked."""
 
-    def __call__(self, root, paths, message):
-        self.calls.append((list(paths), message))
-        return self.ok
+    def __init__(self, store, **report):
+        self.store, self.report, self.asked = store, {"current": True, **report}, []
+
+    def __call__(self):
+        self.asked.append(record(self.store))
+        return Report(**self.report)
 
 
-def night(tmp_path, store=None, **kwargs):
-    store = store or InMemoryStateStore()
+def counted(store):
+    """The store with its take-downs counted, as it is from the first day on."""
+    withdrawn_list.first_count(store)
+    return store
+
+
+def night(store=None, **kwargs):
+    store = counted(store or InMemoryStateStore())
     if kwargs.pop("seeded", True):
         seed(store)
     made, factory = deps_for(**kwargs.pop("deps", {}))
-    push = kwargs.pop("push", None) or Pushed()
-    line = cm.run_night(DAY, store, factory, root=tmp_path, push=push, **kwargs)
-    return line, store, made, push
+    line = cm.run_night(DAY, store, factory, **kwargs)
+    return line, store, made
 
 
 def reason(line):
@@ -184,24 +197,30 @@ def record(store):
 
 
 def page_note(store):
-    return (store.load_run_record(cm.page_note_id(DAY)) or {}).get("join")
+    return (store.load_run_record(cm.page_note_id(DAY)) or {}).get("public")
 
 
-def test_a_good_night_writes_two_files_pushes_them_and_logs_one_line(tmp_path):
-    line, store, made, push = night(tmp_path)
+def piece_in(store):
+    """The piece that the stored result offers to the public, or None."""
+    return (record(store) or {}).get("piece")
+
+
+def test_a_good_night_stores_its_piece_before_the_public_step_is_asked_and_gives_one_line():
+    store = InMemoryStateStore()
+    public = Public(store)
+    line, store, made = night(store, public=public)
     assert LINE.fullmatch(line) and reason(line) == "chosen" and " calls=3 held=0.09000 " in line
-    assert push.calls == [(["data/soundtrack.json", "data/soundtrack_recording.json"], f"Add the music for {DAY}")]
-    piece = json.loads((tmp_path / "data/soundtrack.json").read_text())
+    assert public.asked == [record(store)] and record(store)["reason"] == "chosen"
+    piece, recording = record(store)["piece"], record(store)["recording"]
     assert (piece["word"], piece["credit"], piece["source"], piece["date"]) == ("Kiln", "by", "Jamendo", DAY)
-    recording = json.loads((tmp_path / "data/soundtrack_recording.json").read_text())
     assert set(recording) == {"schema_version", "date", "url", "stream_url", "seconds", "loudness"}
     assert recording["url"] == piece["url"] and len(recording["loudness"]) == 120
     track_id = piece["url"].rsplit("/", 1)[1]
     assert recording["stream_url"] == f"https://prod-1.storage.jamendo.com/?trackid={track_id}&format=mp32&from=Ab%2Bc-d"
-    assert record(store)["reason"] == "chosen" and record(store)["held_usd"] == ["0.03", "0.03", "0.03"]
+    assert record(store)["held_usd"] == ["0.03", "0.03", "0.03"]
 
 
-def test_the_record_is_saved_as_started_with_the_hold_before_each_call(tmp_path):
+def test_the_record_is_saved_as_started_with_the_hold_before_each_call():
     store = InMemoryStateStore()
     seen = []
     made, factory = deps_for()
@@ -213,19 +232,19 @@ def test_the_record_is_saved_as_started_with_the_hold_before_each_call(tmp_path)
 
     made.raw_client.generate_content = spy
     seed(store)
-    cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
+    cm.run_night(DAY, store, factory)
     assert seen == [("started", ["0.03"]), ("started", ["0.03", "0.03"]), ("started", ["0.03", "0.03", "0.03"])]
 
 
-def test_nothing_public_holds_post_text_a_reply_or_a_secret(tmp_path):
-    line, store, made, push = night(tmp_path)
-    text = " ".join(path.read_text() for path in tmp_path.rglob("*.json")) + line
+def test_nothing_public_holds_post_text_a_reply_or_a_secret():
+    line, store, made = night()
+    text = json.dumps([record(store)["piece"], record(store)["recording"]]) + line
     for forbidden in ("stayed lit", "Sale on lamps", "People are waiting", "It fits"):
         assert forbidden not in text.replace("Kiln", "")
 
 
-def test_what_the_source_says_about_each_candidate_reaches_call_3_and_the_private_record_only(tmp_path):
-    line, store, made, push = night(tmp_path)
+def test_what_the_source_says_about_each_candidate_reaches_call_3_and_the_private_record_only():
+    line, store, made = night()
     third = made.raw_client.prompts[2]
     assert "driftgenre" in third and "cellofact" in third and "mournfulmood" in third and '"speed": "low"' in third
     assert "driftgenre" not in made.raw_client.prompts[0] and "driftgenre" not in made.raw_client.prompts[1]
@@ -233,22 +252,22 @@ def test_what_the_source_says_about_each_candidate_reaches_call_3_and_the_privat
     assert private["living"] and private["candidates"][0]["facts"]["genres"] == ["driftgenre"]
 
 
-def test_the_living_the_facts_and_the_reasons_never_reach_a_public_file_or_the_line(tmp_path):
-    line, store, made, push = night(tmp_path)
-    text = " ".join(path.read_text() for path in tmp_path.rglob("*")if path.is_file()) + line
+def test_the_living_the_facts_and_the_reasons_never_reach_a_public_file_or_the_line():
+    line, store, made = night()
+    text = json.dumps([record(store)["piece"], record(store)["recording"]]) + line
     for private in ("waiting through the night", "driftgenre", "cellofact", "mournfulmood", "acoustic", "It fits", "ok"):
         assert private not in text.replace("soundtrack", "")
 
 
-def test_a_null_pick_is_silence_no_file_no_push_and_the_reason_none_fits(tmp_path):
+def test_a_null_pick_is_silence_no_file_no_push_and_the_reason_none_fits():
     script = [reply(reading()), reply({"titles": [1]}), reply({"pick": None, "why": "Too bright for the day."})]
-    line, store, made, push = night(tmp_path, deps={"script": script})
-    assert reason(line) == "none_fits" and push.calls == [] and not (tmp_path / "data").exists()
+    line, store, made = night(deps={"script": script})
+    assert reason(line) == "none_fits" and piece_in(store) is None
     private = record(store)
     assert private["pick_why"] == "Too bright for the day." and "track_id" not in private
 
 
-def test_the_switch_is_off_by_default_and_nothing_happens(tmp_path, monkeypatch, capsys):
+def test_the_switch_is_off_by_default_and_nothing_happens(monkeypatch, capsys):
     monkeypatch.delenv(cm.SWITCH, raising=False)
     monkeypatch.setattr(cm, "run_night", lambda *a, **k: pytest.fail("ran"))
     assert cm.main([]) == 0 and capsys.readouterr().out == ""
@@ -274,26 +293,26 @@ def test_a_bad_argument_still_exits_0_with_one_line(monkeypatch, capsys):
     assert out.out == "soundtrack=error calls=0 held=0.00000 seconds=0\n" * 2 and out.err == ""
 
 
-def test_no_edition_in_this_run_is_logged_and_nothing_is_stored(tmp_path):
-    line, store, made, push = night(tmp_path, seeded=False)
-    assert reason(line) == "no_new_edition" and record(store) is None and push.calls == []
+def test_no_edition_in_this_run_is_logged_and_nothing_is_stored():
+    line, store, made = night(seeded=False)
+    assert reason(line) == "no_new_edition" and record(store) is None
 
 
-def test_a_second_start_makes_no_call_and_changes_nothing(tmp_path):
-    line, store, made, push = night(tmp_path)
+def test_a_second_start_makes_no_call_and_changes_nothing():
+    line, store, made = night()
     before = record(store)
     made2, factory2 = deps_for()
-    again = cm.run_night(DAY, store, factory2, root=tmp_path, push=push)
+    again = cm.run_night(DAY, store, factory2)
     assert reason(again) == "already_tried" and made2.raw_client.prompts == [] and record(store) == before
 
 
-def test_the_edition_s_own_records_and_archive_are_not_changed(tmp_path):
+def test_the_edition_s_own_records_and_archive_are_not_changed():
     store = InMemoryStateStore()
     seed(store)
     before = {k: json.dumps(v, sort_keys=True, default=str) for k, v in store._evidence_archive.items()}
     daily = json.dumps(store.load_run_records(kind="daily_run", limit=50), sort_keys=True, default=str)
     made, factory = deps_for()
-    cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
+    cm.run_night(DAY, store, factory)
     assert {k: json.dumps(v, sort_keys=True, default=str) for k, v in store._evidence_archive.items()} == before
     assert json.dumps(store.load_run_records(kind="daily_run", limit=50), sort_keys=True, default=str) == daily
 
@@ -307,20 +326,20 @@ def test_the_edition_s_own_records_and_archive_are_not_changed(tmp_path):
     ([reply(reading()), reply({"titles": [1]}), reply({"pick": None, "why": "no"})], "none_fits"),
     ([RuntimeError("down")], "call_failed"),
 ])
-def test_each_model_failure_ends_the_night_without_files(tmp_path, script, expected):
-    line, store, made, push = night(tmp_path, deps={"script": script})
+def test_each_model_failure_ends_the_night_without_files(script, expected):
+    line, store, made = night(deps={"script": script})
     assert reason(line) == expected and record(store)["reason"] == expected
-    assert push.calls == [] and not (tmp_path / "data").exists()
+    assert piece_in(store) is None
 
 
-def test_a_guard_refusal_is_spend_refused(tmp_path):
+def test_a_guard_refusal_is_spend_refused():
     from src.zeitgeist.spend_guard import SpendBlocked
-    line, store, made, push = night(tmp_path, deps={"script": [SpendBlocked("no")]})
+    line, store, made = night(deps={"script": [SpendBlocked("no")]})
     assert reason(line) == "spend_refused"
 
 
-def test_a_call_above_its_limit_is_call_limit_and_nothing_is_sent(tmp_path):
-    line, store, made, push = night(tmp_path, deps={"prices": ("0.06",)})
+def test_a_call_above_its_limit_is_call_limit_and_nothing_is_sent():
+    line, store, made = night(deps={"prices": ("0.06",)})
     assert reason(line) == "call_limit" and made.raw_client.prompts == [] and " calls=0 " in line
 
 
@@ -329,94 +348,94 @@ def history(store, day, holds, reason="chosen", **more):
                                 "held_usd": holds, "written_at": f"{day}T05:00:00+00:00", **more})
 
 
-def test_a_month_without_room_is_month_limit_and_nothing_is_sent(tmp_path):
+def test_a_month_without_room_is_month_limit_and_nothing_is_sent():
     store = InMemoryStateStore()
     history(store, "2026-12-01", ["7.61"])
-    line, store, made, push = night(tmp_path, store=store)
+    line, store, made = night(store)
     assert reason(line) == "month_limit" and made.raw_client.prompts == []
 
 
-def test_a_history_figure_that_cannot_be_read_is_record_unreadable(tmp_path):
+def test_a_history_figure_that_cannot_be_read_is_record_unreadable():
     store = InMemoryStateStore()
     history(store, "2026-12-01", ["lots"])
-    line, store, made, push = night(tmp_path, store=store)
+    line, store, made = night(store)
     assert reason(line) == "record_unreadable" and made.raw_client.prompts == []
 
 
-def test_archive_missing_when_the_posts_cannot_be_read(tmp_path):
+def test_archive_missing_when_the_posts_cannot_be_read():
     store = InMemoryStateStore()
     seed(store)
     for key in list(store._evidence_archive):
         if key.endswith(":published:0"):
             del store._evidence_archive[key]
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "archive_missing" and made.raw_client.prompts == []
 
 
-def test_a_missing_or_old_catalogue_stops_the_night(tmp_path):
-    line, *_ = night(tmp_path, deps={"store": Bytes()})
+def test_a_missing_or_old_catalogue_stops_the_night():
+    line, *_ = night(deps={"store": Bytes()})
     assert reason(line) == "catalogue_missing"
     old = catalogue_store("2026-11-01")
-    line, *_ = night(tmp_path, store=InMemoryStateStore(), deps={"store": old})
+    line, *_ = night(deps={"store": old})
     assert reason(line) == "catalogue_stale"
 
 
-def test_a_track_that_fails_every_check_is_none_passed_checks(tmp_path):
-    line, store, made, push = night(tmp_path, deps={"jam": FakeJamendo(stream=False)})
+def test_a_track_that_fails_every_check_is_none_passed_checks():
+    line, store, made = night(deps={"jam": FakeJamendo(stream=False)})
     assert reason(line) == "none_passed_checks" and " calls=2 " in line
 
 
-def test_a_track_used_in_the_last_60_nights_is_not_offered_again(tmp_path):
+def test_a_track_used_in_the_last_60_nights_is_not_offered_again():
     store = InMemoryStateStore()
     for n in range(1, 7):
         history(store, f"2026-12-{10 + n}", ["0.1"], track_id=str(n), maker_id=str(900 + n))
-    line, *_ = night(tmp_path, store=store)
+    line, *_ = night(store)
     assert reason(line) == "none_passed_checks"
 
 
-def test_a_hold_that_did_not_settle_cleanly_means_no_piece_and_an_owner_note(tmp_path):
-    line, store, made, push = night(tmp_path, deps={"clean": False})
-    assert reason(line) == "ledger_not_clean" and push.calls == [] and record(store)["tell_owner"] is True
-    assert not (tmp_path / "data").exists()
+def test_a_hold_that_did_not_settle_cleanly_means_no_piece_and_an_owner_note():
+    line, store, made = night(deps={"clean": False})
+    assert reason(line) == "ledger_not_clean" and record(store)["tell_owner"] is True
+    assert piece_in(store) is None
 
 
-def test_a_night_that_ends_early_still_records_its_holds_so_the_month_can_be_counted(tmp_path):
+def test_a_night_that_ends_early_still_records_its_holds_so_the_month_can_be_counted():
     store = InMemoryStateStore()
     seed(store)
     for key in list(store._evidence_archive):
         if key.endswith(":published:0"):
             del store._evidence_archive[key]
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "archive_missing" and record(store)["held_usd"] == []
     assert limits.month_room(store.load_run_records(kind="soundtrack", limit=50), "2026-12-20") == limits.MONTH_USD
 
 
-def test_a_link_chosen_for_the_day_reads_the_posts_of_its_first_member_group(tmp_path):
+def test_a_link_chosen_for_the_day_reads_the_posts_of_its_first_member_group():
     store = InMemoryStateStore()
     seed(store, selected="link_1", links=[{"link_id": "link_1", "member_ids": ["c1", "c9"]}])
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "chosen"
 
 
-def test_a_link_the_record_does_not_list_is_archive_missing(tmp_path):
+def test_a_link_the_record_does_not_list_is_archive_missing():
     store = InMemoryStateStore()
     seed(store, selected="link_1", links=[{"link_id": "link_2", "member_ids": ["c1"]}])
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "archive_missing"
 
 
-def test_a_second_start_cannot_erase_a_finished_night_even_when_the_archive_cannot_be_read(tmp_path):
-    line, store, made, push = night(tmp_path)
+def test_a_second_start_cannot_erase_a_finished_night_even_when_the_archive_cannot_be_read():
+    line, store, made = night()
     before = record(store)
     for key in list(store._evidence_archive):
         if key.endswith(":published:0"):
             del store._evidence_archive[key]
     made2, factory2 = deps_for()
-    again = cm.run_night(DAY, store, factory2, root=tmp_path, push=push)
+    again = cm.run_night(DAY, store, factory2)
     assert reason(again) == "already_tried" and record(store) == before
 
 
-def test_an_edition_whose_word_changed_during_the_choice_writes_nothing_and_ends_stale_edition(tmp_path):
+def test_an_edition_whose_word_changed_during_the_choice_writes_nothing_and_ends_stale_edition():
     store = InMemoryStateStore()
     seed(store)
 
@@ -425,29 +444,30 @@ def test_an_edition_whose_word_changed_during_the_choice_writes_nothing_and_ends
             seed(store, word="Ember")
             return super().live_track(track_id)
 
-    line, store, made, push = night(tmp_path, store=store, seeded=False, deps={"jam": ChangingJamendo()})
+    line, store, made = night(store, seeded=False, deps={"jam": ChangingJamendo()})
     assert reason(line) == "stale_edition" and record(store)["reason"] == "stale_edition"
-    assert push.calls == [] and not (tmp_path / "data").exists()
+    assert piece_in(store) is None
 
 
-def test_a_failed_push_is_publish_failed(tmp_path):
-    line, store, made, push = night(tmp_path, push=Pushed(ok=False))
-    assert reason(line) == "publish_failed" and record(store)["reason"] == "publish_failed"
+def test_a_piece_that_did_not_go_out_is_publish_failed_on_the_line_and_stays_chosen_in_the_store():
+    store = InMemoryStateStore()
+    line, store, made = night(store, public=Public(store, current=False, trouble={"push_failed"}))
+    assert reason(line) == "publish_failed" and record(store)["reason"] == "chosen" and piece_in(store)
 
 
-def test_anything_else_is_error_with_the_class_name_only(tmp_path):
+def test_anything_else_is_error_with_the_class_name_only():
     store = InMemoryStateStore()
     seed(store)
 
     def broken():
         raise KeyError("secret detail")
 
-    line = cm.run_night(DAY, store, broken, root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, broken)
     assert reason(line) == "error" and record(store)["error_class"] == "KeyError"
     assert "secret" not in json.dumps(record(store))
 
 
-def test_after_300_seconds_the_night_is_timeout_and_no_file_is_written(tmp_path):
+def test_after_300_seconds_the_night_is_timeout_and_no_file_is_written():
     store = InMemoryStateStore()
     seed(store)
     release = threading.Event()
@@ -457,83 +477,70 @@ def test_after_300_seconds_the_night_is_timeout_and_no_file_is_written(tmp_path)
         release.wait(5)
         return made
 
-    line = cm.run_night(DAY, store, stuck, root=tmp_path, push=Pushed(), total_seconds=0.2)
+    line = cm.run_night(DAY, store, stuck, total_seconds=0.2)
     release.set()
-    assert reason(line) == "timeout" and record(store)["reason"] == "timeout" and not (tmp_path / "data").exists()
+    assert reason(line) == "timeout" and record(store)["reason"] == "timeout" and piece_in(store) is None
 
 
-# the join
+# the public step
 
 
-@pytest.fixture
-def listening(monkeypatch):
-    monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", "1")
-
-
-def with_join(tmp_path, answer, **kwargs):
-    (tmp_path / "data/listen").mkdir(parents=True)
-    for name in ("data/listen/2026-12-19.json", "data/plate-a.png", "data/plate-b.png"):
-        (tmp_path / name).write_text("x")
-    return night(tmp_path, join=answer, **kwargs)
-
-
-def test_the_join_may_add_up_to_three_public_files_in_a_push_of_their_own(tmp_path, listening):
-    names = ["data/listen/2026-12-19.json", "data/plate-a.png", "data/plate-b.png", "data/plate-c.png"]
-    line, store, made, push = with_join(tmp_path, lambda day: names)
-    assert reason(line) == "chosen" and [paths for paths, _ in push.calls] == [
-        ["data/soundtrack.json", "data/soundtrack_recording.json"], names[:3]]
-    assert [message for _, message in push.calls] == [f"Add the music for {DAY}", f"Add the listening page for {DAY}"]
-
-
-@pytest.mark.parametrize("answer", [lambda d: "no_half", lambda d: None, lambda d: ["../secret", "/etc/passwd", "data/none.json"],
-                                    lambda d: (_ for _ in ()).throw(RuntimeError("join down"))])
-def test_a_join_that_gives_a_reason_or_fails_never_stops_the_two_files(tmp_path, answer, listening):
-    line, store, made, push = with_join(tmp_path, answer)
-    assert reason(line) == "chosen" and push.calls == [(["data/soundtrack.json", "data/soundtrack_recording.json"],
-                                                        f"Add the music for {DAY}")]
-
-
-def test_the_join_s_reason_is_kept_in_the_private_record(tmp_path, listening):
-    line, store, made, push = with_join(tmp_path, lambda day: "no_half")
-    assert page_note(store) == "no_half" and record(store)["reason"] == "chosen"
-
-
-def test_a_page_push_that_fails_costs_the_page_only(tmp_path, listening):
-    class FirstOnly(Pushed):
-        def __call__(self, root, paths, message):
-            super().__call__(root, paths, message)
-            return len(self.calls) == 1
-
-    line, store, made, push = with_join(tmp_path, lambda day: ["data/plate-a.png"], push=FirstOnly())
-    assert reason(line) == "chosen" and record(store)["reason"] == "chosen" and page_note(store) == "1 files push_failed"
-
-
-def test_a_join_that_hangs_is_cut_and_costs_the_page_only(tmp_path, monkeypatch, listening):
+@pytest.mark.parametrize("step", ["raises", "hangs"])
+def test_a_public_step_that_fails_or_hangs_costs_neither_the_result_nor_the_night(step):
     release = threading.Event()
-    monkeypatch.setattr(cm, "JOIN_SECONDS", 0.05)
+    answers = {"raises": lambda: (_ for _ in ()).throw(RuntimeError("private text")), "hangs": lambda: release.wait(5)}
     try:
-        line, store, made, push = with_join(tmp_path, lambda day: release.wait(5) and ["data/plate-a.png"])
+        line, store, made = night(public=answers[step], public_seconds=0.05)
     finally:
         release.set()
-    assert reason(line) == "chosen" and len(push.calls) == 1 and page_note(store) == "join_timeout"
+    assert reason(line) == "publish_failed" and record(store)["reason"] == "chosen" and piece_in(store)
+    assert "private text" not in json.dumps(store.load_run_record(cm.page_note_id(DAY)))
 
 
-# the page after every ending: the stored reason first, then the join, then the push of what it names
+@pytest.mark.parametrize("name", ["none_fits", "error", "timeout", "withdrawn"])
+@pytest.mark.parametrize("step", ["raises", "hangs", "has trouble"])
+def test_a_public_step_that_fails_changes_neither_the_line_nor_the_stored_reason_on_any_ending(monkeypatch, name, step):
+    monkeypatch.setitem(cm.run_night.__kwdefaults__, "public_seconds", 0.05)
+    release, store, asked = threading.Event(), counted(InMemoryStateStore()), []
+    answers = {"raises": lambda: (_ for _ in ()).throw(RuntimeError("private text")), "hangs": lambda: release.wait(5),
+               "has trouble": lambda: Report(trouble={"push_failed"})}
+    try:
+        line = ENDINGS[name][0](store, lambda: asked.append(1) or answers[step]())
+    finally:
+        release.set()
+    stored = record(store)
+    assert asked == [1] and reason(line) == name and (stored is None if name == "withdrawn" else stored["reason"] == name)
 
 
-class Seen:
-    """A join that notes what the store and the push held at the moment it was asked."""
+@pytest.mark.parametrize("report,told", [({}, None), ({"silenced": {DAY}}, False), ({"added": {DAY}}, False), ({"page": "no_half"}, False),
+                                         ({"trouble": {"push_failed"}}, True)])
+def test_the_note_is_kept_when_the_step_did_something_and_the_owner_is_told_of_trouble(report, told):
+    store = InMemoryStateStore()
+    night(store, public=Public(store, **report))
+    note = store.load_run_record(cm.page_note_id(DAY))
+    assert note is None if told is None else note["tell_owner"] is told and note["public"] == Report(**report).line()
 
-    def __init__(self, store, push, files=()):
-        self.store, self.push, self.files = store, push, list(files)
-        self.asked, self.stored, self.pushes = [], "not asked", None
 
-    def __call__(self, day):
-        self.asked.append(day)
-        stored = self.store.load_run_record(cm.run_id(DAY))
-        self.stored = None if stored is None else stored["reason"]
-        self.pushes = len(self.push.calls)
-        return self.files
+def test_a_result_that_the_store_refuses_once_is_stored_at_the_second_try_and_one_that_is_never_stored_is_not_called_public():
+    class Refuses(InMemoryStateStore):
+        times = 1
+
+        def save_run_record(self, run_id, document):
+            if "seconds_total" in document and self.times:
+                self.times -= 1
+                raise OSError("down")
+            super().save_run_record(run_id, document)
+
+    store = Refuses()
+    line, store, made = night(store, public=Public(store))
+    assert reason(line) == "chosen" and piece_in(store)
+    store = Refuses()
+    store.times = 2
+    line, store, made = night(store, public=Public(store))
+    assert reason(line) == "publish_failed" and piece_in(store) is None
+
+
+# every ending: the stored reason first, then the public step, once
 
 
 class ChangingJamendo(FakeJamendo):
@@ -552,18 +559,18 @@ class DownJamendo(FakeJamendo):
 
 
 def _plain(seeded=True, **deps):
-    def make(tmp_path, store, join, push):
+    def make(store, public):
         if seeded:
             seed(store)
-        return night(tmp_path, store=store, seeded=False, join=join, push=push, deps=dict(deps))[0]
+        return night(store, seeded=False, public=public, deps=dict(deps))[0]
     return make
 
 
 def _before(setup, **deps):
     """A night that starts from a store that setup has changed."""
-    def make(tmp_path, store, join, push):
+    def make(store, public):
         setup(store)
-        return night(tmp_path, store=store, seeded=False, join=join, push=push, deps=dict(deps))[0]
+        return night(store, seeded=False, public=public, deps=dict(deps))[0]
     return make
 
 
@@ -586,30 +593,35 @@ def _taken_down(store):
     withdrawn(store, DAY, "https://www.jamendo.com/track/9/x", "Someone")
 
 
+def _short_list(store):
+    seed(store)
+    store.save_run_record(withdrawn_list.COUNT_ID, {"kind": withdrawn_list.COUNT_KIND, "count": 9})
+
+
 def _jamendo_taken_down(store):
     seed(store)
     store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
 
 
-def _stale(tmp_path, store, join, push):
+def _stale(store, public):
     seed(store)
-    return night(tmp_path, store=store, seeded=False, join=join, push=push, deps={"jam": ChangingJamendo(store)})[0]
+    return night(store, seeded=False, public=public, deps={"jam": ChangingJamendo(store)})[0]
 
 
-def _model_files(tmp_path, store, join, push):
+def _model_files(store, public):
     seed(store)
-    return cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=push, join=join)
+    return cm.run_night(DAY, store, failing_model_files(), public=public)
 
 
-def _error(tmp_path, store, join, push):
+def _error(store, public):
     seed(store)
 
     def broken():
         raise KeyError("secret detail")
-    return cm.run_night(DAY, store, broken, root=tmp_path, push=push, join=join)
+    return cm.run_night(DAY, store, broken, public=public)
 
 
-def _timeout(tmp_path, store, join, push):
+def _timeout(store, public):
     seed(store)
     release = threading.Event()
     made, factory = deps_for()
@@ -617,191 +629,62 @@ def _timeout(tmp_path, store, join, push):
     def stuck():
         release.wait(5)
         return made
-    line = cm.run_night(DAY, store, stuck, root=tmp_path, push=push, join=join, total_seconds=0.2)
+    line = cm.run_night(DAY, store, stuck, public=public, total_seconds=0.2)
     release.set()
     return line
 
 
-def _tried_before(tmp_path, store, join, push):
-    night(tmp_path, store=store)
-    return cm.run_night(DAY, store, deps_for()[1], root=tmp_path, push=push, join=join)
+def _tried_before(store, public):
+    night(store)
+    return cm.run_night(DAY, store, deps_for()[1], public=public)
 
 
-# Each ending: what makes it, whether the page is asked for after it, and whether the music push succeeds.
+# Each ending: what makes it, and whether the public step ends well.
 ENDINGS = {
-    "chosen": (_plain(), True, True),
-    "publish_failed": (_plain(), False, False),
-    "stale_edition": (_stale, True, True),
-    "nothing_unsaid": (_plain(script=[reply(reading(kind="none", posts=[], quotes=[]))]), True, True),
-    "quote_not_found": (_plain(script=[reply(reading(quotes=["stayed lit", "made up"]))]), True, True),
-    "reply_cut": (_plain(script=[reply('{"kind": "fe', finish="MAX_TOKENS")]), True, True),
-    "reply_unreadable": (_plain(script=[reply("nonsense")]), True, True),
-    "no_title_fits": (_plain(script=[reply(reading()), reply({"titles": []})]), True, True),
-    "none_fits": (_plain(script=[reply(reading()), reply({"titles": [1]}), reply({"pick": None, "why": "no"})]), True, True),
-    "call_failed": (_plain(script=[RuntimeError("down")]), True, True),
-    "spend_refused": (_plain(script=[SpendBlocked("no")]), True, True),
-    "call_limit": (_plain(prices=("0.06",)), True, True),
-    "month_limit": (_before(_with_history("7.61")), True, True),
-    "record_unreadable": (_before(_with_history("lots")), True, True),
-    "archive_missing": (_before(_without_first_part), True, True),
-    "catalogue_missing": (_plain(store=Bytes()), True, True),
-    "catalogue_stale": (_plain(store=catalogue_store("2026-11-01")), True, True),
-    "none_passed_checks": (_plain(jam=FakeJamendo(stream=False)), True, True),
-    "jamendo_unreachable": (_plain(jam=DownJamendo()), True, True),
-    "ledger_not_clean": (_plain(clean=False), True, True),
-    "model_files": (_model_files, True, True),
-    "error": (_error, True, True),
-    "timeout": (_timeout, True, True),
-    "withdrawn": (_before(_taken_down), True, True),
-    "source_withdrawn": (_before(_jamendo_taken_down), True, True),
-    "no_new_edition": (_plain(seeded=False), False, True),
-    "already_tried": (_tried_before, True, True),
+    "chosen": (_plain(), True),
+    "publish_failed": (_plain(), False),
+    "stale_edition": (_stale, True),
+    "nothing_unsaid": (_plain(script=[reply(reading(kind="none", posts=[], quotes=[]))]), True),
+    "quote_not_found": (_plain(script=[reply(reading(quotes=["stayed lit", "made up"]))]), True),
+    "reply_cut": (_plain(script=[reply('{"kind": "fe', finish="MAX_TOKENS")]), True),
+    "reply_unreadable": (_plain(script=[reply("nonsense")]), True),
+    "no_title_fits": (_plain(script=[reply(reading()), reply({"titles": []})]), True),
+    "none_fits": (_plain(script=[reply(reading()), reply({"titles": [1]}), reply({"pick": None, "why": "no"})]), True),
+    "call_failed": (_plain(script=[RuntimeError("down")]), True),
+    "spend_refused": (_plain(script=[SpendBlocked("no")]), True),
+    "call_limit": (_plain(prices=("0.06",)), True),
+    "month_limit": (_before(_with_history("7.61")), True),
+    "record_unreadable": (_before(_with_history("lots")), True),
+    "archive_missing": (_before(_without_first_part), True),
+    "catalogue_missing": (_plain(store=Bytes()), True),
+    "catalogue_stale": (_plain(store=catalogue_store("2026-11-01")), True),
+    "none_passed_checks": (_plain(jam=FakeJamendo(stream=False)), True),
+    "jamendo_unreachable": (_plain(jam=DownJamendo()), True),
+    "ledger_not_clean": (_plain(clean=False), True),
+    "model_files": (_model_files, True),
+    "error": (_error, True),
+    "timeout": (_timeout, True),
+    "withdrawn": (_before(_taken_down), True),
+    "source_withdrawn": (_before(_jamendo_taken_down), True),
+    "take_downs_missing": (_before(_short_list), True),
+    "no_new_edition": (_plain(seeded=False), True),
+    "already_tried": (_tried_before, True),
 }
 
 
-def ended(tmp_path, name, switch="1", files=("data/plate-a.png",)):
-    """Run the night that ends with this reason, with a join that notes what it saw. Returns the line, the store, the join
-    and the push."""
-    make, wanted, push_ok = ENDINGS[name]
-    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "data/plate-a.png").write_text("x")
-    store, push = InMemoryStateStore(), Pushed(ok=push_ok)
-    join = Seen(store, push, files)
-    return make(tmp_path, store, join, push), store, join, push
-
-
 @pytest.mark.parametrize("name", list(ENDINGS))
-def test_every_ending_stores_its_reason_and_then_asks_the_join_for_the_page_once(tmp_path, monkeypatch, name):
-    monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", "1")
-    line, store, join, push = ended(tmp_path, name)
-    assert reason(line) == name
-    if not ENDINGS[name][1]:
-        assert join.asked == [] and not any(m.startswith("Add the listening") for _, m in push.calls)
-        return
-    assert join.asked == [DAY]
-    # A night with no record of its own (a take-down) has nothing stored, and the join reads what is there.
-    assert join.stored == {"withdrawn": None, "source_withdrawn": None, "already_tried": "chosen"}.get(name, name)
-    music = [(["data/soundtrack.json", "data/soundtrack_recording.json"], f"Add the music for {DAY}")] \
-        if name == "chosen" else []
-    assert join.pushes == len(music) and push.calls == music + [(["data/plate-a.png"], f"Add the listening page for {DAY}")]
+def test_every_ending_stores_its_reason_and_then_asks_the_public_step_once(name):
+    make, ok = ENDINGS[name]
+    store = InMemoryStateStore()
+    public = Public(store, current=ok)
+    line = make(counted(store), public)
+    assert reason(line) == name and len(public.asked) == 1 and public.asked[0] == record(store)
+    stored = {"withdrawn": None, "source_withdrawn": None, "no_new_edition": None, "take_downs_missing": None, "already_tried": "chosen",
+              "publish_failed": "chosen"}.get(name, name)
+    assert (record(store) or {}).get("reason") == stored and bool(piece_in(store)) is (stored == "chosen")
 
 
-@pytest.mark.parametrize("name", list(ENDINGS))
-def test_with_the_listening_switch_off_no_ending_asks_the_join(tmp_path, monkeypatch, name):
-    monkeypatch.delenv("ZEITGEIST_LISTEN_PAGE", raising=False)
-    line, store, join, push = ended(tmp_path, name)
-    assert reason(line) == name and join.asked == [] and not any(m.startswith("Add the listening") for _, m in push.calls)
-    assert page_note(store) is None
-
-
-@pytest.mark.parametrize("name", ["none_fits", "error", "timeout", "withdrawn"])
-@pytest.mark.parametrize("trouble", ["raises", "hangs", "answers_a_reason"])
-def test_a_join_that_fails_changes_neither_the_line_nor_the_stored_reason_on_any_ending(tmp_path, monkeypatch, name, trouble):
-    monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", "1")
-    monkeypatch.setattr(cm, "JOIN_SECONDS", 0.05)
-    release = threading.Event()
-    make = ENDINGS[name][0]
-    (tmp_path / "data").mkdir()
-    store, push = InMemoryStateStore(), Pushed()
-    answers = {"raises": lambda d: (_ for _ in ()).throw(RuntimeError("join down")),
-               "hangs": lambda d: release.wait(5) and ["data/plate-a.png"], "answers_a_reason": lambda d: "no_half"}
-    try:
-        line = make(tmp_path, store, answers[trouble], push)
-    finally:
-        release.set()
-    stored = record(store)
-    assert reason(line) == name and (stored is None if name == "withdrawn" else stored["reason"] == name)
-    assert push.calls == []
-
-
-# the push
-
-
-class Git:
-    def __init__(self, answers, outputs=None):
-        self.answers, self.outputs, self.commands = dict(answers), dict(outputs or {}), []
-
-    def __call__(self, command, cwd, capture_output, timeout):
-        self.commands.append(command[1:])
-        key = command[1]
-        value = self.answers.get(key, 0)
-        code = value.pop(0) if isinstance(value, list) else value
-        if isinstance(code, BaseException):
-            raise code
-        return SimpleNamespace(returncode=code, stdout=self.outputs.get(" ".join(command[1:]), b""))
-
-
-def pushed(git, **kwargs):
-    return cm.push_files(__import__("pathlib").Path("."), ["a", "b"], "msg", run=git, **kwargs)
-
-
-def test_the_push_adds_commits_and_pushes_only_the_named_files():
-    git = Git({"diff": 1})
-    assert pushed(git) is True
-    commands = [c for c in git.commands if c[0] in ("add", "commit", "push")]
-    assert commands == [["add", "--", "a", "b"], ["commit", "-m", "msg", "--", "a", "b"], ["push"]]
-
-
-def test_a_push_with_nothing_to_change_succeeds_without_a_commit():
-    git = Git({"diff": 0})
-    assert pushed(git) is True and not any(c[0] in ("commit", "push") for c in git.commands)
-
-
-def test_a_rejected_push_is_rebased_and_tried_again_up_to_three_times():
-    git = Git({"diff": 1, "push": [1, 1, 0]})
-    assert pushed(git) is True and [c[0] for c in git.commands].count("pull") == 2
-    git = Git({"diff": 1, "push": 1})
-    assert pushed(git) is False and [c[0] for c in git.commands].count("push") == 3
-
-
-REMOTE = {"rev-parse --abbrev-ref HEAD": b"main\n"}
-FETCHED = [["fetch", "origin", "main"], ["merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD"]]
-
-
-def test_a_push_that_timed_out_after_the_remote_took_it_is_not_a_failure():
-    timeout = __import__("subprocess").TimeoutExpired("git", 60)
-    git = Git({"diff": 1, "push": timeout, "merge-base": [0, 0]}, REMOTE)
-    assert pushed(git) is True
-    assert git.commands[-2:] == FETCHED
-
-
-def test_a_late_answer_is_judged_by_whether_our_commit_is_in_the_remote_branch_even_when_it_has_moved_on():
-    git = Git({"diff": 1, "push": 1, "pull": 1, "merge-base": [0, 0]}, REMOTE)
-    assert pushed(git) is True and git.commands[-2:] == FETCHED
-
-
-def test_a_push_that_failed_and_is_not_on_the_remote_is_a_failure():
-    git = Git({"diff": 1, "push": 1, "merge-base": [0, 1]}, REMOTE)
-    assert pushed(git) is False and git.commands[-2:] == FETCHED
-
-
-def test_a_fetch_that_fails_is_not_proof_that_the_push_arrived():
-    git = Git({"diff": 1, "push": 1, "fetch": 1}, REMOTE)
-    assert pushed(git) is False
-
-
-def test_an_earlier_commit_that_was_never_pushed_stops_the_push_before_the_commit():
-    git = Git({"diff": 1, "merge-base": 1})
-    assert pushed(git) is False and not any(c[0] in ("add", "commit", "push") for c in git.commands)
-    assert ["merge-base", "--is-ancestor", "HEAD", "@{u}"] in git.commands
-
-
-def test_a_rebase_that_fails_is_abandoned():
-    git = Git({"diff": 1, "push": 1, "pull": 1})
-    assert pushed(git) is False and ["rebase", "--abort"] in git.commands
-
-
-def test_the_push_stops_at_its_time_limit():
-    ticks = iter([0, 0, 100, 100, 100, 100])
-    assert pushed(Git({"diff": 1}), clock=lambda: next(ticks), seconds=60) is False
-
-
-def test_the_push_never_touches_the_edition_state():
-    source = open(cm.__file__).read()
-    assert "git_commit_and_push_with_retry" not in source.replace("not the edition's own push", "")
-
-
-def test_after_a_timeout_the_output_stays_off_and_a_night_that_ended_in_time_turns_it_back_on(tmp_path, monkeypatch):
+def test_after_a_timeout_the_output_stays_off_and_a_night_that_ended_in_time_turns_it_back_on(monkeypatch):
     shown = io.StringIO()
     monkeypatch.setattr(sys, "stdout", shown)
     release = threading.Event()
@@ -814,11 +697,11 @@ def test_after_a_timeout_the_output_stays_off_and_a_night_that_ended_in_time_tur
     try:
         store = InMemoryStateStore()
         seed(store)
-        cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
+        cm.run_night(DAY, store, factory)
         assert sys.stdout is shown and logging.root.manager.disable == logging.NOTSET
         other = InMemoryStateStore()
         seed(other)
-        assert reason(cm.run_night(DAY, other, slow, root=tmp_path, push=Pushed(), total_seconds=0.1)) == "timeout"
+        assert reason(cm.run_night(DAY, other, slow, total_seconds=0.1)) == "timeout"
         assert sys.stdout is not shown and logging.root.manager.disable == logging.CRITICAL
     finally:
         release.set()
@@ -849,49 +732,83 @@ def withdrawn(store, day, track, maker, kind="music_withdrawn"):
                                                "at": f"{day}T09:00:00+00:00"})
 
 
-def test_a_start_for_a_withdrawn_date_ends_as_withdrawn_before_any_call_and_stores_nothing(tmp_path):
+def test_a_start_for_a_withdrawn_date_ends_as_withdrawn_before_any_call_and_stores_nothing():
     store = InMemoryStateStore()
     seed(store)
     withdrawn(store, DAY, "https://www.jamendo.com/track/9/x", "Someone")
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "withdrawn" and " calls=0 " in line and made.raw_client.prompts == []
-    assert record(store) is None and push.calls == []
+    assert record(store) is None
 
 
-def test_a_withdrawn_track_is_not_offered_again_on_any_other_night(tmp_path):
+@pytest.mark.parametrize("told,ending", [
+    ({"kind": "music_withdrawn", "names": "night", "date": DAY}, "withdrawn"), ({"kind": "music_withdrawn", "date": DAY, "maker": "Someone"}, "withdrawn"),
+    ({"kind": "page_withdrawn", "date": DAY}, "withdrawn"), ({"kind": "music_withdrawn", "names": "source", "source": "Jamendo"}, "source_withdrawn"),
+    ({"kind": "all_jamendo_withdrawn"}, "source_withdrawn")], ids=["night", "old record", "page", "source", "all"])
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_a_night_taken_down_under_any_name_is_never_paid_and_never_goes_out(told, ending, when):
+    store = counted(InMemoryStateStore())
+    seed(store)
+    made, factory = deps_for()
+    answer = made.raw_client.generate_content
+
+    def generate_content(**kwargs):
+        reply = answer(**kwargs)
+        if not made.raw_client.script:
+            withdrawn_list.take_down(store, "withdrawn:by-request-7", told)
+        return reply
+
+    if when == "before":
+        withdrawn_list.take_down(store, "withdrawn:by-request-7", told)
+    made.raw_client.generate_content = generate_content
+    line = cm.run_night(DAY, store, factory)
+    assert reason(line) == ending and (" calls=0 " if when == "before" else " calls=3 ") in line
+    assert record(store) is None if when == "before" else "piece" not in record(store)
+
+
+@pytest.mark.parametrize("key,told", [(f"withdrawn:{DAY}", {"kind": "page_withdrawn", "date": DAY}), ("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})])
+def test_a_night_whose_take_down_was_undone_is_chosen_for_as_any_other_and_keeps_its_candidates(key, told):
+    store = counted(InMemoryStateStore())
+    withdrawn_list.take_down(store, key, told)
+    withdrawn_list.undo(store, key)
+    line, store, made = night(store)
+    assert reason(line) == "chosen" and made.candidate_store.data
+
+
+def test_a_withdrawn_track_is_not_offered_again_on_any_other_night():
     store = InMemoryStateStore()
     for n in range(1, 7):
         withdrawn(store, f"2026-11-0{n}", f"https://www.jamendo.com/track/{n}/the-name", "Someone Else")
-    line, store, made, push = night(tmp_path, store=store)
+    line, store, made = night(store)
     assert reason(line) == "none_passed_checks" and record(store)["refusals"][0]["why"] == "withdrawn"
 
 
-def test_a_track_of_a_night_whose_whole_page_was_taken_down_is_not_offered_again(tmp_path):
+def test_a_track_of_a_night_whose_whole_page_was_taken_down_is_not_offered_again():
     store = InMemoryStateStore()
     for n in range(1, 7):
         withdrawn(store, f"2026-11-0{n}", f"https://www.jamendo.com/track/{n}/the-name", "Someone Else", "page_withdrawn")
-    line, store, made, push = night(tmp_path, store=store)
+    line, store, made = night(store)
     assert reason(line) == "none_passed_checks" and record(store)["refusals"][0]["why"] == "withdrawn"
 
 
-def test_a_maker_of_a_night_whose_whole_page_was_taken_down_is_not_offered_again(tmp_path):
+def test_a_maker_of_a_night_whose_whole_page_was_taken_down_is_not_offered_again():
     store = InMemoryStateStore()
     withdrawn(store, "2026-11-01", "https://www.jamendo.com/track/99/x", "A Maker", "page_withdrawn")
-    line, store, made, push = night(tmp_path, store=store)
+    line, store, made = night(store)
     assert reason(line) == "none_passed_checks" and record(store)["refusals"][0]["why"] == "withdrawn"
 
 
-def test_a_withdrawn_maker_is_not_offered_again_whatever_the_case_of_the_name(tmp_path):
+def test_a_withdrawn_maker_is_not_offered_again_whatever_the_case_of_the_name():
     store = InMemoryStateStore()
     withdrawn(store, "2026-11-01", "https://www.jamendo.com/track/99/x", " a MAKER ")
-    line, store, made, push = night(tmp_path, store=store)
+    line, store, made = night(store)
     assert reason(line) == "none_passed_checks" and record(store)["refusals"][0]["why"] == "withdrawn"
 
 
-def test_a_withdrawal_of_another_track_and_maker_changes_nothing(tmp_path):
+def test_a_withdrawal_of_another_track_and_maker_changes_nothing():
     store = InMemoryStateStore()
     withdrawn(store, "2026-11-01", "https://www.jamendo.com/track/99/x", "Someone Else")
-    line, *_ = night(tmp_path, store=store)
+    line, *_ = night(store)
     assert reason(line) == "chosen"
 
 
@@ -903,13 +820,13 @@ def test_the_nightly_job_refuses_every_store_but_firestore_before_it_builds_anyt
     assert capsys.readouterr().out.split()[0] == "soundtrack=wrong_store"
 
 
-def test_while_all_jamendo_is_withdrawn_a_start_ends_as_source_withdrawn_before_any_call_and_stores_nothing(tmp_path):
+def test_while_all_jamendo_is_withdrawn_a_start_ends_as_source_withdrawn_before_any_call_and_stores_nothing():
     store = InMemoryStateStore()
     seed(store)
     store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "source_withdrawn" and " calls=0 " in line and made.raw_client.prompts == []
-    assert record(store) is None and push.calls == []
+    assert record(store) is None
 
 
 def failing_model_files():
@@ -920,21 +837,21 @@ def failing_model_files():
     return factory
 
 
-def test_a_night_whose_model_files_are_wrong_ends_its_record_as_model_files_with_no_call(tmp_path):
+def test_a_night_whose_model_files_are_wrong_ends_its_record_as_model_files_with_no_call():
     store = InMemoryStateStore()
     seed(store)
-    line = cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, failing_model_files())
     assert reason(line) == "model_files" and " calls=0 " in line
     assert record(store)["reason"] == "model_files" and record(store)["held_usd"] == []
 
 
-def test_a_second_start_after_model_files_is_allowed_and_a_second_start_after_another_end_is_not(tmp_path):
+def test_a_second_start_after_model_files_is_allowed_and_a_second_start_after_another_end_is_not():
     store = InMemoryStateStore()
     seed(store)
-    cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    cm.run_night(DAY, store, failing_model_files())
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "chosen" and record(store)["reason"] == "chosen"
-    again, store, made, push = night(tmp_path, store=store, seeded=False)
+    again, store, made = night(store, seeded=False)
     assert reason(again) == "already_tried" and made.raw_client.prompts == []
 
 
@@ -953,24 +870,24 @@ class RacedStore(InMemoryStateStore):
         return found
 
 
-def test_two_overlapping_starts_after_model_files_pay_for_one_night_only(tmp_path):
+def test_two_overlapping_starts_after_model_files_pay_for_one_night_only():
     first = {}
 
     def other(store):
-        first["line"], _, first["made"], _ = night(tmp_path, store=store, seeded=False)
+        first["line"], _, first["made"] = night(store, seeded=False)
 
     store = RacedStore(other)
     store.raced = True
     seed(store)
-    cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
+    cm.run_night(DAY, store, failing_model_files())
     store.raced = False
-    line, _, made, push = night(tmp_path, store=store, seeded=False)
+    line, _, made = night(store, seeded=False)
     assert reason(first["line"]) == "chosen" and len(first["made"].raw_client.prompts) == 3
-    assert reason(line) == "already_tried" and made.raw_client.prompts == [] and push.calls == []
+    assert reason(line) == "already_tried" and made.raw_client.prompts == []
     assert record(store)["reason"] == "chosen" and record(store)["held_usd"] == ["0.03", "0.03", "0.03"]
 
 
-def test_a_night_is_paid_for_once_even_when_a_delete_of_its_record_is_sent_again_after_a_late_answer(tmp_path):
+def test_a_night_is_paid_for_once_even_when_a_delete_of_its_record_is_sent_again_after_a_late_answer():
     paid = []
 
     class Late(InMemoryStateStore):
@@ -983,37 +900,37 @@ def test_a_night_is_paid_for_once_even_when_a_delete_of_its_record_is_sent_again
             if run_id == cm.run_id(DAY) and self.armed:
                 self.armed = False
                 made, factory = deps_for()
-                line = cm.run_night(DAY, self, factory, root=tmp_path, push=Pushed())
+                line = cm.run_night(DAY, self, factory)
                 paid.append((reason(line), len(made.raw_client.prompts)))
                 super().delete_run_record(run_id)
 
     store = Late()
     seed(store)
-    cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
+    cm.run_night(DAY, store, failing_model_files())
     made, factory = deps_for()
-    line = cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, factory)
     paid.append((reason(line), len(made.raw_client.prompts)))
     assert sum(calls for _, calls in paid) == 3 and record(store)["held_usd"] == ["0.03", "0.03", "0.03"]
 
 
-def test_a_start_that_replaces_the_record_of_model_files_never_deletes_it(tmp_path):
+def test_a_start_that_replaces_the_record_of_model_files_never_deletes_it():
     class NoDelete(InMemoryStateStore):
         def delete_run_record(self, run_id):
             raise AssertionError("deleted " + run_id)
 
     store = NoDelete()
     seed(store)
-    cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+    cm.run_night(DAY, store, failing_model_files())
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "chosen" and record(store)["reason"] == "chosen"
 
 
-def test_a_later_start_after_a_second_model_files_end_is_allowed_again(tmp_path):
+def test_a_later_start_after_a_second_model_files_end_is_allowed_again():
     store = InMemoryStateStore()
     seed(store)
     for _ in range(2):
-        cm.run_night(DAY, store, failing_model_files(), root=tmp_path, push=Pushed())
-    line, store, made, push = night(tmp_path, store=store, seeded=False)
+        cm.run_night(DAY, store, failing_model_files())
+    line, store, made = night(store, seeded=False)
     assert reason(line) == "chosen"
 
 
@@ -1139,22 +1056,7 @@ def test_no_rebuild_with_the_switch_off(monkeypatch, capsys):
 # The job's time: every limit together ends 60 seconds before the job does, counted from the job's own start.
 
 
-def slowest_push():
-    """The seconds of a push whose answer never comes, where the remote answers each later question at the end of its limit."""
-    clock = [0.0]
-
-    def run(command, cwd, capture_output, timeout):
-        if command[1] in ("push", "rev-parse", "fetch") or command[-1] == "FETCH_HEAD":
-            clock[0] += timeout
-        if command[1] == "push":
-            raise __import__("subprocess").TimeoutExpired("git", timeout)
-        return SimpleNamespace(returncode=1 if command[1] == "diff" else 0, stdout=b"main")
-
-    cm.push_files(__import__("pathlib").Path("."), ["a"], "m", run=run, clock=lambda: clock[0])
-    return clock[0]
-
-
-def time_given(monkeypatch, started, now=10_000.0, switch="1"):
+def time_given(monkeypatch, started, now=10_000.0, switch="1", asked=None):
     """What main gives the night when the job's start is told like this; None when it starts no night."""
     main_with(monkeypatch)
     monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", switch)
@@ -1164,47 +1066,61 @@ def time_given(monkeypatch, started, now=10_000.0, switch="1"):
     given = []
     monkeypatch.setattr(cm, "run_night", lambda *a, total_seconds, **k: given.append(total_seconds) or GOOD_LINE.strip())
     monkeypatch.setattr(cm, "refresh_catalogue", lambda *a: None)
+    monkeypatch.setattr(cm, "make_right", lambda root, store, **how: (asked if asked is not None else []).append(how) or Report())
     monkeypatch.setattr(cm, "time", SimpleNamespace(monotonic=lambda: 50.0, time=lambda: now))
     assert cm.main(["--date", DAY]) == 0
     return given[0] if given else None
 
 
-def test_a_push_with_its_check_of_the_remote_never_passes_its_two_limits():
-    assert slowest_push() <= cm.PUSH_SECONDS + cm.REMOTE_CHECK_SECONDS
+NO_TIME = "soundtrack=no_time calls=0 held=0.00000 seconds=0\n" + Report().line() + "\n"
 
 
-@pytest.mark.parametrize("age", [0, 45, 90])
-def test_the_night_the_pushes_the_join_the_sweep_and_the_last_two_writes_end_a_minute_before_the_job(monkeypatch, age):
-    night_seconds = time_given(monkeypatch, str(10_000.0 - age))
+@pytest.mark.parametrize("switch", ["1", "0"])
+@pytest.mark.parametrize("age", [0, 180, 390])
+def test_the_night_the_public_step_and_the_last_writes_end_a_minute_before_the_job(monkeypatch, age, switch):
+    night_seconds = time_given(monkeypatch, str(10_000.0 - age), switch=switch)
     assert 0 < night_seconds <= cm.TOTAL_SECONDS
-    assert age + night_seconds + 2 * slowest_push() + cm.JOIN_SECONDS + slowest_push() + 2 * cm.WRITE_SECONDS <= 600 - 60
+    assert age + night_seconds + cm._public_seconds() + 3 * cm.WRITE_SECONDS <= 900 - 60
 
 
-@pytest.mark.parametrize("switch,swept", [("1", 1), ("0", 0)])
-def test_a_job_with_too_little_time_for_the_night_sweeps_first_and_starts_no_night(monkeypatch, capsys, switch, swept):
+@pytest.mark.parametrize("switch", ["1", "0"])
+def test_a_job_with_too_little_time_for_the_night_answers_the_take_downs_only_and_starts_no_night(monkeypatch, capsys, switch):
     asked = []
-    monkeypatch.setattr(cm, "silence_pages", lambda root, store, push, left: asked.append((push, left())))
-    given = time_given(monkeypatch, str(10_000.0 - 400), switch=switch)
-    assert given is None and capsys.readouterr().out == "soundtrack=no_time calls=0 held=0.00000 seconds=0\n"
-    assert len(asked) == swept and all(push is cm.sweep_files and 0 < left <= 140 for push, left in asked)
+    given = time_given(monkeypatch, str(10_000.0 - 750), switch=switch, asked=asked)
+    assert given is None and capsys.readouterr().out == NO_TIME
+    assert callable(asked[0].pop("clean"))
+    assert asked == [{"music": False, "pages": False, "seconds": 900 - 60 - 750 - cm.WRITE_SECONDS}]
+
+
+def test_main_gives_the_public_step_both_switches_and_prints_its_line_after_the_night_s(monkeypatch, capsys):
+    for switch in ("1", "0"):
+        main_with(monkeypatch)
+        monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", switch)
+        monkeypatch.setenv(cm.JOB_STARTED, str(time.time()))
+        asked = []
+        monkeypatch.setattr(cm, "make_right", lambda root, store, **how: asked.append((root, how)) or Report(added={DAY}))
+        monkeypatch.setattr(cm, "run_night", lambda *a, public, **k: public() and GOOD_LINE.strip())
+        assert cm.main(["--date", DAY]) == 0
+        assert asked[0][0] == cm.ROOT and asked[0][1]["music"] is True and asked[0][1]["pages"] is (switch == "1")
+        assert capsys.readouterr().out.startswith(GOOD_LINE + Report(added={DAY}).line() + "\n")
 
 
 @pytest.mark.parametrize("told", [None, "", "soon", "nan", "inf", "10060"])
 def test_a_start_that_is_not_told_or_cannot_be_true_counts_as_a_job_with_a_long_installation(monkeypatch, told):
     for switch in ("1", "0"):
         assert time_given(monkeypatch, told, switch=switch) == time_given(monkeypatch, str(10_000.0 - cm.SETUP_SECONDS), switch=switch)
-    assert time_given(monkeypatch, told, switch="0") < cm.TOTAL_SECONDS
 
 
-def test_with_the_listening_switch_on_and_no_start_told_the_rest_does_not_fit_and_no_night_is_started(monkeypatch, capsys):
-    assert time_given(monkeypatch, None) is None
-    assert capsys.readouterr().out == "soundtrack=no_time calls=0 held=0.00000 seconds=0\n"
+@pytest.mark.parametrize("switch,last", [("1", 400), ("0", 570)])
+def test_a_night_may_start_as_late_as_this_after_the_job_began_and_not_a_second_later(monkeypatch, capsys, switch, last):
+    assert time_given(monkeypatch, str(10_000.0 - last), switch=switch) == cm.MIN_NIGHT_SECONDS
+    assert time_given(monkeypatch, str(10_000.0 - last - 1), switch=switch) is None
 
 
-@pytest.mark.parametrize("age", [600, 601, 3000, 10_000])
+@pytest.mark.parametrize("age", [900, 901, 3000, 10_000])
 def test_a_job_that_is_told_to_be_as_old_as_its_limit_or_older_starts_no_night(monkeypatch, capsys, age):
     assert time_given(monkeypatch, str(10_000.0 - age), switch="0") is None
-    assert capsys.readouterr().out == "soundtrack=no_time calls=0 held=0.00000 seconds=0\n"
+    assert capsys.readouterr().out == NO_TIME
 
 
 class Hangs(InMemoryStateStore):
@@ -1221,7 +1137,7 @@ class Hangs(InMemoryStateStore):
 
 
 @pytest.mark.parametrize("what", ["the night's own record", "the note of the page"])
-def test_the_last_two_writes_have_a_limit_and_a_write_that_hangs_costs_the_wait_only(tmp_path, monkeypatch, what):
+def test_the_last_two_writes_have_a_limit_and_a_write_that_hangs_costs_the_wait_only(monkeypatch, what):
     monkeypatch.setattr(cm, "WRITE_SECONDS", 0.2)
     monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", "1")
     final = lambda record: "seconds_total" in record if what.startswith("the night") else record.get("kind") == cm.PAGE_NOTE_KIND
@@ -1229,14 +1145,16 @@ def test_the_last_two_writes_have_a_limit_and_a_write_that_hangs_costs_the_wait_
     seed(store)
     began = time.monotonic()
     made, factory = deps_for()
-    line = cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed(), join=lambda day: ["data/plate-a.png"])
+    line = cm.run_night(DAY, store, factory, public=lambda: Report(current=True, added={DAY}))
     store.release.set()
-    assert time.monotonic() - began < 3 and reason(line) == "chosen"
+    assert time.monotonic() - began < 3
+    # A result that is not known to be stored is not called public.
+    assert reason(line) == ("publish_failed" if what.startswith("the night") else "chosen")
 
 
 def test_a_job_with_too_little_time_left_starts_no_night_and_stores_nothing_so_a_later_job_can(monkeypatch, capsys):
-    assert time_given(monkeypatch, str(10_000.0 - 400)) is None
-    assert capsys.readouterr().out == "soundtrack=no_time calls=0 held=0.00000 seconds=0\n"
+    assert time_given(monkeypatch, str(10_000.0 - 500)) is None
+    assert capsys.readouterr().out == NO_TIME
 
 
 def test_the_rebuild_too_ends_a_minute_before_the_job_counted_from_its_start(monkeypatch):
@@ -1246,30 +1164,30 @@ def test_the_rebuild_too_ends_a_minute_before_the_job_counted_from_its_start(mon
     monkeypatch.setattr(cm, "refresh_catalogue", lambda st, line, today, seconds: given.append(seconds))
     monkeypatch.setattr(cm, "time", SimpleNamespace(monotonic=lambda: 50.0, time=lambda: 10_000.0))
     assert cm.main(["--date", DAY]) == 0
-    assert given == [600 - 60 - 90]
+    assert given == [min(cm.REBUILD_SECONDS, 900 - 60 - 90)]
 
 
 # A word that the public files would refuse is refused before the first paid call; names are compared in one form of the letters.
 
 
 @pytest.mark.parametrize("word", ["Lantern ", " Lantern", "Lan" + chr(173) + "tern", "Lan" + chr(8203) + "tern"])
-def test_a_word_with_an_outer_space_or_a_hidden_character_is_refused_before_any_call(tmp_path, word):
+def test_a_word_with_an_outer_space_or_a_hidden_character_is_refused_before_any_call(word):
     store = InMemoryStateStore()
     seed(store, word=word)
     made, factory = deps_for()
-    line = cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, factory)
     assert reason(line) == "not_public" and " calls=0 " in line and made.raw_client.prompts == []
-    assert record(store)["reason"] == "not_public" and record(store)["held_usd"] == [] and not (tmp_path / cm.PIECE_PATH).exists()
+    assert record(store)["reason"] == "not_public" and record(store)["held_usd"] == [] and piece_in(store) is None
 
 
-def test_a_plain_word_is_still_chosen_for(tmp_path):
+def test_a_plain_word_is_still_chosen_for():
     store = InMemoryStateStore()
     seed(store, word="Lantern")
     made, factory = deps_for()
-    assert reason(cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())) == "chosen"
+    assert reason(cm.run_night(DAY, store, factory)) == "chosen"
 
 
-def test_a_makers_name_in_decomposed_letters_is_named_by_a_take_down_in_composed_letters(tmp_path):
+def test_a_makers_name_in_decomposed_letters_is_named_by_a_take_down_in_composed_letters():
     import unicodedata
     from src.sound import withdrawn as marks
     composed = "Zo" + chr(235) + " Maker"
@@ -1279,15 +1197,34 @@ def test_a_makers_name_in_decomposed_letters_is_named_by_a_take_down_in_composed
         assert marks.names(marks.withdrawn_marks([{"track": None, "maker": kept}]), None, offered)
 
 
-def test_a_chosen_night_reads_each_collection_once_for_each_look_it_takes(tmp_path):
-    """The take-downs are read in four looks (before the calls, before publishing, in the join, in the sweep) and the night's
-    edition twice (before the calls, before publishing); nothing is read in any other place."""
+def test_a_chosen_night_reads_the_take_downs_before_the_calls_and_again_before_its_result_is_stored():
+    """And the night's edition twice, at the same two times; and the names once more for the private part. Nothing else is read."""
     store = InMemoryStateStore()
     seed(store, word="Lantern")
     reads = []
     real = store.load_run_records
     store.load_run_records = lambda **kwargs: reads.append(kwargs.get("kind")) or real(**kwargs)
     made, factory = deps_for()
-    cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
-    assert reads.count("daily_run") == 2 and reads.count(cm.KIND) == 1
-    assert reads.count("music_withdrawn") == reads.count("page_withdrawn") == 2 and len(reads) == 7
+    cm.run_night(DAY, store, factory)
+    assert sorted(reads, key=str) == [None, None, None, "daily_run", "daily_run", cm.KIND]
+
+
+def test_a_list_of_take_downs_that_is_not_trusted_stops_the_night_before_it_pays_and_leaves_it_for_a_later_start():
+    store = InMemoryStateStore()
+    _short_list(store)
+    line, store, made = night(store, seeded=False)
+    assert reason(line) == "take_downs_missing" and made.raw_client.prompts == [] and record(store) is None
+
+
+def test_a_list_that_is_not_trusted_after_the_calls_keeps_the_paid_piece_for_the_public_step_to_judge():
+    store = InMemoryStateStore()
+    seed(store)
+    made, factory = deps_for()
+    answer = made.raw_client.generate_content
+
+    def generate_content(**kwargs):
+        store.save_run_record(withdrawn_list.COUNT_ID, {"kind": withdrawn_list.COUNT_KIND, "count": 9})
+        return answer(**kwargs)
+
+    made.raw_client.generate_content = generate_content
+    assert reason(cm.run_night(DAY, store, factory)) == "chosen" and piece_in(store)

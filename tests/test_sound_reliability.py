@@ -22,6 +22,7 @@ WRONG when any promise is broken or the files disagree.
 from __future__ import annotations
 
 import hashlib
+import functools
 import io
 import json
 import os
@@ -35,12 +36,12 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import pytest
 
 from scripts import choose_music as cm
-from src.sound import catalogue, handover
+from src.sound import catalogue, handover, parts, public_state, withdrawn
 from src.state_store import FirestoreStateStore, _evidence_archive_id, _newest_run_records, _run_record_id
 from src.zeitgeist import run_record
 from tests import listen_records
@@ -51,7 +52,7 @@ from tests.test_listen_handover import webp
 DAY = "2026-12-19"
 SEED = 20261218  # the soak: fixed, written down
 NIGHT_CALLS, CALL_USD_FAKE = 3, 0.03
-PIECE, RECORDING = cm.PIECE_PATH, cm.RECORDING_PATH
+PIECE, RECORDING = public_state.PIECE_FILES
 PAGE_FOLDER = "data/listen/"
 PARENT_PID = os.getpid()
 # The promises, as they are counted in the table: number of cases that checked it, and how many were broken.
@@ -69,15 +70,18 @@ def job_owned(path):
 def quiet_git_and_flags(monkeypatch, tmp_path):
     """Nothing of the machine's own git setup, no prompt, no real address; the switches are set by each start."""
     for name, value in {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
-                        "HOME": str(tmp_path), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "tester.invalid",
-                        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "tester.invalid"}.items():
+                        "HOME": str(tmp_path)}.items():
         monkeypatch.setenv(name, value)
-    for name in (cm.SWITCH, "ZEITGEIST_LISTEN_PAGE", cm.JOB_STARTED):
-        monkeypatch.delenv(name, raising=False)
+    for name in (cm.SWITCH, "ZEITGEIST_LISTEN_PAGE", cm.JOB_STARTED, *public_state.IDENTITY):
+        if name != "GIT_TERMINAL_PROMPT":
+            monkeypatch.delenv(name, raising=False)  # so that the job's commits carry the job's own address or fail
+
+
+EDITION = ("-c", "user.name=edition", "-c", "user.email=edition.invalid")
 
 
 def git(*args, cwd=None, check=True):
-    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=60)
+    done = subprocess.run(["git", *EDITION, *args], cwd=cwd, capture_output=True, timeout=60)
     if check and done.returncode:
         raise AssertionError(f"git {args}: {done.stderr.decode()}")
     return done
@@ -143,9 +147,10 @@ class FileStore(FirestoreStateStore):
             self.chaos.step("after:" + label)
 
     def load_run_records(self, *, kind=None, limit=50):
+        short = kind is None and self.chaos and self.chaos.plan.get("short_list")  # the second page of the list answered 404
         documents = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((self.folder / "run").iterdir())
                      if not path.name.endswith(".tmp")]
-        return _newest_run_records(documents, kind=kind, limit=limit)
+        return _newest_run_records([] if short else documents, kind=kind, limit=limit)
 
     def save_evidence_archive_doc(self, doc_id, document):
         self._file("archive", _evidence_archive_id(doc_id)).write_text(json.dumps(document, default=str), encoding="utf-8")
@@ -166,6 +171,29 @@ class FileStore(FirestoreStateStore):
             if record.get("kind") in ("daily_run", "listen_half"):
                 parts.append((record["run_id"], json.dumps(record, sort_keys=True)))
         return hashlib.sha256(json.dumps(sorted(parts)).encode()).hexdigest()
+
+
+class Parts:
+    """The candidates of the nights, one file each."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        folder.mkdir(exist_ok=True)
+
+    def put(self, key, blob):
+        temporary = self.folder / f".{os.getpid()}.{threading.get_ident()}"
+        temporary.write_bytes(blob)
+        os.replace(temporary, self.folder / quote(key, safe=""))
+
+    def get(self, key):
+        path = self.folder / quote(key, safe="")
+        return path.read_bytes() if path.exists() else None
+
+    def delete(self, key):
+        (self.folder / quote(key, safe="")).unlink(missing_ok=True)
+
+    def items(self):
+        return {unquote(path.name): path.read_bytes() for path in sorted(self.folder.iterdir()) if not path.name.startswith(".")}
 
 
 # The hooks: numbered steps, and the faults that wait for a step.
@@ -204,11 +232,11 @@ class Chaos:
         kind = self.plan.get("take_down_kind", "maker")
         day = self.plan["day"]
         if kind == "maker":
-            store.save_run_record(f"withdrawn:t-{day}", {"kind": "music_withdrawn", "track": None, "maker": maker_of(day)})
+            withdrawn.take_down(store, f"withdrawn:t-{day}", {"kind": "music_withdrawn", "track": None, "maker": maker_of(day)})
         elif kind == "jamendo":
-            store.save_run_record(cm.JAMENDO_WITHDRAWN, {"kind": "all_jamendo_withdrawn"})
+            withdrawn.take_down(store, cm.JAMENDO_WITHDRAWN, {"kind": "all_jamendo_withdrawn"})
         else:
-            store.save_run_record(f"withdrawn:{day}", {"kind": "music_withdrawn", "track": None, "maker": None})
+            withdrawn.take_down(store, f"withdrawn:{day}", {"kind": "music_withdrawn", "date": day, "track": None, "maker": None})
 
 
 def maker_of(day):
@@ -229,6 +257,7 @@ def night_deps(day, chaos, plan, paid_log):
     jamendo = tcm.FakeJamendo({track["id"]: tcm.live(track["id"], title=track["title"], maker_id=track["maker_id"],
                                                      maker=maker_of(day)) for track in tracks})
     made, _ = tcm.deps_for(store=store, jam=jamendo, day=day)
+    made.candidate_store = Parts(Path(paid_log).parent / "parts")
     answer = made.raw_client.generate_content
 
     def generate_content(**kwargs):
@@ -264,15 +293,19 @@ class Remote:
 
 
 def git_runner(chaos, plan, remote, calls_log):
-    """Stands in for subprocess.run inside push_files: counts, kills, refuses, loses answers, takes the remote away."""
+    """Stands in for subprocess.run inside the public step: counts, kills, refuses, loses answers, fills the disk, takes the remote away."""
     real, seen = subprocess.run, {"push": 0, "remote_ops": 0}
+    full = {"left": plan.get("full_times", 0)}
 
     def run(command, **kwargs):
         verb = command[1] if len(command) > 1 else ""
         with open(calls_log, "a", encoding="utf-8") as handle:
             handle.write(verb + "\n")
-        steps = verb in ("commit", "push")
-        if verb in ("push", "pull", "fetch"):
+        steps = verb in ("commit-tree", "push")
+        if verb == plan.get("full") and full["left"]:
+            full["left"] -= 1
+            return subprocess.CompletedProcess(command, 128, b"", b"fatal: No space left on device")
+        if verb in ("push", "fetch"):
             seen["remote_ops"] += 1
             if plan.get("down_at") and seen["remote_ops"] == plan["down_at"]:
                 remote.vanish()
@@ -280,7 +313,7 @@ def git_runner(chaos, plan, remote, calls_log):
                 remote.back()
         if verb == "push":
             seen["push"] += 1
-            if plan.get("move_at") == seen["push"]:
+            if seen["push"] <= plan.get("moves", 0):
                 plan["move"]()
         if steps:
             chaos.step(f"before:git {verb}")
@@ -316,28 +349,14 @@ def child(world, plan, work, out_path):
 
         state_store.get_state_store = lambda repo_root=None: store
         cm.ROOT = work
-        cm.run_night.__kwdefaults__["root"] = work
-        cm.push_files.__kwdefaults__["run"] = git_runner(chaos, plan, world.remote, world.git_calls)
+        cm.make_right = functools.partial(public_state.make_right, run=git_runner(chaos, plan, world.remote, world.git_calls))
         cm.real_deps = lambda s: night_deps(plan["day"], chaos, plan, world.paid_log)
+        cm.candidate_store = lambda s: Parts(world.base / "parts")
         cm.rebuild_catalogue = lambda s, t: "fresh"
         if plan.get("total_seconds"):
             cm.TOTAL_SECONDS, cm.MIN_NIGHT_SECONDS = plan["total_seconds"], 0.1
-        if plan.get("disk"):
-            once = {"left": 1}
-            real_cm, real_page = cm._write, handover._write
-
-            def failing(real):
-                def write(*args, **kwargs):
-                    if once["left"]:
-                        once["left"] = 0
-                        raise OSError("the disk refused one write")
-                    return real(*args, **kwargs)
-                return write
-
-            if plan["disk"] == "piece":
-                cm._write = failing(real_cm)
-            else:
-                handover._write = failing(real_page)
+        if plan.get("full") == "page":
+            handover._write = lambda *a: (_ for _ in ()).throw(OSError(28, "No space left on device"))
         if plan.get("go"):
             while not os.path.exists(plan["go"]):
                 time.sleep(0.001)
@@ -370,6 +389,7 @@ class World:
         self.paid_log, self.git_calls = self.base / "paid.log", self.base / "git.calls"
         self.store_dir, self.edition = self.base / "store", self.base / "edition"
         self.store = FileStore(self.store_dir)
+        withdrawn.first_count(self.store)
         git("init", "--bare", "-b", "main", str(self.remote.path))
         git("clone", str(self.remote.path), str(self.edition), check=False)
         git("checkout", "-b", "main", cwd=self.edition)
@@ -634,14 +654,10 @@ STEPS = ["before:store.create soundtrack",
          "after:store.save soundtrack",
          "before:store.save soundtrack",
          "after:store.save soundtrack",
-         "before:git commit",
-         "after:git commit",
-         "before:git push",
-         "after:git push",
          "before:store.save soundtrack",
          "after:store.save soundtrack",
-         "before:git commit",
-         "after:git commit",
+         "before:git commit-tree",
+         "after:git commit-tree",
          "before:git push",
          "after:git push",
          "before:store.save soundtrack_page",
@@ -666,8 +682,8 @@ def label(step):
     return f"{step:02d} {STEPS[step - 1]}"
 
 
-# The steps of the small set: the start, each kind of step once or twice, and every step from the push of the piece to the end.
-SMALL = (1, 2, 9, 10, 18, 19, 26, 31, 33, 34, 35, 37, 39, 40, 42)
+# The steps of the small set: the start, each kind of step once or twice, and every step from the last word on the piece to the end.
+SMALL = (1, 2, 9, 10, 18, 19, 26, 31, 32, 33, 34, 35, 36, 37, 38)
 NUMBERS = range(1, len(STEPS) + 1) if FULL else SMALL
 WRITES = sum(1 for name in STEPS if name.startswith("before:store."))
 SOME_WRITES = range(1, WRITES + 1) if FULL else (1, 4, 9, WRITES)
@@ -689,7 +705,7 @@ def test_a_start_killed_at_each_step_leaves_no_second_payment_and_the_next_start
     assert world.paid() <= NIGHT_CALLS
 
 
-@pytest.mark.parametrize("step", [n for n in NUMBERS if STEPS[n - 1] in ("after:git commit", "before:git push", "after:git push")],
+@pytest.mark.parametrize("step", [n for n in NUMBERS if STEPS[n - 1] in ("after:git commit-tree", "before:git push", "after:git push")],
                          ids=label)
 def test_a_start_killed_around_the_push_and_started_again_in_the_same_checkout_stays_true(step, tmp_path):
     """Not how a job restarts (a new job has a new checkout); here to see what an unpushed commit does to the next start."""
@@ -704,7 +720,7 @@ def test_a_start_killed_around_the_push_and_started_again_in_the_same_checkout_s
 # Second kill: the start that follows a kill dies too.
 
 
-@pytest.mark.parametrize("first,second", [(9, 3), (10, 5), (18, 10), (26, 31), (32, 5), (33, 1), (34, 3), (36, 5), (38, 2), (40, 1)]
+@pytest.mark.parametrize("first,second", [(9, 3), (10, 5), (18, 10), (26, 31), (32, 5), (33, 1), (34, 3), (35, 1), (36, 5), (38, 2)]
                          if FULL else [(10, 5), (26, 31), (34, 3)])
 def test_two_starts_in_a_row_that_die_leave_a_night_that_the_third_ends_good(first, second, tmp_path):
     world = fresh_world(tmp_path)
@@ -717,41 +733,52 @@ def test_two_starts_in_a_row_that_die_leave_a_night_that_the_third_ends_good(fir
 # Git faults.
 
 
-@pytest.mark.parametrize("move_at", [1, 2])
-def test_a_push_that_is_refused_because_the_remote_moved_is_rebased_and_sent(move_at, tmp_path):
+@pytest.mark.parametrize("moves", [1, 2])
+def test_a_push_that_is_refused_because_the_remote_moved_is_made_anew_on_the_new_commit_and_sent(moves, tmp_path):
     world = fresh_world(tmp_path)
-    ended = world.start(move_at=move_at)
+    ended = world.start(moves=moves)
     assert ended.reason == "chosen"
-    assert settle(world, DAY, f"remote moved before push {move_at}") == "good"
+    assert settle(world, DAY, f"remote moved before {moves} pushes") == "good"
     assert any(path == "data/edition_state.json" for path in world.tree()) and world.head() == world.head("main")
 
 
-@pytest.mark.parametrize("mode", ["code", "timeout"])
-@pytest.mark.parametrize("lose_at", [1, 2])
-def test_a_push_that_arrived_but_whose_answer_was_lost_is_not_sent_twice_and_the_night_is_good(lose_at, mode, tmp_path):
+def test_a_remote_that_moves_before_every_push_costs_no_second_payment_and_the_next_start_ends_good(tmp_path):
     world = fresh_world(tmp_path)
-    ended = world.start(lose_at=lose_at, lose_mode=mode)
+    assert world.start(moves=99).reason == "publish_failed"
+    settle(world, DAY, "remote moved before every push", whole=False)
+    assert next_starts_end_good(world, DAY, "remote moved before every push", starts=1) == "good"
+
+
+@pytest.mark.parametrize("mode", ["code", "timeout"])
+def test_a_push_that_arrived_but_whose_answer_was_lost_is_not_sent_twice_and_the_night_is_good(mode, tmp_path):
+    world = fresh_world(tmp_path)
+    ended = world.start(lose_at=1, lose_mode=mode)
     assert ended.reason == "chosen"
-    assert settle(world, DAY, f"answer {lose_at} lost by {mode}") == "good"
-    log = git("--git-dir", str(world.remote.path), "log", "--format=%s", "main").stdout.decode().splitlines()
-    assert len([line for line in log if line.startswith("Add the music")]) == 1
+    assert settle(world, DAY, f"answer lost by {mode}") == "good"
+    log = git("--git-dir", str(world.remote.path), "log", "--format=%ae %s", "main").stdout.decode().splitlines()
+    assert [line for line in log if not line.startswith("edition.invalid ")] == [f"{public_state.BOT_EMAIL} Put the night's music in its place"]
 
 
 @pytest.mark.parametrize("down_ops", [2, 99], ids=["back in the run", "back after the run"])
-@pytest.mark.parametrize("down_at", [1, 2])
+@pytest.mark.parametrize("down_at", [1, 2, 3, 4, 5] if FULL else [1, 3, 5])
 def test_a_remote_that_cannot_be_reached_and_is_back_later_costs_no_second_payment_and_ends_good(down_at, down_ops, tmp_path):
     world = fresh_world(tmp_path)
     world.start(down_at=down_at, down_ops=down_ops)
     settle(world, DAY, "remote away", whole=False)
-    assert next_starts_end_good(world, DAY, f"remote away from push {down_at} for {down_ops}") == "good"
+    assert next_starts_end_good(world, DAY, f"remote away from call {down_at} for {down_ops}") == "good"
 
 
-@pytest.mark.parametrize("which", ["piece", "page"])
-def test_a_disk_write_that_fails_once_costs_no_second_payment_and_the_next_start_ends_good(which, tmp_path):
+@pytest.mark.parametrize("times", [1, 99])
+@pytest.mark.parametrize("what", ["page", "fetch", "read-tree", "hash-object", "update-index", "write-tree", "commit-tree"])
+def test_a_full_disk_at_each_step_of_the_commit_leaves_no_half_change_no_second_payment_and_the_next_start_ends_good(what, times, tmp_path):
     world = fresh_world(tmp_path)
-    world.start(disk=which)
-    settle(world, DAY, f"disk write of the {which} failed", whole=False)
-    assert next_starts_end_good(world, DAY, f"disk write of the {which} failed") == "good"
+    ended, head = world.start(full=what, full_times=times), world.head()
+    # A fault that passes is tried again in the same start; without room for the page the piece goes out, and the line says why.
+    assert ended.reason == ("chosen" if times == 1 or what == "page" else "publish_failed")
+    assert (" page=not_written" in ended.line) is (what == "page")
+    assert ended.reason == "chosen" or "public=trouble:" in ended.line and len(git("log", "--format=%h", head, cwd=world.edition).stdout.split()) == 2
+    settle(world, DAY, f"disk full at {what}", whole=False)
+    assert next_starts_end_good(world, DAY, f"disk full at {what}", starts=1) == "good" and world.paid() == 3
 
 
 @pytest.mark.parametrize("write", SOME_WRITES)
@@ -782,12 +809,12 @@ def test_with_the_job_switch_off_nothing_is_written_called_or_pushed(value, tmp_
 
 
 @pytest.mark.parametrize("value", ["0", "unset", "true"])
-def test_with_the_listening_switch_off_no_page_is_written_noted_or_pushed_and_the_piece_still_goes(value, tmp_path):
+def test_with_the_listening_switch_off_no_page_is_written_or_pushed_and_the_piece_still_goes(value, tmp_path):
     world = fresh_world(tmp_path)
     world.listen_never = True
     ended = world.start(listen=value)
     ok = (ended.reason == "chosen" and not any(path.startswith(PAGE_FOLDER) for path in world.tree())
-          and world.store.raw().load_run_record(cm.page_note_id(DAY)) is None and PIECE in world.tree())
+          and "page=" not in world.store.raw().load_run_record(cm.page_note_id(DAY))["public"] and PIECE in world.tree())
     TALLY["5 switches off"][0] += 1
     TALLY["5 switches off"][1] += not ok
     assert ok
@@ -804,9 +831,9 @@ def test_the_listening_switch_turned_on_later_gives_the_night_its_page_with_the_
 def test_the_listening_switch_turned_off_after_a_good_night_changes_nothing(tmp_path):
     world = fresh_world(tmp_path)
     world.start()
-    before = (store_bytes(world), world.head(), world.paid(), len(world.calls()))
+    before = (store_bytes(world), world.head(), world.paid(), world.calls().count("push"))
     world.start(listen="0")
-    ok = (store_bytes(world), world.head(), world.paid(), len(world.calls())) == before
+    ok = (store_bytes(world), world.head(), world.paid(), world.calls().count("push")) == before
     TALLY["5 switches off"][0] += 1
     TALLY["5 switches off"][1] += not ok
     assert ok
@@ -819,13 +846,21 @@ KINDS = ("maker", "jamendo", "night")
 CACHE = {}
 
 
+def names_left(world):
+    """Where the private records still name the music of the night after a take-down. A night whose start still runs is left alone."""
+    record = world.store.raw().load_run_record(cm.run_id(DAY)) or {}
+    part = parts.whole(Parts(world.base / "parts")).get(cm.run_id(DAY), {"rows": []})
+    chosen = [row for row in part["rows"] if row["got"] == "chosen"]
+    return [("2 taken down", "the private record still names the piece")] if record.get("piece") or record.get("track_id") or chosen else []
+
+
 def take_down_run(kind, step, factory):
     if (kind, step) not in CACHE:
         world = fresh_world(factory.mktemp("take_down"))
         world.start(take_down_at=step, take_down_kind=kind)
         after_run = state(world, DAY, taken_down=True, whole=False)[1]
         world.start()
-        after_next = state(world, DAY, taken_down=True)[1]
+        after_next = state(world, DAY, taken_down=True)[1] + names_left(world)
         CACHE[kind, step] = (after_run, after_next, world.paid())
     return CACHE[kind, step]
 
@@ -844,16 +879,15 @@ def test_a_page_never_names_a_piece_after_a_start_that_follows_the_take_down(kin
     assert paid <= NIGHT_CALLS and not broken, f"{kind} taken down at {label(step)}: {broken}"
 
 
-# The page is built once, at step 36 to 37 (the join reads the take-downs for the last time just before). A take-down that comes
-# later is a window that no run can close; the test above shows that the next start closes it.
-BEFORE_THE_PAGE = [n for n in NUMBERS if n < STEPS.index("before:git commit", STEPS.index("before:git commit") + 1) + 1]
+# The step reads the take-downs once more after its last push, so one that came at any step up to then is answered by the same start.
+UP_TO_THE_PUSH = [n for n in NUMBERS if n <= STEPS.index("after:git push") + 1]
 
 
-@pytest.mark.parametrize("step", BEFORE_THE_PAGE, ids=label)
+@pytest.mark.parametrize("step", UP_TO_THE_PUSH, ids=label)
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_page_never_names_a_piece_when_the_run_that_saw_the_take_down_has_ended(kind, step, tmp_path_factory):
+def test_nothing_public_names_a_piece_when_the_run_that_saw_the_take_down_has_ended(kind, step, tmp_path_factory):
     after_run, after_next, paid = take_down_run(kind, step, tmp_path_factory)
-    broken = [item for item in after_run if "page" in item[1]]
+    broken = after_run
     count_two("page", broken)
     assert not broken, f"{kind} taken down at {label(step)}: {broken}"
 
@@ -867,6 +901,62 @@ def test_the_record_files_never_name_a_piece_after_a_start_that_follows_the_take
     assert not broken, f"{kind} taken down at {label(step)}: {broken}"
 
 
+# A take-down after a good night, and the faults that hit the step while it answers it. The old word stays until it is answered.
+
+
+def test_a_list_that_comes_back_short_changes_nothing_says_so_and_the_next_whole_list_is_answered(tmp_path):
+    world = fresh_world(tmp_path)
+    world.start()
+    Chaos({"day": DAY}, world.store_dir).take_down()
+    head = world.head()
+    ended = world.start(short_list=True)
+    assert "trouble:take_downs_missing" in ended.line and world.head() == head and world.paid() == 3
+    world.start()
+    assert state(world, DAY, taken_down=True) == ("good", [])
+
+
+@pytest.mark.parametrize("fault", [{"soundtrack": "1", "listen": "0"}, {"job_age": 700}, {"moves": 2}, {"lose_at": 1}, {"full": "commit-tree", "full_times": 2}],
+                         ids=lambda fault: next(iter(fault)))
+def test_a_late_take_down_is_answered_by_a_start_with_this_fault(fault, tmp_path):
+    world = fresh_world(tmp_path)
+    world.start()
+    Chaos({"day": DAY}, world.store_dir).take_down()
+    world.start(**fault)
+    assert state(world, DAY, taken_down=True) == ("good", []) and world.paid() == 3
+
+
+def test_two_starts_at_once_answer_a_late_take_down_in_one_commit(tmp_path):
+    world = fresh_world(tmp_path)
+    world.start()
+    Chaos({"day": DAY}, world.store_dir).take_down()
+    ended = world.start_together([{"seed": 1, "jitter": 0.004}, {"seed": 2, "jitter": 0.002}])
+    assert all("music_public=main_clean" in end.line for end in ended) and state(world, DAY, taken_down=True) == ("good", [])
+    log = git("--git-dir", str(world.remote.path), "log", "--format=%s", "main").stdout.decode().splitlines()
+    assert log.count("Take the music out that was taken down") == 1
+
+
+def test_one_old_page_that_cannot_be_read_does_not_hold_up_a_take_down(tmp_path):
+    world = fresh_world(tmp_path)
+    (world.edition / PAGE_FOLDER).mkdir(parents=True)
+    (world.edition / PAGE_FOLDER / "2026-12-01.json").write_text("{", encoding="utf-8")
+    world.commit_edition("a page that cannot be read")
+    world.start()
+    Chaos({"day": DAY}, world.store_dir).take_down()
+    assert "trouble:file_unreadable" in world.start().line
+    assert state(world, DAY, taken_down=True) == ("good", [])
+
+
+def test_a_commit_of_somebody_else_in_the_checkout_is_neither_sent_nor_lost(tmp_path):
+    world = fresh_world(tmp_path)
+    work = world.clone()
+    (work / "README.md").write_text("waiting", encoding="utf-8")
+    git("commit", "-qam", "waiting", cwd=work)
+    waiting = git("rev-parse", "HEAD", cwd=work).stdout
+    assert world.start(work=work).reason == "chosen" and settle(world, DAY, "a waiting commit") == "good"
+    assert git("rev-parse", "HEAD", cwd=work).stdout == waiting and (work / "README.md").read_text() == "waiting"
+    assert "waiting" not in git("--git-dir", str(world.remote.path), "log", "--format=%s", "main").stdout.decode().splitlines()
+
+
 # CODE FAULT 1: a checkout that is older than the piece's push gives the night a page without the piece, which then stands.
 # Two starts at the same time make it by chance (the test below fails on some rounds); this one makes it every time.
 
@@ -874,7 +964,7 @@ def test_the_record_files_never_name_a_piece_after_a_start_that_follows_the_take
 def test_a_start_in_a_checkout_older_than_the_piece_push_never_leaves_a_page_without_the_piece_beside_the_public_piece(tmp_path):
     world = fresh_world(tmp_path)
     older = world.clone()
-    assert world.start(kill_at=STEPS.index("after:store.save soundtrack", STEPS.index("after:git push")) + 1).killed
+    assert world.start(kill_at=STEPS.index("after:git push") + 1).killed
     world.start(work=older)
     world.start()
     world.start()
@@ -894,16 +984,16 @@ def test_two_starts_at_the_same_time_pay_one_night_once_and_leave_one_good_night
 
 
 # With the listening switch on the night needs 320 seconds after the choice, a minute of margin and what the setup took (180 when
-# the start is not told): a night starts only when 120 seconds are left for its calls. A job as old as its limit starts none.
-@pytest.mark.parametrize("age,expected", [(None, "no_time"), (60, "chosen"), (90, "chosen"), (130, "no_time"), (300, "no_time"),
-                                         (590, "no_time"), (700, "no_time")], ids=lambda value: str(value))
-def test_a_start_late_in_the_job_is_refused_before_it_pays_and_so_is_one_that_is_not_told_or_is_past_the_limit(age, expected, tmp_path):
+# the start is not told): a night starts only when 120 of the 900 seconds are left for its calls. A job as old as its limit starts none.
+@pytest.mark.parametrize("age,expected", [(None, "chosen"), (60, "chosen"), (380, "chosen"), (410, "no_time"), (600, "no_time"),
+                                         (890, "no_time"), (1000, "no_time")], ids=lambda value: str(value))
+def test_a_start_late_in_the_job_is_refused_before_it_pays_and_so_is_one_that_is_past_the_limit(age, expected, tmp_path):
     world = fresh_world(tmp_path)
     ended = world.start(job_age=age)
     assert ended.reason == expected
     if expected == "no_time":
-        ok = world.paid() == 0 and world.calls() == [] and not store_bytes(world).keys() - {
-            name for name in store_bytes(world) if name.startswith(("daily_run", "listen"))}
+        ok = world.paid() == 0 and not {"commit-tree", "push"} & set(world.calls()) and not store_bytes(world).keys() - {
+            name for name in store_bytes(world) if name.startswith(("daily_run", "listen", "withdrawn_count"))}
         assert ok, "a start with no time paid, wrote or pushed"
     settle(world, DAY, f"job age {age}", whole=False)
     assert next_starts_end_good(world, DAY, f"job age {age}") == "good"
@@ -968,13 +1058,13 @@ def a_night(world, index, rng, fault):
     elif fault == "kill twice":
         plans = [{"kill_at": rng.randint(1, len(STEPS))}, {"kill_at": rng.randint(1, len(STEPS))}]
     elif fault == "remote moved":
-        plans = [{"move_at": rng.choice([1, 2])}]
+        plans = [{"moves": rng.choice([1, 2, 99])}]
     elif fault == "answer lost":
-        plans = [{"lose_at": rng.choice([1, 2]), "lose_mode": rng.choice(["code", "timeout"])}]
+        plans = [{"lose_at": 1, "lose_mode": rng.choice(["code", "timeout"])}]
     elif fault == "remote away":
-        plans = [{"down_at": rng.choice([1, 2]), "down_ops": rng.choice([2, 99])}]
+        plans = [{"down_at": rng.randint(1, 5), "down_ops": rng.choice([2, 99])}]
     elif fault == "disk write":
-        plans = [{"disk": rng.choice(["piece", "page"])}]
+        plans = [{"full": rng.choice(["page", "hash-object", "write-tree", "commit-tree"]), "full_times": rng.choice([1, 99])}]
     elif fault == "store write":
         plans = [{"store_fail_at": rng.randint(1, WRITES)}]
     elif fault == "switch flipped":
@@ -982,7 +1072,7 @@ def a_night(world, index, rng, fault):
     elif fault == "take down":
         plans = [{"take_down_at": rng.randint(1, len(STEPS)), "take_down_kind": rng.choice(KINDS)}]
     elif fault == "late start":
-        plans = [{"job_age": 590}]
+        plans = [{"job_age": 890}]
     detail = json.dumps(plans, sort_keys=True)
     if fault == "two at once":
         world.start_together([{"seed": index, "jitter": 0.004}, {"seed": index + 500, "jitter": 0.002}])
@@ -997,7 +1087,7 @@ def a_night(world, index, rng, fault):
         world.start(day=day)
         end, broken = state(world, day, whole=True, **kwargs)
     if taken:
-        world.store.raw().delete_run_record(cm.JAMENDO_WITHDRAWN)
+        withdrawn.undo(world.store.raw(), cm.JAMENDO_WITHDRAWN)  # the owner takes this one back, so that later nights have music
     page = public_view(world, day)["page"]
     return {"night": index, "day": day, "fault": fault, "plan": detail, "end": end,
             "music": bool(page and page["piece"]), "paid": world.paid(day), "broken": [list(item) for item in broken]}

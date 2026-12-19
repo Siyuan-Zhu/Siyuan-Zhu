@@ -22,7 +22,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.sound import catalogue, jamendo
+from src.sound import catalogue, jamendo, withdrawn
+from src.sound.parts import FirestoreStore
 
 MODEL = "BAAI/bge-small-en-v1.5"
 # fastembed's own source for that model, at the revision read on 18 December 2026 (MIT licence, 66,465,124 bytes).
@@ -129,38 +130,6 @@ def fastembed_function():
     return (lambda texts: list(model.embed(texts, batch_size=256))), revision_label()
 
 
-class FirestoreStore:
-    """The store of src.sound.catalogue on one collection of the edition's own Firestore store.
-
-    It uses that store's client, project, database and collection prefix, so it signs in the way the edition does
-    (workload identity in a job) and opens no client of its own. Any other store is refused.
-    """
-
-    def __init__(self, state_store, collection: str):
-        from src.state_store import FirestoreStateStore
-
-        if not isinstance(state_store, FirestoreStateStore):
-            raise TypeError("the catalogue is kept only in the Firestore state store")
-        self._state = state_store
-        self._name = collection
-
-    def _collection(self):
-        return self._state._get_client().collection(self._state._col(self._name))
-
-    def put(self, key: str, data: bytes) -> None:
-        self._collection().document(key).set({"data": data})
-
-    def get(self, key: str) -> bytes | None:
-        snapshot = self._collection().document(key).get()
-        return snapshot.to_dict()["data"] if snapshot.exists else None
-
-    def delete(self, key: str) -> None:
-        self._collection().document(key).delete()
-
-    def keys(self) -> list[str]:
-        return [snapshot.id for snapshot in self._collection().stream()]
-
-
 def _build_all(state, today: datetime.date) -> None:
     embed, revision = fastembed_function()
     run(jamendo.client_from_environment(), embed, FirestoreStore(state, COLLECTION), range(FIRST_YEAR, today.year + 1),
@@ -184,7 +153,7 @@ def rebuild_if_old(state, today: datetime.date, *, after_days: int = 7, build=_b
     The words are fresh, source_withdrawn, rebuilt, model_files and failed. A build that fails leaves the old list.
     """
     try:
-        if state.load_run_record("withdrawn:all-jamendo") is not None:
+        if withdrawn.standing(state, "withdrawn:all-jamendo") is not None:
             return "source_withdrawn"
         store = FirestoreStore(state, COLLECTION)
         age = catalogue.header_age_days(store, today)
@@ -216,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(state, FirestoreStateStore):
         print("catalogue not built: the Firestore state store is needed", file=sys.stderr)
         return 2
-    if state.load_run_record("withdrawn:all-jamendo") is not None:
+    if withdrawn.standing(state, "withdrawn:all-jamendo") is not None:
         # The record is written by the take-down tool; nothing is asked of Jamendo while it stands.
         print("catalogue not built: source_withdrawn", file=sys.stderr)
         return 1

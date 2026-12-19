@@ -12,6 +12,7 @@ import pytest
 from scripts import replay_music_choice as rp
 from scripts import choose_music as cm
 from src.state_store import FirestoreStateStore, InMemoryStateStore
+from src.zeitgeist.soundtrack import RECORDING_PATH, SOUNDTRACK_PATH
 from tests.test_choose_music import Raw, deps_for, good, seed
 from tests.test_firestore_store import _RecordingFirestoreClient
 from tests.test_sound_choice import reading, reply
@@ -218,7 +219,7 @@ USED_OF_THE_NIGHT = {
     "read_edition", "Edition", "Remembering", "real_deps", "candidate_store", "keep_candidates",  # its functions and classes
     "JAMENDO_WITHDRAWN", "NEW_YORK", "REQUEST_SECONDS", "WRITE_SECONDS",  # its constants
     "checks", "choice", "withdrawn"}  # the modules it has read in
-PUBLIC_WAYS = ("silence_pages", "hand_over", "push_files", "sweep_files", "publish", "build_files", "_write", "run_night", "join_for")
+PUBLIC_WAYS = ("make_right", "build_files", "run_night")
 
 
 def test_the_replay_uses_only_these_names_of_the_night_s_entry():
@@ -240,7 +241,7 @@ def test_no_command_of_the_replay_reaches_a_function_that_writes_pushes_or_remov
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setattr(rp, "_inside_git_checkout", lambda path: False)
     public = tmp_path / "checkout"
-    for path in (cm.PIECE_PATH, cm.RECORDING_PATH, "data/listen/2026-12-05.json"):
+    for path in (SOUNDTRACK_PATH, RECORDING_PATH, "data/listen/2026-12-05.json"):
         (public / path).parent.mkdir(parents=True, exist_ok=True)
         (public / path).write_text("as it was", encoding="utf-8")
     monkeypatch.chdir(public)
@@ -536,6 +537,15 @@ def test_while_all_jamendo_is_withdrawn_a_replayed_night_ends_as_source_withdraw
     made = deps(good())
     replay(store, made, [D1])
     assert store.load_run_record(rp.replay_id(D1))["reason"] == "source_withdrawn" and made.raw_client.prompts == []
+
+
+def test_a_night_is_replayed_again_after_the_take_down_of_all_jamendo_was_undone():
+    store = fresh(D1)
+    rp.night.withdrawn.first_count(store)
+    rp.night.withdrawn.take_down(store, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    rp.night.withdrawn.undo(store, "withdrawn:all-jamendo")
+    replay(store, deps(good()), [D1])
+    assert store.load_run_record(rp.replay_id(D1))["reason"] == "chosen"
 
 
 def test_the_public_line_says_only_whether_the_month_is_under_its_limit_and_the_figure_stays_in_the_private_record(monkeypatch, capsys):

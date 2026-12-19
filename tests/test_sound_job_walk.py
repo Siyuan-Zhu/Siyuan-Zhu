@@ -20,7 +20,7 @@ from scripts import build_music_catalogue as build
 from scripts import choose_music as cm
 from scripts import replay_music_choice as rp
 from src import state_store
-from src.sound import candidates, catalogue
+from src.sound import catalogue, parts, withdrawn
 from src.state_store import _firestore_value_to_py, _py_to_firestore_value
 from src.zeitgeist import automatic_spend as auto
 from src.zeitgeist import spend_guard
@@ -223,7 +223,9 @@ def test_the_replay_command_runs_from_its_first_line_in_the_environment_of_a_job
     assert set(wire.hosts) == {"pipelines.example", "sts.googleapis.com", "firestore.googleapis.com",
                                "api.jamendo.com", "prod-1.storage.jamendo.com"}
     assert len(raw.sent) == 6
-    parts = cm.candidate_store(state)
-    assert sorted(parts.keys()) == [rp.replay_id(day) for day in days]
-    assert all(len(candidates.load(parts, key)["rows"]) == 80 for key in parts.keys())
-    assert candidates.remove(parts, "1") == 2 and candidates.remove(parts) == 2 and parts.keys() == []
+    held = cm.candidate_store(state)
+    assert {key: len(part["rows"]) for key, part in parts.whole(held).items()} == {rp.replay_id(day): 80 for day in days}
+    withdrawn.first_count(state)
+    taken = withdrawn.TakeDowns(tracks={"1"})
+    assert parts.clean(held, state, taken, datetime.date.today()) >= 2 and parts.clean(held, state, taken, datetime.date.today()) == 0
+    assert all(len(part["rows"]) == 79 for part in parts.whole(held).values())

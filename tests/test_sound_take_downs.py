@@ -1,4 +1,4 @@
-"""One take-down rule for both sides: the night's choice and the listening page's join answer the same for the same records."""
+"""The night's choice refuses all that a take-down tells; the listening page loses only the one thing that it names."""
 import pytest
 
 from src.sound import checks, withdrawn
@@ -40,13 +40,21 @@ def test_the_choice_refuses_what_a_take_down_names_and_nothing_else(kind, change
     assert answer == ("withdrawn" if named else None)
 
 
-@pytest.mark.parametrize("kind", withdrawn.KINDS)
-@pytest.mark.parametrize("changes,named", CASES)
-def test_the_join_gives_the_same_answer_on_the_same_records(kind, changes, named, tmp_path):
+@pytest.mark.parametrize("names", ["track", "maker", None])
+@pytest.mark.parametrize("changes,refused", CASES)
+def test_the_page_loses_only_what_the_take_down_names(names, changes, refused, tmp_path):
     root = make_root(tmp_path)
     store = store_with()
-    store.records["withdrawn:2030-02-01"] = kept(kind, **changes)
-    if named:
+    store.records["withdrawn:2030-02-01"] = kept("music_withdrawn", **changes, **({"names": names} if names else {}))
+    # An old record, without names, is of a night and its track: never all of the maker.
+    if refused and (changes["track"] in (TRACK, TRACK + "/the-name") if names != "maker" else changes["maker"].strip().casefold() == MAKER.casefold()):
         silent_page(root, store)
     else:
         assert written(root, store)["piece"]["title"] == "The Door Left Open"
+
+
+def test_the_take_down_of_a_page_of_another_night_silences_no_music(tmp_path):
+    root = make_root(tmp_path)
+    store = store_with()
+    store.records["withdrawn:2030-02-01"] = kept("page_withdrawn", track=TRACK, maker=MAKER)
+    assert written(root, store)["piece"]["title"] == "The Door Left Open"
