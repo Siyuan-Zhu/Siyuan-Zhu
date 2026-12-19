@@ -1,7 +1,9 @@
 """The weekly catalogue build, with fake Jamendo, embedding and store."""
 import datetime
+from http.client import IncompleteRead
 import json
 import sys
+import urllib.error
 
 import numpy as np
 import pytest
@@ -323,3 +325,214 @@ def test_the_flag_does_not_take_an_empty_listing(monkeypatch):
     state, titles = command_with_a_shorter_listing(monkeypatch)
     monkeypatch.setattr(build.jamendo, "client_from_environment", lambda: FakeJamendo({}))
     assert build.main(["--first-year", "2020", "--accept-smaller"]) == 1 and titles() == 6
+
+
+# A busy second of Jamendo or of our own store ends no build.
+
+
+def http_error(code):
+    return urllib.error.HTTPError("https://example.org", code, "busy", {}, None)
+
+
+class Busy:
+    """The same object, but the named call fails with these errors first, one at each try."""
+
+    def __init__(self, inner, name, *errors):
+        self.inner, self.name, self.errors, self.tries = inner, name, list(errors), 0
+
+    def __getattr__(self, name):
+        call = getattr(self.inner, name)
+        return call if name != self.name else lambda *given: self._fail_or(call, given)
+
+    def _fail_or(self, call, given):
+        self.tries += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return call(*given)
+
+
+def built(client, store, waits):
+    return build.run(client, fake_embed, store, [2020, 2021], DAY, model="m", revision="r", sleep=waits.append)["titles"]
+
+
+BUSY_STORE = [http_error(503), http_error(429), http_error(500), TimeoutError(), urllib.error.URLError("x"), ConnectionResetError(), IncompleteRead(b"")]
+
+
+@pytest.mark.parametrize("error", BUSY_STORE, ids=repr)
+@pytest.mark.parametrize("name", ["put", "get", "delete"])
+def test_a_busy_store_is_asked_again_after_a_pause_and_the_list_is_whole(name, error):
+    inner, waits = MemoryStore(), []
+    built(FakeJamendo({(2020, 0): [track("Old Harbour Road", id="9")]}), inner, waits)
+    assert built(FakeJamendo(pages()), Busy(inner, name, error, error), waits) == 4
+    assert waits == list(build.PAUSES[:2]) and len(catalogue.load(inner, today=DAY, model="m", revision="r").rows) == 4
+
+
+def test_a_busy_jamendo_is_asked_for_the_same_page_again():
+    answers, waits = [503, TimeoutError(), 429, 200], []
+
+    def transport(url, headers, timeout, limit):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, {}, b'{"headers": {"status": "success"}, "results": []}'
+
+    client = jamendo.Jamendo("an-id", transport=transport, sleep=lambda seconds: None)
+    assert build.Patient(client, waits.append).list_page(2020, 0) == ([], False)
+    assert answers == [] and waits == list(build.PAUSES[:3])
+
+
+@pytest.mark.parametrize("error", [http_error(403), http_error(400), ValueError("x"), jamendo.JamendoError("status 401")], ids=repr)
+def test_an_error_that_waiting_does_not_mend_is_not_tried_again(error):
+    waits, store = [], Busy(MemoryStore(), "put", error)
+    with pytest.raises(type(error)):
+        built(FakeJamendo(pages()), store, waits)
+    assert waits == [] and store.tries == 1
+
+
+def test_a_store_that_stays_busy_ends_the_build_and_the_old_list_stays():
+    inner, waits = MemoryStore(), []
+    built(FakeJamendo(pages()), inner, waits)
+    before = dict(inner.data)
+    changed = {(2020, 0): [track("Slow Tide", id="8"), track("Lantern Forest", id="4")], (2020, 200): [track("Grey Morning Light", id="5")]}
+    with pytest.raises(urllib.error.HTTPError):
+        built(FakeJamendo(changed), Busy(inner, "put", *[http_error(503)] * 9), waits)
+    assert waits == list(build.PAUSES) and inner.data == before
+
+
+def test_an_answer_that_breaks_off_in_the_middle_is_asked_for_again():
+    answers, waits = [b'{"headers": {"status": "succ', b'{"headers": {"status": "success"}, "results": []}'], []
+    client = jamendo.Jamendo("an-id", transport=lambda *a: (200, {}, answers.pop(0)), sleep=lambda seconds: None)
+    assert build.Patient(client, waits.append).list_page(2020, 0) == ([], False) and waits == [build.PAUSES[0]]
+
+
+@pytest.mark.parametrize("body", [b"{}", b'{"headers": {"status": "failed", "code": 5}, "results": []}'])
+def test_an_answer_that_is_whole_but_says_no_is_not_asked_for_again(body):
+    waits = []
+    client = jamendo.Jamendo("an-id", transport=lambda *a: (200, {}, body), sleep=lambda seconds: None)
+    with pytest.raises(jamendo.JamendoError):
+        build.Patient(client, waits.append).list_page(2020, 0)
+    assert waits == []
+
+
+def test_the_command_asks_again_when_the_take_downs_cannot_be_read_for_a_moment(monkeypatch):
+    state, titles = command_with_a_shorter_listing(monkeypatch)
+    waits, errors, load = [], [http_error(503)], state.load_run_records
+    monkeypatch.setattr(build.time, "sleep", waits.append)
+    monkeypatch.setattr(state, "load_run_records", lambda **asked: (_ for _ in ()).throw(errors.pop()) if errors else load(**asked))
+    assert build.main(["--first-year", "2020", "--accept-smaller"]) == 0 and titles() == 2
+    assert waits == [build.PAUSES[0]]
+
+
+# What a build that died has left behind goes after the next good one, and nothing else.
+
+
+LOST, OF_TODAY = "2026-12-11-0123456789ab-000", "2026-12-18-0123456789ab-000"
+
+
+def store_with_lost_parts():
+    store = MemoryStore()
+    stored_titles(store, 2)
+    store.data.update({LOST: b"x", OF_TODAY: b"x", build.TOLD_KEY: b"2026-12-01", "another": b"x", LOST + "-more": b"x"})
+    return store
+
+
+def test_a_good_build_deletes_the_parts_that_no_header_names_and_the_mark_of_the_notice():
+    store = store_with_lost_parts()
+    build.run(FakeJamendo(pages()), fake_embed, store, [2020, 2021], DAY, model="m", revision="r")
+    named = json.loads(store.data["header"])["parts"]
+    assert set(store.data) == {"header", *named, OF_TODAY, "another", LOST + "-more"}
+    assert len(catalogue.load(store, today=DAY, model="m", revision="r").rows) == 4
+
+
+def test_a_build_that_fails_deletes_nothing():
+    store = store_with_lost_parts()
+    before = dict(store.data)
+    with pytest.raises(urllib.error.HTTPError):
+        built(FakeJamendo(pages()), Busy(store, "put", http_error(403)), [])
+    assert store.data == before
+
+
+@pytest.mark.parametrize("name", ["keys", "delete"])
+def test_trouble_while_cleaning_takes_nothing_from_the_new_list_and_is_said(name, capsys):
+    store = MemoryStore()
+    store.data[LOST] = b"x"
+    assert built(FakeJamendo(pages()), Busy(store, name, http_error(403)), []) == 4
+    assert LOST in store.data and len(catalogue.load(store, today=DAY, model="m", revision="r").rows) == 4
+    assert capsys.readouterr().err == "the parts of broken builds were not deleted: HTTPError\n"
+
+
+def test_the_pauses_grow_and_one_call_waits_less_than_two_minutes():
+    assert list(build.PAUSES) == sorted(set(build.PAUSES)) and sum(build.PAUSES) < 120
+
+
+def test_the_command_says_in_one_line_that_the_store_did_not_answer(monkeypatch, capsys):
+    command_with_a_shorter_listing(monkeypatch)
+    monkeypatch.setattr(build, "run", lambda *a, **k: (_ for _ in ()).throw(http_error(503)))
+    assert build.main([]) == 1
+    assert capsys.readouterr().err == "catalogue not built: the store did not answer (503)\n"
+
+
+# The owner hears of it once, while there is still time.
+
+
+# The rebuild begins at 8 days, so the third night that fails is the one at 10; the chooser takes the list until it is 14 days old.
+@pytest.mark.parametrize("age,told", [(8, False), (9, False), (10, True), (14, True), (40, True), (None, True)])
+def test_the_owner_is_told_once_when_an_old_list_could_not_be_renewed_for_three_nights(age, told):
+    state, sent, today = _state_with_header(age), [], datetime.date(2026, 11, 20)
+    notify = lambda **what: sent.append(what) or True
+    assert build.tell_owner(state, today, notify, revision="r1") is told
+    assert build.tell_owner(state, today + datetime.timedelta(days=0 if age is None else 1), notify, revision="r1") is (age == 9)
+    assert sent == [{"stage": "music", "code": "title-list-old"}] * (told or age == 9)
+
+
+@pytest.mark.parametrize("state", [_state_with_header(1, revision="another"), _state_with_header(1, lose_part=True)],
+                         ids=["another revision", "a part is missing"])
+def test_the_owner_is_told_at_once_of_a_list_that_the_chooser_refuses(state):
+    assert build.tell_owner(state, datetime.date(2026, 11, 20), lambda **what: True, revision="r1")
+
+
+def test_a_notice_that_did_not_go_out_is_sent_the_next_night_and_a_new_list_starts_afresh():
+    state, day = _state_with_header(12), datetime.date(2026, 11, 20)
+    assert not build.tell_owner(state, day, lambda **what: False, revision="r1")
+    assert build.tell_owner(state, day, lambda **what: True, revision="r1")
+    made = catalogue.build([track("Harbour Lights", id="1")], fake_embed, model=build.MODEL, revision="r1")
+    catalogue.save(build.FirestoreStore(state, build.COLLECTION), made, day)
+    assert not build.tell_owner(state, day, lambda **what: True, revision="r1")
+    assert build.tell_owner(state, day + datetime.timedelta(days=11), lambda **what: True, revision="r1")
+
+
+def test_a_mark_that_cannot_be_kept_means_no_notice_and_not_one_every_night(monkeypatch):
+    state, sent = _state_with_header(12), []
+    monkeypatch.setattr(build.FirestoreStore, "put", lambda *a: (_ for _ in ()).throw(http_error(503)))
+    for later in range(3):
+        assert not build.tell_owner(state, datetime.date(2026, 11, 20 + later), lambda **what: sent.append(what) or True, revision="r1")
+    assert sent == []
+
+
+def test_no_notice_asks_for_a_new_list_while_the_source_is_taken_down_or_that_is_not_sure(monkeypatch):
+    day, sent = datetime.date(2026, 11, 20), []
+    notify = lambda **what: sent.append(what) or True
+    assert not build.tell_owner(_state_with_header(12, withdrawn=True), day, notify, revision="r1")
+    monkeypatch.setattr(marks, "checked", lambda *a, **k: (_ for _ in ()).throw(marks.Unsure("take_downs_missing")))
+    assert not build.tell_owner(_state_with_header(12), day, notify, revision="r1")
+    assert sent == []
+
+
+def test_after_a_new_list_the_loss_of_a_whole_list_is_told_again():
+    state, day = _state_with_header(None), datetime.date(2026, 11, 20)
+    store = build.FirestoreStore(state, build.COLLECTION)
+    assert build.tell_owner(state, day, lambda **what: True, revision="r1")
+    build.run(FakeJamendo(pages()), fake_embed, store, [2020], day, model=build.MODEL, revision="r1")
+    store.delete("header")
+    assert build.tell_owner(state, day, lambda **what: True, revision="r1")
+
+
+def test_trouble_with_the_notice_raises_nothing():
+    assert build.tell_owner(object(), DAY, lambda **what: True, revision="r1") is False
+
+
+def test_the_notice_has_fixed_words_of_its_own():
+    from src.zeitgeist import owner_reasons
+
+    code, reason = owner_reasons.resolve(stage="music", code="title-list-old")
+    assert code == "title-list-old" and reason.cls == "owner-act" and str(catalogue.MAX_AGE_DAYS) in reason.tonight

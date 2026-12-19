@@ -182,6 +182,9 @@ REASONS = {
     'account-list-unreadable': _r('owner-act', 'The private list of accounts could not be read',
         'The edition is not held up. It uses the list of the last night on which it could be read, if there is one.',
         'Look in the private list for a typing mistake, correct it and write it again.'),
+    'title-list-old': _r('owner-act', 'The list of music titles could not be renewed',
+        'The edition is not held up. The music uses the old list until that is 14 days old. After that the evenings are without music until a new list is made.',
+        'Start the workflow Music Run with build_titles set to true. If that fails too, open its log and ask for a repair in a build session.'),
     'recovered': _r('recovered', 'The edition recovered and published',
         'Today\'s edition is out. The earlier problem no longer needs action.',
         'Nothing to do.'),
@@ -387,7 +390,7 @@ def all_reasons():
 
 def resolve(*, stage, code=None, failure_category=None, error_type=None, message=None, sub_cause=None):
     """Return (public_code, Reason). Unknown input fails toward telling David."""
-    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable'):
+    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable', 'title-list-old'):
         return code, REASONS[code]
     if stage == 'spend_maintenance':
         known = isinstance(code, str) and code in _SPEND_CODES
