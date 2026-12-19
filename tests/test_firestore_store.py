@@ -176,6 +176,11 @@ class _RecordingDocRef:
     def set(self, payload: dict[str, Any]) -> None:
         self._store[self._path] = copy.deepcopy(payload)
 
+    def create(self, payload: dict[str, Any]) -> None:
+        if self._path in self._store:
+            raise type("AlreadyExists", (Exception,), {})("exists")
+        self._store[self._path] = copy.deepcopy(payload)
+
     def delete(self) -> None:
         self._store.pop(self._path, None)
 

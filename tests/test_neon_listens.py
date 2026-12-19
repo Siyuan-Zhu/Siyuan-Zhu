@@ -554,3 +554,267 @@ def test_export_has_one_row_per_question_and_forget_keeps_the_answers(tmp_path, 
     assert capsys.readouterr().out.splitlines() == [
         '[neon_listens] answers=6', nl.REFUSED_LINE % nl.REFUSE_EXISTS, nl.REFUSED_LINE % nl.REFUSE_CHECKOUT,
         '[neon_listens] forgotten=4', '[neon_listens] answers=2']
+
+# Voices: is a human voice in each of two recordings?
+
+
+def voices_folder(tmp_path, ids=('v01', 'v02'), *, data=None, files=None):
+    data = data or {'hearing': [], 'days': [], 'voices': [{'id': item, 'clips': ['a.aac', 'b.aac']} for item in ids]}
+    return folder(tmp_path, data, files=files)
+
+
+def voices_loaded(tmp_path, ids=('v01', 'v02')):
+    store = InMemoryStateStore()
+    nl.load(store, voices_folder(tmp_path, ids))
+    return store
+
+
+def heard(text='{"first": "none", "second": "heard"}', finish='STOP'):
+    return SimpleNamespace(text=text, usage_metadata=None, model_version=NEON_VERSION,
+                           candidates=[SimpleNamespace(finish_reason=finish)])
+
+
+def test_load_stores_a_voices_item_with_its_two_clips_and_its_place(tmp_path):
+    store = InMemoryStateStore()
+    assert nl.load(store, voices_folder(tmp_path, ('v02', 'v01'))) == {'hearing': 0, 'days': 0, 'voices': 2}
+    record = store.load_run_record('neon_listen_input:voices:v01')
+    assert (record['item'], record['id'], record['position']) == ('voices', 'v01', 1)
+    assert [base64.b64decode(c) for c in record['clips']] == [stream(frames_for(2)), stream(frames_for(3))]
+    assert set(record) == {'record_schema', 'kind', 'item', 'id', 'position', 'clips', 'written_at', 'run_id'}
+
+
+@pytest.mark.parametrize('item', [
+    {'id': 'v01', 'clips': ['a.aac', 'b.aac'], 'truth': 'voice'},
+    {'id': 'v01', 'clips': ['a.aac', 'b.aac'], 'title': 'An invented title'},
+    {'id': 'v01', 'clips': ['a.aac']},
+    {'id': 'v01', 'clips': ['a.aac', 'b.aac', 'c.aac']},
+    {'id': 'v01', 'clips': ['a.aac', 'long.aac']},
+    {'id': 'v01', 'clips': ['a.aac', '../b.aac']},
+    {'id': 'V01', 'clips': ['a.aac', 'b.aac']},
+], ids=['answer', 'title', 'one-clip', 'three-clips', 'too-long', 'path-outside', 'id-case'])
+def test_load_refuses_any_other_voices_item_and_stores_nothing(tmp_path, item):
+    store = InMemoryStateStore()
+    with pytest.raises(ValueError):
+        nl.load(store, voices_folder(tmp_path, data={'hearing': [], 'days': [], 'voices': [item]},
+                                     files={'long.aac': stream(frames_for(80))}))
+    assert store.load_run_records(kind=nl.INPUT_KIND, limit=100) == []
+
+
+def test_the_load_line_stays_and_voices_get_a_line_of_their_own(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
+    monkeypatch.setattr(nl, '_store', InMemoryStateStore)
+    assert nl.main(['load', str(voices_folder(tmp_path))]) == 0
+    assert capsys.readouterr().out == '[neon_listens] hearing=0 days=0\n[neon_listens] voices=2\n'
+
+
+def test_each_voices_item_is_asked_once_in_the_stored_order_with_1500_tokens(tmp_path):
+    store = voices_loaded(tmp_path, ('v02', 'v01'))
+    guard = Guard()
+    counts, client, _ = run(store, Client(lambda kwargs, n: heard(), guard=guard), guard)
+    assert counts == {'hearing': 0, 'days': 0, 'voices': 2, 'calls': 2, 'stopped': 0}
+    a, b = stream(frames_for(2)), stream(frames_for(3))
+    assert [parts(call['contents']) for call in client.calls] == [
+        [nl.VOICES_PROMPT, 'The first recording:', ('audio/aac', a), 'The second recording:', ('audio/aac', b)]] * 2
+    assert all(call['model'] == 'gemini-4-neon' and call['config'] == {
+        'response_mime_type': 'application/json', 'max_output_tokens': 1500} for call in client.calls)
+    records = sorted(store.load_run_records(kind=nl.KIND, limit=100), key=lambda r: r['question'])
+    assert [(r['question'], r['item'], r['id'], r['clip_order']) for r in records] == [
+        ('voices:v01', 'voices', 'v01', [0, 1]), ('voices:v02', 'voices', 'v02', [0, 1])]
+    again, client, _ = run(store, Client(lambda kwargs, n: heard(), guard=guard), guard)
+    assert client.calls == [] and again['calls'] == 0
+
+
+def test_voices_are_asked_after_the_old_kinds_which_keep_their_6000_tokens(tmp_path):
+    store = loaded(tmp_path)
+    nl.load(store, voices_folder(tmp_path, ('v01',)))
+    guard = Guard()
+    counts, client, _ = run(store, Client(lambda kwargs, n: heard(), guard=guard), guard)
+    assert counts == {'hearing': 2, 'days': 4, 'voices': 1, 'calls': 7, 'stopped': 0}
+    assert [call['config']['max_output_tokens'] for call in client.calls] == [6000] * 6 + [1500]
+
+
+def test_the_voices_prompt_asks_only_for_a_voice():
+    assert nl.VOICES_PROMPT == (
+        'Here are two recordings, the first and the second. Listen to each one by itself, from its start to its end. '
+        'Is there a human voice anywhere in it? A human voice is any sound made by a person\'s voice: sung words, '
+        'singing without words, humming, a choir, speech, or a sampled shout. For each recording answer "none" if '
+        'there is no human voice in it, "heard" if there is one, or "unsure" if you cannot tell. Answer as JSON: '
+        '{"first": "none" or "heard" or "unsure", "second": "none" or "heard" or "unsure"}')
+
+
+def test_a_voices_question_is_exported_like_the_others(tmp_path):
+    store = voices_loaded(tmp_path)
+    guard = Guard()
+    run(store, Client(lambda kwargs, n: heard(), guard=guard), guard, max_usd='0.1')
+    rows = nl.export_rows(store)
+    assert [(r['question'], r['reason']) for r in rows] == [('voices:v01', 'answered'), ('voices:v02', 'not_asked')]
+    assert rows[0]['answer'] == '{"first": "none", "second": "heard"}' and rows[0]['finish_reason'] == 'STOP'
+
+
+# Voices: the stops
+
+
+def old_spending(store, usd='0.62'):
+    """A record of the first listening test, which counts against the two dollars of this script."""
+    store.save_run_record('neon_listen:hearing:old', {'run_id': 'neon_listen:hearing:old', 'kind': nl.KIND, 'item': 'hearing',
+                                                      'question': 'hearing:old', 'cost_usd': usd, 'reason': 'answered'})
+
+
+def ids(count):
+    return tuple('v%02d' % n for n in range(1, count + 1))
+
+
+def test_voices_stop_at_72_cents_of_their_own_over_all_starts(tmp_path):
+    store = voices_loaded(tmp_path, ids(24))
+    old_spending(store)
+    for calls in (22, 0):   # 22 calls of 0.0324 are 0.7128; one more would pass 0.72
+        guard = Guard(cost='0.0324', actual='0.0324')
+        counts, client, _ = run(store, Client(lambda kwargs, n: heard(), guard=guard), guard)
+        assert len(client.calls) == calls and counts['stopped'] == nl.STOP_CAP
+
+
+def test_the_given_limit_counts_the_old_spending_too(tmp_path):
+    store = voices_loaded(tmp_path, ids(4))
+    old_spending(store)
+    guard = Guard(cost='0.0324', actual='0.0324')
+    counts, client, _ = run(store, Client(lambda kwargs, n: heard(), guard=guard), guard, max_usd='0.72')
+    assert len(client.calls) == 3 and counts['stopped'] == nl.STOP_CAP
+
+
+def test_twenty_voices_calls_fit_at_the_highest_price_after_the_old_spending(tmp_path):
+    store = voices_loaded(tmp_path, ids(20))
+    old_spending(store)
+    guard = Guard(cost='0.03564', actual='0.03564')   # 0.0324 and the ten per cent that the guard may accept
+    counts, client, _ = run(store, Client(lambda kwargs, n: heard(), guard=guard), guard, max_usd='1.35')
+    assert len(client.calls) == 20 and counts['stopped'] == 0
+
+
+def test_a_voices_call_with_two_40_second_clips_is_held_at_this_figure(tmp_path):
+    store = InMemoryStateStore()
+    nl.load(store, voices_folder(tmp_path, ('v01',), files={'a.aac': stream(frames_for(40)), 'b.aac': stream(frames_for(40))}))
+    guard = neon_guard()
+    nl.run_listening(store, real_client(lambda n: neon_reply(500)), guard, max_usd=Decimal('2'), now=lambda: DAYTIME)
+    hold, = guard.ledger.document['reservations'].values()
+    # Text 300 counted, two clips of 40.009 s at 41 x 32 each, the 256 allowance; 1500 output.
+    assert hold['request_context']['admitted_input_tokens'] == 300 + 2 * 41 * 32 + 256
+    assert Decimal(hold['max_gross_usd']) == Decimal('0.03204')
+
+
+@pytest.mark.parametrize('lost', [heard('{"first": "none"'), heard(finish='MAX_TOKENS'), heard(None), heard('["none", "heard"]'),
+                                  heard('{"first": "none", "second": "perhaps"}')],
+                         ids=['half', 'cut', 'empty', 'list', 'other-word'])
+def test_the_third_unreadable_reply_stops_voices_for_good(tmp_path, lost):
+    store = voices_loaded(tmp_path, ids(6))
+    guard = Guard()
+    counts, client, _ = run(store, Client(lambda kwargs, n: heard() if n == 2 else lost, guard=guard), guard)
+    assert len(client.calls) == 4 and counts['stopped'] == nl.STOP_UNREADABLE
+    again, client, _ = run(store, Client(lambda kwargs, n: heard(), guard=guard), guard)
+    assert client.calls == [] and again['stopped'] == nl.STOP_UNREADABLE
+
+
+def test_unsure_is_an_answer_and_unreadable_replies_of_the_old_kinds_do_not_count(tmp_path):
+    store = loaded(tmp_path)
+    nl.load(store, voices_folder(tmp_path, ids(4)))
+    guard = Guard()
+    counts, _, _ = run(store, Client(lambda kwargs, n: heard('{"first": "unsure", "second": "unsure"}'), guard=guard), guard)
+    assert counts == {'hearing': 2, 'days': 4, 'voices': 4, 'calls': 10, 'stopped': 0}
+
+
+@pytest.mark.parametrize('answer, read', [
+    ('{"first": "none", "second": "heard"}', ['none', 'heard']), ('{"first": " None", "second": "UNSURE"}', ['none', 'unsure']),
+    ('{"first": "none", "second": null}', None), ('3', None), (None, None)])
+def test_a_voices_answer_is_read_like_this(answer, read):
+    assert nl.voices_heard({'reason': 'answered', 'finish_reason': 'STOP', 'answer': answer}) == read
+    assert nl.voices_heard({'reason': 'no_reply:TimeoutError', 'finish_reason': 'STOP', 'answer': answer}) is None
+
+
+# Voices: the run deletes the clips itself
+
+
+def start(monkeypatch, store, answer, guard=None, max_usd='2'):
+    guard = guard or Guard()
+    monkeypatch.setattr(nl, '_now', lambda: DAYTIME)
+    monkeypatch.setattr(nl, '_store', lambda: store)
+    monkeypatch.setattr(nl, '_client_and_guard', lambda: (Client(answer, guard=guard), guard))
+    return nl.main(['run', '--max-usd', max_usd])
+
+
+def stored(store, kind):
+    return sorted(r['run_id'] for r in store.load_run_records(kind=kind, limit=100))
+
+
+def test_the_run_deletes_the_clips_and_says_so(tmp_path, monkeypatch, capsys):
+    store = voices_loaded(tmp_path)
+    assert start(monkeypatch, store, lambda kwargs, n: heard()) == 0
+    assert capsys.readouterr().out == ('[neon_listens] hearing=0 days=0 calls=2 stopped=0\n[neon_listens] voices=2\n'
+                                       '[neon_listens] clips_before=4 clips_after=0\n')
+    assert stored(store, nl.INPUT_KIND) == []
+    assert stored(store, nl.KIND) == ['neon_listen:voices:v01', 'neon_listen:voices:v02']
+
+
+def test_a_fault_in_the_middle_still_deletes_every_clip_and_keeps_the_answers(tmp_path, monkeypatch, capsys):
+    store = voices_loaded(tmp_path, ids(3))
+    assert start(monkeypatch, store, lambda kwargs, n: KeyboardInterrupt() if n == 2 else heard()) == 3
+    assert capsys.readouterr().out == '[neon_listens] clips_before=6 clips_after=0\n[neon_listens] failed=1\n'
+    assert stored(store, nl.INPUT_KIND) == []
+    assert store.load_run_record('neon_listen:voices:v01')['answer'] == '{"first": "none", "second": "heard"}'
+    assert store.load_run_record('neon_listen:voices:v02')['reason'] == 'no_reply:interrupted'
+    assert store.load_run_record('neon_listen:voices:v03') is None
+
+
+def test_a_call_that_is_lost_stops_the_run_and_every_clip_is_deleted(tmp_path, monkeypatch, capsys):
+    store = voices_loaded(tmp_path, ids(3))
+    assert start(monkeypatch, store, lambda kwargs, n: TimeoutError(), guard=Guard(settled=False)) == 3
+    assert capsys.readouterr().out == ('[neon_listens] hearing=0 days=0 calls=1 stopped=%d\n[neon_listens] voices=1\n'
+                                       '[neon_listens] clips_before=6 clips_after=0\n' % nl.STOP_HOLD)
+    assert stored(store, nl.INPUT_KIND) == []
+
+
+def test_the_third_unreadable_reply_exits_3_and_every_clip_is_deleted(tmp_path, monkeypatch, capsys):
+    store = voices_loaded(tmp_path, ids(5))
+    assert start(monkeypatch, store, lambda kwargs, n: heard(None)) == 3
+    assert capsys.readouterr().out == ('[neon_listens] hearing=0 days=0 calls=3 stopped=%d\n[neon_listens] voices=3\n'
+                                       '[neon_listens] clips_before=10 clips_after=0\n' % nl.STOP_UNREADABLE)
+
+
+def test_a_run_without_a_client_deletes_the_clips_too(tmp_path, monkeypatch, capsys):
+    store = voices_loaded(tmp_path)
+    monkeypatch.setattr(nl, '_now', lambda: DAYTIME)
+    monkeypatch.setattr(nl, '_store', lambda: store)
+    monkeypatch.setattr(nl, '_client_and_guard', lambda: (None, None))
+    assert nl.main(['run', '--max-usd', '1']) == 2
+    assert capsys.readouterr().out == nl.REFUSED_LINE % nl.REFUSE_CLIENT + '\n[neon_listens] clips_before=4 clips_after=0\n'
+
+
+def test_the_run_deletes_the_clips_of_this_kind_only(tmp_path, monkeypatch, capsys):
+    store = loaded(tmp_path)
+    before = stored(store, nl.INPUT_KIND)
+    nl.load(store, voices_folder(tmp_path, ('v01',)))
+    assert start(monkeypatch, store, lambda kwargs, n: heard()) == 0
+    assert stored(store, nl.INPUT_KIND) == before and len(before) == 4
+    assert capsys.readouterr().out.endswith('[neon_listens] clips_before=2 clips_after=0\n')
+
+
+def test_a_clip_that_cannot_be_deleted_is_counted_and_the_others_still_go(tmp_path, monkeypatch, capsys):
+    store = voices_loaded(tmp_path, ids(3))
+    delete = store.delete_run_record
+
+    def stuck(key):
+        if key.endswith(':v01'):
+            raise OSError('an invented fault')
+        delete(key)
+    monkeypatch.setattr(store, 'delete_run_record', stuck)
+    assert start(monkeypatch, store, lambda kwargs, n: heard()) == 3
+    assert capsys.readouterr().out.endswith('[neon_listens] clips_before=6 clips_after=2\n')
+    assert stored(store, nl.INPUT_KIND) == ['neon_listen_input:voices:v01']
+
+
+def test_a_start_refused_in_the_quiet_hours_leaves_the_clips_and_forget_deletes_them(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
+    store = voices_loaded(tmp_path)
+    monkeypatch.setattr(nl, '_store', lambda: store)
+    monkeypatch.setattr(nl, '_now', lambda: datetime(2026, 12, 19, 8, 30, tzinfo=timezone.utc))
+    assert nl.main(['run', '--max-usd', '1']) == 2
+    assert len(stored(store, nl.INPUT_KIND)) == 2
+    assert nl.main(['forget']) == 0
+    assert capsys.readouterr().out == nl.REFUSED_LINE % nl.REFUSE_HOURS + '\n[neon_listens] forgotten=2\n'
