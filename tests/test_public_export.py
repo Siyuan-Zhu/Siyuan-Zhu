@@ -17,18 +17,29 @@ from src.zeitgeist.publication import write_publication_manifest
 from tests.test_promotion_package import inputs
 
 
+# What a night writes for the listening page. A real record names an edition that this
+# fixture's invented feed does not hold, so the export rightly leaves it out. Each test
+# that needs these files writes its own.
+NIGHTLY_LISTENING = ("data/listen/", export.SOUNDTRACK_PATH, export.RECORDING_PATH)
+
+
+def copy_owned_source(root, source):
+    """The selected source files of root, without the listening files of real nights."""
+    for path in root.rglob("*"):
+        relative = path.relative_to(root).as_posix()
+        if path.is_file() and export.selected_source(relative) and not relative.startswith(NIGHTLY_LISTENING):
+            assert not path.is_symlink()
+            target = source / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+
+
 @pytest.fixture(scope="session")
 def source_checkout(tmp_path_factory):
     # The clean exported tree deliberately has no Git metadata. Build an owned
     # fixture commit so these acceptance tests run there too, with no skips.
     source = tmp_path_factory.mktemp("owned-export-source")
-    for path in export.ROOT.rglob("*"):
-        relative = str(path.relative_to(export.ROOT))
-        if path.is_file() and export.selected_source(relative):
-            assert not path.is_symlink()
-            target = source / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, target)
+    copy_owned_source(export.ROOT, source)
     environment = dict(
         os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"
     )
@@ -419,3 +430,18 @@ def test_identical_json_symlink_outside_accepted_bundle_is_rejected(accepted, tm
     original.symlink_to(outside)
     with pytest.raises(ValueError):
         perform(accepted, tmp_path / "export")
+
+
+def test_the_listening_files_of_a_real_night_in_the_repository_stay_out_of_the_fixture(tmp_path):
+    root, source = tmp_path / "root", tmp_path / "source"
+    day = "2026-12-19"
+    nightly = [f"data/listen/{day}.json", f"data/listen/{day}.webp", f"data/listen/{day}-dark.webp",
+               export.SOUNDTRACK_PATH, export.RECORDING_PATH]
+    kept = next(name for name in sorted(export.STATIC_FILES) if not name.startswith(NIGHTLY_LISTENING))
+    for relative in [*nightly, kept]:
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_bytes(b"{}")
+    assert all(export.selected_source(relative) for relative in nightly[:3]), "the export takes a real night's listening files"
+    copy_owned_source(root, source)
+    assert (source / kept).is_file()
+    assert not [relative for relative in nightly if (source / relative).exists()]
