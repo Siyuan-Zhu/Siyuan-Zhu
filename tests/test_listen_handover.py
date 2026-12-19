@@ -680,6 +680,56 @@ def test_a_page_without_music_gets_its_music_when_the_choice_ends_later_with_a_p
     assert record["piece"]["title"] == "The Door Left Open" and record["recording"]["seconds"] == 223
 
 
+def spoil_the_music(root, how):
+    """The chosen piece or its address cannot go public, though the half of the edition is fine."""
+    address = listen_records.night()["recording"]["address"]
+    if how == "private title":
+        change_file(root, SOUNDTRACK_PATH, title="/home/someone/x")
+    elif how == "private maker":
+        change_file(root, SOUNDTRACK_PATH, maker="sk-ant-" + "a" * 24)
+    elif how == "client id":
+        change_file(root, RECORDING_PATH, stream_url=address + "&from=q7x2m9k4")
+    elif how == "account mark":
+        change_file(root, RECORDING_PATH, stream_url=address + "&from=app-a1b2c3")
+    elif how == "shape":
+        change_file(root, RECORDING_PATH, loudness=None, seconds=3601)
+
+
+SPOILT = ["private title", "private maker", "client id", "account mark", "shape"]
+
+
+@pytest.mark.parametrize("how", SPOILT)
+def test_music_that_cannot_go_public_gives_the_night_a_page_without_music_when_no_current_record_is_there(how, tmp_path, monkeypatch):
+    monkeypatch.setenv("JAMENDO_CLIENT_ID", "q7x2m9k4")
+    root = make_root(tmp_path)
+    spoil_the_music(root, how)
+    silent_page(root, store_with())
+
+
+@pytest.mark.parametrize("how", SPOILT)
+def test_music_that_cannot_go_public_leaves_a_current_record_alone(how, tmp_path, monkeypatch):
+    monkeypatch.setenv("JAMENDO_CLIENT_ID", "q7x2m9k4")
+    root = make_root(tmp_path)
+    written(root)
+    spoil_the_music(root, how)
+    before = snapshot(root)
+    assert isinstance(handover.join(DAY, store_with(), root), str) and snapshot(root) == before
+
+
+@pytest.mark.parametrize("text", ["/home/someone/x", "sk-ant-" + "a" * 24])
+def test_a_fault_in_the_half_of_the_edition_stays_a_refusal_even_without_music(text, tmp_path):
+    root = make_root(tmp_path)
+    change_entry(root, unsplash_photographer=text)
+    assert handover.join(DAY, store_with(), root) == "private_text" and listen_files(root) == []
+
+
+def test_a_half_that_cannot_be_read_stays_a_refusal_even_without_music(tmp_path):
+    root = make_root(tmp_path)
+    half = half_of()
+    half["colours"] = {}
+    assert handover.join(DAY, store_with(half), root) == "record_refused" and listen_files(root) == []
+
+
 def with_take_down(run_id, kind, **changes):
     """A store that holds a take-down record in the form that scripts/withdraw_music.py keeps."""
     store = store_with()
