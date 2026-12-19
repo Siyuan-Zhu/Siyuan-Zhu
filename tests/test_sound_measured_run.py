@@ -4,14 +4,16 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
+import threading
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
 from scripts import choose_music as cm
-from src.sound import candidates, catalogue, measured, measured_night, parts, withdrawn
+from src.sound import candidates, catalogue, limits, measured, measured_night, parts, withdrawn
 from src.state_store import InMemoryStateStore
-from tests.test_choose_music import DAY, Bytes, LedgerGuard, Raw, counted, deps_for, embed, good, reason, record, seed
+from tests.test_choose_music import DAY, Bytes, LedgerGuard, Raw, Receipts, counted, deps_for, embed, good, reason, record, seed
 from tests.test_sound_choice import POSTS
 from tests.test_sound_measured import reader
 from tests.test_sound_measured_night import track
@@ -55,11 +57,11 @@ def measured_fakes(*, plays=lambda address: True, raw=None, guard=None, store=No
     return made, lambda: made
 
 
-def run(store=None, day=DAY, posts=POSTS, **fakes):
+def run(store=None, day=DAY, posts=POSTS, timing=None, **fakes):
     store = counted(store or InMemoryStateStore())
     seed(store, day, posts=posts)
     made, factory = measured_fakes(day=day, **fakes)
-    return cm.run_night(day, store, factory), store, made
+    return cm.run_night(day, store, factory, **(timing or {})), store, made
 
 
 # the switch is off
@@ -162,13 +164,20 @@ def test_the_private_part_of_the_night_holds_the_titles_and_a_take_down_takes_th
 # the model in a whole night
 
 
-def test_the_calls_are_held_and_counted(monkeypatch, no_feed_of_the_real_days):
-    by(monkeypatch, "measured")
+@pytest.fixture
+def with_a_night_beside(monkeypatch, no_feed_of_the_real_days):
+    """A store with the posts of the night before. Without another night whose posts can be read, no reader is asked."""
     write_feed(no_feed_of_the_real_days, (YESTERDAY, "Ember", "Warmth"))
     store = InMemoryStateStore()
     seed(store, YESTERDAY, posts=["They counted the last coins at noon."], word="Ember")
     read = cm.read_edition  # seed() gives the posts of every day the same fixed names
     monkeypatch.setattr(cm, "read_edition", lambda kept, day: dataclasses.replace(read(kept, day), post_ids=(day,)))
+    return store
+
+
+def test_the_calls_are_held_and_counted(monkeypatch, with_a_night_beside):
+    by(monkeypatch, "measured")
+    store = with_a_night_beside
     raw = Model()
     raw.count_tokens = None
     line, store, _ = run(store, raw=raw, guard=LedgerGuard("0.010", "0.011", "0.012", "0.020", "0.020", "0.020", "0.015"))
@@ -176,6 +185,36 @@ def test_the_calls_are_held_and_counted(monkeypatch, no_feed_of_the_real_days):
     assert reason(line) == "chosen" and " calls=7 held=0.10800 " in line and len(raw.prompts) == 7
     assert record(store)["held_usd"] == ["0.010", "0.011", "0.012", "0.020", "0.020", "0.020", "0.015"] and record(store)["nights_beside"] == [YESTERDAY]
     assert record(store)["looks"] == 1 and record(store)["roles"]["searcher_4"] == "answered"
+
+
+def test_a_night_keeps_the_true_cost_of_each_answered_call_beside_its_hold_and_the_month_counts_the_cost(monkeypatch, with_a_night_beside):
+    by(monkeypatch, "measured")
+    raw = Model()
+    raw.count_tokens = None
+    line, store, _ = run(with_a_night_beside, raw=raw, guard=Receipts(*["0.02"] * 10))
+    kept = record(store)
+    assert reason(line) == "chosen" and len(kept["held_usd"]) >= 6 and set(kept["held_usd"]) == {"0.02"}
+    assert [Decimal(cost) for cost in kept["cost_usd"]] == [Decimal("0.002")] * len(kept["held_usd"])
+    assert limits.month_room([kept], DAY) == limits.MONTH_USD - Decimal("0.002") * len(kept["held_usd"])
+
+
+def test_a_night_that_is_cut_off_by_time_keeps_its_holds_only_and_they_count_in_full(monkeypatch):
+    by(monkeypatch, "measured")
+    release = threading.Event()
+
+    def hangs(prompt):
+        release.wait(10)
+        raise RuntimeError("late")
+
+    # By its own clock the night has time for every call; the limit of three real seconds then ends it in the second one.
+    ticks = iter([1000.0])
+    raw = Model(second=hangs)
+    raw.count_tokens = None
+    line, store, _ = run(raw=raw, guard=Receipts(*["0.02"] * 10), timing={"clock": lambda: next(ticks, 0.0), "total_seconds": 3})
+    release.set()
+    kept = record(store)
+    assert reason(line) == "timeout" and kept["held_usd"] == ["0.02"] * 2 and "cost_usd" not in kept
+    assert limits.month_room([kept], DAY) == limits.MONTH_USD - Decimal("0.04")
 
 
 @pytest.mark.parametrize("fakes, said", [

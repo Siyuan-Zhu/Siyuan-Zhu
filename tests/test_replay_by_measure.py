@@ -17,7 +17,7 @@ from src.zeitgeist import run_record
 from tests.test_choose_music import LedgerGuard, seed
 from tests.test_replay_music_choice import firestore
 from tests.test_sound_choice import reply
-from tests.test_sound_measured_run import measured_fakes, stored_list, write_feed
+from tests.test_sound_measured_run import Receipts, measured_fakes, stored_list, write_feed
 from tests.test_sound_roles import Model
 
 TODAY = datetime.date(2026, 12, 19)
@@ -350,8 +350,33 @@ def test_the_holds_of_practice_evenings_count_in_the_total_beside_those_of_repla
     store = practised()
     assert practice(store, fakes(), [P1, P2, P3], cap="0.40") == {"nights": 2, "calls": 14, "stopped": old.STOP_CAP}
     assert replay(store, fakes(), [D1], cap="0.40") == {"nights": 0, "calls": 0, "stopped": old.STOP_CAP}
-    assert rm._held_by_all(store) == Decimal("0.28")
+    assert rm._counted_by_all(store) == Decimal("0.28")
     assert replay(store, fakes(), [D1], cap="0.55")["nights"] == 1
+
+
+def with_receipts():
+    made = fakes()
+    made.base_guard = Receipts(*["0.02"] * 80)
+    return made
+
+
+def test_an_evening_keeps_holds_and_true_costs_and_the_total_counts_the_costs():
+    store = practised()
+    assert practice(store, with_receipts(), [P1, P2, P3], cap="0.40") == {"nights": 3, "calls": 21, "stopped": 0}
+    kept = store.load_run_record(rm.replay_id(P1, practice=True))
+    assert kept["held_usd"] == ["0.02"] * 7 and [Decimal(cost) for cost in kept["cost_usd"]] == [Decimal("0.002")] * 7
+    assert rm._counted_by_all(store) == Decimal("0.042")
+    rm.forget(store)
+    assert rm._counted_by_all(store) == Decimal("0.042")
+
+
+def test_an_evening_whose_run_died_before_its_end_counts_its_holds_in_full():
+    store = practised()
+    practice(store, with_receipts(), [P1])
+    key = rm.replay_id(P1, practice=True)
+    died = {name: value for name, value in store.load_run_record(key).items() if name != "cost_usd"}
+    store.save_run_record(key, died)
+    assert rm._counted_by_all(store) == Decimal("0.14")
 
 
 def test_forget_keeps_the_sum_of_both_and_deletes_the_practice_evenings_too():

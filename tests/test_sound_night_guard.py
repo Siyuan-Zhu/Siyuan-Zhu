@@ -96,6 +96,19 @@ def test_every_hold_settles_cleanly_in_the_ledger_after_the_calls():
     assert len(set(watched.digests)) == 3 and limits.holds_clean(guard, watched.digests) is True
 
 
+def test_with_settles_each_answered_call_counts_what_the_ledger_settled_and_one_without_figures_its_hold():
+    guard = real_guard()
+    watched = limits.NightGuard(guard, lambda holds: None, D("4.65"), settles=True)
+    silent = answer({"pick": 1, "why": "ok"})
+    silent.usage_metadata = None
+    run(guard_genai_client(Raw([answer(reading()), answer({"titles": [1]}, 4500), silent]), watched, request_timeout_seconds=60))
+    ledger = {item["request_sha256"]: item for item in guard.ledger.document["reservations"].values()}
+    first, second, third = (ledger[digest] for digest in watched.digests)
+    assert watched.costs() == [D(first["actual_gross_usd"]), D(second["actual_gross_usd"]), watched.held[2]]
+    assert 0 < watched.costs()[0] < watched.held[0] and 0 < watched.costs()[1] < watched.held[1]
+    assert third.get("status") != "settled" or not third.get("billing_reference") or D(third["actual_gross_usd"]) >= watched.held[2]
+
+
 def test_a_fourth_call_is_refused_before_it_is_sent():
     guard, watched, raw, client, saved = night(replies=[answer(reading()), answer({"titles": [1]}, 4500), answer({"pick": 1, "why": "ok"}), answer({})])
     run(client)
