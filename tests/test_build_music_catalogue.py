@@ -81,13 +81,38 @@ def test_a_tag_that_only_looks_like_a_voice_keeps_its_track(tag):
     assert build.refusal(track("Harbour Lights", tags={tag})) is None
 
 
+@pytest.mark.parametrize("title", [
+    "Slow Tide(live)", "Slow Tide (Live at the Pier)", "Slow Tide - live", "Slow Tide (Take 2)", "Slow Tide [instrumental]",
+    "Slow Tide (Instrumental Version)", "Slow Tide (Full Track)", "02. Slow Tide", "7 - Slow Tide", "Slow Tide (Sketch)", "Slow Tide (feat. Kim Okoro)",
+    "Slow Tide / Harpsichord, extended", "Slow Tide -- Instrumental", "Slow Tide - my first release", "Slow Tide //darkstep",
+    "Calm Royalty Free Piano - Slow Tide", "Slow Tide www.example.org", "Slow Tide by Kim Okoro", "Slow Tide (by kim okoro)",
+    "Kim Okoro - Slow Tide", "Slow Tide - Kim Okoro",
+])
+def test_a_title_with_a_note_of_its_maker_is_not_in_the_list(title):
+    assert build.refusal(track(title, maker="Kim Okoro")) == "makers_note"
+
+
+@pytest.mark.parametrize("title", [
+    "Live Your Life", "Let Them Live", "A Work in Progress", "Take Your Time", "The Original Sin", "Saved by Grace Alone", "Edith Waits",
+    "Covered in Snow", "Short of Breath", "Slow Tide (for my mother)", "Sand - Stone - Water", "Night // No Reason to Try Again",
+    "Bonus Days Ahead", "My First Winter", "The Last Release", "A Long Way - Home", "Follow Kim Okoro Home", "Have I Been in the Wrong?",
+    "Slow Tide (Live Another Day)", "Piano in the Rain", "24-7 Slow Tide", "3 Winters",
+])
+def test_a_title_that_only_looks_like_a_note_stays_in_the_list(title):
+    assert build.refusal(track(title, maker="Kim Okoro")) is None
+
+
+def test_a_piece_with_the_name_of_its_maker_stays_in_the_list():
+    assert build.refusal(track("Kim Okoro", maker="Kim Okoro")) is None
+
+
 def test_a_track_keeps_its_own_title_beside_another_makers_spelling_of_it():
     store = MemoryStore()
-    pages = {(2020, 0): [track("ALONE AGAIN", id="1", maker="First"), track("02. Alone Again", id="2", maker="Second")]}
+    pages = {(2020, 0): [track("ALONE AGAIN", id="1", maker="First"), track("Alone, Again!", id="2", maker="Second")]}
     build.run(FakeJamendo(pages), fake_embed, store, [2020], DAY, model="m", revision="r")
     (row,) = catalogue.load(store, today=DAY, model="m", revision="r").rows
     assert [(t["maker"], t["title"], catalogue.shown_title(t)) for t in row["tracks"]] == [
-        ("First", "ALONE AGAIN", "ALONE AGAIN"), ("Second", "02. Alone Again", "Alone Again")]
+        ("First", "ALONE AGAIN", "ALONE AGAIN"), ("Second", "Alone, Again!", "Alone, Again!")]
 
 
 def test_a_listing_of_which_every_track_is_left_out_is_no_list_even_the_first_time():
