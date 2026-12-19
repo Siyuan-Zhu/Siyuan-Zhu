@@ -235,6 +235,40 @@ def _without_account_parts(keywords: Sequence[str], groups: Sequence[Any], word:
         return [word]
 
 
+def _words_without_accounts(words: Sequence[str], items: Sequence[Any], word: str) -> Tuple[str, ...]:
+    """The night's frequent words without any name of an account in the night's posts, whole or nearly whole.
+
+    The words were counted one by one, without digits, short words or fillers, so a name stands in the list as what
+    is left of its parts. For each name, the words found inside it are taken together: when they make up two thirds
+    of its letters or more, all of them go. Fewer stay, because most often they are everyday words. A longer word
+    that holds a whole name of six letters or more goes too. Only the word of the day is left when nothing else is,
+    or when the comparison fails.
+
+    For publication only, after the edition is chosen and drawn. It is done before the state is stored: the writers
+    of the public file all copy from there and know no names.
+    """
+    def letters(value: Any) -> str:
+        return re.sub(r"[^a-z]", "", str(value).lower())
+
+    try:
+        bare = {w: letters(w) for w in words}
+        named: set = set()
+        for name in {letters(h) for item in items for h in item_handles(item)} - {""}:
+            inside, covered = [], set()
+            for w, text in bare.items():
+                places = [i for i in range(len(name)) if text and name.startswith(text, i)]
+                if places:
+                    inside.append(w)
+                    covered.update(i + k for i in places for k in range(len(text)))
+                elif len(name) >= 6 and name in text:
+                    named.add(w)
+            if 3 * len(covered) >= 2 * len(name):
+                named.update(inside)
+        return tuple(w for w in words if w not in named) or (word,)
+    except Exception:
+        return (word,)
+
+
 def _refused_theme_ids(chosen: Any, shown: Sequence[Any], links: Optional[Sequence[Any]],
                        extra_group: Any) -> set:
     """The group ids a refused answer was about: a link's members, the chosen group, or the top group it maps to.
@@ -1398,7 +1432,10 @@ class ZeitgeistADKOrchestrator:
         ) for item in raw_signals]
         analysis = analyze_seven_bucket_orbit(config=config, documents=observed_documents, date_iso=date_iso)
         analysis = replace(analysis, word_of_the_day=published.word, explanation_phrase=published.gloss,
-                           visual_concrete_anchor=commission.visual_anchor)
+                           visual_concrete_anchor=commission.visual_anchor,
+                           dominant_keywords=_words_without_accounts(
+                               analysis.dominant_keywords, raw_signals, published.word)
+                           if understanding_v1 else analysis.dominant_keywords)
         attribution = published.attribution
         credit = str(attribution.get("photographer_name") or {
             "IMAGEN_3": "Gemini editorial synthesis", "FLUX_PRO": "FLUX editorial synthesis",
