@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime
+import os
 import re
 from typing import Callable, Mapping
 from urllib.parse import unquote, urlsplit
@@ -22,6 +23,8 @@ SCHEMA_VERSION = 1
 GRID = 1200
 PHOTO_HOST = "images.unsplash.com"
 JAMENDO_HOST = "prod-1.storage.jamendo.com"
+# The environment variable that holds the client id of the Jamendo account; its value may never be in a public address.
+CLIENT_ID_VARIABLE = "JAMENDO_CLIENT_ID"
 RECORDING_HOSTS = {JAMENDO_HOST: "Jamendo", "upload.wikimedia.org": "Wikimedia Commons"}
 TEXT_CONTRAST = 4.5
 # template: the page layout that mirrors it. Three templates set the lettering on the photograph and share one.
@@ -197,6 +200,22 @@ class NotPlayable(ValueError):
     """The recording is on a host that is not the piece's named source."""
 
 
+def _holds_client_id(address: str) -> bool:
+    """Whether the account's client id, when this process knows it, is in the address, as written or in any percent-coding."""
+    client_id = os.environ.get(CLIENT_ID_VARIABLE, "").strip().lower()
+    if not client_id:
+        return False
+    text = address
+    for _ in range(8):
+        if client_id in text.lower():
+            return True
+        decoded = unquote(text)
+        if decoded == text:
+            return False
+        text = decoded
+    return True  # coded so deeply that nobody can say
+
+
 def audio(recording: Mapping, piece: Mapping) -> str:
     """The address the page plays: the recording's "address", which must be the very recording that the credit links to."""
     address = _text(recording, "address", 600)
@@ -204,6 +223,8 @@ def audio(recording: Mapping, piece: Mapping) -> str:
     if RECORDING_HOSTS.get(host) != piece["source"]:
         raise NotPlayable("the recording is not on the named source")
     if host == JAMENDO_HOST:
+        if _holds_client_id(address):
+            raise ValueError("the recording address holds the client id")
         track = str(piece["url"]).rpartition("/")[2]
         # Jamendo adds a mark of its own to the address it gives out.
         if not re.fullmatch(rf"https://{re.escape(JAMENDO_HOST)}/\?trackid={re.escape(track)}&format=mp32(?:&from=[A-Za-z0-9%._~-]{{1,200}})?", address):

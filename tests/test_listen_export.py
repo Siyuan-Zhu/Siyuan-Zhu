@@ -103,6 +103,16 @@ def test_a_recording_with_the_mark_jamendo_adds_is_kept(tmp_path):
     assert check(tmp_path, {RECORDING_PATH: json.dumps(recording(stream_url=STREAM + "&from=a%2Fb"))}) == {}
 
 
+@pytest.mark.parametrize("mark", ["q7x2m9k4", "Q7X2M9K4", "%71" + "7x2m9k4"])
+def test_a_client_id_in_a_stream_address_leaves_out_the_recording_and_the_night(mark, tmp_path, monkeypatch):
+    monkeypatch.setenv("JAMENDO_CLIENT_ID", "q7x2m9k4")
+    address = STREAM + "&from=" + mark
+    record = {**listen_records.night("S1_PLATE", DAY), "plates": PLATES, "recording": {**listen_records.night()["recording"], "address": address}}
+    files = {RECORDING_PATH: json.dumps(recording(stream_url=address)), f"data/listen/{DAY}.json": json.dumps(record),
+             f"data/listen/{DAY}.webp": PLATE, f"data/listen/{DAY}-dark.webp": PLATE}
+    assert check(tmp_path, files, FEED) == {"recording": "wrong_file", DAY: "wrong_file"}
+
+
 def test_a_recording_alone_is_kept(tmp_path):
     assert check(tmp_path, {RECORDING_PATH: json.dumps(recording(loudness=None))}) == {}
 

@@ -529,6 +529,25 @@ def test_a_take_down_that_cannot_be_read_touches_nothing(run_id, tmp_path):
     assert_refused(make_root(tmp_path), "no_answer", Silent(store_with().records))
 
 
+CLIENT_ID = "q7x2m9k4"
+
+
+@pytest.mark.parametrize("mark", [CLIENT_ID, CLIENT_ID.upper(), "x" + CLIENT_ID + "x", "%71" + CLIENT_ID[1:], "%2571" + CLIENT_ID[1:]])
+def test_a_recording_address_that_holds_the_client_id_is_refused_before_anything_is_written(mark, tmp_path, monkeypatch):
+    monkeypatch.setenv("JAMENDO_CLIENT_ID", CLIENT_ID)
+    root = make_root(tmp_path)
+    change_file(root, RECORDING_PATH, stream_url=listen_records.night()["recording"]["address"] + "&from=" + mark)
+    monkeypatch.setattr(handover, "_write", lambda *_: pytest.fail("a file was written"))
+    assert_refused(root, "record_refused")
+
+
+def test_a_recording_address_with_another_mark_is_kept_whatever_the_client_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("JAMENDO_CLIENT_ID", CLIENT_ID)
+    root = make_root(tmp_path)
+    change_file(root, RECORDING_PATH, stream_url=listen_records.night()["recording"]["address"] + "&from=a%2Fb")
+    assert isinstance(handover.join(DAY, store_with(), root), list)
+
+
 FULL_WIDTH = chr(0xFF0F)
 PRIVATE = ["/home/someone/x", "See %2Fhome%2Fsomeone", "See %252Fhome%252Fsomeone", "See %25252Fhome%25252Fsomeone", "file://x",
            "C:" + chr(92) + "x", "ghp_" + "a" * 24, "github_pat_" + "a" * 24, "avery@example.org", "avery%40example.org", "/var/folders/ab/cd",
