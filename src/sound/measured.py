@@ -264,6 +264,24 @@ def own_words(words: Sequence[Tuple[str, int, bool]], reader: Reader) -> Set[str
     return {reader.stem(word) for word, n, _ in words if n >= LITTLE_WORDS_END and word.isalpha() and len(word) > 1}
 
 
+# The words that carry no meaning of their own. The model's list cannot tell them: "city" and "war" stand among its little words too.
+LITTLE = frozenset("""a about after all an and are as at be been before but by did do does down for from had has have he her his i if in into is
+it its me my of on or our out over she so than that the their them then these they this those through to under up us was we were
+when where what who why how will would can ca wo could just still there here with you your""".split())
+
+
+def repeats(title: str, night: Night, reader: Reader) -> bool:
+    """Whether every word of weight in a title, a number too, stands in the night's word, sentence or posts: a name or a thing from
+    them, said once more. A title of little words only repeats nothing."""
+    def weighty(text: str) -> Set[str]:
+        text = re.sub(r"(?:n['’]t|['’](?:ve|ll|re|d|s|m))\b", "", text.casefold())
+        plain = " ".join(_words(text) + re.findall(r"\d+", text))
+        return {reader.stem(word) for word in plain.split() if word not in LITTLE and (len(word) > 1 or word.isdigit())}
+
+    content = weighty(title)
+    return bool(content) and content <= weighty(" ".join([_line(night), *_posts(night)]))
+
+
 # the steady formula
 
 
