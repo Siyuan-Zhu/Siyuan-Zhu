@@ -29,11 +29,14 @@ SHORT_LIMIT = 120
 LONG_LIMIT = 300
 # A piece is a few hundred bytes; a bigger file is not one.
 MAX_FILE_BYTES = 16384
+_BY = "https://creativecommons.org/licenses/by/"
+# The older attribution licences that Jamendo's makers chose, most of them written for one country.
+_OLDER_BY = {"2.0": "at be cl de fr uk", "2.1": "jp", "2.5": "ar bg br ca co dk es hr il it nl pe pl se si tw za", "3.0": "nl"}
 LICENCES = {
     "CC0 1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
     "Public Domain Mark 1.0": "https://creativecommons.org/publicdomain/mark/1.0/",
-    "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
-    "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
+    **{f"CC BY {version}": f"{_BY}{version}/" for version in ("2.0", "2.5", "3.0", "4.0")},
+    **{f"CC BY {version} {land.upper()}": f"{_BY}{version}/{land}/" for version, lands in _OLDER_BY.items() for land in lands.split()},
 }
 # The one exact form of a piece's page at each source. A new source needs its own form first.
 SOURCES = {

@@ -16,6 +16,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from src.zeitgeist.soundtrack import LICENCES as LICENCE_PAGES
+
 # The model's own prefix for a question that looks for passages; titles are embedded without it.
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 NEAR_UNSAID = 250
@@ -37,10 +39,7 @@ MAX_TITLE = 80
 KEPT = ("id", "title", "maker_id", "seconds", "maker", "licence_url", "url", "stream_url", "loudness")
 # The public files may hold no dollar sign, so a name with one is not offered.
 DOLLAR = chr(36)
-LICENCES = {
-    "https://creativecommons.org/licenses/by/3.0/",
-    "https://creativecommons.org/licenses/by/4.0/",
-}
+LICENCES = {page for name, page in LICENCE_PAGES.items() if name.startswith("CC BY ")}
 
 # Titles that name a kind of piece, not a piece.
 _DULL = re.compile(
