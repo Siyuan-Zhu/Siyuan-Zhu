@@ -230,6 +230,190 @@ def test_a_ledger_that_cannot_be_read_is_not_clean():
     assert limits.holds_clean(object(), ["a"]) is False
 
 
+# the true cost of a call, once its receipt is in the ledger
+
+
+class ReceiptGuard(FakeGuard):
+    """Reserves each call at its price; a test settles the reservations as the real ledger would."""
+
+    def __init__(self, *prices, earlier=None):
+        super().__init__(*prices)
+        self.ledger = FakeLedger({"reservations": dict(earlier or {})})
+
+    @property
+    def made(self):
+        return self.ledger.document["reservations"]
+
+    def reserve(self, digest, hold, **receipt):
+        self.made[f"id{len(self.made)}"] = {"request_sha256": digest, "status": "reserved", "max_gross_usd": hold, **receipt}
+
+
+def receipt(actual, **more):
+    return {"status": "settled", "actual_gross_usd": actual, "billing_reference": "provider_usage_v1:x", **more}
+
+
+def watch(guard, room=D("7"), settles=True, saved=None):
+    return limits.NightGuard(guard, (lambda holds: None) if saved is None else (lambda holds: saved.append(list(holds))), room,
+                             call_usd=(D("0.10"),) * 10, night_usd=D("0.25"), settles=settles)
+
+
+def admit(watched, text, hold="0.10", **answered):
+    """One call goes out; with answered its receipt is in the ledger afterwards."""
+    watched.counted_genai_admission("op", text, None)
+    watched._guard.reserve(watched.digests[-1], hold, **answered)
+
+
+def test_an_answered_call_counts_with_its_true_cost_and_one_without_a_receipt_with_its_hold():
+    watched = watch(ReceiptGuard(*["0.10"] * 4))
+    admit(watched, "a", **receipt("0.01"))
+    admit(watched, "b")
+    assert watched.costs() == [D("0.01"), D("0.10")] and watched.held == [D("0.10")] * 2 and watched.left() == D("0.14")
+    admit(watched, "c", **receipt("0.02"))
+    assert watched.left() == D("0.12")
+
+
+def test_an_open_call_keeps_its_hold_until_the_end_of_the_night():
+    watched = watch(ReceiptGuard(*["0.10"] * 4))
+    admit(watched, "a")
+    admit(watched, "b")
+    with pytest.raises(limits.LimitRefused) as stopped:
+        watched.counted_genai_admission("op", "c", None)
+    assert stopped.value.reason == "call_limit" and watched.costs() == [D("0.10")] * 2
+
+
+def test_the_next_hold_is_saved_before_the_call_and_is_compared_with_the_costs_so_far():
+    saved, guard = [], ReceiptGuard(*["0.10"] * 4)
+    watched = watch(guard, room=D("0.13"), saved=saved)
+    admit(watched, "a", **receipt("0.02"))
+    admit(watched, "b", **receipt("0.04"))                     # 0.02 + 0.10 fits into 0.13
+    with pytest.raises(limits.LimitRefused) as stopped:        # 0.06 + 0.10 does not
+        watched.counted_genai_admission("op", "c", None)
+    assert stopped.value.reason == "month_limit" and saved == [["0.10"], ["0.10", "0.10"]]
+
+
+def test_a_cost_above_the_hold_counts_as_it_is_and_stops_the_next_call():
+    watched = watch(ReceiptGuard(*["0.10"] * 3))
+    admit(watched, "a", **receipt("0.16", overrun_tolerated={"schema_version": 1}))
+    assert watched.costs() == [D("0.16")] and watched.left() == D("0.09")
+    with pytest.raises(limits.LimitRefused) as stopped:
+        watched.counted_genai_admission("op", "b", None)
+    assert stopped.value.reason == "call_limit"
+
+
+@pytest.mark.parametrize("settled_as,counts", [
+    (receipt("-0.01"), "0.10"), (receipt("NaN"), "0.10"), (receipt("lots"), "0.10"), (receipt(None), "0.10"),
+    ({"status": "settled", "billing_reference": "x"}, "0.10"),
+    ({"status": "settled", "actual_gross_usd": "0.01"}, "0.10"),
+    (receipt("0.01", status="reserved"), "0.10"),
+    (receipt("0.01", reconciliation_required=True), "0.10"),
+    (receipt("0.16", reconciliation_required=True), "0.16"),
+    (receipt("0.01", usage_receipt={"prompt_tokens_over_admitted": True}), "0.10"),
+    (receipt("0"), "0"),
+])
+def test_a_receipt_in_doubt_lowers_nothing(settled_as, counts):
+    watched = watch(ReceiptGuard("0.10"))
+    admit(watched, "a", **settled_as)
+    assert watched.costs() == [D(counts)]
+
+
+def test_a_frozen_ledger_lowers_nothing():
+    watched = watch(ReceiptGuard("0.10"))
+    admit(watched, "a", **receipt("0.01"))
+    watched._guard.ledger.document["reconciliation_required"] = True
+    assert watched.costs() == [D("0.10")]
+
+
+def test_a_receipt_of_another_call_or_one_that_comes_twice_lowers_nothing():
+    other = watch(ReceiptGuard("0.10"))
+    other.counted_genai_admission("op", "a", None)
+    other._guard.reserve("another request", "0.10", **receipt("0.01"))
+    assert other.costs() == [D("0.10")]
+    twice = watch(ReceiptGuard("0.10"))
+    admit(twice, "a", **receipt("0.01"))
+    twice._guard.reserve(twice.digests[0], "0.10", **receipt("0.01"))
+    assert twice.costs() == [D("0.10")]
+
+
+def test_the_receipt_of_one_call_is_never_taken_for_a_second_one_with_the_same_words():
+    watched = watch(ReceiptGuard(*["0.10"] * 3))
+    admit(watched, "a", **receipt("0.01"))
+    watched.counted_genai_admission("op", "a", None)           # on its way: no reservation yet
+    assert watched.costs() == [D("0.10")] * 2
+
+
+def test_a_receipt_of_an_earlier_run_with_the_same_words_lowers_nothing():
+    first = watch(ReceiptGuard("0.10"))
+    admit(first, "a", **receipt("0.01"))
+    later = watch(ReceiptGuard("0.10", earlier=first._guard.made))
+    later.counted_genai_admission("op", "a", None)
+    assert later.costs() == [D("0.10")]
+
+
+def test_without_the_list_of_earlier_reservations_nothing_is_lowered():
+    guard = ReceiptGuard("0.10")
+    ledger, guard.ledger = guard.ledger, None
+    watched = watch(guard)
+    guard.ledger = ledger
+    admit(watched, "a", **receipt("0.01"))
+    assert watched.costs() == [D("0.10")]
+
+
+def test_a_ledger_that_fails_later_lowers_nothing_and_stops_nothing():
+    watched = watch(ReceiptGuard("0.10", "0.10"))
+    admit(watched, "a", **receipt("0.01"))
+    watched._guard.ledger = None
+    assert watched.costs() == [D("0.10")]
+    watched.counted_genai_admission("op", "b", None)
+    assert len(watched.held) == 2
+
+
+def test_reading_the_costs_never_writes_the_ledger():
+    class Writes(FakeLedger):
+        writes = 0
+
+        def mutate(self, fn):
+            result = fn(self.document)
+            self.writes += 1
+            return result
+
+    watched = watch(ReceiptGuard("0.10"))
+    admit(watched, "a", **receipt("0.01"))
+    ledger = watched._guard.ledger = Writes(watched._guard.ledger.document)
+    assert watched.costs() == [D("0.01")] and watched.clean() is True
+    assert len(limits.reservation_ids(watched._guard)) == 1 and ledger.writes == 0
+
+
+def test_a_request_without_an_identity_is_refused_before_its_hold_is_kept():
+    saved = []
+    watched = watch(ReceiptGuard("0.10", "0.10"), saved=saved)
+    with pytest.raises(Exception):
+        watched.counted_genai_admission("op", object(), None)
+    assert watched.held == watched.digests == saved == []
+    admit(watched, "b", **receipt("0.01"))
+    assert watched.costs() == [D("0.01")]
+
+
+def test_without_settles_every_figure_is_the_one_of_the_holds():
+    watched = watch(ReceiptGuard(*["0.10"] * 3), settles=False)
+    admit(watched, "a", **receipt("0.01"))
+    admit(watched, "b", **receipt("0.01"))
+    assert watched.costs() == watched.held == [D("0.10")] * 2 and watched.left() == D("0.05")
+    with pytest.raises(limits.LimitRefused):
+        watched.counted_genai_admission("op", "c", None)
+
+
+def test_the_month_counts_the_costs_a_night_kept_at_its_end():
+    night_of = {"date": "2026-12-01", "held_usd": ["0.10", "0.10"]}
+    assert limits.month_room([{**night_of, "cost_usd": ["0.01", "0.12"]}], "2026-12-19") == D("7.75") - D("0.13")
+    assert limits.counted({**night_of, "cost_usd": ["0.01", "0.12"]}) == D("0.13")
+
+
+@pytest.mark.parametrize("costs", [None, [], ["0.01"], ["0.01"] * 3, ["0.01", "-1"], ["0.01", "NaN"], ["0.01", None], ["0.01", 0], "0.01"])
+def test_a_night_of_earlier_days_or_with_costs_in_doubt_counts_its_holds_in_full(costs):
+    record_ = {"date": "2026-12-01", "held_usd": ["0.10", "0.10"], **({} if costs is None else {"cost_usd": costs})}
+    assert limits.month_room([record_], "2026-12-19") == D("7.75") - D("0.20")
+
+
 # the largest prompts, against each call's limit at the guard's rates
 #
 # The count of tokens is cautious for each script: bytes of UTF-8 for each token. English 2.5 (one token for 2.5

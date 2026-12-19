@@ -134,6 +134,24 @@ class LedgerGuard(FakeGuard):
         return reply
 
 
+class Receipts(LedgerGuard):
+    """Settles every answered call at a tenth of its price, with its receipt. An admission and its call share a thread."""
+
+    def __init__(self, *prices):
+        super().__init__(*prices)
+        self.mine = threading.local()
+
+    def counted_genai_admission(self, operation, bounded, count_tokens, **audio):
+        counted = super().counted_genai_admission(operation, bounded, count_tokens, **audio)
+        self.mine.item = self.open
+        return counted
+
+    def call(self, provider, operation, maximum, send, expected_reference=None):
+        reply = send()
+        self.mine.item.update(status="settled", actual_gross_usd=str(Decimal(maximum) / 10), billing_reference="provider_usage_v1:x")
+        return reply
+
+
 class Raw:
     def __init__(self, *script):
         self.script = list(script)

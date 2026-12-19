@@ -2,10 +2,10 @@
 """Replay the choice of music by measure on past nights, through the same code as the night's entry, publishing nothing.
 
 run --max-usd N [--again] DATE... runs the given nights (or those in SOUND_REPLAY_DATES, comma separated) in date order, with
-the model. N is a hard total in dollars over all starts of this command: every call's full hold counts against it, and a night
-that could not finish inside what is left is not started. It stores one private record per night, with all that the choice was
-made from (search lines, short list, the nights beside it, each reader's answers, votes, what was passed over, calls and
-tokens), and prints numbers only. A stored night is not asked again, except with --again: then each night is asked afresh under
+the model. N is a hard total in dollars over all starts of this command: a call counts with its true cost once its receipt is
+there, else with its full hold, and a night that could not finish inside what is left is not started. It stores one private
+record per night, with all that the choice was made from (search lines, short list, the nights beside it, each reader's
+answers, votes, what was passed over, calls and tokens), and prints numbers only. A stored night is not asked again, except with --again: then each night is asked afresh under
 a key of its own, once for each start and three times at most, so that one can count how often the piece changes.
 
 These records have a kind, a lock and a money total of their own: the nights of replay_music_choice.py are neither read nor
@@ -18,7 +18,7 @@ count in the total and in max-usd all the same.
 
 offline OUT_FILE DATE... runs nights by arithmetic alone: no model, and nothing is written to the store. export OUT_FILE writes
 the stored nights. Both files are readable by the owner only, and stand only outside a git checkout. forget deletes the stored
-nights and keeps the sum they held; it refuses while a lock exists. unlock deletes the lock alone, for one that a dead run left
+nights and keeps the sum they counted; it refuses while a lock exists. unlock deletes the lock alone, for one that a dead run left
 behind. These four refuse to run in GitHub Actions.
 """
 from __future__ import annotations
@@ -60,7 +60,7 @@ PRACTICE_KIND = "soundtrack_measured_practice"
 PRACTICE_SOURCE = "music_practice"
 PRACTICE_ID = re.compile(r"2026-\d\d-\d\d(-g\d)?", re.ASCII)
 PRACTICE_MOST = 30
-# What forget leaves behind: the sum already held, so the total outlives the nights it forgot.
+# What forget leaves behind: the sum already counted, so the total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
 # The total over all starts. It pays for the 27 nights whose posts are stored, at about 0.18 held for each.
 MAX_USD = Decimal("5.00")
@@ -95,9 +95,9 @@ def _stored(store: Any, practice: bool = False) -> List[Dict[str, Any]]:
     return store.load_run_records(kind=PRACTICE_KIND if practice else KIND, limit=old.RECORD_LIMIT)
 
 
-def _held_by_all(store: Any) -> Decimal:
-    """What the replayed nights and the practice evenings held together: the total counts both."""
-    return sum((old._held(record) for practice in (False, True) for record in _stored(store, practice)), Decimal("0"))
+def _counted_by_all(store: Any) -> Decimal:
+    """What the replayed nights and the practice evenings count together: the total is over both."""
+    return sum((limits.counted(record) for practice in (False, True) for record in _stored(store, practice)), Decimal("0"))
 
 
 def practice_evenings(store: Any) -> Dict[str, Night]:
@@ -153,7 +153,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
     guard = client = None
     if room is not None:
         guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room,
-                                  call_usd=roles.CALL_USD, night_usd=roles.NIGHT_USD)
+                                  call_usd=roles.CALL_USD, night_usd=roles.NIGHT_USD, settles=True)
         client = guard_genai_client(old._Marking(deps.raw_client, mark_sent), guard, request_timeout_seconds=night.REQUEST_SECONDS)
     seen, began = night.Remembering(None), deps.clock()
     # The night has as many seconds as the real one, and the money that its guard has left.
@@ -166,7 +166,8 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
     else:
         outcome = night.by_measure(store, deps, made, day, edition, history=[r for r in history if not r.get("again")],
                                    marks=taken.marks, save=save, seen=seen, client=client, left=left, money=money)
-    save({"title": outcome.title, "clean": guard is None or guard.clean(), "seconds": round(deps.clock() - began, 1),
+    save({"title": outcome.title, "cost_usd": [str(cost) for cost in guard.costs()] if guard is not None else [],
+          "clean": guard is None or guard.clean(), "seconds": round(deps.clock() - began, 1),
           **({"error_class": outcome.detail} if outcome.detail else {})})
     if keep:
         run_with_budget(lambda: night.keep_candidates(store, deps, replay_id(day, again, is_practice), record, seen), night.WRITE_SECONDS,
@@ -227,7 +228,7 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
             continue
         # Before each night: the time, the lock, and the sum read again, over the replayed nights and the practice evenings.
         stored = [] if practice else _stored(store)
-        spent = _held_by_all(store) - old._held(store.load_run_record(replay_id(day, turn, practice)) or {})
+        spent = _counted_by_all(store) - limits.counted(store.load_run_record(replay_id(day, turn, practice)) or {})
         room, figure, ceiling = max_usd - spent, old.month_figure(deps.base_guard, today), old.month_ceiling(now())
         stop = (old.STOP_TIME if Decimal(str(clock() - began)) >= max_minutes * 60 else
                 old.STOP_LOCKED if not ours() else
@@ -288,13 +289,13 @@ def offline_rows(store: Any, deps: Any, dates: Sequence[str], today: date) -> Li
 
 
 def forget(store: Any, parts: Any = None) -> int:
-    """Delete the stored nights, but keep one record with the sum they held. A night's private part goes before it.
+    """Delete the stored nights, but keep one record with the sum they counted. A night's private part goes before it.
 
     Raises Refused while a lock exists, and OSError, with nothing deleted, when the sum could not be kept."""
     if store.load_run_record(LOCK_ID) is not None:
         raise old.Refused(old.REFUSE_LOCKED)
     records = [record for practice in (False, True) for record in _stored(store, practice)]
-    total = sum((old._held(record) for record in records), Decimal("0"))
+    total = sum((limits.counted(record) for record in records), Decimal("0"))
     if not run_record.write_run_record(store, KEPT_ID, {
             "record_schema": 1, "kind": KIND, "date": "forgotten", "reason": "forgotten", "held_usd": [str(total)],
             "written_at": datetime.now(timezone.utc).isoformat()}):

@@ -372,7 +372,7 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     except catalogue.CatalogueError as error:
         raise choice.Stop(error.reason) from None
     run.save({"catalogue": f"{made.model} {made.revision}"})
-    money = {} if asks else {"call_usd": roles.CALL_USD, "night_usd": roles.NIGHT_USD}
+    money = {} if asks else {"call_usd": roles.CALL_USD, "night_usd": roles.NIGHT_USD, "settles": True}
     night = run.night = limits.NightGuard(deps.base_guard, lambda holds: run.save({"held_usd": holds}), room, **money)
     client = None if deps.raw_client is None else guard_genai_client(deps.raw_client, night, request_timeout_seconds=REQUEST_SECONDS)
     seen = run.seen = Remembering(deps.jamendo)
@@ -386,6 +386,8 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     else:
         outcome = by_measure(run.store, deps, made, day, edition, history=history, marks=taken.marks, save=run.save, seen=seen,
                              client=client, left=run.left, money=night.left)
+        # Goes out with the next save. A start that dies before it leaves the holds, which then count in full.
+        run.record["cost_usd"] = [str(cost) for cost in night.costs()]
     if outcome.detail:
         run.save({"error_class": outcome.detail})
     reason = outcome.reason
