@@ -68,10 +68,11 @@ _MORE_PRIVATE_TEXT = (
     r"\bAKIA[0-9A-Z]{16}\b",
     r"xox[abeoprs]-[A-Za-z0-9-]{10,}",
     r"lin_api_[A-Za-z0-9]{20,}",
-    # A handle: an at sign that opens a word and is followed by a name. One inside a word, after a slash (the photograph's
-    # profile address) or before a space or a number is not.
-    r"(?<![\w/.+@-])@[A-Za-z_][A-Za-z0-9_.]{0,29}",
 )
+# A handle: an at sign that opens a word and is followed by a name. One inside a word, after a slash (the photograph's
+# profile address) or before a space or a number is not. A title, a maker or a name may hold one: it is theirs to say.
+_HANDLE = r"(?<![\w/+@])@[A-Za-z_][A-Za-z0-9_.]{0,29}"
+_NAMES = {"title", "maker", "name"}
 # Cc covers line breaks and tabs, Cf the direction codes; Cs cannot be written as UTF-8; Cn and Co have no known shape.
 _HIDDEN_CATEGORIES = {"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp"}
 # Letters and marks by category that show nothing: fillers and variation selectors.
@@ -146,16 +147,19 @@ def photo_address(address: str) -> bool:
         for name, value in parts)
 
 
-def private_text(value: object) -> bool:
-    """Whether a text anywhere in the value holds a private path or a key, as written or in another coding, however often."""
+def private_text(value: object, handles: bool = True) -> bool:
+    """Whether a text anywhere in the value holds a private path or a key, as written or in another coding, however often.
+
+    A handle (@name) counts too, except in the text of a title, a maker or a name.
+    """
     if isinstance(value, dict):
-        return any(private_text(part) for pair in value.items() for part in pair)
+        return any(private_text(key) or private_text(part, handles and key not in _NAMES) for key, part in value.items())
     if isinstance(value, (list, tuple)):
-        return any(private_text(part) for part in value)
+        return any(private_text(part, handles) for part in value)
     if not isinstance(value, str):
         return False
     while True:
-        if any(re.search(pattern, value) for pattern in PRIVATE_TEXT + _MORE_PRIVATE_TEXT):
+        if any(re.search(pattern, value) for pattern in PRIVATE_TEXT + _MORE_PRIVATE_TEXT + ((_HANDLE,) if handles else ())):
             return True
         # NFKC turns a full-width slash into a plain one.
         plain = unicodedata.normalize("NFKC", html.unescape(unquote(value)))

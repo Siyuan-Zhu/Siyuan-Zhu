@@ -606,7 +606,29 @@ PRIVATE = ["/home/someone/x", "See %2Fhome%2Fsomeone", "See %252Fhome%252Fsomeon
            "C:" + chr(92) + "x", "ghp_" + "a" * 24, "github_pat_" + "a" * 24, "avery@example.org", "avery%40example.org", "/var/folders/ab/cd",
            FULL_WIDTH + "home" + FULL_WIDTH + "someone", "&#47;home&#47;someone", "&#x2F;home&#x2f;someone", "&sol;home&sol;someone",
            "%26sol;home%26sol;someone", "sk-ant-" + "a" * 24, "AKIA" + "A" * 16, "xoxb-" + "1" * 12 + "-" + "a" * 12, "lin_api_" + "a" * 30,
-           "/root/x", "See %2Froot%2Fx", "@someone", "Thanks to @some_one.x", "(@someone)", "with%20%40someone"]
+           "/root/x", "See %2Froot%2Fx"]
+# Titles, makers and photographers' names may say "@name"; all other text may not.
+HANDLES = ["@someone", "Thanks to @some_one.x", "(@someone)", "with%20%40someone", "see.@someone", "see-@someone"]
+
+
+@pytest.mark.parametrize("text", ["Live @Home", "Jane Doe @janedoe", "Jane Doe (@janedoe)", "@band"])
+@pytest.mark.parametrize("where", ["name", "title", "maker"])
+def test_a_title_a_maker_and_a_name_may_say_at_a_name(text, where, tmp_path):
+    root = make_root(tmp_path)
+    if where == "name":
+        change_entry(root, unsplash_photographer=text)
+    else:
+        change_file(root, SOUNDTRACK_PATH, **{where: text})
+    assert isinstance(handover.join(DAY, store_with(), root), list)
+
+
+@pytest.mark.parametrize("text", HANDLES)
+def test_every_other_text_keeps_the_handle_check(text, tmp_path):
+    from src.zeitgeist.soundtrack import private_text
+
+    assert private_text({"phrase": text}) and private_text({"lines": [{"text": text}]}) and private_text({"credit": text})
+    assert not private_text({"title": text, "maker": text, "name": text})
+
 
 
 @pytest.mark.parametrize("title", ["Me@Home", "Rock @ Night", "Radio 2@x", "Live @2x", "Back @ 5", "Fish@Chips Remix", "Done @"])
