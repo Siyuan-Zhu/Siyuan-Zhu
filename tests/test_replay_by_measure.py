@@ -14,6 +14,7 @@ from scripts import replay_music_choice as old
 from src.sound import candidates, limits, measured_night, parts, roles, withdrawn
 from src.state_store import InMemoryStateStore
 from src.zeitgeist import run_record
+from src.zeitgeist.spend_guard import SpendBlocked
 from tests.test_choose_music import LedgerGuard, seed
 from tests.test_replay_music_choice import firestore
 from tests.test_sound_choice import reply
@@ -136,6 +137,20 @@ def test_a_ledger_that_did_not_settle_replies_that_are_cut_and_calls_that_fail_t
     assert replay(filled(), fakes(Model(readers=[cut] * 9)), [D2, D3])["stopped"] == old.STOP_CUT
     down = RuntimeError("down")
     assert replay(filled(), fakes(Model(down, [down] * 9)), POSTS)["nights"] == 2
+
+
+def test_one_call_that_the_guard_refused_beside_answered_ones_does_not_stop_the_run_and_more_do():
+    def silent(prompt):
+        return {str(n): {"night": "none"} for n in range(1, 30)}
+
+    refused = SpendBlocked("Shared spend ledger write outcome unknown; reconciliation required", provider_status=503)
+    store = filled()
+    assert replay(store, fakes(Model(readers=[silent] * 20 + [refused])), [D2, D3])["stopped"] == 0
+    said = store.load_run_record(rm.replay_id(D2))["refused_calls"].values()
+    assert [one["status"] for one in said] == [503] and "refused_calls" not in store.load_run_record(rm.replay_id(D3))
+    for trouble in (Model(readers=[silent] * 20 + [refused] * 2), Model(refused, [refused] * 20)):
+        ended = replay(filled(), fakes(trouble), [D2, D3])
+        assert (ended["nights"], ended["stopped"]) == (1, old.STOP_REFUSED)
 
 
 def test_the_run_stops_by_itself_before_a_new_night_when_its_minutes_are_over():
