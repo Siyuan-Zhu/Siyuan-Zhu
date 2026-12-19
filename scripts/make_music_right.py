@@ -5,11 +5,14 @@ It needs no switch, no model key and no music service, so a take-down works whil
 switched off. It prints one line and exits 0 when the branch is right, or 1 with a fixed word for what is wrong. It never says
 that a take-down is done: the pages on the site are asked by the take-down tool.
 
+An entry that nobody can read stops all new music until a person mends it, so the owner gets one private notice of it.
+
 --first-count stores the number of take-downs for the first time, on purpose. Without that number the list is not trusted.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import sys
 from contextlib import redirect_stderr, redirect_stdout
@@ -23,6 +26,12 @@ sys.path.insert(0, str(ROOT))
 
 from src.sound import parts, withdrawn
 from src.sound.public_state import Report, make_right
+from src.zeitgeist import owner_alert
+from src.zeitgeist.own_group import run_with_budget
+
+# Which entries the owner was told of. It has a run_id that is no take-down's, so the list of take-downs passes it by.
+TOLD_ID = TOLD_KIND = "take_down_notice"
+NOTICE_SECONDS = 30.0
 
 
 def open_store() -> Any:
@@ -31,6 +40,32 @@ def open_store() -> Any:
 
     store = get_state_store(repo_root=ROOT)
     return store if isinstance(store, FirestoreStateStore) else None
+
+
+def tell_owner(store: Any, report: Report) -> None:
+    """One private notice of the entries that stop all new music and that the owner was not told of yet.
+
+    An entry is marked as tried before the notice goes out and as told after it. So a mark that cannot be kept never means a notice
+    every night, and a start that is cut between the two is followed by one more try: a notice may come twice, and is not lost. An
+    entry that was mended loses its mark. The marks are no names, because a person may have written anything into one."""
+    if not report.stopped_by and report.trouble:
+        return  # the list may not have been read, so nobody knows whether an entry was mended
+    now = {hashlib.sha256(name.encode()).hexdigest() for name in report.stopped_by}
+    held = store.load_run_record(TOLD_ID)
+    told, tried = (now & set((held or {}).get(word, ())) for word in ("told", "tried"))
+    new = now - told
+
+    def keep(told: set[str], tried: set[str]) -> None:
+        store.save_run_record(TOLD_ID, {"run_id": TOLD_ID, "kind": TOLD_KIND, "told": sorted(told), "tried": sorted(tried)})
+
+    if new:
+        keep(told | tried, new - tried)
+        sent = owner_alert.notify(stage="music", code="take-down-unread")
+        keep(now if sent else told, set() if sent else new)
+    elif held and not now:
+        store.delete_run_record(TOLD_ID)
+    elif held and told != set(held.get("told", ())):
+        keep(told, set())
 
 
 def answer(first_count: bool) -> tuple[str, int]:
@@ -43,6 +78,7 @@ def answer(first_count: bool) -> tuple[str, int]:
     else:
         report = make_right(ROOT, store, clean=lambda taken: parts.clean(
             parts.FirestoreStore(store, parts.COLLECTION), store, taken, datetime.now(timezone.utc).date()))
+        run_with_budget(lambda: tell_owner(store, report), NOTICE_SECONDS, name="notice")  # its trouble changes nothing here
     return report.line(), int(bool(report.trouble))
 
 

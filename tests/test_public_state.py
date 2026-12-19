@@ -453,6 +453,117 @@ def test_trouble_gives_exit_1_and_no_text_of_the_store(monkeypatch, capsys, worl
         assert entry.main([]) == 1 and capsys.readouterr().out == "music_public=trouble:error silenced=0 added=0 unclear=0\n"
 
 
+# The owner's notice of an entry that nobody can read, which stops all new music until a person mends it.
+
+
+def unread_entry(world, name="withdrawn:by-request-7"):
+    world.store.save_run_record(name, {"run_id": name, "kind": "of_a_new_kind"})
+
+
+def starts(monkeypatch, capsys, world, sent=True):
+    """Start the step as a night does, and say which notices went out in that start."""
+    notices = []
+    monkeypatch.setattr(entry.owner_alert, "notify", lambda **what: notices.append(what) or sent)
+    shown = way_in(monkeypatch, capsys, world)
+    return shown, notices
+
+
+NOTICE = {"stage": "music", "code": "take-down-unread"}
+
+
+def test_the_owner_hears_once_of_each_entry_that_nobody_can_read_and_again_when_it_comes_back(monkeypatch, capsys, world):
+    stopped = (1, "music_public=trouble:take_down_without_a_name silenced=0 added=0 unclear=0 stopped_by=unnamed\n")
+    unread_entry(world)
+    assert starts(monkeypatch, capsys, world) == (stopped, [NOTICE])
+    assert starts(monkeypatch, capsys, world) == (stopped, [])
+    world.take_down("b", names="photograph")  # of a known kind, and names nothing
+    assert starts(monkeypatch, capsys, world) == (stopped, [NOTICE]) and starts(monkeypatch, capsys, world) == (stopped, [])
+    assert withdrawn.undo(world.store, "withdrawn:by-request-7", by="the owner")
+    assert starts(monkeypatch, capsys, world) == (stopped, [])
+    assert withdrawn.undo(world.store, "withdrawn:b", by="the owner")
+    clean = (0, "music_public=main_clean silenced=0 added=0 unclear=0\n")
+    assert starts(monkeypatch, capsys, world) == (clean, []) and world.store.load_run_record(entry.TOLD_ID) is None
+    world.store.save_run_record("withdrawn:by-request-7", {"run_id": "withdrawn:by-request-7", "kind": "of_another_new_kind"})
+    assert starts(monkeypatch, capsys, world) == (stopped, [NOTICE])
+
+
+def test_a_mended_entry_that_comes_back_while_another_one_stands_is_told_again(monkeypatch, capsys, world):
+    unread_entry(world), unread_entry(world, "withdrawn:by-request-8")
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE]
+    assert withdrawn.undo(world.store, "withdrawn:by-request-8", by="the owner") and starts(monkeypatch, capsys, world)[1] == []
+    world.store.save_run_record("withdrawn:by-request-8", {"run_id": "withdrawn:by-request-8", "kind": "of_another_new_kind"})
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE] and starts(monkeypatch, capsys, world)[1] == []
+
+
+def test_two_unreadable_entries_of_one_night_make_one_notice(monkeypatch, capsys, world):
+    unread_entry(world), unread_entry(world, "withdrawn:by-request-8")
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE] and starts(monkeypatch, capsys, world)[1] == []
+
+
+def test_the_notice_and_its_mark_hold_no_name_and_the_mark_is_no_take_down(monkeypatch, capsys, world):
+    unread_entry(world, "withdrawn:some-person")
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE]
+    assert "person" not in json.dumps(world.store.load_run_record(entry.TOLD_ID))
+    assert withdrawn.checked(world.store).unread == {"withdrawn:some-person"}
+
+
+def test_a_list_that_can_be_read_costs_no_notice_and_no_mark(monkeypatch, capsys, world):
+    world.take_down(names="maker", maker=GONE)
+    assert starts(monkeypatch, capsys, world)[1] == [] and world.store.load_run_record(entry.TOLD_ID) is None
+
+
+def test_a_notice_that_does_not_go_out_is_tried_again_the_next_night(monkeypatch, capsys, world):
+    unread_entry(world)
+    for _ in range(3):
+        assert starts(monkeypatch, capsys, world, sent=False)[1] == [NOTICE]
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE] and starts(monkeypatch, capsys, world)[1] == []
+
+
+@pytest.mark.parametrize("kept,notices", [(0, [0, 1, 0]), (1, [1, 1, 0])], ids=["cut at the first mark", "cut at the second mark"])
+def test_a_start_that_is_cut_around_the_notice_loses_none_and_sends_two_at_most(monkeypatch, capsys, world, kept, notices):
+    unread_entry(world)
+    save, left = world.store.save_run_record, [kept]
+
+    def cut(name, record):
+        if name == entry.TOLD_ID:
+            if not left[0]:
+                raise TimeoutError
+            left[0] -= 1
+        save(name, record)
+
+    with monkeypatch.context() as first:
+        first.setattr(world.store, "save_run_record", cut)
+        counts = [len(starts(first, capsys, world)[1])]
+    assert counts + [len(starts(monkeypatch, capsys, world)[1]) for _ in range(2)] == notices
+
+
+def test_a_list_that_cannot_be_read_for_one_night_does_not_bring_the_notice_again(monkeypatch, capsys, world):
+    unread_entry(world)
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE]
+    with monkeypatch.context() as busy:
+        busy.setattr(world.store, "load_run_records", lambda **_: (_ for _ in ()).throw(RuntimeError("private text")))
+        assert "trouble:take_downs_unread" in starts(busy, capsys, world)[0][1]
+    assert starts(monkeypatch, capsys, world)[1] == []
+
+
+def test_a_notice_that_hangs_or_breaks_changes_neither_the_line_nor_the_exit_code(monkeypatch, capsys, world):
+    unread_entry(world)
+    expected, never = starts(monkeypatch, capsys, world, sent=False)[0], threading.Event()
+    monkeypatch.setattr(entry, "NOTICE_SECONDS", 0.05)
+    monkeypatch.setattr(entry.owner_alert, "notify", lambda **what: never.wait(20))
+    assert way_in(monkeypatch, capsys, world) == expected
+    never.set()
+    monkeypatch.setattr(entry, "tell_owner", lambda *what: (_ for _ in ()).throw(RuntimeError("private text")))
+    assert way_in(monkeypatch, capsys, world) == expected
+
+
+def test_the_notice_of_an_unreadable_take_down_has_fixed_words_that_say_how_to_mend_it():
+    from src.zeitgeist import owner_reasons
+
+    code, reason = owner_reasons.resolve(**NOTICE)
+    assert code == NOTICE["code"] and reason.cls == "owner-act" and "stopped_by" in reason.fix and "Do not delete it" in reason.fix
+
+
 def test_the_first_count_is_stored_once(monkeypatch, capsys, world):
     world.store.delete_run_record(withdrawn.COUNT_ID)
     with pytest.raises(withdrawn.Unsure):
