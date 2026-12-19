@@ -501,12 +501,94 @@ def test_an_ended_choice_changes_a_record_that_is_there_only_for_the_reasons_tha
 
 
 @pytest.mark.parametrize("reason", FAILED)
-def test_an_ended_choice_leaves_files_that_are_there_exactly_as_they_are(reason, tmp_path):
+def test_an_ended_choice_leaves_a_current_record_exactly_as_it_is(reason, tmp_path):
     root = make_root(tmp_path)
-    old_files(root)
+    current_files(root)
     before = snapshot(root)
     assert handover.join(DAY, with_choice(reason), root) == "unchanged"
     assert snapshot(root) == before
+
+
+NEW_PUBLICATION = "fedcba9876543210fedc"
+
+
+def make_stale(root, how):
+    """The edition has moved on: a new publication id, or two new plates, since the record of the night was written."""
+    if how == "publication":
+        feed_with(root, ("2030-02-02", "f" * 20), (DAY, NEW_PUBLICATION))
+        bind_plates(root, publication_id=NEW_PUBLICATION)
+        return FakeStore({f"listen:{DAY}": {**document(half_of()), "publication_id": NEW_PUBLICATION}})
+    for name, colour in (("light", "#336699"), ("dark", "#993366")):
+        (root / f"assets/daily_pulse_{name}.webp").write_bytes(webp(colour))
+    bind_plates(root)
+    return store_with()
+
+
+def after_a_failure(root, store, reason):
+    """The join after the choice failed: the record that it wrote, with its files."""
+    store.records[f"soundtrack:{DAY}"] = {"kind": "soundtrack", "date": DAY, "reason": reason}
+    answer = handover.join(DAY, store, root)
+    assert isinstance(answer, list), answer
+    return json.loads((root / answer[0]).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("reason", ["timeout", "call_failed", "something_new"])
+@pytest.mark.parametrize("how", ["publication", "plates"])
+def test_a_failure_writes_a_record_that_is_not_current_anew_and_keeps_its_music_while_the_piece_is_there(how, reason, tmp_path):
+    root = make_root(tmp_path)
+    old = written(root)
+    store = make_stale(root, how)
+    record = after_a_failure(root, store, reason)
+    assert record["piece"] == old["piece"] and record["recording"] == old["recording"]
+    assert record["publication_id"] == (NEW_PUBLICATION if how == "publication" else PUBLICATION)
+    assert (record["plates"] != old["plates"]) is (how == "plates")
+    assert handover.join(DAY, store, root) == "unchanged"
+
+
+@pytest.mark.parametrize("lost", ["missing", "another word", "another night"])
+def test_a_failure_writes_a_record_that_is_not_current_anew_without_music_when_the_piece_is_gone(lost, tmp_path):
+    root = make_root(tmp_path)
+    written(root)
+    without_the_piece(root, lost)
+    record = after_a_failure(root, make_stale(root, "publication"), "timeout")
+    assert record["piece"] is None and record["recording"] is None
+
+
+def test_a_failure_writes_a_record_without_music_anew_when_the_old_one_had_none(tmp_path):
+    root = make_root(tmp_path)
+    old = written(root, with_choice("none_fits"))
+    assert old["piece"] is None
+    record = after_a_failure(root, make_stale(root, "publication"), "timeout")
+    assert record["piece"] is None
+
+
+@pytest.mark.parametrize("damage", ["garbage", "unknown key", "a plate is missing", "another night"])
+def test_a_failure_writes_a_damaged_record_anew_without_music(damage, tmp_path):
+    root = make_root(tmp_path)
+    written(root)
+    path = root / f"data/listen/{DAY}.json"
+    if damage == "garbage":
+        path.write_text("{", encoding="utf-8")
+    elif damage == "unknown key":
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "planted": 1}), encoding="utf-8")
+    elif damage == "a plate is missing":
+        (root / f"data/listen/{DAY}-dark.webp").unlink()
+    else:
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "date": "2030-02-02"}), encoding="utf-8")
+    record = after_a_failure(root, store_with(), "timeout")
+    if damage == "a plate is missing":
+        assert record["piece"] is not None  # its record was whole, so the music stays
+    else:
+        assert record["piece"] is None
+    assert handover.join(DAY, with_choice("timeout"), root) == "unchanged"
+
+
+@pytest.mark.parametrize("reason", FAILED)
+def test_an_ended_choice_writes_files_that_are_not_a_record_anew_without_music(reason, tmp_path):
+    root = make_root(tmp_path)
+    old_files(root)
+    record = after_a_failure(root, store_with(), reason)
+    assert record["piece"] is None
 
 
 @pytest.mark.parametrize("reason", ["started", "chosen", "publish_failed"])

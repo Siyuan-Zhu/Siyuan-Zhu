@@ -287,8 +287,22 @@ def _current(root: Path, day: str, entry: Mapping) -> dict | None:
         return None
 
 
+def _kept_piece(root: Path, day: str) -> dict | None:
+    """The piece in the night's stored record, when that record is whole and is this night's, even if it is not current."""
+    path = root / FOLDER / f"{day}.json"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        record = load_json(path.read_bytes())
+        if check_record(record).date.isoformat() != day:
+            return None
+        return record["piece"]
+    except Exception:
+        return None
+
+
 def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_music: bool = False,
-             jamendo_withdrawn: bool = False) -> list[str] | str:
+             jamendo_withdrawn: bool = False, only: dict | None = None) -> list[str] | str:
     if not isinstance(saved, dict) or saved.get("kind") != "listen_half" or saved.get("date") != day:
         return "no_half"
     publication_id = saved.get("publication_id")
@@ -303,6 +317,8 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
     try:
         try:
             record = _build(root, day, half, feed[day], without_music, jamendo_withdrawn)
+            if only is not None and record["piece"] != only:
+                raise Refused("no_piece")
         except Refused as stop:
             # The newest night always has its page. Where music is the only thing missing and no current record is there,
             # the page goes out without it; a choice that ends later with a piece adds the music by joining again.
@@ -345,8 +361,13 @@ def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
         if night_taken_down or isinstance(choice, dict) and choice.get("reason") == "withdrawn":
             return "withdrawn"
         ended = _ended_with(choice, day)
-        if ended not in (None, *WITHOUT_MUSIC) and os.path.lexists(root / FOLDER / f"{day}.json"):
+        if ended in (None, *WITHOUT_MUSIC):
+            return _attempt(day, saved, root, feed, ended is not None, jamendo_taken_down)
+        # The choice ended in a failure: a record that is current stays as it is. Any other gives way to a new one, which keeps
+        # the music of the old record only while the same piece is still there for the same word.
+        if feed[day].get("publication_id") and _current(root, day, feed[day]) is not None:
             return "unchanged"
-        return _attempt(day, saved, root, feed, ended is not None, jamendo_taken_down)
+        kept = _kept_piece(root, day)
+        return _attempt(day, saved, root, feed, kept is None, jamendo_taken_down, kept)
     except Exception:
         return "not_written"
