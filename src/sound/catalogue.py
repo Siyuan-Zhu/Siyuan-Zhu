@@ -16,6 +16,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from src.zeitgeist.soundtrack import LICENCES as LICENCE_PAGES
+
 # The model's own prefix for a question that looks for passages; titles are embedded without it.
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 NEAR_UNSAID = 250
@@ -37,10 +39,7 @@ MAX_TITLE = 80
 KEPT = ("id", "title", "maker_id", "seconds", "maker", "licence_url", "url", "stream_url", "loudness")
 # The public files may hold no dollar sign, so a name with one is not offered.
 DOLLAR = chr(36)
-LICENCES = {
-    "https://creativecommons.org/licenses/by/3.0/",
-    "https://creativecommons.org/licenses/by/4.0/",
-}
+LICENCES = {page for name, page in LICENCE_PAGES.items() if name.startswith("CC BY ")}
 
 # Titles that name a kind of piece, not a piece.
 _DULL = re.compile(
@@ -200,9 +199,10 @@ def _old_parts(store) -> list[str]:
 
 
 def stored_count(store) -> int | None:
-    """The number of titles that the stored header says the set holds, or None when there is no readable header."""
+    """The number of titles in the stored set by its header, or None without a readable header of the present kind of list."""
     try:
-        count = json.loads(store.get(HEADER_KEY) or b"")["count"]
+        header = json.loads(store.get(HEADER_KEY) or b"")
+        count = header["count"] if header["schema_version"] == SCHEMA_VERSION else None
     except (ValueError, KeyError, TypeError):
         return None
     return count if type(count) is int else None

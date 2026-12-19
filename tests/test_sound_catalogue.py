@@ -36,12 +36,22 @@ def test_length_must_be_90_to_900_seconds(seconds, kept):
 @pytest.mark.parametrize("licence,kept", [
     ("https://creativecommons.org/licenses/by/3.0/", True),
     (BY4, True),
-    ("https://creativecommons.org/licenses/by/2.0/", False),
+    ("https://creativecommons.org/licenses/by/2.0/", True),
+    ("https://creativecommons.org/licenses/by/2.0/fr/", True),
+    ("https://creativecommons.org/licenses/by/2.1/jp/", True),
+    ("https://creativecommons.org/licenses/by/2.5/br/", True),
+    ("https://creativecommons.org/licenses/by/2.5/xx/", False),
+    ("https://creativecommons.org/licenses/by/2.1/", False),
+    ("https://creativecommons.org/licenses/by/1.0/fi/", False),
+    ("https://creativecommons.org/publicdomain/zero/1.0/", False),
     ("https://creativecommons.org/licenses/by-sa/4.0/", False),
+    ("https://creativecommons.org/licenses/by-sa/2.0/fr/", False),
+    ("https://creativecommons.org/licenses/by-nc/2.0/fr/", False),
+    ("https://creativecommons.org/licenses/by-nd/2.5/es/", False),
     ("https://creativecommons.org/licenses/by/4.0/legalcode", False),
     ("", False),
 ])
-def test_licence_must_be_exactly_attribution_3_or_4(licence, kept):
+def test_licence_must_be_a_known_attribution_licence_and_nothing_stricter(licence, kept):
     assert (catalogue.shown_title(track(licence_url=licence)) is not None) is kept
 
 

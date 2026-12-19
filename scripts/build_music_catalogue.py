@@ -56,7 +56,7 @@ def collect(client, years) -> list[dict]:
 
 # Tags and titles that tell of a voice, as makers write them: malevocals, voixfemme, throatsinging, raphiphop; not trap, singing bowl.
 _VOICE_TAG = re.compile(r"vo[ck]al|voice|voix|^voz\Z|singer|singing(?!bowl)|choir|choral|^chor(us)?\Z|^chants?\Z|spoken|speech|lyrics"
-                        r"|capp?ella|^opera\Z|operatic|^songs?\Z|(?<![bcst])rap(?!id|h)", re.I)
+                        r"|capp?ella|^opera\Z|operatic|^songs?\Z|(?<![bcst])(?<!te)rap(?!id|h)", re.I)
 _VOICE_TITLE = re.compile(r"\b(vocals?|lyrics?|a ?capp?ella)\b", re.I)
 
 
@@ -68,7 +68,8 @@ def may_be_sung(track) -> bool:
 
 
 # What a maker writes beside the name of a piece: its number on a record, a kind of take, a guest, an offer. Only by its form: at the
-# start, in brackets, after a dash or a bar at the end, or as a fixed saying. The title stands in public as its maker wrote it, so a track with such a note is not offered.
+# start, in brackets, after a dash or a bar at the end, or as a fixed saying. The title stands in public as its maker wrote it, so a
+# track with such a note is not offered.
 _KIND = (r"(?:demo|sketch|draft|wip|unfinished|preview|excerpt|version|ver|mix|remix|rmx|edit|remaster(?:ed)?|instrumental|full track"
          r"|extended|bonus|cover|take ?\d+)")
 _ALONE = r"(?:live|original|short|long|full|piano|acoustic)"
@@ -113,7 +114,7 @@ def refusal(track) -> str | None:
 def run(client, embed, store, years, today: datetime.date, *, model: str, revision: str, accept_smaller: bool = False) -> dict:
     """List, filter, embed and store. Nothing is written unless the whole listing succeeded.
 
-    accept_smaller also takes a list under half the size of the old one.
+    accept_smaller also takes a list that lost more than a quarter of the old one's titles.
     """
     tracks = collect(client, years)
     if not tracks:
@@ -130,8 +131,8 @@ def run(client, embed, store, years, today: datetime.date, *, model: str, revisi
         raise jamendo.JamendoError("every track was left out")
     made = catalogue.build(kept, embed, model=model, revision=revision)
     before = catalogue.stored_count(store)
-    if before and len(made.rows) * 2 < before and not (accept_smaller and made.rows):
-        # A listing in which most years came back empty is not a new list: the old one stays.
+    if before and len(made.rows) * 4 < before * 3 and not (accept_smaller and made.rows):
+        # A listing in which years came back empty is not a new list: the old one stays.
         raise jamendo.JamendoError(f"the new list holds {len(made.rows)} titles and the old one {before}; "
                                    "--accept-smaller takes it all the same")
     catalogue.save(store, made, today)
@@ -240,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--collection", default=COLLECTION)
     parser.add_argument("--first-year", type=int, default=FIRST_YEAR)
     parser.add_argument("--accept-smaller", action="store_true",
-                        help="store the new list even when it holds under half the titles of the old one")
+                        help="store the new list even when it lost more than a quarter of the old one's titles")
     args = parser.parse_args(argv)
     try:
         client = jamendo.client_from_environment()

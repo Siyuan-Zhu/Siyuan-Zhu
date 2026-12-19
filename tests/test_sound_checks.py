@@ -48,7 +48,7 @@ def test_a_good_track_passes_after_every_check_including_the_stream():
 
 @pytest.mark.parametrize("track,code", [
     (None, "gone"),
-    (live(licence_url="https://creativecommons.org/licenses/by/2.0/"), "licence"),
+    (live(licence_url="https://creativecommons.org/licenses/by/1.0/"), "licence"),
     (live(licence_url="https://creativecommons.org/licenses/by-nc/4.0/"), "licence"),
     (live(title="Another Name"), "title_changed"),
     (live(seconds=89), "length"), (live(seconds=901), "length"),
