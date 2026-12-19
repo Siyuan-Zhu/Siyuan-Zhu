@@ -590,6 +590,65 @@ def test_the_notice_of_an_unreadable_take_down_has_fixed_words_that_say_how_to_m
     assert code == NOTICE["code"] and reason.cls == "owner-act" and "stopped_by" in reason.fix and "Do not delete it" in reason.fix
 
 
+# The owner's notice of a list that could not be trusted on three evenings: it stops new music too, and every answer to a take-down.
+LIST_NOTICE = {"stage": "music", "code": "take-down-list-untrusted"}
+GOOD, LOST = public_state.Report(), public_state.Report(trouble={"take_downs_missing"})
+
+
+def evenings(monkeypatch, store, *reports, sent=True):
+    """One start on each of these evenings, None for an evening without one; the numbers of the evenings with a notice."""
+    told, day = [], [0]
+    monkeypatch.setattr(entry.owner_alert, "notify", lambda **what: told.append(day[0]) or what != LIST_NOTICE or sent)
+    for day[0], report in enumerate(reports, 1):
+        if report:
+            entry.tell_owner_of_the_list(store, report, f"2026-12-{day[0]:02d}")
+    return told
+
+
+@pytest.mark.parametrize("reports,told", [
+    ([GOOD, LOST, LOST, LOST, LOST, LOST], [4]), ([GOOD, LOST, LOST, GOOD, LOST, LOST], []), ([GOOD, LOST, None, LOST, LOST], [5]),
+    ([GOOD, LOST, LOST, LOST, GOOD, LOST, LOST, LOST], [4, 8]), ([LOST] * 5, []),
+    ([GOOD, LOST, LOST, public_state.Report(trouble={"error"}), LOST], [5]),
+    ([GOOD, LOST, LOST, public_state.Report(trouble={"take_down_without_a_name"}, stopped_by={"withdrawn:a"}), LOST], []),
+], ids=["once", "a good one between", "an evening without a start", "again after it was good", "never counted yet", "not known if read",
+        "read with an entry that nobody can read"])
+def test_the_owner_hears_once_when_the_list_was_not_to_be_trusted_on_three_evenings(monkeypatch, reports, told):
+    assert evenings(monkeypatch, InMemoryStateStore(), *reports) == told
+
+
+@pytest.mark.parametrize("word,counts", [("take_downs_missing", True), ("take_downs_not_counted", True), ("take_downs_unread", True), ("push_failed", False)])
+def test_only_trouble_with_the_list_itself_counts(monkeypatch, word, counts):
+    assert evenings(monkeypatch, InMemoryStateStore(), GOOD, *[public_state.Report(trouble={word})] * 3) == [4] * counts
+
+
+def test_three_starts_of_one_evening_are_one_evening(monkeypatch):
+    store = InMemoryStateStore()
+    assert evenings(monkeypatch, store, GOOD, LOST) == []
+    for _ in range(3):
+        entry.tell_owner_of_the_list(store, LOST, "2026-12-02")
+    assert store.load_run_record(entry.LIST_ID)["evenings"] == ["2026-12-02"]
+
+
+def test_the_notice_of_the_list_is_tried_again_until_it_goes_out(monkeypatch):
+    store = InMemoryStateStore()
+    assert evenings(monkeypatch, store, GOOD, LOST, LOST, LOST, LOST, sent=False) == [4, 5]
+    assert evenings(monkeypatch, store, None, None, None, None, None, LOST, LOST) == [6]
+
+
+def test_a_start_notes_the_evening_on_which_the_list_was_not_to_be_trusted(monkeypatch, capsys, world):
+    assert starts(monkeypatch, capsys, world)[1] == [] and world.store.load_run_record(entry.LIST_ID)["evenings"] == []
+    monkeypatch.setattr(world.store, "load_run_records", lambda **_: [])
+    assert "trouble:take_downs_missing" in starts(monkeypatch, capsys, world)[0][1]
+    assert len(world.store.load_run_record(entry.LIST_ID)["evenings"]) == 1
+
+
+def test_the_notice_of_the_list_has_fixed_words_of_its_own():
+    from src.zeitgeist import owner_reasons
+
+    code, reason = owner_reasons.resolve(**LIST_NOTICE)
+    assert code == LIST_NOTICE["code"] and reason.cls == "owner-act" and all(word in reason.fix for word in entry.UNTRUSTED)
+
+
 def test_the_first_count_is_stored_once(monkeypatch, capsys, world):
     world.store.delete_run_record(withdrawn.COUNT_ID)
     with pytest.raises(withdrawn.Unsure):
