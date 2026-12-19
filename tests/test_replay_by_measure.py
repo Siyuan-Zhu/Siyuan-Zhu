@@ -438,12 +438,12 @@ def test_the_night_has_the_seconds_of_the_real_one_and_the_searcher_is_asked_onl
         "searcher_1": "answered", "searcher_2": "answered", "searcher_3": "answered", "reader_1": "no_time"}
 
 
-@pytest.mark.parametrize("ids", [["2026-11-24-g3"], ["2026-11-24"], [f"2026-11-{n:02d}" for n in range(1, 23)], [f"2026-11-{n:02d}-g1" for n in range(1, 31)]])
+@pytest.mark.parametrize("ids", [["2026-11-24-g3"], ["2026-11-24-g10", "2026-11-24-g35"], ["2026-11-24"], [f"2026-11-{n:02d}" for n in range(1, 23)], [f"2026-11-{n:02d}-g1" for n in range(1, 31)]])
 def test_ids_of_practice_evenings_are_taken_up_to_thirty(ids):
     assert rm._evenings(ids) == sorted(ids)
 
 
-@pytest.mark.parametrize("ids", [[], ["2026-11-24-g10"], ["2026-11-24-x"], ["2025-11-24"], ["2026-11-24-g"], ["2026-1-24"],
+@pytest.mark.parametrize("ids", [[], ["2026-11-24-g100"], ["2026-11-24-g0"], ["2026-11-24-g05"], ["2026-11-24-x"], ["2025-11-24"], ["2026-11-24-g"], ["2026-1-24"],
                                  ["2026-11-24 g3"], [f"2026-11-{n:02d}" for n in range(1, 31)] + ["2026-12-01"], ["2026-11-2" + chr(0x664)]])
 def test_other_ids_are_refused(ids):
     with pytest.raises(old.Refused) as refused:
@@ -464,7 +464,7 @@ def test_the_command_runs_practice_evenings_and_prints_numbers_and_codes_only(co
     assert "largest_reply_tokens searcher=" in out and "readers=" in out
     for private in ("Kiln", "Ember", "Maker", "kiln", "stove"):
         assert private not in out
-    assert command("run", "--max-usd", "5.00", "--practice", "2026-11-24-g10") == (2, f"[replay_by_measure] refused={old.REFUSE_DATES}\n")
+    assert command("run", "--max-usd", "5.00", "--practice", "2026-11-24-g100") == (2, f"[replay_by_measure] refused={old.REFUSE_DATES}\n")
     monkeypatch.setenv(old.DATES_ENV, f"{P1}, {P3}")
     assert "nights=1" in command("run", "--max-usd", "1", "--practice")[1]
 
