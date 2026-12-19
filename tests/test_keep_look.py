@@ -218,7 +218,7 @@ def test_a_fault_in_keeping_costs_no_night_with_the_older_look(tmp_path, monkeyp
     assert _files(tmp_path / "off") == _files(tmp_path / "on") != {}
 
 
-def _night(tmp_path, monkeypatch, value, medium="blueprint"):
+def _night(tmp_path, monkeypatch, value, medium="blueprint", offline=True):
     from src.zeitgeist import adk_pipeline as pipeline
 
     _, events = _edition_setup(tmp_path, monkeypatch, switch="1")
@@ -229,7 +229,7 @@ def _night(tmp_path, monkeypatch, value, medium="blueprint"):
     store = _ArchiveStore(tmp_path, events)
     _seed_cache(store)
     analysis, _, _ = pipeline.ZeitgeistADKOrchestrator(tmp_path, state_store=store).run(
-        "2026-11-21", medium, offline_demo=True)
+        "2026-11-21", medium, offline_demo=offline, now_epoch=None if offline else 1795262400.0)  # noon of that day
     return records[0], store.archive[META_ID], analysis.word_of_the_day
 
 
@@ -242,6 +242,45 @@ def test_the_record_and_the_archive_of_the_night_hold_the_look(tmp_path, monkeyp
 def test_off_no_key_is_new(tmp_path, monkeypatch, value):
     record, meta, word = _night(tmp_path, monkeypatch, value)
     assert "look" not in record and "look" not in meta and word
+
+
+def test_a_second_drawing_of_the_night_keeps_nothing_of_the_first(tmp_path, monkeypatch):
+    """The photo recovery may draw twice: the record tells only of the plate that went out."""
+    import sys
+    import types
+
+    from src.zeitgeist import adk_pipeline as pipeline, photo_recovery, spend_guard
+
+    fake = types.ModuleType("google.genai")
+    fake.Client = lambda **kw: object()
+    google = sys.modules.get("google") or types.ModuleType("google")
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", fake)
+    monkeypatch.setattr(google, "genai", fake, raising=False)
+    monkeypatch.setattr(spend_guard, "guard_genai_client", lambda client, **kw: client)
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
+    monkeypatch.setenv("ZEITGEIST_LIVE_LLM", "1")
+    monkeypatch.setattr(pipeline, "commission_daily_zeitgeist", lambda clusters, **kw: pipeline.DirectorCommission(
+        word="Loom", gloss="steady weaving", commissioned_thesis="Looms keep time.",
+        selected_cluster_id=clusters[0].cluster_id))
+    real, found, collect = pipeline.select_and_render_pulse_assets, [], pipeline.collect_96h_signals
+    monkeypatch.setattr(pipeline, "collect_96h_signals", lambda *a, **kw: collect(*a, **{**kw, "offline_demo": True}))
+
+    def render(**kw):
+        found.append(dict(kw["look_out"]))
+        if len(found) == 1:
+            kw["look_out"]["brief"] = {"register": "of the first drawing"}
+        return real(**{**kw, "offline_demo": True, "strict_photo_errors": False})
+
+    def twice(first, *, render, **kw):
+        render(first)
+        return first, render(first), {"recovered": True}
+
+    monkeypatch.setattr(pipeline, "select_and_render_pulse_assets", render)
+    monkeypatch.setattr(photo_recovery, "recover_visual", twice)
+    record, meta, word = _night(tmp_path, monkeypatch, "1", None, offline=False)
+    assert word == "Loom" and found == [{}, {}]
+    assert "brief" not in record["look"] and record["look"] == meta["look"] and "drawn" in record["look"]
 
 
 def test_the_record_names_the_switch():
