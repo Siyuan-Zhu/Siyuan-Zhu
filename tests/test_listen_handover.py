@@ -477,6 +477,48 @@ def test_a_withdrawn_choice_never_puts_the_music_back(with_piece, tmp_path):
     assert_refused(root, "withdrawn", with_choice("withdrawn"))
 
 
+def with_take_down(run_id, kind, **changes):
+    """A store that holds a take-down record in the form that scripts/withdraw_music.py keeps."""
+    store = store_with()
+    store.records[run_id] = {"kind": kind, "date": DAY, "at": "2030-02-04T09:00:00+00:00", **changes}
+    return store
+
+
+@pytest.mark.parametrize("kind", ["music_withdrawn", "page_withdrawn"])
+@pytest.mark.parametrize("with_piece", [True, False])
+def test_a_take_down_of_the_night_is_never_undone_by_a_join(kind, with_piece, tmp_path):
+    root = make_root(tmp_path)
+    if not with_piece:
+        (root / SOUNDTRACK_PATH).unlink()
+    store = with_take_down(f"withdrawn:{DAY}", kind, track="https://www.jamendo.com/track/1000001", maker="Sample Ensemble")
+    assert_refused(root, "withdrawn", store)
+
+
+def test_a_take_down_of_all_of_jamendo_stops_a_night_with_a_jamendo_piece(tmp_path):
+    store = with_take_down("withdrawn:all-jamendo", "all_jamendo_withdrawn")
+    assert_refused(make_root(tmp_path), "source_withdrawn", store)
+
+
+def test_a_take_down_of_all_of_jamendo_leaves_a_night_without_music_alone(tmp_path):
+    root = make_root(tmp_path)
+    (root / SOUNDTRACK_PATH).unlink()
+    store = with_take_down("withdrawn:all-jamendo", "all_jamendo_withdrawn")
+    store.records[f"soundtrack:{DAY}"] = {"kind": "soundtrack", "date": DAY, "reason": "none_fits"}
+    answer = handover.join(DAY, store, root)
+    assert isinstance(answer, list) and json.loads((root / answer[0]).read_text(encoding="utf-8"))["piece"] is None
+
+
+@pytest.mark.parametrize("run_id", [f"withdrawn:{DAY}", "withdrawn:all-jamendo"])
+def test_a_take_down_that_cannot_be_read_touches_nothing(run_id, tmp_path):
+    class Silent(FakeStore):
+        def load_run_record(self, key):
+            if key == run_id:
+                raise RuntimeError("private text")
+            return super().load_run_record(key)
+
+    assert_refused(make_root(tmp_path), "no_answer", Silent(store_with().records))
+
+
 FULL_WIDTH = chr(0xFF0F)
 PRIVATE = ["/home/someone/x", "See %2Fhome%2Fsomeone", "See %252Fhome%252Fsomeone", "See %25252Fhome%25252Fsomeone", "file://x",
            "C:" + chr(92) + "x", "ghp_" + "a" * 24, "github_pat_" + "a" * 24, "avery@example.org", "avery%40example.org", "/var/folders/ab/cd",

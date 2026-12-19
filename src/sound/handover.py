@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[2]
 FOLDER = "data/listen"
 FEED_PATH = "data/pulse_feed.json"
 MANIFEST_PATH = "assets/pulse_manifest.json"
+# The private records that a take-down keeps (scripts/withdraw_music.py): one for a night, and one for all of Jamendo.
+WITHDRAWN = "withdrawn:{day}"
+JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
 # Every reason the edition's half can give; anything else is printed as "other".
 HALF_REASONS = frozenset({"no_photograph", "no_address", "no_template", "no_text", "unknown_font", "too_many_lines", "failed"})
 # The stored choice of a night ends with one reason. Each of them means a night without music, but for these.
@@ -150,7 +153,7 @@ def _phrase_lines(raw: list, phrase: str) -> Iterator[dict]:
         del words[:count]  # a word left over is found by the reader, which compares the lines with the phrase
 
 
-def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: bool = False) -> dict:
+def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: bool = False, jamendo_withdrawn: bool = False) -> dict:
     """The record but for its plates, or a Refused naming the reason. A night without music has neither piece nor recording."""
     _exact(half, HALF_KEYS | {"lines", "src"}, "the half")
     lines = _exact(half["lines"], {"word", "phrase"}, "lines")
@@ -170,6 +173,8 @@ def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: b
         raise Refused("no_piece") from None
     if piece["date"] != day or piece["word"] != record["word"]:
         raise Refused("no_piece")
+    if jamendo_withdrawn and piece["source"] == "Jamendo":
+        raise Refused("source_withdrawn")
     try:
         recording = read_recording(root / RECORDING_PATH)
     except (OSError, ValueError, RecursionError):
@@ -230,7 +235,8 @@ def _write(root: Path, day: str, record: dict, plates: list[bytes]) -> list[str]
     return [f"{FOLDER}/{name}" for name in (names[2], *names[:2])]
 
 
-def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_music: bool = False) -> list[str] | str:
+def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_music: bool = False,
+             jamendo_withdrawn: bool = False) -> list[str] | str:
     if not isinstance(saved, dict) or saved.get("kind") != "listen_half" or saved.get("date") != day:
         return "no_half"
     publication_id = saved.get("publication_id")
@@ -243,7 +249,7 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
             return "no_half"
         return reason if isinstance(reason, str) and reason in HALF_REASONS else "other"
     try:
-        record = _build(root, day, half, feed[day], without_music)
+        record = _build(root, day, half, feed[day], without_music, jamendo_withdrawn)
         plates = _plates(root, day, publication_id)
         record["plates"] = {name: hashlib.sha256(raw).hexdigest() for name, raw in zip(("light", "dark"), plates)}
         check_record(record)
@@ -273,10 +279,12 @@ def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
             return "not_written"
         try:
             choice, saved = store.load_run_record(f"soundtrack:{day}"), store.load_run_record(f"listen:{day}")
+            night_taken_down = store.load_run_record(WITHDRAWN.format(day=day)) is not None
+            jamendo_taken_down = store.load_run_record(JAMENDO_WITHDRAWN) is not None
         except (Exception, SystemExit):
             return "no_answer"
-        if isinstance(choice, dict) and choice.get("reason") == "withdrawn":
+        if night_taken_down or isinstance(choice, dict) and choice.get("reason") == "withdrawn":
             return "withdrawn"
-        return _attempt(day, saved, root, feed, _without_music(choice, day))
+        return _attempt(day, saved, root, feed, _without_music(choice, day), jamendo_taken_down)
     except Exception:
         return "not_written"
