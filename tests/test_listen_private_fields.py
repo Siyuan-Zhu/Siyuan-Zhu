@@ -63,6 +63,7 @@ def with_key_twice(value, path):
 
 def join_and_look(root, store, capsys, monkeypatch):
     """Run the join as the command does; whether the planted text is in a public file, the answer or the output."""
+    monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", "1")
     folder = root / "data/listen"
     shutil.rmtree(folder, ignore_errors=True)  # a refusal leaves an earlier night where it is
     monkeypatch.setattr(write_listen_record, "ROOT", root)

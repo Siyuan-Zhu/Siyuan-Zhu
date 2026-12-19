@@ -926,6 +926,27 @@ def test_an_import_that_fails_gives_the_answer_line_and_nothing_else():
     assert (result.stdout, result.stderr, result.returncode) == ("not_written\n", "", 1)
 
 
+@pytest.fixture(autouse=True)
+def listening_page_switch_on(monkeypatch):
+    """The command reads the switch itself; the tests of this file run it as it is when the switch is on."""
+    monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", "1")
+
+
+@pytest.mark.parametrize("switch", [None, "0", "", "true"])
+def test_the_command_writes_nothing_and_says_so_while_the_switch_is_off(switch, tmp_path, monkeypatch, capsys):
+    if switch is None:
+        monkeypatch.delenv("ZEITGEIST_LISTEN_PAGE")
+    else:
+        monkeypatch.setenv("ZEITGEIST_LISTEN_PAGE", switch)
+    root = make_root(tmp_path)
+    old_files(root)
+    before = snapshot(root)
+    monkeypatch.setattr(write_listen_record, "ROOT", root)
+    monkeypatch.setattr(handover, "join", lambda *_: pytest.fail("the join ran"))
+    assert write_listen_record.main([DAY], store_with()) == 1
+    assert capsys.readouterr().out == "switch_off\n" and snapshot(root) == before
+
+
 def loud_store(error):
     """The code of a store that writes private text in every way it can, and then raises."""
     return ("import logging, os, subprocess, sys\n"

@@ -3,7 +3,8 @@
 
 Prints the files that were written, one on each line, or the reason there is no new record. Exits 0 only when a record
 was written. This log is public, so nothing that the store prints or raises is shown. The local JSON store holds no
-night of the edition; without the real store the command stops.
+night of the edition; without the real store the command stops. While the switch ZEITGEIST_LISTEN_PAGE is not 1 it
+writes nothing and says switch_off.
 """
 from __future__ import annotations
 
@@ -35,7 +36,10 @@ def _nowhere() -> list[int]:
 def _join(day, store):
     # Imported here, where both outputs are off: a failing import gives the answer line and nothing else.
     from src.sound import handover
+    from src.zeitgeist import listen_handover
 
+    if not listen_handover.enabled():
+        return "switch_off"
     if store is None:
         from src.state_store import FirestoreStateStore, get_state_store
 
