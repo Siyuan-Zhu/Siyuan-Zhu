@@ -252,6 +252,19 @@ def test_the_command_prints_numbers_and_codes_and_no_text(command):
         assert private not in out
 
 
+def test_a_take_down_list_that_cannot_be_trusted_is_a_refusal_with_its_fixed_word(command):
+    # An entry without its own name, of a kind nobody reads, as a practice evening stored by hand without run_id was (19 Dec 2026).
+    old._store().save_run_record("music_practice:2026-11-24-g12", {"kind": "music_practice", "date": "2026-11-24-g12"})
+    assert command("run", "--max-usd", "5.00", D1) == (2, "[replay_by_measure] refused=take_down_without_a_name\n")
+
+
+def test_any_other_failure_says_its_class_and_never_its_text(command, monkeypatch):
+    def broken(*args, **kwargs):
+        raise KeyError("Kiln of the private posts")
+    monkeypatch.setattr(rm, "run_replay", broken)
+    assert command("run", "--max-usd", "5.00", D1) == (3, "[replay_by_measure] failed=1 error=KeyError\n")
+
+
 def test_the_nights_come_from_the_environment_as_the_workflow_gives_them(command, monkeypatch):
     monkeypatch.setenv(old.DATES_ENV, f"{D1}, {D3}")
     assert "nights=2" in command("run", "--max-usd", "1")[1]
