@@ -276,16 +276,30 @@ def _without_surrogates(value: Any) -> Any:
 def write_run_record(store: Any, run_id: str, record: Dict[str, Any]) -> bool:
     """Write the record once; False when it is too large or anything fails. Never raises, never prints."""
     try:
-        document = _without_surrogates(_plain(record))
-        # The record carries its own id, so a later step that loads it can find it again.
-        document["run_id"] = run_id
-        size = len(json.dumps(document, allow_nan=False).encode("utf-8"))
-        if size > MAX_RECORD_BYTES:
-            return False
-        store.save_run_record(run_id, document)
+        store.save_run_record(run_id, _stored_document(run_id, record))
         return True
     except Exception:
         return False
+
+
+def _stored_document(run_id: str, record: Dict[str, Any]) -> Dict[str, Any]:
+    """The record as stored, with its own id so a later step that loads it can find it again."""
+    document = _without_surrogates(_plain(record))
+    document["run_id"] = run_id
+    if len(json.dumps(document, allow_nan=False).encode("utf-8")) > MAX_RECORD_BYTES:
+        raise ValueError("record too large")
+    return document
+
+
+def create_run_record(store: Any, run_id: str, record: Dict[str, Any]) -> Optional[bool]:
+    """Write the record only if none exists: True when made, False when one was there, None when not stored.
+
+    Never raises, never prints.
+    """
+    try:
+        return bool(store.create_run_record(run_id, _stored_document(run_id, record)))
+    except Exception:
+        return None
 
 
 def add_test_numbers(store: Any, run_id: str, key: str, numbers: Dict[str, Any]) -> bool:
