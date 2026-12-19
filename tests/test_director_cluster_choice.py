@@ -211,6 +211,19 @@ def test_an_id_with_no_match_publishes_the_top_group(tmp_path, monkeypatch, repa
     assert _figures(kw) == _of(top, public_keywords(list(top.cluster_keywords), top))
 
 
+@pytest.mark.parametrize("chosen", ["g_nowhere", "link_1"])
+def test_the_published_keywords_pass_the_check_for_parts_of_account_names(
+        tmp_path, monkeypatch, repair_on, understanding_on, chosen):
+    asked = []
+    monkeypatch.setattr(pipeline, "_without_account_parts",
+                        lambda keywords, groups, word: asked.append((groups, word)) or ["checked"])
+    seen = _staged(tmp_path, monkeypatch, choose=lambda clusters, kw: chosen, links_for=_link_of)
+    [kw] = seen["render"]
+    assert kw["cluster_keywords"] == ["checked"]
+    [(groups, word)] = asked
+    assert all(cluster in groups for cluster in seen["scored"][0]) and word
+
+
 def _link_of(clusters):
     members = (clusters[1], clusters[0]) if len(clusters) < 3 else (clusters[1], clusters[2])
     return [LinkCandidate("link_1", tuple(str(m.cluster_id) for m in members), ("civic", "markets", "tech"), 4, 0.9,

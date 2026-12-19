@@ -35,6 +35,7 @@ from .understanding import (
     SourceTextRefused,
     stop_code,
     echo_violation,
+    item_handles,
     link_candidates,
     link_keywords,
     links_enabled,
@@ -213,6 +214,23 @@ def _published_keywords(keywords: Sequence[str], cluster: Any, word: str) -> Lis
     """The keywords safe to publish; when the filter fails, none of the source's: only the word itself."""
     try:
         return public_keywords(list(keywords), cluster)
+    except Exception:
+        return [word]
+
+
+def _without_account_parts(keywords: Sequence[str], groups: Sequence[Any], word: str) -> List[str]:
+    """The keywords without any that holds a part of the name of an account in one of the night's groups.
+
+    The filter in `public_keywords` drops a whole name; a title's words can also hold one part of it. A word of four
+    letters or more that stands inside an account name is such a part. Only the word of the day is left when nothing
+    else is, or when the names cannot be read. For the published entry only: the Director's packet does not use it.
+    """
+    try:
+        names = {h for group in groups for item in group.items or () for h in item_handles(item)}
+        kept = [kw for kw in keywords
+                if not any(len(part) >= 4 and any(part in name for name in names)
+                           for part in re.findall(r"[a-z0-9]+", str(kw).lower()))]
+        return kept or [word]
     except Exception:
         return [word]
 
@@ -1224,6 +1242,9 @@ class ZeitgeistADKOrchestrator:
             c_keywords = _published_keywords(c_keywords, field_cluster, commission.word)
         if link_words is not None:
             c_keywords = link_words
+        if understanding_v1 and field_cluster is not None:
+            c_keywords = _without_account_parts(
+                c_keywords, [*scored_clusters, *([extra_group] if extra_group is not None else [])], commission.word)
         c_sil = float(field_cluster.silhouette_score) if field_cluster is not None else 0.75
 
         # Stage 4: Multimodal Visual Critic Funnel & Dual-Resolution WebP/SVG Renderer
