@@ -9,21 +9,23 @@ from src.state_store import InMemoryStateStore
 from src.zeitgeist import run_record
 from tests import listen_records
 from tests.test_choose_music import DAY, Pushed, deps_for, live, reason, record, seed
-from tests.test_listen_handover import DARK, LIGHT, PUBLICATION
+from tests.listen_records import feed_entry, half_of
+from tests.test_listen_handover import DARK, LIGHT, PUBLICATION, bind_plates
 
 
-def listening_root(tmp_path, store):
-    """A checkout with the edition's plates and feed, and the edition's saved half in the store."""
+def listening_root(tmp_path, store, saved=True):
+    """A checkout with the edition's plates and feed, and the edition's saved half in the store unless it is left out."""
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/daily_pulse_light.webp").write_bytes(LIGHT)
     (tmp_path / "assets/daily_pulse_dark.webp").write_bytes(DARK)
     (tmp_path / "data").mkdir()
     (tmp_path / "data/pulse_feed.json").write_text(
-        json.dumps({"entries": [{"date": DAY, "publication_id": PUBLICATION}]}), encoding="utf-8")
-    night = listen_records.night("S1_PLATE", DAY)
-    half = {key: value for key, value in night.items() if key not in {"piece", "recording"}}
+        json.dumps({"entries": [feed_entry(listen_records.night("S1_PLATE", DAY))]}), encoding="utf-8")
+    bind_plates(tmp_path, date=DAY)
+    if not saved:
+        return tmp_path
     run_record.write_run_record(store, f"listen:{DAY}", {
-        "kind": "listen_half", "date": DAY, "publication_id": PUBLICATION, "half": half, "reason": None,
+        "kind": "listen_half", "date": DAY, "publication_id": PUBLICATION, "half": half_of(), "reason": None,
         "written_at": "2026-12-19T12:00:00+00:00"})
     return tmp_path
 
@@ -55,9 +57,10 @@ def test_a_night_with_a_piece_pushes_what_the_join_wrote_with_its_own_two_files(
 def test_with_no_saved_half_the_join_adds_nothing_so_the_listening_switch_off_changes_nothing(tmp_path):
     store = InMemoryStateStore()
     seed(store, word="Lantern")
-    made, factory = deps_for(join=cm.join_for(store, tmp_path))
+    root = listening_root(tmp_path, store, saved=False)
+    made, factory = deps_for(join=cm.join_for(store, root))
     push = Pushed()
-    cm.run_night(DAY, store, factory, root=tmp_path, push=push)
+    cm.run_night(DAY, store, factory, root=root, push=push)
     assert push.calls[0][0] == [cm.PIECE_PATH, cm.RECORDING_PATH] and record(store)["join"] == "no_half"
 
 
