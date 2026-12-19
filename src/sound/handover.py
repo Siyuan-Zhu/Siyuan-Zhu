@@ -1,8 +1,8 @@
 """The join of the listening page: the edition's private half, the piece and the recording become the public record.
 
-Call join(date) after the piece and the recording are written, or after the night's choice is stored with a reason that
-means no music. The answer is the list of the three public files that were written, or one short reason why there is no
-new record. A refusal touches nothing: this module never deletes a night. Commit only the files that the answer names.
+The step that makes the public state right (public_state.py) lays the files of the newest night in a folder and calls
+join(date) there. The answer is the list of the three public files that were written, or one short reason why there is no
+new record. A refusal touches nothing: this module never deletes a night.
 
 The half holds no text. The word, the phrase and the photograph's credit come from the public feed.
 """
@@ -22,8 +22,8 @@ from typing import Any, Iterator, Mapping
 from src.sound import withdrawn
 from src.sound.edition import NotPlayable, Night, audio, read_night
 from src.zeitgeist.soundtrack import (
-    FIELDS, RECORDING_PATH, SOUNDTRACK_PATH, clean_text, is_webp, listen_night, load_json, private_text, public_json,
-    read_piece, read_recording,
+    RECORDING_PATH, SCHEMA_VERSION, SOUNDTRACK_PATH, clean_text, is_webp, listen_night, load_json, private_text, public_json,
+    read_piece, read_recording, validate_piece, validate_recording,
 )
 
 _PUBLICATION = re.compile(r"[0-9a-f]{20}")
@@ -32,19 +32,10 @@ ROOT = Path(__file__).resolve().parents[2]
 FOLDER = "data/listen"
 FEED_PATH = "data/pulse_feed.json"
 MANIFEST_PATH = "assets/pulse_manifest.json"
-# The private records that a take-down keeps (kept by the take-down tool, which is not on this branch): one for a night, and one for all of Jamendo.
+# The private record that a take-down of a night keeps.
 WITHDRAWN = "withdrawn:{day}"
-JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
 # Every reason the edition's half can give; anything else is printed as "other".
 HALF_REASONS = frozenset({"no_photograph", "no_address", "no_template", "no_text", "unknown_font", "too_many_lines", "failed"})
-# The stored choice of a night has one reason. These three mean that it has not ended with no piece: it has only started,
-# or a piece exists and its publishing is not finished.
-NOT_ENDED = frozenset({"started", "chosen", "publish_failed"})
-# Any other reason is an ended choice without a piece, and the front page shows the newest night in every case, so a night
-# without a record gets its page without music. Only these reasons mean that the choice looked and found no music; they
-# may take the music out of a record that has it. After every other reason (a failure, a time-out, a limit, a reason that is
-# new) a record that is there stays exactly as it is.
-WITHOUT_MUSIC = frozenset({"nothing_unsaid", "quote_not_found", "no_title_fits", "none_fits", "none_passed_checks"})
 # The edition's finished plates and the name each gets here; the page builder reads these names.
 PLATES = (("assets/daily_pulse_light.webp", ""), ("assets/daily_pulse_dark.webp", "-dark"))
 
@@ -143,15 +134,6 @@ def _feed(root: Path) -> dict[str, Any]:
         return {}
 
 
-def _ended_with(saved: Any, day: str) -> str | None:
-    """The reason of the night's stored choice when it has ended without a piece; None when it is missing, not this night's,
-    unreadable, not ended, or ended with a piece."""
-    if not isinstance(saved, dict) or saved.get("kind") != "soundtrack" or saved.get("date") != day:
-        return None
-    reason = saved.get("reason")
-    return reason if isinstance(reason, str) and reason != "" and reason not in NOT_ENDED else None
-
-
 def _phrase_lines(raw: list, phrase: str) -> Iterator[dict]:
     """The half's lines with the words of the public phrase put back on them, as many on each as the half counted."""
     words = phrase.split()
@@ -163,36 +145,62 @@ def _phrase_lines(raw: list, phrase: str) -> Iterator[dict]:
         del words[:count]  # a word left over is found by the reader, which compares the lines with the phrase
 
 
-class Unreadable(Refused):
-    """The take-downs of music cannot be read, so no music is offered."""
-
-    def __init__(self) -> None:
-        super().__init__("no_answer")
-
-
-class BrokenPiece(Refused):
-    """There is a piece file for the night, but it cannot be read or is not a piece. That is not the same as no piece."""
-
-    def __init__(self) -> None:
-        super().__init__("no_piece")
+def fits(day: str, word: str, piece: Any, recording: Any) -> bool:
+    """Whether this music may stand on the public page of this night: whole, of this night and word, and playable."""
+    try:
+        if validate_piece(piece) != piece or validate_recording(recording) != recording:
+            return False
+        audio({"address": recording["stream_url"]}, piece)
+    except (ValueError, RecursionError):
+        return False
+    return (piece["date"], recording["date"], piece["word"], recording["url"]) == (day, day, word, piece["url"]) \
+        and not private_text([piece, recording])
 
 
-NO_TAKE_DOWNS: withdrawn.Marks = (set(), set())
+def page_sound(recording: Mapping) -> dict:
+    """The facts of a recording as the page's record holds them."""
+    loudness = recording["loudness"]
+    return {"address": recording["stream_url"], "seconds": recording["seconds"],
+            "shape": None if loudness is None else [round(value / 100, 2) for value in loudness]}
 
 
-def _taken_down(piece: Mapping, jamendo_withdrawn: bool, marks: withdrawn.Marks | None) -> str | None:
-    """The reason when a take-down names this piece, else None; also None for marks that could not be read."""
-    if jamendo_withdrawn and piece["source"] == "Jamendo":
-        return "source_withdrawn"
-    return "withdrawn" if marks is not None and withdrawn.names(marks, piece["url"], piece["maker"]) else None
+def music_of_page(record: Mapping) -> tuple[Any, Any]:
+    """The piece and the recording of a page's record, as the two record files hold them; (None, None) when it has none."""
+    try:
+        piece, sound = record["piece"], record["recording"]
+        shape = sound["shape"]
+        return piece, {"schema_version": SCHEMA_VERSION, "date": piece["date"], "url": piece["url"], "stream_url": sound["address"],
+                       "seconds": sound["seconds"], "loudness": None if shape is None else [round(value * 100) for value in shape]}
+    except (KeyError, TypeError, ValueError):
+        return None, None
 
 
-def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: bool = False, jamendo_withdrawn: bool = False,
-           marks: withdrawn.Marks | None = NO_TAKE_DOWNS) -> dict:
-    """The record but for its plates, or a Refused naming the reason. A night without music has neither piece nor recording.
+def _music(root: Path, day: str, word: str, taken: withdrawn.TakeDowns) -> tuple[dict, dict]:
+    """The piece and the recording facts of the two record files, or a Refused naming why the page can't have them."""
+    try:
+        piece = read_piece(root / SOUNDTRACK_PATH)
+    except (OSError, ValueError, RecursionError):
+        raise Refused("no_piece") from None
+    if piece["date"] != day or piece["word"] != word:
+        raise Refused("no_piece")
+    try:
+        recording = read_recording(root / RECORDING_PATH)
+    except (OSError, ValueError, RecursionError):
+        raise Refused("no_recording") from None
+    if taken.name(day, piece, recording):
+        raise Refused("withdrawn")
+    if recording["date"] != day or recording["url"] != piece["url"]:
+        raise Refused("no_recording")
+    try:
+        audio({"address": recording["stream_url"]}, piece)
+    except NotPlayable:
+        raise Refused("source_not_playable") from None
+    return piece, recording
 
-    marks are the take-downs of music; None says that they could not be read.
-    """
+
+def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: bool = False,
+           taken: withdrawn.TakeDowns | None = None) -> dict:
+    """The record but for its plates, or a Refused naming the reason. A night without music has neither piece nor recording."""
     _exact(half, HALF_KEYS | {"lines", "src"}, "the half")
     lines = _exact(half["lines"], {"word", "phrase"}, "lines")
     values = feed_values(entry)
@@ -205,32 +213,8 @@ def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: b
     }
     if without_music:
         return record
-    try:
-        piece = read_piece(root / SOUNDTRACK_PATH)
-    except FileNotFoundError:
-        raise Refused("no_piece") from None
-    except (OSError, ValueError, RecursionError):
-        raise BrokenPiece() from None
-    if piece["date"] != day or piece["word"] != record["word"]:
-        raise Refused("no_piece")
-    if reason := _taken_down(piece, jamendo_withdrawn, marks):
-        raise Refused(reason)
-    if marks is None:
-        raise Unreadable()
-    try:
-        recording = read_recording(root / RECORDING_PATH)
-    except (OSError, ValueError, RecursionError):
-        raise Refused("no_recording") from None
-    if recording["date"] != day or recording["url"] != piece["url"]:
-        raise Refused("no_recording")
-    try:
-        audio({"address": recording["stream_url"]}, piece)
-    except NotPlayable:
-        raise Refused("source_not_playable") from None
-    loudness = recording["loudness"]
-    shape = None if loudness is None else [round(value / 100, 2) for value in loudness]
-    return {**record, "piece": piece,
-            "recording": {"address": recording["stream_url"], "seconds": recording["seconds"], "shape": shape}}
+    piece, recording = _music(root, day, record["word"], taken or withdrawn.TakeDowns())
+    return {**record, "piece": piece, "recording": page_sound(recording)}
 
 
 def _plates(root: Path, day: str, publication_id: str) -> list[bytes]:
@@ -296,137 +280,41 @@ def _write(root: Path, day: str, record: dict, plates: list[bytes]) -> list[str]
     return [f"{FOLDER}/{name}" for name in (names[2], *names[:2])]
 
 
-def _current(root: Path, day: str, entry: Mapping, jamendo_withdrawn: bool = False,
-             marks: withdrawn.Marks | None = NO_TAKE_DOWNS) -> dict | None:
-    """The night's record when it is whole, is the one for the edition and the plates as they are now, and holds no piece that
-    a take-down names; else None."""
+def _current(root: Path, day: str, entry: Mapping, taken: withdrawn.TakeDowns) -> bool:
+    """Whether the night's record is whole, is the one for the edition and the plates as they are now, and holds no music that a
+    take-down names."""
     folder = root / FOLDER
     try:
         names = (f"{day}.json", f"{day}.webp", f"{day}-dark.webp")
         if any(not (folder / name).is_file() or (folder / name).is_symlink() for name in names):
-            return None
+            return False
         record = load_json((folder / names[0]).read_bytes())
-        if check_record(record).date.isoformat() != day:
-            return None
-        if record["piece"] and _taken_down(record["piece"], jamendo_withdrawn, marks):
-            return None
+        if check_record(record).date.isoformat() != day or record["piece"] and taken.name(day, record["piece"], record["recording"]):
+            return False
         publication_id = entry.get("publication_id")
         if not isinstance(publication_id, str) or not publication_id or record["publication_id"] != publication_id:
-            return None
+            return False
         current = {name: hashlib.sha256(raw).hexdigest() for name, raw in zip(("light", "dark"), _plates(root, day, publication_id))}
         shown = {name: hashlib.sha256((folder / file).read_bytes()).hexdigest() for name, file in (("light", names[1]), ("dark", names[2]))}
-        return record if record["plates"] == current == shown else None
+        return record["plates"] == current == shown
     except Exception:
-        return None
-
-
-def _without_music(root: Path, day: str, night_taken_down: bool, jamendo_withdrawn: bool,
-                   marks: withdrawn.Marks | None) -> list[str] | None:
-    """Take a piece that a take-down names out of the record that is there, with nothing else changed; None when there is none.
-    For a night whose edition gives no new record."""
-    folder = root / FOLDER
-    try:
-        record = load_json((folder / f"{day}.json").read_bytes())
-        check_record(record)
-        if not record["piece"] or not (night_taken_down or _taken_down(record["piece"], jamendo_withdrawn, marks)):
-            return None
-        plates = [(folder / f"{day}{suffix}.webp").read_bytes() for _, suffix in PLATES]
-    except Exception:
-        return None
-    return _write(root, day, public_record({**record, "piece": None, "recording": None}), plates)
-
-
-def _marks(store: Any) -> withdrawn.Marks | None:
-    """The take-downs of music; None when they cannot be read: no music is offered this time, and a current record stays."""
-    try:
-        return withdrawn.load_marks(store)
-    except (Exception, SystemExit):
-        return None
-
-
-class TakeDowns:
-    """What a take-down names, read from the store once: all of Jamendo, and the marks of every night."""
-
-    def __init__(self, store: Any) -> None:
-        self.store = store
-        self.jamendo = store.load_run_record(JAMENDO_WITHDRAWN) is not None
-        self.marks = withdrawn.load_marks(store)
-
-
-def pages_with_a_piece(root: Path | str = ROOT) -> list[str]:
-    """The nights, oldest first, that have a record file in the listening folder; never raises."""
-    try:
-        return sorted(found for path in (Path(root) / FOLDER).glob("*.json")
-                      if path.suffix == ".json" and (found := listen_night(path.name)))
-    except OSError:
-        return []
-
-
-def silence(day: str, taken: TakeDowns, root: Path | str = ROOT) -> list[str] | None:
-    """Write the night's page again without its piece when a take-down names that piece, or the night; the files written, else
-    None. Nothing else is read or changed. Raises what the store raises when the night's own take-down cannot be read."""
-    night_taken_down = taken.store.load_run_record(WITHDRAWN.format(day=day)) is not None
-    return _without_music(Path(root), day, night_taken_down, taken.jamendo, taken.marks)
-
-
-def _paid_piece_waits(root: Path, day: str, choice: Any, jamendo_taken_down: bool, marks: withdrawn.Marks | None) -> bool:
-    """Whether the night's stored choice is "chosen" and the day's piece is there and is not taken down."""
-    if not isinstance(choice, dict) or choice.get("kind") != "soundtrack" or choice.get("date") != day or choice.get("reason") != "chosen":
-        return False
-    try:
-        piece = read_piece(root / SOUNDTRACK_PATH)
-    except (OSError, ValueError, RecursionError):
-        return False
-    return piece["date"] == day and marks is not None and not _taken_down(piece, jamendo_taken_down, marks)
-
-
-def taken_down_piece_day(root: Path | str, taken: TakeDowns) -> str | None:
-    """The night of the piece in the record files (data/soundtrack.json) when a take-down names it, by its track, its maker, its
-    night, or all of its source; else None. Only a take-down by name says so: a missing or unreadable file never does."""
-    try:
-        piece = read_piece(Path(root) / SOUNDTRACK_PATH)
-        named = _taken_down(piece, taken.jamendo, taken.marks) or taken.store.load_run_record(WITHDRAWN.format(day=piece["date"]))
-    except (OSError, ValueError, RecursionError, KeyError, TypeError):
-        return None
-    return piece["date"] if named else None
-
-
-def has_current_page(day: str, store: Any, root: Path | str = ROOT) -> bool:
-    """Whether the night's page is whole, is the one for the edition and the plates as they are now, and holds no music that
-    was taken down. Never raises."""
-    try:
-        entry = _feed(Path(root)).get(day)
-        if entry is None:
-            return False
-        jamendo_taken_down, marks = store.load_run_record(JAMENDO_WITHDRAWN) is not None, _marks(store)
-        record = _current(Path(root), day, entry, jamendo_taken_down, marks)
-        night_taken_down = store.load_run_record(WITHDRAWN.format(day=day)) is not None
-        if record is None or (record["piece"] is not None and night_taken_down):
-            return False
-        # A page without music is not current while a piece that was paid for is there and no take-down names it.
-        return record["piece"] is not None or night_taken_down or not _paid_piece_waits(
-            Path(root), day, store.load_run_record(f"soundtrack:{day}"), jamendo_taken_down, marks)
-    except (Exception, SystemExit):
         return False
 
 
-def _record(root: Path, day: str, half: Mapping, entry: Mapping, without_music: bool, jamendo_withdrawn: bool,
-            marks: withdrawn.Marks | None) -> tuple[dict, list[bytes]]:
+def _record(root: Path, day: str, half: Mapping, entry: Mapping, without_music: bool, taken: withdrawn.TakeDowns) -> tuple[dict, list[bytes]]:
     """The night's checked record in its public form, and its plates; raises Refused or another error for what cannot go public."""
-    record = _build(root, day, half, entry, without_music, jamendo_withdrawn, marks)
+    record = _build(root, day, half, entry, without_music, taken)
     plates = _plates(root, day, entry["publication_id"])
     record["plates"] = {name: hashlib.sha256(raw).hexdigest() for name, raw in zip(("light", "dark"), plates)}
     check_record(record)
     return public_record(record), plates
 
 
-def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_music: bool = False,
-             jamendo_withdrawn: bool = False, lenient: bool = False,
-             marks: withdrawn.Marks | None = NO_TAKE_DOWNS) -> list[str] | str:
+def _attempt(day: str, saved: Any, root: Path, entry: Mapping, taken: withdrawn.TakeDowns) -> list[str] | str:
     if not isinstance(saved, dict) or saved.get("kind") != "listen_half" or saved.get("date") != day:
         return "no_half"
     publication_id = saved.get("publication_id")
-    if not isinstance(publication_id, str) or not publication_id or feed[day].get("publication_id") != publication_id:
+    if not isinstance(publication_id, str) or not publication_id or entry.get("publication_id") != publication_id:
         return "stale_edition"
     half = saved.get("half")
     if not isinstance(half, dict):
@@ -436,18 +324,14 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
         return reason if isinstance(reason, str) and reason in HALF_REASONS else "other"
     try:
         try:
-            record, plates = _record(root, day, half, feed[day], without_music, jamendo_withdrawn, marks)
-        except Exception as fault:
-            # The newest night always has its page. When the music is the fault, whatever it is, and no current record is there,
-            # the night is built and checked again without it; a fault in the edition's own half fails that build too, and stays
-            # a refusal. A choice that ends later with a piece adds the music by joining again.
-            # Where the take-downs cannot be read, or the piece file is there but broken, a current record stays whatever the
-            # choice says: silence is for a piece that is absent or is not today's. A record with a piece that was taken down is
-            # not current, so it goes silent here.
-            if without_music or (not lenient or isinstance(fault, (Unreadable, BrokenPiece))) and _current(
-                    root, day, feed[day], jamendo_withdrawn, marks) is not None:
+            record, plates = _record(root, day, half, entry, False, taken)
+        except Exception:
+            # The newest night always has its page. When the music is missing or is the fault, whatever it is, a record that is
+            # current stays as it is, and any other night is built and checked again without it; a fault in the edition's own
+            # half fails that build too, and stays a refusal. A choice that ends later with a piece adds the music by joining again.
+            if _current(root, day, entry, taken):
                 raise
-            record, plates = _record(root, day, half, feed[day], True, jamendo_withdrawn, marks)
+            record, plates = _record(root, day, half, entry, True, taken)
     except Refused as stop:
         return stop.reason
     except Exception:
@@ -455,32 +339,10 @@ def _attempt(day: str, saved: Any, root: Path, feed: Mapping[str, Any], without_
     return _write(root, day, record, plates)
 
 
-def _join(day: str, choice: Any, saved: Any, root: Path, feed: Mapping[str, Any], music_taken_down: bool, jamendo_taken_down: bool,
-          marks: withdrawn.Marks | None) -> list[str] | str:
-    """The night as its stored choice says, for a night whose page was not taken down."""
-    if music_taken_down:
-        shown = _current(root, day, feed[day])
-        return "withdrawn" if shown is not None and shown["piece"] is None else _attempt(day, saved, root, feed, True)
-    ended = _ended_with(choice, day)
-    if ended is None:
-        return _attempt(day, saved, root, feed, False, jamendo_taken_down, marks=marks)
-    if ended in WITHOUT_MUSIC:
-        # A valid piece for today's word wins over a stored "no music", because only a person can have put it there. Without
-        # one the night is written without music, whatever record is there. A take-down of the night was answered above, and
-        # one of all of Jamendo refuses a Jamendo piece in the build.
-        return _attempt(day, saved, root, feed, False, jamendo_taken_down, lenient=True, marks=marks)
-    # The choice ended in a failure. A valid piece for today's word wins over it too, as over a stored "no music". Without one
-    # a record that is current stays exactly as it is, and any other gives way to a page without music.
-    if feed[day].get("publication_id") and _current(root, day, feed[day], jamendo_taken_down, marks) is not None:
-        answer = _attempt(day, saved, root, feed, False, jamendo_taken_down, marks=marks)
-        return answer if isinstance(answer, list) else "unchanged"
-    return _attempt(day, saved, root, feed, False, jamendo_taken_down, lenient=True, marks=marks)
-
-
-def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
+def join(day: str, store: Any, root: Path | str = ROOT, taken: withdrawn.TakeDowns | None = None) -> list[str] | str:
     """Write the night's public record and its plates; the three paths, or one fixed word and nothing touched.
 
-    Only the newest night of the feed can be written. Old files go only when new ones take their place.
+    Only the newest night of the feed can be written. taken is the list of take-downs when the caller has read it already.
     """
     try:
         root = Path(root)
@@ -494,17 +356,13 @@ def join(day: str, store: Any, root: Path | str = ROOT) -> list[str] | str:
         if (root / FOLDER).is_symlink():
             return "not_written"
         try:
-            choice, saved = store.load_run_record(f"soundtrack:{day}"), store.load_run_record(f"listen:{day}")
-            night_mark = store.load_run_record(WITHDRAWN.format(day=day))
-            jamendo_taken_down = store.load_run_record(JAMENDO_WITHDRAWN) is not None
+            saved, mark = store.load_run_record(f"listen:{day}"), withdrawn.standing(store, WITHDRAWN.format(day=day))
+            taken = taken or withdrawn.checked(store)
         except (Exception, SystemExit):
             return "no_answer"
-        marks = _marks(store)
         # A take-down of the night's music leaves the night its page; any other take-down of the night takes the whole page.
-        music_taken_down = isinstance(night_mark, dict) and night_mark.get("kind") == withdrawn.KIND
-        if not music_taken_down and (night_mark is not None or isinstance(choice, dict) and choice.get("reason") == "withdrawn"):
+        if day in taken.pages or mark is not None and not (isinstance(mark, dict) and mark.get("kind") == withdrawn.KIND):
             return "withdrawn"
-        answer = _join(day, choice, saved, root, feed, music_taken_down, jamendo_taken_down, marks)
-        return answer if isinstance(answer, list) else _without_music(root, day, music_taken_down, jamendo_taken_down, marks) or answer
+        return _attempt(day, saved, root, feed[day], taken)
     except Exception:
         return "not_written"

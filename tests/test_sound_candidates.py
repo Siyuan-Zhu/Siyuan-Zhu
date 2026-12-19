@@ -10,11 +10,10 @@ import pytest
 
 from scripts import choose_music as cm
 from scripts import replay_music_choice as rp
-from scripts.build_music_catalogue import FirestoreStore
-from src.sound import candidates, catalogue, choice
+from src.sound import candidates, catalogue, choice, parts
 from src.state_store import FirestoreStateStore, InMemoryStateStore
-from src.zeitgeist import run_record
-from tests.test_choose_music import DAY, Bytes, FakeJamendo, Pushed, deps_for, good, night, reason, record, seed
+from tests.public_folder import on_folder
+from tests.test_choose_music import DAY, Bytes, FakeJamendo, deps_for, good, night, reason, record, seed
 from tests.test_firestore_store import _RecordingFirestoreClient
 from tests.test_replay_music_choice import D1, D2, deps, firestore, fresh, many, replay
 from tests.test_sound_choice import reading, reply
@@ -62,8 +61,8 @@ def test_a_row_tells_the_number_the_title_the_order_how_far_it_came_and_the_chec
         (5, "Still Here", "8", "found", None)]
 
 
-def test_a_night_keeps_every_title_it_was_offered_in_order_and_the_one_that_was_chosen(tmp_path):
-    line, store, made, push = night(tmp_path, deps={"script": good(named=(2, 4))})
+def test_a_night_keeps_every_title_it_was_offered_in_order_and_the_one_that_was_chosen():
+    line, store, made = night(deps={"script": good(named=(2, 4))})
     part = part_of(made)
     assert [(row["n"], row["title"]) for row in part["rows"]] == offered(made) and len(part["rows"]) == 6
     assert [row["got"] for row in part["rows"]] == ["found", "chosen", "found", "last_three", "found", "found"]
@@ -77,32 +76,33 @@ def test_a_night_keeps_every_title_it_was_offered_in_order_and_the_one_that_was_
     ([reply(reading()), reply({"titles": [1]})], FakeJamendo(stream=False), "none_passed_checks", "named", "no_stream"),
     ([reply(reading()), RuntimeError("down")], None, "call_failed", "found", None),
 ])
-def test_a_night_without_a_piece_keeps_how_far_its_titles_came_with_the_codes_there_are(tmp_path, script, jam, ended, got, why):
-    line, store, made, push = night(tmp_path, deps={"script": list(script), "jam": jam})
+def test_a_night_without_a_piece_keeps_how_far_its_titles_came_with_the_codes_there_are(script, jam, ended, got, why):
+    line, store, made = night(deps={"script": list(script), "jam": jam})
     part = part_of(made)
     assert reason(line) == part["reason"] == ended
     assert (part["rows"][0]["got"], part["rows"][0]["why"]) == (got, why)
     assert {row["got"] for row in part["rows"][1:]} == {"found"}
 
 
-def test_when_the_source_does_not_answer_the_track_that_was_asked_for_says_so(tmp_path):
+def test_when_the_source_does_not_answer_the_track_that_was_asked_for_says_so():
     class Down(FakeJamendo):
         def live_track(self, track_id):
             raise cm.jamendo_api.JamendoError("down")
-    line, store, made, push = night(tmp_path, deps={"jam": Down()})
+    line, store, made = night(deps={"jam": Down()})
     assert reason(line) == "jamendo_unreachable" and part_of(made)["rows"][0]["why"] == "jamendo_unreachable"
 
 
-def test_a_night_that_ends_before_the_titles_are_found_has_no_part(tmp_path):
-    line, store, made, push = night(tmp_path, deps={"script": [reply(reading(kind="none", posts=[], quotes=[]))]})
+def test_a_night_that_ends_before_the_titles_are_found_has_no_part():
+    line, store, made = night(deps={"script": [reply(reading(kind="none", posts=[], quotes=[]))]})
     assert reason(line) == "nothing_unsaid" and made.candidate_store.data == {}
 
 
-def test_no_recording_and_no_maker_is_in_the_part(tmp_path):
-    line, store, made, push = night(tmp_path)
+def test_no_recording_is_in_the_part_and_the_maker_is_so_that_a_take_down_by_name_finds_the_title():
+    line, store, made = night()
     blob = made.candidate_store.get(cm.run_id(DAY)).decode()
-    assert "http" not in blob and "stream" not in blob and "Maker" not in blob and "loudness" not in blob
-    assert set(json.loads(blob)["rows"][0]) == {"n", "title", "track", "got", "why"}
+    assert "http" not in blob and "stream" not in blob and "loudness" not in blob
+    assert set(json.loads(blob)["rows"][0]) == {"n", "title", "track", "got", "why", "maker", "name"}
+    assert json.loads(blob)["rows"][0]["name"] == "A Maker" and json.loads(blob)["rows"][-1]["name"] is None  # never asked about
 
 
 # 2. who may see it
@@ -114,21 +114,21 @@ def test_no_public_file_line_log_push_or_page_holds_a_title_that_was_not_chosen(
     seed(store, word="Lantern")
     root = listening_root(tmp_path, store)
     made, factory = deps_for(good(named=(1, 2, 3)))
-    push = Pushed()
-    line = cm.run_night(DAY, store, factory, root=root, push=push, join=cm.join_for(store, root))
+    public_step, pushes = on_folder(monkeypatch, store, root)
+    line = cm.run_night(DAY, store, factory, public=public_step)
     rows = part_of(made)["rows"]
     chosen = [row["title"] for row in rows if row["got"] == "chosen"]
     others = [row["title"] for row in rows if row["got"] != "chosen"]
-    assert reason(line) == "chosen" and len(chosen) == 1 and len(others) == 5 and len(push.calls) == 2
+    assert reason(line) == "chosen" and len(chosen) == 1 and len(others) == 5 and len(pushes) == 1
     printed = capsys.readouterr()
-    public = b" ".join(files_of(root).values()).decode("utf-8", "replace") + line + str(push.calls) + printed.out + printed.err + caplog.text
+    public = b" ".join(files_of(root).values()).decode("utf-8", "replace") + line + str(pushes) + printed.out + printed.err + caplog.text
     assert chosen[0] in public and (root / f"data/listen/{DAY}.json").is_file()
     assert not [title for title in others if title in public]
 
 
-def test_the_step_itself_prints_and_logs_nothing_also_where_nobody_has_turned_the_output_off(tmp_path, capsys, caplog):
+def test_the_step_itself_prints_and_logs_nothing_also_where_nobody_has_turned_the_output_off(capsys, caplog):
     caplog.set_level(logging.DEBUG)
-    line, store, made, push = night(tmp_path)
+    line, store, made = night()
     seen = cm.Remembering(FakeJamendo())
     seen.found([entry("Low Tide", "1")])
     state = firestore()
@@ -152,15 +152,15 @@ def test_the_replay_command_prints_no_title(monkeypatch, capsys):
 def test_the_part_is_no_run_record_so_no_reader_of_the_run_records_meets_it():
     client = _RecordingFirestoreClient()
     state = FirestoreStateStore(client=client, project_id="test-proj", canonical_only=True)
-    parts = cm.candidate_store(state)
-    candidates.save(parts, cm.run_id(DAY), {"date": DAY, "reason": "chosen"}, [])
-    assert isinstance(parts, FirestoreStore) and state.load_run_records() == []
-    assert list(client.docs) == [f"soundtrack_candidates/{cm.run_id(DAY)}"]
+    held = cm.candidate_store(state)
+    candidates.save(held, cm.run_id(DAY), {"date": DAY, "reason": "chosen"}, [])
+    assert isinstance(held, parts.FirestoreStore) and state.load_run_records() == []
+    assert set(client.docs) == {f"soundtrack_candidates/{key}" for key in (cm.run_id(DAY), parts.END)}
 
 
 # 3. it fits one document of the store
 
-@pytest.mark.parametrize("letter, most", [("a", 250_000), (chr(0x0E01), 500_000), (chr(0x1F3B5), 650_000)])
+@pytest.mark.parametrize("letter, most", [("a", 300_000), (chr(0x0E01), 550_000), (chr(0x1F3B5), 700_000)])
 def test_three_hundred_of_the_longest_titles_with_every_track_that_is_looked_at_fit_one_document(letter, most):
     title = "abc" + letter * (catalogue.MAX_TITLE - 3)
     titles = [entry(title, *(str(10_000_000 + 10 * n + k) for k in range(choice.MAX_TRACKS_PER_TITLE + 3))) for n in range(300)]
@@ -173,52 +173,9 @@ def test_three_hundred_of_the_longest_titles_with_every_track_that_is_looked_at_
     assert size < most < ONE_DOCUMENT
 
 
-# 4. its removal
+# 4. its removal: by name and by its term in test_sound_private_parts.py
 
-@pytest.fixture
-def three_parts():
-    """The real store of the parts on a recording client: two nights and a replayed one, beside a night's own record."""
-    state = firestore()
-    run_record.write_run_record(state, cm.run_id(DAY), {"kind": "soundtrack", "date": DAY, "held_usd": ["0.1"]})
-    parts = cm.candidate_store(state)
-    for key, numbers in ((cm.run_id(DAY), "12"), (cm.run_id("2026-12-18"), "23"), (rp.replay_id(D1), "24")):
-        rows = candidates.rows([entry(f"Title {number}", number) for number in numbers], {}, {})
-        candidates.save(parts, key, {"date": DAY, "reason": "chosen"}, rows)
-    return state, parts
-
-
-def test_all_parts_are_removed_at_once_the_night_s_own_record_stays_and_a_second_time_does_nothing(three_parts):
-    state, parts = three_parts
-    assert candidates.remove(parts) == 3 and parts.keys() == []
-    assert candidates.remove(parts) == 0
-    assert state.load_run_record(cm.run_id(DAY))["held_usd"] == ["0.1"]
-
-
-def test_one_track_number_is_removed_from_every_part_with_its_title_and_a_second_time_does_nothing(three_parts):
-    state, parts = three_parts
-    assert candidates.remove(parts, "2") == 3
-    left = {key: [(row["track"], row["title"]) for row in candidates.load(parts, key)["rows"]] for key in parts.keys()}
-    assert left == {cm.run_id(DAY): [("1", "Title 1")], cm.run_id("2026-12-18"): [("3", "Title 3")], rp.replay_id(D1): [("4", "Title 4")]}
-    assert candidates.remove(parts, "2") == 0 and candidates.remove(parts, 3) == 1
-
-
-def test_one_part_can_be_deleted_alone(three_parts):
-    state, parts = three_parts
-    parts.delete(cm.run_id(DAY))
-    assert sorted(parts.keys()) == [cm.run_id("2026-12-18"), rp.replay_id(D1)] and candidates.load(parts, cm.run_id(DAY)) is None
-
-
-def test_a_removal_that_the_store_refuses_is_not_silent():
-    class Refuses(Bytes):
-        def delete(self, key):
-            raise OSError("down")
-    parts = Refuses()
-    candidates.save(parts, "soundtrack:x", {"date": DAY}, [])
-    with pytest.raises(OSError):
-        candidates.remove(parts)
-
-
-def test_a_night_during_which_all_of_the_source_is_taken_down_keeps_no_candidates(tmp_path):
+def test_a_night_during_which_all_of_the_source_is_taken_down_keeps_no_candidates():
     store = InMemoryStateStore()
     seed(store)
     made, factory = deps_for()
@@ -230,7 +187,7 @@ def test_a_night_during_which_all_of_the_source_is_taken_down_keeps_no_candidate
         return answer(**kwargs)
 
     made.raw_client.generate_content = taken_down_at_call_3
-    line = cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, factory)
     assert reason(line) == "source_withdrawn" and made.candidate_store.data == {}
 
 
@@ -256,11 +213,9 @@ def settled(stored):
 
 
 @pytest.mark.parametrize("broken", [Raises, Hangs, Exits, None, "no such attribute", "rows"])
-def test_a_fault_while_the_part_is_written_changes_nothing_of_the_night_and_pays_nothing_twice(broken, tmp_path, monkeypatch, capsys):
+def test_a_fault_while_the_part_is_written_changes_nothing_of_the_night_and_pays_nothing_twice(broken, monkeypatch, capsys):
     monkeypatch.setattr(cm, "WRITE_SECONDS", 0.3)
-    (tmp_path / "good").mkdir()
-    (tmp_path / "bad").mkdir()
-    wanted, good_store, _, good_push = night(tmp_path / "good")
+    wanted, good_store, _ = night()
     store = InMemoryStateStore()
     seed(store)
     made, factory = deps_for()
@@ -270,14 +225,12 @@ def test_a_fault_while_the_part_is_written_changes_nothing_of_the_night_and_pays
         del made.candidate_store
     else:
         made.candidate_store = broken and broken()
-    push = Pushed()
-    line = cm.run_night(DAY, store, factory, root=tmp_path / "bad", push=push)
-    assert line == wanted and push.calls == good_push.calls and settled(record(store)) == settled(record(good_store))
-    assert files_of(tmp_path / "bad") == files_of(tmp_path / "good")
+    line = cm.run_night(DAY, store, factory)
+    assert line == wanted and settled(record(store)) == settled(record(good_store))
     printed = capsys.readouterr()
     assert printed.out + printed.err == ""
     again, factory = deps_for()
-    assert reason(cm.run_night(DAY, store, factory, root=tmp_path / "bad", push=push)) == "already_tried"
+    assert reason(cm.run_night(DAY, store, factory)) == "already_tried"
     assert again.raw_client.prompts == []
 
 
@@ -292,21 +245,21 @@ def test_a_fault_while_the_replay_writes_the_part_changes_no_count_and_the_night
     assert replay(store, again, [D1])["nights"] == 0 and again.raw_client.prompts == []
 
 
-def test_the_part_is_written_after_the_night_s_reason_is_stored(tmp_path):
+def test_the_part_is_written_after_the_night_s_reason_is_stored():
     store = InMemoryStateStore()
     seen = []
 
     class Looks(Bytes):
         def put(self, key, blob):
-            seen.append(record(store)["reason"])
+            seen.append((key, record(store)["reason"]))
     seed(store)
     made, factory = deps_for()
     made.candidate_store = Looks()
-    cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed())
-    assert seen == ["chosen"]
+    cm.run_night(DAY, store, factory)
+    assert seen == [(parts.END, "chosen"), (cm.run_id(DAY), "chosen")]
 
 
-def test_a_night_whose_time_runs_out_in_a_call_keeps_the_titles_it_had_found(tmp_path):
+def test_a_night_whose_time_runs_out_in_a_call_keeps_the_titles_it_had_found():
     store = InMemoryStateStore()
     seed(store)
     made, factory = deps_for()
@@ -318,15 +271,15 @@ def test_a_night_whose_time_runs_out_in_a_call_keeps_the_titles_it_had_found(tmp
         return answer(**kwargs)
 
     made.raw_client.generate_content = slow_at_call_2
-    line = cm.run_night(DAY, store, factory, root=tmp_path, push=Pushed(), total_seconds=1)
+    line = cm.run_night(DAY, store, factory, total_seconds=1)
     part = part_of(made)
     assert reason(line) == part["reason"] == "timeout" and {row["got"] for row in part["rows"]} == {"found"}
 
 
 # 6. the replay
 
-def test_the_replay_writes_the_same_part_as_the_night(tmp_path):
-    line, store, made, push = night(tmp_path, deps={"script": good(named=(2, 4))})
+def test_the_replay_writes_the_same_part_as_the_night():
+    line, store, made = night(deps={"script": good(named=(2, 4))})
     replayed = deps(good(named=(2, 4)))
     replay(fresh(D1), replayed, [D1])
     one, other = part_of(made), part_of(replayed, rp.replay_id(D1))
@@ -336,9 +289,9 @@ def test_the_replay_writes_the_same_part_as_the_night(tmp_path):
 def test_forgetting_a_replayed_night_takes_its_part_along_and_leaves_the_others():
     store, made = fresh(D1, D2), many(good() + good(named=(2,)))
     replay(store, made, [D1, D2])
-    assert len(made.candidate_store.keys()) == 2
+    assert len(parts.whole(made.candidate_store)) == 2
     assert rp.forget(store, [D1], made.candidate_store) == 1
-    assert made.candidate_store.keys() == [rp.replay_id(D2)]
+    assert list(parts.whole(made.candidate_store)) == [rp.replay_id(D2)]
 
 
 def test_the_forget_command_takes_the_part_from_the_real_collection(monkeypatch, capsys):
@@ -350,7 +303,7 @@ def test_the_forget_command_takes_the_part_from_the_real_collection(monkeypatch,
     replay(store, made, [D1])
     assert len(part_of(made, rp.replay_id(D1))["rows"]) == 6
     monkeypatch.setattr(rp, "_store", lambda: store)
-    assert rp.main(["forget"]) == 0 and made.candidate_store.keys() == []
+    assert rp.main(["forget"]) == 0 and parts.whole(made.candidate_store) == {}
 
 
 # 7. the nights before this part existed
@@ -359,7 +312,7 @@ def test_a_night_without_the_part_stays_readable():
     store, made = fresh(D1), deps(good())
     replay(store, made, [D1])
     made.candidate_store.delete(rp.replay_id(D1))
-    assert part_of(made, rp.replay_id(D1)) is None and candidates.remove(made.candidate_store) == 0
+    assert part_of(made, rp.replay_id(D1)) is None and parts.whole(made.candidate_store) == {}
     assert rp.export_rows(store)[0]["reason"] == "chosen" and rp.report(store, [D1]) == (1, 1, {})
     assert rp.forget(store, None, made.candidate_store) == 1
 

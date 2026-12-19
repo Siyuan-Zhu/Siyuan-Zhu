@@ -222,7 +222,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, room: Decimal,
         if not run_record.write_run_record(store, replay_id(day), record):
             raise OSError("record not stored")
 
-    if store.load_run_record(night.JAMENDO_WITHDRAWN) is not None:
+    if night.withdrawn.standing(store, night.JAMENDO_WITHDRAWN) is not None:
         save({"reason": "source_withdrawn"})
         return record
     try:

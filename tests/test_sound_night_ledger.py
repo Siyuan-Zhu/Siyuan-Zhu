@@ -15,7 +15,7 @@ from src.sound.limits import CALL_USD
 from src.state_store import InMemoryStateStore
 from src.zeitgeist.own_group import ClosableStore
 from src.zeitgeist import run_record
-from tests.test_choose_music import DAY, FakeJamendo, Pushed, catalogue_store, embed, reason, record, seed
+from tests.test_choose_music import DAY, FakeJamendo, catalogue_store, embed, reason, record, seed
 from tests.test_sound_choice import POSTS, reading
 from tests.test_sound_night_guard import Raw as GuardRaw
 from tests.test_sound_night_guard import answer, real_guard
@@ -56,8 +56,7 @@ class StepRaw(GuardRaw):
 def real_deps(raw=None, guard=None, day=DAY, jamendo=None):
     guard = guard or real_guard()
     return SimpleNamespace(raw_client=raw or StepRaw(), base_guard=guard, catalogue_store=catalogue_store(day),
-                           embed=embed, model="m", revision="r", jamendo=jamendo or FakeJamendo(),
-                           join=lambda d: "no_join", clock=lambda: 0.0)
+                           embed=embed, model="m", revision="r", jamendo=jamendo or FakeJamendo(), clock=lambda: 0.0)
 
 
 class MeetingStore(InMemoryStateStore):
@@ -84,7 +83,7 @@ def test_two_starts_at_once_make_three_calls_and_the_month_counts_them_once(tmp_
     lines = []
 
     def start():
-        lines.append(cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed()))
+        lines.append(cm.run_night(DAY, store, lambda: made))
 
     threads = [threading.Thread(target=start) for _ in range(2)]
     for thread in threads:
@@ -170,7 +169,7 @@ def test_a_guard_refusal_stops_the_replay_and_does_not_use_up_the_nights():
 def one_night(tmp_path, made):
     store = InMemoryStateStore()
     seed(store)
-    line = cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, lambda: made)
     return line, store
 
 
@@ -248,7 +247,7 @@ def test_a_start_that_did_not_make_the_record_cannot_replace_it_with_its_own_end
         if key.endswith(":published:0"):
             del store._evidence_archive[key]
     made = real_deps()
-    line = cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, lambda: made)
     assert reason(line) == "archive_missing" and record(store)["reason"] == "chosen" and made.raw_client.sent == []
 
 
@@ -269,7 +268,7 @@ def test_a_start_whose_record_was_not_stored_makes_no_call_and_ends_in_error(tmp
     store = NoCreateStore(cm.run_id(DAY))
     seed(store)
     made = real_deps()
-    line = cm.run_night(DAY, store, lambda: made, root=tmp_path, push=Pushed())
+    line = cm.run_night(DAY, store, lambda: made)
     assert reason(line) == "error" and made.raw_client.sent == [] and reservations(made) == 0
 
 
@@ -316,7 +315,7 @@ def test_the_store_is_closed_after_the_timeout_so_a_worker_left_behind_changes_n
         release.wait(5)
         return made
 
-    line = cm.run_night(DAY, store, slow, root=tmp_path, push=Pushed(), total_seconds=0.2)
+    line = cm.run_night(DAY, store, slow, total_seconds=0.2)
     before = record(store)
     release.set()
     time.sleep(0.5)

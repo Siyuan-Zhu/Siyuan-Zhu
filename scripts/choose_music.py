@@ -2,15 +2,16 @@
 """The night's music choice, run after the edition is public. It exits 0 in every case and prints one line.
 
 Off unless ZEITGEIST_SOUNDTRACK is 1. It reads the edition's posts from the private evidence archive, makes three
-model calls through the spend guard and its own limits (src/sound/limits.py), checks the chosen track on Jamendo,
-and only for a piece writes data/soundtrack.json and data/soundtrack_recording.json and pushes them. Last, after the night's
-reason is stored and only while ZEITGEIST_LISTEN_PAGE is 1, it asks the listening page's join for the night's page files and
-pushes those in a push of their own. It never changes a file or a state of
-the edition; its only writes are its own run record, the note about its page, the public files and its own pushes.
+model calls through the spend guard and its own limits (src/sound/limits.py), and checks the chosen track on Jamendo. It
+writes nothing public itself: the night's result, with the piece, is stored in its private record, and then one step
+(src/sound/public_state.py) makes the public branch say what the stored results and the take-downs say. So a piece whose push
+was lost goes out with the next start, and is not paid for again. It never changes a file or a state of the edition; its only
+writes are its own run record, the note about that step, and what that step pushes.
 
 The private record soundtrack:<date> is saved as "started" before any call and holds every hold before its call. After the
 night's reason is stored, the titles it considered are kept apart from it (src/sound/candidates.py).
 The public line is: soundtrack=<reason> calls=<n> held=<usd> seconds=<n>. It never holds text from a post or a reply.
+The line of the step follows it: music_public=<main_clean, or the trouble> and its counts.
 """
 from __future__ import annotations
 
@@ -19,7 +20,6 @@ import hashlib
 import json
 import logging
 import os
-import subprocess
 import sys
 import time
 from contextlib import redirect_stderr
@@ -28,14 +28,15 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.sound import candidates, catalogue, checks, choice, handover, limits, withdrawn
+from src.sound import candidates, catalogue, checks, choice, limits, parts, withdrawn
 from src.sound import jamendo as jamendo_api
+from src.sound.public_state import Report, make_right
 from src.zeitgeist import evidence_archive, listen_handover, run_record
 from src.zeitgeist.own_group import ClosableStore, run_with_budget
 from src.zeitgeist.spend_guard import guard_genai_client
@@ -45,26 +46,18 @@ KIND = "soundtrack"
 RECORD_LIMIT = 500
 # Steps 1 to 7 together, at most; a night gets less when the job has less left for it.
 TOTAL_SECONDS = 300
-# One push, and after one that failed all questions to the remote together.
-PUSH_SECONDS = 60
-REMOTE_CHECK_SECONDS = 20
+# The step that makes the public state right: with the listening pages, and without them.
+PUBLIC_SECONDS = 290
+PUBLIC_SECONDS_WITHOUT_PAGES = 120
 REQUEST_SECONDS = 60
-PIECE_PATH = "data/soundtrack.json"
-RECORDING_PATH = "data/soundtrack_recording.json"
-MAX_JOINED_FILES = 3
-BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
-JOIN_SECONDS = 60
-# Endings that ask for no page: there is no edition to show, or the piece is not public, and a page with music would run ahead
-# of it. After a failed push the next start finds the night's record and asks for the page.
-NO_PAGE = ("no_new_edition", "publish_failed")
 LINE = "soundtrack=%s calls=%d held=%s seconds=%d"
 # Reasons that leave no record when they come before the night's record is made: the night was not attempted.
-LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn", "source_withdrawn")
+LOG_ONLY = ("no_new_edition", "already_tried", "withdrawn", "source_withdrawn", *withdrawn.UNSURE)
 # The record a start makes to claim the replacing of a night's record; it is not a night, so no count reads it.
 CLAIM_KIND = "soundtrack_retry"
-# The note about the night's page: a record of its own, so that a late note never writes over another start's night.
+# The note about the public step: a record of its own, so that a late note never writes over another start's night.
 PAGE_NOTE_KIND = "soundtrack_page"
-# The time that each of the last two writes (the night's own record, the note of its page) may take; one that is slower is left behind.
+# The time that one of the last writes (the night's own record, tried twice, and the note) may take; one that is slower is left behind.
 WRITE_SECONDS = 10.0
 # The private record that takes every Jamendo track out of use; written by the take-down tool.
 JAMENDO_WITHDRAWN = "withdrawn:all-jamendo"
@@ -242,20 +235,25 @@ def _retryable(record: Dict[str, Any]) -> bool:
     return record.get("reason") == "model_files" and not record.get("held_usd")
 
 
-def _night_taken_down(store: Any, day: str) -> Optional[str]:
-    """The reason when a take-down stops any piece for this night, else None."""
-    if store.load_run_record(f"withdrawn:{day}") is not None:
+def _night_taken_down(store: Any, taken: withdrawn.TakeDowns, day: str) -> Optional[str]:
+    """The reason when a take-down stops any piece for this night, whatever name it is kept under, else None."""
+    if day in taken.nights | taken.pages or withdrawn.standing(store, f"withdrawn:{day}") is not None:
         return "withdrawn"
-    return "source_withdrawn" if store.load_run_record(JAMENDO_WITHDRAWN) is not None else None
+    return "source_withdrawn" if "jamendo" in taken.sources else None
 
 
 def _last_word(store: Any, day: str, decision: Decision) -> str:
-    """Asked last before publishing, because the calls take minutes: "chosen", or the reason why the piece may not go out after
-    all. Raises when the take-downs cannot be read."""
+    """Asked last before the result is stored, because the calls take minutes: "chosen", or the reason why the piece may not go
+    out after all. Where the list of take-downs is not to be trusted now the paid piece is kept: the step that makes it public
+    reads the list itself, and puts nothing out until it can."""
     if not _unchanged(store, day, decision.edition):
         return "stale_edition"
-    named = withdrawn.names(withdrawn.load_marks(store), decision.live["url"], decision.live["maker"])
-    return _night_taken_down(store, day) or ("none_passed_checks" if named else "chosen")
+    try:
+        taken = withdrawn.checked(store)
+    except withdrawn.Unsure:
+        return "chosen"
+    named = withdrawn.names(taken.marks, decision.live["url"], decision.live["maker"])
+    return _night_taken_down(store, taken, day) or ("none_passed_checks" if named else "chosen")
 
 
 def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
@@ -264,7 +262,12 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     earlier = run.store.load_run_record(run_id(day))
     if earlier is not None and not _retryable(earlier):
         raise choice.Stop("already_tried")
-    if taken_down := _night_taken_down(run.store, day):
+    try:
+        taken = withdrawn.checked(run.store)
+    except withdrawn.Unsure as error:
+        # A list that may be short must not let a piece be paid for that a take-down names.
+        raise choice.Stop(error.reason) from None
+    if taken_down := _night_taken_down(run.store, taken, day):
         raise choice.Stop(taken_down)
     edition = read_edition(run.store, day)
     if not checks.word_fits(edition.word):
@@ -300,12 +303,11 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
     night = run.night = limits.NightGuard(deps.base_guard, lambda holds: run.save({"held_usd": holds}), room)
     client = guard_genai_client(deps.raw_client, night, request_timeout_seconds=REQUEST_SECONDS)
     used_tracks, used_makers = checks.recently_used(history, date.fromisoformat(day))
-    taken_down = withdrawn.load_marks(run.store)
     seen = run.seen = Remembering(deps.jamendo)
     outcome = choice.choose(
         edition.posts, edition.word, edition.phrase, client=client,
         nearest=lambda unsaid, phrase: seen.found(catalogue.nearest_titles(made, deps.embed, unsaid, phrase)),
-        check_track=lambda track: seen.said(track, checks.judge_track(track, seen, used_tracks, used_makers, taken_down)),
+        check_track=lambda track: seen.said(track, checks.judge_track(track, seen, used_tracks, used_makers, taken.marks)),
         clock=deps.clock, write_record=run.save, describe=seen.facts)
     if outcome.detail:
         run.save({"error_class": outcome.detail})
@@ -318,13 +320,22 @@ def decide(run: Run, make_deps: Callable[[], Deps]) -> Decision:
 
 
 def keep_candidates(store: Any, deps: Any, record_id: str, record: Dict[str, Any], seen: Optional[Remembering]) -> None:
-    """Store the titles that were found, beside the night's own record; nothing while all of the source is taken down.
+    """Store the titles that were found, beside the night's own record, without those that a take-down names; nothing while all
+    of the source is taken down.
 
     It may raise or hang: a caller runs it after that record is stored, in run_with_budget, where a fault costs the part only.
     """
-    if seen is None or not seen.titles or store.load_run_record(JAMENDO_WITHDRAWN) is not None:
+    if seen is None or not seen.titles or withdrawn.standing(store, JAMENDO_WITHDRAWN) is not None:
         return
-    candidates.save(deps.candidate_store, record_id, record, candidates.rows(seen.titles, seen.judged, record))
+    marks = withdrawn.load_marks(store)
+    makers = {track: live.get("maker") for track, live in seen.live.items() if live}
+    rows = candidates.rows(seen.titles, seen.judged, record, makers)
+    gone = {row["maker"] for row in rows if withdrawn.names(marks, None, row["name"])}
+    tracks = {row["track"] for row in rows if row["maker"] in gone or row["track"] in marks[0]}
+    told, rows = parts.without(record, rows, tracks.__contains__)
+    if told != record:
+        run_record.write_run_record(store, record_id, told)
+    candidates.save(deps.candidate_store, record_id, record, rows)
 
 
 # the public files
@@ -335,210 +346,6 @@ def build_files(day: str, edition: Edition, live: Dict[str, Any]) -> Tuple[dict,
     if live["loudness"] is None:
         raise ValueError("no loudness")
     return checks.public_files(day, edition.word, live)
-
-
-def _public_path(root: Path, path: Any) -> Optional[str]:
-    """A file the join named, if it is a plain relative path under data/ that exists."""
-    if not isinstance(path, str) or not path.startswith("data/") or ".." in Path(path).parts:
-        return None
-    return path if (root / path).is_file() else None
-
-
-def _write(root: Path, path: str, content: dict) -> None:
-    target = root / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def push_files(root: Path, paths: Sequence[str], message: str, *, run: Callable = subprocess.run,
-               clock: Callable[[], float] = time.monotonic, seconds: float = PUSH_SECONDS, attempts: int = 3,
-               drop_own_music: bool = False) -> bool:
-    """Commit exactly these files and push, rebasing once more on a rejection. Not the edition's own push.
-
-    That one marks the edition's state for repair when it fails, which a music push must never do.
-
-    drop_own_music is for the sweep that takes a taken-down piece out of a page: when the only commit waiting to be pushed is
-    this job's own commit of the night's two music files (a push of them that failed), that commit is taken back, its files
-    stay in the working tree and are not committed, and the push goes on. Any other waiting commit still stops the push.
-    """
-    def ran(until: float, *args: str) -> Any:
-        left = until - clock()
-        if left <= 0:
-            raise subprocess.TimeoutExpired("git", seconds)
-        return run(["git", *args], cwd=str(root), capture_output=True, timeout=left)
-
-    deadline = clock() + seconds
-
-    def git(*args: str) -> bool:
-        return ran(deadline, *args).returncode == 0
-
-    def on_remote() -> bool:
-        """Whether our commit is in the remote branch: a push can be taken and its answer still come late.
-
-        The branch is fetched first, and it may have moved on since, so the test is "is an ancestor", not "is equal".
-        """
-        until = clock() + REMOTE_CHECK_SECONDS
-        try:
-            out = ran(until, "rev-parse", "--abbrev-ref", "HEAD").stdout
-            branch = (out.decode() if isinstance(out, bytes) else str(out or "")).strip()
-            return (bool(branch) and ran(until, "fetch", "origin", branch).returncode == 0
-                    and ran(until, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD").returncode == 0)
-        except (subprocess.TimeoutExpired, OSError):
-            return False
-
-    def only_own_music_waits() -> bool:
-        """Whether every commit that is not on the upstream branch is this job's and changes only the two music files."""
-        waiting = ran(deadline, "log", "--format=%ae", "@{u}..HEAD")
-        changed = ran(deadline, "diff", "--name-only", "@{u}", "HEAD")
-        if waiting.returncode != 0 or changed.returncode != 0:
-            return False
-        text = lambda out: (out.decode() if isinstance(out, bytes) else str(out or "")).split()
-        return (bool(text(waiting.stdout)) and set(text(waiting.stdout)) == {BOT_EMAIL}
-                and bool(text(changed.stdout)) and set(text(changed.stdout)) <= {PIECE_PATH, RECORDING_PATH})
-
-    try:
-        git("config", "user.name", "github-actions[bot]")
-        git("config", "user.email", BOT_EMAIL)
-        # A plain push also sends any commit made before ours, so none may wait to be pushed.
-        if not git("merge-base", "--is-ancestor", "HEAD", "@{u}"):
-            if not (drop_own_music and only_own_music_waits() and git("reset", "--mixed", "@{u}")):
-                return False
-        if drop_own_music:
-            # The sweep also takes files away: a path that is gone from the checkout is part of the commit when the repository
-            # has it, and is left out when it never did.
-            paths = [path for path in paths if (root / path).exists() or git("ls-files", "--error-unmatch", "--", path)]
-            if not paths:
-                return True
-        if not git("add", "--", *paths):
-            return False
-        if git("diff", "--cached", "--quiet", "--", *paths):
-            return True
-        if not git("commit", "-m", message, "--", *paths):
-            return False
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    try:
-        for _ in range(attempts):
-            if git("push"):
-                return True
-            if not git("pull", "--rebase", "--autostash"):
-                git("rebase", "--abort")
-                break
-    except (subprocess.TimeoutExpired, OSError):
-        pass
-    return on_remote()
-
-
-def publish(root: Path, day: str, decision: Decision, push: Callable[..., bool]) -> str:
-    """Write the two files for a piece and push them; the reason the night ends with."""
-    piece, recording = build_files(day, decision.edition, decision.live)
-    _write(root, PIECE_PATH, piece)
-    _write(root, RECORDING_PATH, recording)
-    return "chosen" if push(root, [PIECE_PATH, RECORDING_PATH], f"Add the music for {day}") else "publish_failed"
-
-
-def hand_over(root: Path, day: str, store: Any, join: Callable[[str], Any], push: Callable[..., bool], *,
-              keep_current: bool = False) -> Optional[str]:
-    """Ask the listening page's join for its files and push them, in a push of their own. Returns a short note, never raises.
-
-    With keep_current a page that is current is left alone, and the answer is None. The join and the push each have their
-    own time limit. What goes wrong here costs the page and nothing else.
-    """
-    box: Dict[str, Any] = {}
-
-    def ask() -> None:
-        if keep_current and handover.has_current_page(day, store, root):
-            box["note"] = None
-            return
-        answer = join(day)
-        if isinstance(answer, (list, tuple)):
-            box["files"] = [p for p in (_public_path(root, item) for item in answer[:MAX_JOINED_FILES]) if p]
-            box["note"] = f"{len(box['files'])} files"
-        else:
-            box["note"] = str(answer)[:40] if isinstance(answer, str) else "no_files"
-
-    try:
-        finished = run_with_budget(ask, JOIN_SECONDS, name="join")
-    except Exception as error:
-        return f"join_failed {type(error).__name__}"
-    if not finished:
-        return "join_timeout"
-    if "note" not in box:
-        return "join_failed"
-    if box.get("files"):
-        try:
-            pushed = push(root, box["files"], f"Add the listening page for {day}")
-        except Exception:
-            pushed = False
-        if not pushed:
-            return box["note"] + " push_failed"
-    return box["note"]
-
-
-def sweep_files(root: Path, paths: Sequence[str], message: str, **limits_: Any) -> bool:
-    """The push of the sweep: as push_files, and not stopped by this job's own music commit that was never pushed."""
-    return push_files(root, paths, message, drop_own_music=True, **limits_)
-
-
-def silence_pages(root: Path, store: Any, push: Callable[..., bool], seconds_left: Optional[Callable[[], float]] = None) -> None:
-    """The last step of a start: every night's page that holds a piece which a take-down names is written again without it, one
-    push for each night, and a push that fails is tried once more. Never raises.
-
-    The take-downs are read from the store here, all of them, so one whose own run never changed a file or never pushed is
-    answered by the next start of any night. Where they cannot be read every page stays as it is. A night whose push fails is
-    reported in its page note (the owner is told) and the next start tries again.
-    """
-    try:
-        taken = handover.TakeDowns(store)
-        days = handover.pages_with_a_piece(root)
-        piece_day = handover.taken_down_piece_day(root, taken)
-    except Exception:
-        return
-
-    def send(files: List[str], day: str, message: str) -> bool:
-        """One push for a night, tried once more; a failure is noted for the owner."""
-        pushed, why = False, "silence_push_failed"
-        for _ in range(2):
-            if seconds_left is not None and seconds_left() < PUSH_SECONDS + REMOTE_CHECK_SECONDS:
-                why = "silence_no_time"
-                break
-            try:
-                pushed = bool(push(root, files, message))
-            except Exception:
-                pushed = False
-            if pushed:
-                break
-        if not pushed:
-            try:
-                run_record.write_run_record(store, page_note_id(day), {
-                    "record_schema": 1, "kind": PAGE_NOTE_KIND, "date": day, "join": why, "tell_owner": True,
-                    "written_at": datetime.now(timezone.utc).isoformat()})
-            except Exception:
-                pass
-        return pushed
-
-    def piece_files() -> List[str]:
-        """The two record files of a piece that a take-down names, taken away from the checkout; the push removes them."""
-        for path in (PIECE_PATH, RECORDING_PATH):
-            try:
-                (root / path).unlink(missing_ok=True)
-            except OSError:
-                pass
-        return [PIECE_PATH, RECORDING_PATH]
-
-    removed = False
-    for day in days:
-        try:
-            written = handover.silence(day, taken, root)
-        except Exception:
-            continue
-        files = [path for path in (_public_path(root, item) for item in (written or [])[:MAX_JOINED_FILES]) if path]
-        if day == piece_day and not removed:
-            files, removed = files + piece_files(), True
-        if files and not send(files, day, f"Take the music out of the listening page for {day}"):
-            return
-    if piece_day and not removed:
-        send(piece_files(), piece_day, f"Take the music of {piece_day} out of the record files")
 
 
 # the whole night
@@ -553,16 +360,13 @@ def _unchanged(store: Any, day: str, edition: Edition) -> bool:
     return (now.word, now.run_id) == (edition.word, edition.run_id)
 
 
-def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path = ROOT,
-              push: Callable[..., bool] = push_files, clock: Callable[[], float] = time.monotonic,
-              total_seconds: float = TOTAL_SECONDS, join: Optional[Callable[[str], Any]] = None,
-              seconds_left: Optional[Callable[[], float]] = None,
-              sweep_push: Optional[Callable[..., bool]] = None) -> str:
+def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, public: Optional[Callable[[], Report]] = None,
+              clock: Callable[[], float] = time.monotonic, total_seconds: float = TOTAL_SECONDS,
+              public_seconds: float = PUBLIC_SECONDS) -> str:
     """Run the night and return its public line. Never raises.
 
-    After the night's reason is stored, join (the listening page's join, for this night's date) is asked for the page's
-    files, which are pushed on their own; only while the listening switch is on. Nothing that goes wrong there changes the line or the stored reason.
-    Last, with the same switch, the page of every night that a take-down names is silenced (silence_pages), after any ending.
+    After the night's result is stored, public (the step that makes the public state right) is called once, after any ending.
+    Nothing that goes wrong there changes the stored result; the line says publish_failed when tonight's piece is not out yet.
     """
     started = clock()
     closable = ClosableStore(store)
@@ -589,7 +393,8 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
         reason = box["reason"] if finished else "timeout"
         if reason == "chosen":
             try:
-                reason = publish(root, day, box["decision"], push)
+                piece, recording = build_files(day, box["decision"].edition, box["decision"].live)
+                run.record.update(piece=piece, recording=recording)
             except Exception as error:
                 reason, box["error_class"] = "error", type(error).__name__
         held = sum(run.night.held, Decimal("0")) if run.night else Decimal("0")
@@ -602,24 +407,33 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
             # Only the start that made the record may replace it; any other leaves a record that is there alone.
             def save_final() -> None:
                 if run.created:
-                    run_record.write_run_record(store, run_id(day), final)
+                    box["stored"] = run_record.write_run_record(store, run_id(day), final)
                 else:
-                    run.created = run_record.create_run_record(store, run_id(day), final) is True
+                    made = run_record.create_run_record(store, run_id(day), final)
+                    box["stored"], run.created = made is not None, made is True
                 # In the same time limit, so that the part takes none from the night or from what follows.
-                keep_candidates(store, run.deps, run_id(day), final, run.seen)
+                if box["stored"]:
+                    keep_candidates(store, run.deps, run_id(day), final, run.seen)
 
+            # Tried twice: a piece that is not in the store never goes out, and it was paid for.
             run_with_budget(save_final, WRITE_SECONDS, name="record")
-        line = LINE % (reason, calls, f"{held:.5f}", seconds)
-        # The reason is stored: the page comes last, and what goes wrong with it costs the page only.
-        if join is not None and reason not in NO_PAGE and listen_handover.enabled():
-            # The join may take the music out of a page after a night without music, so a page that is current is not asked for.
-            note = hand_over(root, day, store, join, push, keep_current=reason != "chosen")
-            if note is not None:
+            if not box.get("stored"):
+                run_with_budget(save_final, WRITE_SECONDS, name="record")
+        if public is not None:
+            report = Report(trouble={"timeout"})
+
+            def make_public() -> None:
+                nonlocal report
+                report = public()
+
+            run_with_budget(make_public, public_seconds, name="public")
+            if reason == "chosen" and not (box.get("stored") and report.current):
+                reason = "publish_failed"
+            if report.trouble or report.silenced or report.added or report.page:
                 run_with_budget(lambda: run_record.write_run_record(store, page_note_id(day), {
-                    "record_schema": 1, "kind": PAGE_NOTE_KIND, "date": day, "join": note,
+                    "record_schema": 1, "kind": PAGE_NOTE_KIND, "date": day, "public": report.line(), "tell_owner": bool(report.trouble),
                     "written_at": datetime.now(timezone.utc).isoformat()}), WRITE_SECONDS, name="note")
-        if join is not None and listen_handover.enabled():
-            silence_pages(root, store, sweep_push or push, seconds_left)
+        line = LINE % (reason, calls, f"{held:.5f}", seconds)
     finally:
         # After a timeout the worker is still running and may print or log: the output stays off until the program
         # ends, and main prints the line to the stream it saved.
@@ -629,16 +443,9 @@ def run_night(day: str, store: Any, make_deps: Callable[[], Deps], *, root: Path
     return line
 
 
-def join_for(store: Any, root: Path) -> Callable[[str], Any]:
-    """The listening page's join, for this store and checkout: the night's date in, the files written (or a reason) out."""
-    return lambda day: handover.join(day, store, root)
-
-
 def candidate_store(store: Any) -> Any:
     """Where the candidates of the nights are kept: a collection of their own in the edition's private Firestore store."""
-    from scripts.build_music_catalogue import FirestoreStore
-
-    return FirestoreStore(store, candidates.COLLECTION)
+    return parts.FirestoreStore(store, parts.COLLECTION)
 
 
 def real_deps(store: Any) -> Deps:
@@ -662,11 +469,12 @@ def real_deps(store: Any) -> Deps:
 
 # The title list is rebuilt after the night when its header is older than this many days; the build has its own limit.
 REBUILD_AFTER_DAYS = 7
-# The night's job has 10 minutes and holds the shared queue while it runs, so the rebuild gets what is left of them (less
-# a margin), up to this cap. It is time for the listing of about 170 requests, one a second, and for the embedding; a build
-# that needs more waits for a job of its own, which stores the list through build_music_catalogue.py.
+# The night's job has 15 minutes (its timeout-minutes; test_sound_switches_off.py compares the two) and holds the shared queue
+# while it runs, so the rebuild gets what is left of them (less a margin), up to this cap. It is time for the listing of about 170
+# requests, one a second, and for the embedding; a build that needs more waits for a job of its own, which stores the list through
+# build_music_catalogue.py.
 REBUILD_SECONDS = 540.0
-JOB_SECONDS = 600.0
+JOB_SECONDS = 900.0
 JOB_MARGIN_SECONDS = 60.0
 # The job's own start in epoch seconds, set by its first step: the checkout and the installation use the job's time too.
 JOB_STARTED = "SOUNDTRACK_JOB_STARTED"
@@ -712,13 +520,13 @@ def _job_age() -> float:
     return age if age >= 0 else SETUP_SECONDS
 
 
+def _public_seconds() -> float:
+    return PUBLIC_SECONDS if listen_handover.enabled() else PUBLIC_SECONDS_WITHOUT_PAGES
+
+
 def _seconds_after_the_choice() -> float:
-    """The limits of what follows the choice: the piece's push, and with the listening switch on the join and the page's push."""
-    one_push = PUSH_SECONDS + REMOTE_CHECK_SECONDS
-    if not listen_handover.enabled():
-        return one_push + WRITE_SECONDS
-    # the piece's push, the join, the page's push, the sweep's push, and the last two writes
-    return one_push + JOIN_SECONDS + 2 * one_push + 2 * WRITE_SECONDS
+    """The limits of what follows the choice: the public step, and the last writes."""
+    return _public_seconds() + 3 * WRITE_SECONDS
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -740,6 +548,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         return JOB_SECONDS - JOB_MARGIN_SECONDS - (time.monotonic() - began)
 
     shared = None
+    reports: List[Report] = []
+
+    def public(music: bool = True) -> Report:
+        reports.append(make_right(ROOT, store, music=music, pages=music and listen_handover.enabled(),
+                                  clean=lambda taken: parts.clean(candidate_store(store), store, taken, datetime.now(NEW_YORK).date()),
+                                  seconds=min(_public_seconds(), left() - WRITE_SECONDS)))
+        return reports[-1]
+
     try:
         from src.state_store import FirestoreStateStore, get_state_store
 
@@ -750,19 +566,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         seconds = min(TOTAL_SECONDS, left() - _seconds_after_the_choice())
         if seconds < MIN_NIGHT_SECONDS:
-            # Too little time for the choice: the sweep goes first, and no night is started.
-            if listen_handover.enabled():
-                silence_pages(ROOT, store, sweep_files, left)
-            print(LINE % ("no_time", 0, "0.00000", 0), file=out)
+            # Too little time for the choice: no night is started, and the take-downs are answered all the same.
+            public(music=False)
+            print(LINE % ("no_time", 0, "0.00000", 0), reports[-1].line(), sep="\n", file=out)
             return 0
-        # The join gets the plain store, not the one the night closes: it runs after the night's budget ends.
-        line = run_night(day, store, lambda: real_deps(store), total_seconds=seconds, join=join_for(store, ROOT),
-                         seconds_left=left, sweep_push=sweep_files)
+        # The step gets the plain store, not the one the night closes: it runs after the night's budget ends.
+        line = run_night(day, store, lambda: real_deps(store), total_seconds=seconds, public=public, public_seconds=_public_seconds())
         shared = store
     except BaseException:
         line = LINE % ("error", 0, "0.00000", 0)
     # The line is out before the rebuild starts: a stop during the rebuild must not take it along.
-    print(line, file=out, flush=True)
+    print(line, *(report.line() for report in reports[-1:]), sep="\n", file=out, flush=True)
     if shared is not None:
         seconds = min(REBUILD_SECONDS, left())
         if seconds < MIN_REBUILD_SECONDS:

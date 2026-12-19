@@ -8,6 +8,7 @@ import pytest
 
 from scripts import build_music_catalogue as build
 from src.sound import catalogue, jamendo
+from src.sound import withdrawn as marks
 from tests.test_sound_catalogue import MemoryStore, fake_embed, track
 
 DAY = datetime.date(2026, 12, 18)
@@ -146,6 +147,17 @@ def test_a_new_list_that_the_chooser_would_refuse_is_rebuilt_whatever_its_age(st
     import datetime as dt
 
     spy = _Calls()
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "rebuilt" and spy.n == 1
+
+
+def test_the_list_is_rebuilt_again_after_the_take_down_of_all_jamendo_was_undone():
+    import datetime as dt
+
+    spy, state = _Calls(), _state_with_header(8)
+    marks.first_count(state)
+    marks.take_down(state, "withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn"})
+    assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "source_withdrawn"
+    marks.undo(state, "withdrawn:all-jamendo")
     assert build.rebuild_if_old(state, dt.date(2026, 11, 20), build=spy, revision="r1") == "rebuilt" and spy.n == 1
 
 
