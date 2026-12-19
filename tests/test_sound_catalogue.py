@@ -154,6 +154,9 @@ class MemoryStore:
     def delete(self, key):
         self.data.pop(key, None)
 
+    def keys(self):
+        return list(self.data)
+
 
 DAY = datetime.date(2026, 12, 18)
 

@@ -14,11 +14,15 @@ import argparse
 from collections import Counter
 import datetime
 import hashlib
+from http.client import HTTPException
 import importlib.metadata
+import json
 import os
 from pathlib import Path
 import re
 import sys
+import time
+import urllib.error
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -26,6 +30,8 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.sound import catalogue, checks, jamendo, withdrawn
 from src.sound.parts import FirestoreStore
+from src.zeitgeist import owner_alert
+from src.zeitgeist.public_tariff_http import TRANSIENT_STATUSES
 
 MODEL = "BAAI/bge-small-en-v1.5"
 # fastembed's own source for that model, at the revision read on 18 December 2026 (MIT licence, 66,465,124 bytes).
@@ -40,6 +46,46 @@ COLLECTION = "soundtrack_catalogue"
 FIRST_YEAR = 2003
 # 200 tracks a page: a year is far below this; the cap only stops a loop that would never end.
 MAX_PAGES = 200
+# The seconds before a busy service is asked again. The limit of the night's job (540 seconds) stands above them.
+PAUSES = (2, 10, 30, 60)
+# The list is renewed when it is older than 7 days and refused after 14. Older than this, three nights have failed and four are left.
+TELL_AFTER_DAYS = 9
+TOLD_KEY = "told"
+# The name of one part of a list, as catalogue.save gives it: the day, the mark of the list, a number.
+_PART = re.compile(r"(\d{4}-\d\d-\d\d)-[0-9a-f]{12}-\d{3}")
+
+
+def _passing(error: Exception) -> bool:
+    """Whether the same request may work a moment later: the service is busy, or the line broke."""
+    if isinstance(error, jamendo.JamendoError):
+        return error.passing
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in TRANSIENT_STATUSES
+    return isinstance(error, (OSError, HTTPException))
+
+
+class Patient:
+    """Jamendo's client or the store, with each call tried again after a growing pause while the trouble may pass.
+
+    Only for calls that may be made twice: a page is read, and a part is written whole under a name of its own."""
+
+    def __init__(self, inner, sleep=None) -> None:
+        self._inner, self._sleep = inner, sleep or time.sleep
+
+    def __getattr__(self, name):
+        call = getattr(self._inner, name)
+
+        def tried(*given, **named):
+            for pause in PAUSES:
+                try:
+                    return call(*given, **named)
+                except Exception as error:
+                    if not _passing(error):
+                        raise
+                self._sleep(pause)
+            return call(*given, **named)
+
+        return tried
 
 
 def collect(client, years) -> list[dict]:
@@ -111,11 +157,29 @@ def refusal(track) -> str | None:
     return None
 
 
-def run(client, embed, store, years, today: datetime.date, *, model: str, revision: str, accept_smaller: bool = False) -> dict:
+def clean(store, today: datetime.date) -> None:
+    """After a good build: delete the parts that a build which died left behind, and the mark of the owner's notice.
+
+    Only a part that the stored header does not name and that is two days old: another build may still be writing its own. Trouble
+    here takes nothing from the new list, so it is said and not raised; the next build cleans."""
+    yesterday = str(today - datetime.timedelta(1))
+    try:
+        named = set(json.loads(store.get(catalogue.HEADER_KEY))["parts"])
+        for key in store.keys():
+            part = _PART.fullmatch(key)
+            if key == TOLD_KEY or part and part[1] < yesterday and key not in named:
+                store.delete(key)
+    except Exception as error:
+        print(f"the parts of broken builds were not deleted: {type(error).__name__}", file=sys.stderr)
+
+
+def run(client, embed, store, years, today: datetime.date, *, model: str, revision: str, accept_smaller: bool = False,
+        sleep=None) -> dict:
     """List, filter, embed and store. Nothing is written unless the whole listing succeeded.
 
     accept_smaller also takes a list that lost more than a quarter of the old one's titles.
     """
+    plain, client, store = store, Patient(client, sleep), Patient(store, sleep)
     tracks = collect(client, years)
     if not tracks:
         raise jamendo.JamendoError("no tracks were listed")
@@ -136,6 +200,7 @@ def run(client, embed, store, years, today: datetime.date, *, model: str, revisi
         raise jamendo.JamendoError(f"the new list holds {len(made.rows)} titles and the old one {before}; "
                                    "--accept-smaller takes it all the same")
     catalogue.save(store, made, today)
+    clean(plain, today)
     return {"tracks": len(tracks), "titles": len(made.rows), "refused": dict(sorted(refused.items()))}
 
 
@@ -222,9 +287,9 @@ def rebuild_if_old(state, today: datetime.date, *, after_days: int = 7, build=_b
     The words are fresh, source_withdrawn, rebuilt, model_files and failed. A build that fails leaves the old list.
     """
     try:
-        if "jamendo" in withdrawn.checked(state, count_needed=False).sources:
+        if "jamendo" in withdrawn.checked(Patient(state), count_needed=False).sources:
             return "source_withdrawn"
-        store = FirestoreStore(state, COLLECTION)
+        store = Patient(FirestoreStore(state, COLLECTION))
         age = catalogue.header_age_days(store, today)
         if age is not None and age <= after_days and _usable(store, today, revision or revision_label()):
             return "fresh"
@@ -234,6 +299,33 @@ def rebuild_if_old(state, today: datetime.date, *, after_days: int = 7, build=_b
     except Exception:
         return "failed"
     return "rebuilt"
+
+
+def tell_owner(state, today: datetime.date, notify=owner_alert.notify, *, revision: str | None = None) -> bool:
+    """After a rebuild that failed: one private notice when the list has been too old for three nights, or is one that the chooser
+    refuses. One for each old list; the next night tries again when it did not go out. Never raises.
+
+    None while Jamendo is taken down, or while that is not sure: then nobody should make a new list."""
+    try:
+        if "jamendo" in withdrawn.checked(state, count_needed=False).sources:
+            return False
+        store = FirestoreStore(state, COLLECTION)
+        age = catalogue.header_age_days(store, today)
+        if age is not None and age <= TELL_AFTER_DAYS and _usable(store, today, revision or revision_label()):
+            return False
+        of = b"no list" if age is None else str(today - datetime.timedelta(age)).encode()
+        said = store.get(TOLD_KEY)
+        if said == of:
+            return False
+        # The mark goes first, so that one which cannot be kept never means a notice every night. A night that was cut between the two
+        # leaves "trying", and the next one sends once more: a notice may come twice, and is not lost.
+        trying = b"trying " + of
+        store.put(TOLD_KEY, of if said == trying else trying)
+        sent = notify(stage="music", code="title-list-old")
+        store.put(TOLD_KEY, of if sent else trying)
+        return sent
+    except Exception:  # the night's line has said already that the rebuild failed
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -255,7 +347,7 @@ def main(argv: list[str] | None = None) -> int:
         print("catalogue not built: the Firestore state store is needed", file=sys.stderr)
         return 2
     try:
-        stop = "source_withdrawn" if "jamendo" in withdrawn.checked(state, count_needed=False).sources else ""
+        stop = "source_withdrawn" if "jamendo" in withdrawn.checked(Patient(state), count_needed=False).sources else ""
     except withdrawn.Unsure as error:
         stop = error.reason
     if stop:  # nothing is asked of Jamendo while it is taken down, or while that is not sure
@@ -274,6 +366,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     except jamendo.JamendoError as error:
         print(f"catalogue not built: {error}", file=sys.stderr)
+        return 1
+    except (OSError, HTTPException) as error:
+        print(f"catalogue not built: the store did not answer ({getattr(error, 'code', type(error).__name__)})", file=sys.stderr)
         return 1
     refused = " ".join(f"{why}={count}" for why, count in summary["refused"].items())
     print(f"catalogue built: {summary['titles']} titles from {summary['tracks']} tracks; left out: {refused or 'none'}")

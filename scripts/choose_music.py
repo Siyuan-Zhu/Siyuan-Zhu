@@ -620,6 +620,7 @@ SETUP_SECONDS = 180.0
 # A night with less than this is not started: it could pay for a call and then be cut.
 MIN_NIGHT_SECONDS = 120.0
 MIN_REBUILD_SECONDS = 60.0
+NOTICE_SECONDS = 30.0
 NO_REBUILD = ("error", "timeout", "wrong_store", "source_withdrawn")
 
 
@@ -627,6 +628,17 @@ def rebuild_catalogue(store: Any, today: date) -> str:
     from scripts.build_music_catalogue import rebuild_if_old
 
     return rebuild_if_old(store, today, after_days=REBUILD_AFTER_DAYS)
+
+
+def tell_owner(store: Any, today: date, seconds: float) -> None:
+    """Think of the owner's notice within these seconds; with none left, the next night does. The job must not be cut for it."""
+    def tell() -> None:
+        from scripts import build_music_catalogue
+
+        build_music_catalogue.tell_owner(store, today)
+
+    if seconds > 0:
+        run_with_budget(tell, seconds, name="notice")
 
 
 def refresh_catalogue(store: Any, line: str, today: date, seconds: float) -> Optional[str]:
@@ -722,6 +734,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             word = refresh_catalogue(shared, line, datetime.now(NEW_YORK).date(), seconds)
         if word:
             print(f"catalogue={word}", file=out, flush=True)
+        if word not in (None, "rebuilt", "source_withdrawn"):
+            # A rebuild that was cut has left only the job's margin: half of it is for this.
+            tell_owner(shared, datetime.now(NEW_YORK).date(), min(NOTICE_SECONDS, left() + JOB_MARGIN_SECONDS / 2))
     return 0
 
 

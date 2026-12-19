@@ -1069,6 +1069,46 @@ def test_a_rebuild_that_hangs_is_cut_by_its_own_time_limit_and_the_night_is_unch
     assert store.load_run_record(cm.run_id(DAY)) == {"reason": "chosen"}
 
 
+@pytest.mark.parametrize("word,asked", [("failed", 1), ("model_files", 1), ("rebuilt", 0), ("fresh", 0), ("source_withdrawn", 0)])
+def test_the_owner_s_notice_is_thought_of_only_after_a_rebuild_that_failed(monkeypatch, capsys, word, asked):
+    store, order = main_with(monkeypatch, rebuild=lambda: word)
+    seen = []
+    monkeypatch.setattr("scripts.build_music_catalogue.tell_owner", lambda state, today: seen.append(state))
+    assert cm.main(["--date", DAY]) == 0 and seen == [store] * asked
+
+
+def test_the_owner_s_notice_is_thought_of_when_no_time_or_too_little_was_left(monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr("scripts.build_music_catalogue.tell_owner", lambda state, today: seen.append(state))
+    for word in ("no_time", "timeout"):
+        store, order = main_with(monkeypatch)
+        monkeypatch.setattr(cm, "refresh_catalogue", lambda *a: word)
+        assert cm.main(["--date", DAY]) == 0 and seen.pop() is store
+
+
+def test_a_notice_that_hangs_is_cut_and_one_without_time_is_not_begun(monkeypatch, capsys):
+    begun, never = [], threading.Event()
+    monkeypatch.setattr("scripts.build_music_catalogue.tell_owner", lambda state, today: begun.append(state) or never.wait(20))
+    store, order = main_with(monkeypatch, rebuild=lambda: "failed")
+    monkeypatch.setattr(cm, "NOTICE_SECONDS", 0.05)
+    started = time.monotonic()
+    assert cm.main(["--date", DAY]) == 0 and time.monotonic() - started < 10 and begun == [store]
+    never.set()
+    cm.tell_owner(store, datetime.date(2026, 12, 18), 0.0)
+    assert begun == [store]
+
+
+@pytest.mark.parametrize("spent,given", [(60, [30]), (660, [30]), (680, [10]), (700, [])])
+def test_the_notice_gets_no_more_than_half_of_the_job_s_margin_and_nothing_when_that_is_used_up(monkeypatch, capsys, spent, given):
+    store, order = main_with(monkeypatch)
+    clock, asked = [1000.0], []
+    monkeypatch.delenv(cm.JOB_STARTED, raising=False)  # the setup counts as 180 of the job's 900 seconds, and its margin is 60
+    monkeypatch.setattr(cm, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+    monkeypatch.setattr(cm, "refresh_catalogue", lambda *a: clock.append(clock.pop() + spent) or "timeout")
+    monkeypatch.setattr(cm, "run_with_budget", lambda fn, seconds, name: asked.append(round(seconds)) or True)
+    assert cm.main(["--date", DAY]) == 0 and asked == given
+
+
 @pytest.mark.parametrize("word", ["error", "timeout", "wrong_store", "source_withdrawn"])
 def test_no_rebuild_after_a_night_that_did_not_reach_its_record_or_after_the_source_was_withdrawn(monkeypatch, capsys, word):
     store, order = main_with(monkeypatch, line=f"soundtrack={word} calls=0 held=0.00000 seconds=0\n")
