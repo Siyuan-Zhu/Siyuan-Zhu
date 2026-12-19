@@ -45,14 +45,16 @@ def open_store() -> Any:
 def tell_owner(store: Any, report: Report) -> None:
     """One private notice of the entries that stop all new music and that the owner was not told of yet.
 
-    An entry is marked as tried before the notice goes out and as told after it. So a mark that cannot be kept never means a notice
-    every night, and a start that is cut between the two is followed by one more try: a notice may come twice, and is not lost. An
+    An entry is marked as tried before the notice goes out and as told after it, so a start that is cut between the two is followed
+    by one more try, and a notice may come twice. None comes when that second try is cut too, or while the store keeps no mark. An
     entry that was mended loses its mark. The marks are no names, because a person may have written anything into one."""
     if not report.stopped_by and report.trouble:
         return  # the list may not have been read, so nobody knows whether an entry was mended
     now = {hashlib.sha256(name.encode()).hexdigest() for name in report.stopped_by}
-    held = store.load_run_record(TOLD_ID)
-    told, tried = (now & set((held or {}).get(word, ())) for word in ("told", "tried"))
+    held = store.load_run_record(TOLD_ID) or {}
+    if withdrawn.UNNAMED in report.stopped_by and held.get("told"):
+        return  # it may be one that was told, whose name the store did not give this time; a new one is told when the others are mended
+    told, tried = (now & set(held.get(word, ())) for word in ("told", "tried"))
     new = now - told
 
     def keep(told: set[str], tried: set[str]) -> None:

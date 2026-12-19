@@ -507,6 +507,32 @@ def test_the_notice_and_its_mark_hold_no_name_and_the_mark_is_no_take_down(monke
     assert withdrawn.checked(world.store).unread == {"withdrawn:some-person"}
 
 
+def nameless_for_once(monkeypatch, world, name="withdrawn:by-request-7"):
+    load = world.store.load_run_record
+    monkeypatch.setattr(world.store, "load_run_record", lambda key: (_ for _ in ()).throw(TimeoutError()) if key == name else load(key))
+
+
+@pytest.mark.parametrize("failing,notices", [(1, [1, 0, 0, 0]), (0, [1, 1, 0, 0])], ids=["after it was told", "on its first night"])
+def test_a_name_that_the_store_does_not_give_for_one_night_brings_one_more_notice_at_most(monkeypatch, capsys, world, failing, notices):
+    unread_entry(world)
+    counts = []
+    for night in range(4):
+        with monkeypatch.context() as busy:
+            if night == failing:
+                nameless_for_once(busy, world)
+            counts.append(len(starts(busy, capsys, world)[1]))
+    assert counts == notices
+
+
+def test_an_entry_without_a_name_is_told_once_and_a_new_one_beside_it_when_it_is_mended(monkeypatch, capsys, world):
+    world.store.save_run_record("withdrawn:by-hand", {"kind": "of_a_new_kind"})
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE] and starts(monkeypatch, capsys, world)[1] == []
+    unread_entry(world)
+    assert starts(monkeypatch, capsys, world)[1] == []
+    world.store.delete_run_record("withdrawn:by-hand")
+    assert starts(monkeypatch, capsys, world)[1] == [NOTICE] and starts(monkeypatch, capsys, world)[1] == []
+
+
 def test_a_list_that_can_be_read_costs_no_notice_and_no_mark(monkeypatch, capsys, world):
     world.take_down(names="maker", maker=GONE)
     assert starts(monkeypatch, capsys, world)[1] == [] and world.store.load_run_record(entry.TOLD_ID) is None
