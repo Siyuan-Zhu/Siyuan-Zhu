@@ -171,6 +171,7 @@ class SpendBlocked(RuntimeError):
         "Billing reconciliation required": "billing-reconciliation-required",
         "Billing verification reference changed; reload before refreshing": "billing-verification-reference-changed-reload-before-refreshing",
         "Concurrent reservation contention; no provider call made": "shared-ledger-contention",
+        "The month has changed since the plan": "ledger-changed-since-plan",
         "Conflicting settled billing record": "conflicting-settled-billing-record",
         "Conflicting settlement; reconciliation required": "conflicting-settlement-reconciliation-required",
         "Explicit GCP_PROJECT_ID required for shared spend ledger": "explicit-gcp-project-id-required-for-shared-spend-ledger",
