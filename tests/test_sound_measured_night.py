@@ -378,15 +378,104 @@ def test_a_night_asks_ten_calls_at_most():
     assert len(client.prompts) <= len(roles.CALL_USD) == 10
 
 
-def test_a_title_that_a_reader_refuses_goes_behind_all_others_and_is_taken_only_when_none_is_left():
+def test_a_title_that_a_reader_refuses_is_never_taken_even_when_none_is_left_and_the_record_keeps_it():
     def client():
         return Model(LINES_FAIL, [voter(Quiet_Harbour="adds"), voter(Quiet_Harbour="adds"), voter(Quiet_Harbour={"night": "none", "unfit": "side"})])
 
     ended, record, _ = walk(listed(*THREE), client=client(), others=RIVALS)
     assert ended.title == "Long Road" and record["chosen_by"] == "arithmetic"
     assert record["ranking"][-1]["parts"]["refused"] == 1 and record["ranking"][-1]["parts"]["named_place"] == 1
-    ended, _, asked = walk(listed(*THREE), client=client(), others=RIVALS, plays=lambda a: "trackid=1&" in a)
-    assert ended.title == "Quiet Harbour" and asked == ["2", "3", "1"]
+    ended, record, asked = walk(listed(*THREE), client=client(), others=RIVALS, plays=lambda a: "trackid=1&" in a)
+    assert ended.reason == "nothing_left" and asked == ["2", "3"] and record["titles_refused"] == 1 and record["titles_ranked"] == 3
+
+
+def test_a_night_whose_every_title_is_refused_is_silent():
+    refuses = voter(**{title.replace(" ", "_"): {"night": "none", "unfit": "preaches"} for title in THREE})
+    ended, record, asked = walk(listed(*THREE), client=Model(LINES_FAIL, [refuses] * 3), others=RIVALS)
+    assert ended.reason == "nothing_left" and asked == [] and record["titles_refused"] == 3 and record["silent_because"]["titles"] == 0
+
+
+@pytest.mark.parametrize("refused, looks", [(7, 1), (8, 2)])
+def test_fewer_than_three_titles_that_nobody_refused_bring_the_second_look_though_one_has_its_votes(refused, looks):
+    first = [f"{name} Road" for name in NAMES[:roles.TITLES]]
+    told = {title.replace(" ", "_"): {"night": "none", "unfit": "side"} for title in first[-refused:]}
+    client = Model(LINES_FAIL, [voter(Amber_Road="adds", **told)] * 3)
+    ended, record, _ = walk(listed(*MANY), client=client, others=RIVALS)
+    assert record["titles_named"][:roles.TITLES] == first and record["looks"] == looks and ended.title == "Amber Road"
+
+
+def refusing(*titles, adds=()):
+    """A reader that refuses these titles and votes for those."""
+    return voter(**{title.replace(" ", "_"): {"night": "none", "unfit": "side"} for title in titles}, **{title.replace(" ", "_"): "adds" for title in adds})
+
+
+def test_one_reader_that_refuses_nearly_all_brings_the_second_look_and_the_searcher_hears_why():
+    client = Model(LINES_FAIL, [RuntimeError("down"), RuntimeError("down"), refusing(*MANY[1:roles.TITLES])])
+    _, record, _ = walk(listed(*MANY), client=client, others=RIVALS)
+    asked = next(prompt for prompt in client.prompts if "You searched for" in prompt)
+    assert record["looks"] == 2 and roles.FEW_LEFT in asked and roles.NOBODY not in asked
+
+
+def test_trouble_in_the_second_look_leaves_the_winner_of_the_first(monkeypatch):
+    votes = roles.Asked.votes
+
+    def breaks(self, *a, again=False, **k):
+        if again:
+            raise RuntimeError("down")
+        return votes(self, *a, **k)
+
+    monkeypatch.setattr(roles.Asked, "votes", breaks)
+    ended, record, _ = walk(listed(*MANY), client=Model(LINES_FAIL, [refusing(*MANY[1:roles.TITLES], adds=["Amber Road"])] * 3), others=RIVALS)
+    assert (ended.reason, ended.title) == ("chosen", "Amber Road") and record["roles"]["reader_1b"] == "error"
+
+
+def test_what_the_second_look_refused_stays_refused_when_it_breaks_off(monkeypatch):
+    votes = roles.Asked.votes
+
+    def breaks(self, *a, again=False, **k):
+        found = votes(self, *a, again=again, **k)
+        if again:
+            raise RuntimeError("down")
+        return found
+
+    monkeypatch.setattr(roles.Asked, "votes", breaks)
+    _, whole, _ = walk(listed(*MANY), client=Model(LINES_FAIL, [voter()] * 3), others=RIVALS)
+    second = whole["titles_named"][roles.TITLES:]
+    ended, record, _ = walk(listed(*MANY), client=Model(LINES_FAIL, [refusing(*second)] * 6), others=RIVALS)
+    assert second and record["titles_refused"] == len(second) and ended.title not in second
+
+
+def test_the_readers_of_the_second_look_leave_a_winner_its_time():
+    def left():
+        return 120 if any("You searched for" in prompt for prompt in client.prompts) else 300  # the second look's searcher was slow
+
+    client = Model(LINES_FAIL, [refusing(*MANY[1:roles.TITLES], adds=["Amber Road"])] * 3)
+    ended, record, _ = walk(listed(*MANY), client=client, others=RIVALS, left=left)
+    assert ended.title == "Amber Road" and record["roles"]["reader_1b"] == "no_time"
+
+
+@pytest.mark.parametrize("seconds, looks", [(199, 1), (201, 2)])
+def test_a_night_that_has_a_winner_looks_again_only_with_time_to_spare(seconds, looks):
+    client = Model(LINES_FAIL, [refusing(*MANY[1:roles.TITLES], adds=["Amber Road"])] * 3)
+    ended, record, _ = walk(listed(*MANY), client=client, others=RIVALS, left=lambda: seconds)
+    assert ended.title == "Amber Road" and record["looks"] == looks
+
+
+def test_a_title_that_only_repeats_the_night_does_not_end_the_search():
+    client = Model(LINES_FAIL, [voter(Stayed_Lit="adds")] * 3)
+    ended, record, _ = walk(listed("Stayed Lit", *MANY), client=client, others=RIVALS)
+    assert record["looks"] == 2 and "Stayed Lit: only names it\n" in next(prompt for prompt in client.prompts if "You searched for" in prompt)
+    assert ended.title == "Stayed Lit" and record["score_parts"]["repeats"] == 1
+
+
+def test_a_title_that_only_repeats_the_night_gives_way_to_one_that_passes_and_the_record_says_why():
+    rows = ("Stayed Lit", "Long Road", "Salt Wind")
+    ended, record, _ = walk(listed(*rows), client=Model(LINES_FAIL, [voter(Stayed_Lit="adds", Long_Road="adds"),
+                            voter(Stayed_Lit="adds", Long_Road="adds"), voter(Stayed_Lit="adds")]), others=RIVALS)
+    assert ended.title == "Long Road"
+    assert {row["parts"]["named_place"]: row["parts"].get("repeats") for row in record["ranking"]} == {1: 1, 2: None, 3: None}
+    ended, _, _ = walk(listed(*rows), client=Model(LINES_FAIL, [voter(Stayed_Lit="adds")] * 3), others=RIVALS)
+    assert ended.title == "Stayed Lit"
 
 
 def test_a_refused_title_is_in_the_record_however_long_the_list_is(monkeypatch):
