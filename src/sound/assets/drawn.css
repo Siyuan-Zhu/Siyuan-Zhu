@@ -1,0 +1,150 @@
+/* The drawn page. One sheet of 1350 by 900 units: --s is one of its units on the screen, --fx and --fy the place of its corner.
+   A night's own numbers (--x, --base, --size and others) and its one ground come from night.css. drawn.js sets data-layout="drawn" and takes it
+   away when the drawing cannot be shown; nothing here touches the photograph page. --drawn says to the script that this file is here. */
+[data-layout="drawn"]{--drawn:1;--wide:0;overflow:hidden auto}
+[data-layout="drawn"][data-state]{background:var(--bg)}
+[data-layout="drawn"] body{--u:clamp(.8px,calc(100svh/900),1.3px);--phrase:max(21px,calc(var(--u)*31));--t:max(17px,calc(var(--u)*18));--m:clamp(20px,3vw,48px);
+  position:relative;min-height:100svh;overflow:clip}
+[data-layout="drawn"] :is(.plate,.plate-in,footer,.cred,dl){display:contents}
+[data-layout="drawn"] figure{grid-area:auto;position:absolute;left:var(--fx);top:var(--fy);width:calc(var(--s)*1350);height:calc(var(--s)*900)}
+[data-layout="drawn"] canvas{display:block;width:100%;height:100%;background-color:var(--bg);color:var(--ink)}
+[data-layout="drawn"] canvas+canvas{position:absolute;inset:0}
+[data-layout="drawn"] figure img{display:none}
+[data-layout="drawn"] .word{white-space:nowrap;z-index:1}
+[data-layout="drawn"] .phrase{z-index:1}
+[data-layout="drawn"] .phrase br{display:none}
+/* The full stop has the word's own colour; a night without one gives the word, and so the stop, the ink. */
+[data-layout="drawn"] .stop{color:var(--word)}
+[data-layout="drawn"] .sound{width:max(270px,calc(var(--u)*330));z-index:1}
+[data-layout="drawn"] .bar{display:grid;width:100%;min-width:0;column-gap:14px}
+[data-layout="drawn"] .mark{color:var(--ink)}
+[data-layout="drawn"][data-axis="mid"] .title{text-align:center}
+[data-layout="drawn"] footer{color:color-mix(in srgb,var(--ink) 25%,var(--quiet))}
+[data-layout="drawn"] dl>div{z-index:1}
+[data-layout="drawn"] :is(.fdate,.way,.way a){display:flex;align-items:center;min-height:44px;z-index:1;white-space:nowrap}
+
+/* In the picture the letters have the colour of the ground: they are the places where nothing was cut. The first letter's ink stands on --x, the baseline on --base. */
+[data-layout="drawn"]:not([data-drawing="under"]) .word{position:absolute;left:calc(var(--fx) + (var(--x) - var(--bearing)*var(--size))*var(--s));
+  top:calc(var(--fy) + (var(--base) - var(--middle)*var(--size))*var(--s));font-size:calc(var(--size)*var(--s));line-height:0;height:0;margin:0;text-box:normal;grid-area:auto}
+[data-layout="drawn"]:not([data-drawing="under"]) .word:is(*)::before,[data-layout="drawn"]:not([data-drawing="under"]) .word:is(*)::after{content:none}
+[data-layout="drawn"]:is([data-drawing="free"],[data-drawing="sky"]) .word{color:var(--bg);forced-color-adjust:none}
+/* The strokes were cut for the word's own face. In another one the word stands in ink, on a place that the script clears. */
+[data-layout="drawn"][data-face="other"]:is([data-drawing="free"],[data-drawing="sky"]) .word{color:var(--ink)}
+/* A recording that answers late: its bar waits until the drawing has made room. */
+[data-layout="drawn"][data-room="wait"] .sound{visibility:hidden}
+
+/* Arrival, in the order of reading: word, sentence, picture, music. A word in the picture comes with the first strokes, which run round it.
+   If the drawing is late, the words do not wait for it: they stand on the ground in ink, and take their place when the strokes come. */
+@keyframes show{from{opacity:0}}
+@keyframes appear{from{opacity:0}}
+[data-layout="drawn"]:is([data-drawing="free"],[data-drawing="sky"])[data-in="wait"] .word{color:var(--ink)}
+@media (prefers-reduced-motion:no-preference){
+  [data-in="wait"] :is(.phrase,.sound){animation:show .3s linear .9s both}
+  [data-in="wait"]:is([data-drawing="free"],[data-drawing="sky"]) .word{animation:show .3s linear .7s both}
+  :is([data-in="wait"],[data-in="cut"]):is([data-drawing="under"],[data-drawing="inside"]) .word{animation:show .3s linear both}
+  [data-in="cut"] .phrase{animation:appear .5s linear .3s both}
+  [data-in="cut"]:is([data-drawing="free"],[data-drawing="sky"]) .phrase{animation:appear .6s linear .55s both}
+  [data-in="cut"] .sound{animation:appear .7s linear 1.4s both}
+  [data-in="late"] .word{transition:color .4s linear}
+  [data-in="done"] .word{transition:color 1.4s ease-in-out}
+  [data-layout="drawn"][data-room="open"] .sound{animation:appear 1.4s ease-in-out both}
+}
+
+@media screen and (min-width:960px) and (min-aspect-ratio:13/10){
+  [data-layout="drawn"]{--wide:1;--credits:"pic by . day back" minmax(44px,auto)}
+  [data-layout="drawn"] body{min-height:max(540px,100svh);padding:0 var(--m);align-items:center;justify-items:center;column-gap:clamp(18px,2.2vw,40px);
+    grid-template:". . . . ." minmax(0,1fr) "word word word word word" auto "phrase phrase phrase phrase phrase" auto "sound sound sound sound sound" auto var(--credits)/auto auto minmax(0,1fr) auto auto}
+  [data-layout="drawn"] dl>div{grid-area:pic}
+  [data-layout="drawn"] dl>.music-credit{grid-area:by}
+  [data-layout="drawn"] .fdate{grid-area:day}
+  [data-layout="drawn"] .way{grid-area:back;margin:0}
+  [data-layout="drawn"] .way{justify-self:end}
+  [data-layout="drawn"] .sound{margin:calc(var(--u)*30) 0 calc(var(--u)*14)}
+  [data-layout="drawn"] .phrase{text-align:center}
+  /* A night without music. Under the drawing and in the sky the bar's place stays free, so that nothing else moves; left free, the sentence goes down
+     to where its neighbours at two sides have it, and more of the picture is seen. */
+  [data-layout="drawn"][data-bar="0"]:is([data-drawing="under"],[data-drawing="sky"]) body::after{content:"";grid-area:sound;height:calc(var(--t)*1.22 + 28px)}
+  [data-layout="drawn"][data-bar="0"][data-drawing="under"] body::after{margin:calc(var(--u)*30) 0 calc(var(--u)*14)}
+  [data-layout="drawn"][data-bar="0"][data-drawing="free"][data-axis="mid"] .phrase{margin-bottom:max(20px,calc(var(--u)*19))}
+
+  /* Under: the whole drawing, which runs out into the page, and the words under it. */
+  [data-layout="drawn"][data-drawing="under"] body{--s:min(calc(100vw/1350),calc((100svh - max(var(--u)*272,250px))/900));--fx:calc(50vw - var(--s)*675);--fy:calc(var(--u)*-30)}
+  [data-layout="drawn"][data-drawing="under"] .word{font-size:calc(var(--u)*var(--size));margin:0 0 calc(var(--u)*(34 + var(--drop)*.2*var(--size)))}
+
+  /* Left free: the picture is the window, cut equally at its two ends, and less at the one where a word would be cut. A plate that sets word and sentence
+     at two sides keeps them there; the sentence leaves the bar its place. */
+  [data-layout="drawn"][data-drawing="free"] body{--s:max(calc(100vw/1350),min(calc(100svh/900),calc((100vw - 2*var(--m))/(var(--em)*var(--size)))));
+    --fx:min(0px,max(calc(100vw - var(--s)*1350),min(max(calc((100vw - var(--s)*1350)/2),calc(var(--m) - var(--x)*var(--s))),calc(100vw - var(--m) - var(--end)*var(--s)))));
+    --fy:min(0px,max(calc(100svh - var(--s)*900),calc((100svh - var(--s)*900)/2),calc(var(--m) + (.8*var(--size) - var(--base))*var(--s))))}
+  [data-layout="drawn"][data-drawing="free"]:not([data-axis="mid"]) body{grid-template:". . . . ." minmax(0,1fr) "side side side side side" auto var(--credits)/auto auto minmax(0,1fr) auto auto}
+  [data-layout="drawn"][data-drawing="free"]:not([data-axis="mid"]) .phrase{grid-area:side;justify-self:start;align-self:end;text-align:left;margin-bottom:calc(var(--u)*19);max-width:calc(100% - max(270px,calc(var(--u)*330)) - 32px)}
+  [data-layout="drawn"][data-drawing="free"]:not([data-axis="mid"]) .sound{grid-area:side;justify-self:end}
+
+  /* In the sky: the whole picture as a plate with its margin, its makers under its corners, then the sentence and the music. */
+  [data-layout="drawn"][data-drawing="sky"] body{--s:min(calc((100vw - 2*var(--m))/1350),calc((100svh - max(var(--u)*212,186px))/900));--fx:calc(50vw - var(--s)*675);--fy:calc(var(--u)*34);
+    padding:0 var(--fx) 8px;column-gap:24px;align-content:start;
+    grid-template:". ." calc(var(--fy) + var(--s)*900) "pic by" minmax(36px,auto) "phrase phrase" auto "sound sound" auto/auto auto}
+  [data-layout="drawn"][data-drawing="sky"] dl>div{justify-self:start;align-self:start}
+  [data-layout="drawn"][data-drawing="sky"] dl>.music-credit{justify-self:end;text-align:right}
+  [data-layout="drawn"][data-drawing="sky"] :is(.fdate,.way){grid-area:sound;align-self:end;margin-bottom:-14px;justify-self:start}
+  [data-layout="drawn"][data-drawing="sky"] .way{justify-self:end}
+  [data-layout="drawn"][data-drawing="sky"] .phrase{margin:calc(var(--u)*14) 0 calc(var(--u)*30)}
+  [data-layout="drawn"][data-drawing="sky"] .sound{margin:0}
+
+  /* Inside: the words stand where the picture is empty, and the lines stop round them. */
+  [data-layout="drawn"][data-drawing="inside"] body{--s:min(calc(100vw/1350),calc((100svh - var(--u)*30)/870));--fx:calc(50vw - var(--s)*675);--fy:calc(var(--s)*-14);
+    --phrase:max(20px,calc(var(--s)*31));
+    grid-template:". . . . ." calc(var(--fy) + var(--base)*var(--s)) "phrase phrase phrase phrase phrase" auto "sound sound sound sound sound" auto ". . . . ." minmax(0,1fr) var(--credits)/auto auto minmax(0,1fr) auto auto}
+  [data-layout="drawn"][data-drawing="inside"] :is(.phrase,.sound){justify-self:start;margin-left:calc(var(--fx) + var(--left)*var(--s) - var(--m))}
+  [data-layout="drawn"][data-drawing="inside"] .phrase{width:max(270px,calc(var(--block)*var(--s)));margin-top:calc(var(--s)*(26 + var(--drop)*22));text-align:left}
+  [data-layout="drawn"][data-drawing="inside"][data-axis="mid"] .phrase{text-align:center}
+  [data-layout="drawn"][data-drawing="inside"] .sound{width:max(270px,calc(var(--s)*300));margin-top:calc(var(--s)*36)}
+  [data-layout="drawn"][data-drawing="inside"][data-axis="mid"] .sound{margin-left:calc(var(--fx) + (var(--left) + (var(--block) - 300)/2)*var(--s) - var(--m))}
+}
+
+/* Where the foot is too short for one line, the makers stand in two, with the date and the ways out at the other side. */
+@media screen and (min-width:960px) and (max-width:1179.98px) and (min-aspect-ratio:13/10){
+  [data-layout="drawn"]{--credits:"pic pic . . day" minmax(26px,auto) "by by . . back" minmax(26px,auto)}
+  [data-layout="drawn"] :is(.fdate,.way,.way a,dd a){min-height:26px}
+  [data-layout="drawn"]:not([data-drawing="sky"]) dl>div{justify-self:start}
+  [data-layout="drawn"] .fdate{justify-self:end}
+  [data-layout="drawn"] body{padding-bottom:8px}
+}
+@media screen and (min-width:960px) and (max-height:719.98px) and (min-aspect-ratio:13/10){
+  [data-layout="drawn"][data-drawing="sky"] .way{flex-direction:column;align-items:flex-end;margin-bottom:-5px}
+  [data-layout="drawn"][data-drawing="sky"] .way a{min-height:26px}
+}
+
+/* A narrow or a high window, and paper: the picture above, and everything else under it: centred, or from the left margin, also when the
+   word stands at the right of the picture. The picture moves so that the word stands in the middle or at its margin. */
+@media print,(max-width:959.98px),(max-aspect-ratio:13/10){
+  [data-layout="drawn"] body{--u:1px;--phrase:clamp(21px,5.6vw,30px);--t:18px;--s:calc(var(--large)*100vw/1350);--fx:calc(50vw - var(--look)*var(--s));--fy:0px;
+    display:flex;flex-direction:column;align-items:center;padding:calc(var(--fy) + var(--s)*900) var(--m) 26px;text-align:center}
+  [data-layout="drawn"]:is([data-axis="left"],[data-axis="right"]) body{align-items:flex-start;text-align:left}
+  [data-layout="drawn"] .word{flex:none}
+  [data-layout="drawn"] .phrase{margin-top:32px}
+  [data-layout="drawn"] .sound{width:min(400px,100%);margin:38px 0 24px}
+  [data-layout="drawn"][data-bar="0"] .phrase{margin-bottom:38px}
+  [data-layout="drawn"] .way{margin:0}
+  [data-layout="drawn"] dl>div{order:1}
+  [data-layout="drawn"] dl>.music-credit{order:2}
+  [data-layout="drawn"] .fdate{order:3}
+  [data-layout="drawn"] .way{order:4}
+  [data-layout="drawn"][data-drawing="under"] .word{font-size:min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em)));margin-top:24px}
+  [data-layout="drawn"][data-drawing="under"] .phrase{margin-top:calc(28px + var(--drop)*14px)}
+  [data-layout="drawn"][data-drawing="inside"][data-axis="left"] body{--fx:calc(var(--m) - var(--x)*var(--s))}
+  [data-layout="drawn"][data-drawing="inside"][data-axis="right"] body{--fx:calc(100vw - var(--m) - var(--end)*var(--s))}
+  [data-layout="drawn"][data-drawing="inside"][data-axis="mid"] body{--fx:calc(50vw - var(--centre)*var(--s))}
+  [data-layout="drawn"][data-drawing="free"] body{--s:max(calc(100vw/1350),min(calc((100vw - 2*var(--m))/(var(--em)*var(--size))),max(calc(46svh/900),min(calc(var(--large)*100vw/1350),calc(64svh/900)))))}
+  [data-layout="drawn"][data-drawing="free"][data-axis="left"] body{--fx:min(0px,max(100vw - var(--s)*1350,var(--m) - var(--x)*var(--s)))}
+  [data-layout="drawn"][data-drawing="free"][data-axis="right"] body{--fx:min(0px,max(100vw - var(--s)*1350,100vw - var(--m) - var(--end)*var(--s)))}
+  [data-layout="drawn"][data-drawing="free"][data-axis="mid"] body{--fx:min(0px,max(100vw - var(--s)*1350,50vw - var(--centre)*var(--s)))}
+}
+/* Paper is always the narrow page, and the drawing keeps its ground there: a word in the picture keeps its colour too, or black would stand on black. */
+@media print{
+  [data-layout="drawn"][data-bar] .phrase{margin-bottom:24px}
+  [data-layout="drawn"] :is(.way,.way a){display:none}
+  [data-layout="drawn"] .word{transition:none}
+  [data-layout="drawn"][data-face]:not([data-drawing="under"]) .word{color:var(--word)!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  [data-layout="drawn"][data-face="own"]:is([data-drawing="free"],[data-drawing="sky"]) .word{color:var(--bg)!important}
+}

@@ -1,6 +1,6 @@
 """Build the listening pages: one static page for each edition, with or without music.
 
-A page shows its edition again in live type, in the edition's own template. When the edition has
+A page shows its edition again in live type, with the faces, the colours and the sides of its plate, in one of three layouts (space.py). When the edition has
 a piece of music, the page adds one bar that plays the piece when the reader presses it. An edition
 without music gets the same page with no bar, no music credit and no sound host. A record that
 fails a check is left out and named in the report, never half built.
@@ -9,44 +9,214 @@ fails a check is left out and named in the report, never half built.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import datetime
+import gzip
 import hashlib
 from html import escape
 import json
 from pathlib import Path
 import re
 import shutil
+import struct
 import sys
 import tempfile
-from typing import Iterable, Mapping, Sequence
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import time
+import zlib
+from html.parser import HTMLParser
+from typing import Callable, Collection, Iterable, Mapping, Sequence
+import urllib.error
+import urllib.request
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
-from src.sound.edition import FONTS, GRID, PHOTO_HOST, Line, Night, contrast
+from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
+from src.sound.space import (
+    DEFAULT_SPACE, PhotoFacts, dress, is_dark, longest_part, page_place, page_side, photo_hold, pick_space, veils,
+)
 
 SITE = "https://readmeproject.app"
 EDITION = "https://github.com/Siyuan-Zhu"
+PRIVACY_PATH = "/privacy/"
+# The statement that the terms of the music source ask for, with music while any page of the site has music.
+PRIVACY_TEXT = {
+    True: ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
+           "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
+           "Each of them can see your IP address and which browser you use."),
+    False: ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
+            "Unsplash for the photograph. Each of them can see your IP address and which browser you use."),
+}
 ASSETS = Path(__file__).parent / "assets"
-PHOTO_WIDTHS = (1040, 2080)
+# Candidates for the photograph: a phone at density 2 (390 wide), the plate at density 1, a phone at density 3 (1170), the widest layout at density 1, density 2.
+PHOTO_WIDTHS = (780, 1040, 1170, 1296, 2080)
+FALLBACK_WIDTH = 1296
+# The width of the sheet that a drawing is made on.
+SHEET = 1350
 SMALL_FONT = "darker.woff2"
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
 # Bar 3 draws the recording's loudness, 2 is a plain line, 1 sets everything on one line.
 BARS = {"S1_PLATE": 3, "S1_WALL": 3, "S1_BLEED": 3, "S1_SLEEVE": 2, "S1_ENTRY": 1, "S1_FRAME": 1, "S1_SUBTITLE": 1, "S1_CAESURA": 1}
-# These templates print the date and the photographer's name on the plate, so the credits leave them out.
-DATED = {"S1_SLEEVE", "S1_WALL", "S1_ENTRY"}
 # Line heights of the word and the phrase in page.css.
 WORD_RATIO, PHRASE_RATIO = 1.04, 1.28
 WAITING_GROUNDS = ("#1c1c1c", "#f2f2f2")
-# The photograph's greatest width on the page, in CSS pixels.
-SHOWN_WIDTH = {"plate": 1040, "entry": 1040, "sleeve": 980, "wall": 800, "bleed": 1296, "photo": 1296}
 
 
 @dataclass
 class SiteReport:
     nights: list[str] = field(default_factory=list)
     left_out: list[tuple[str, str]] = field(default_factory=list)
+    # For each night: which picture the page uses, why the photograph if not the template's file, when, how fast, how heavy. No text from a source.
+    pictures: dict[str, dict[str, object]] = field(default_factory=dict)
+
+
+# The template's own file
+
+
+@dataclass(frozen=True)
+class TemplateKind:
+    """What the page can read of one template's own file: its name in the night's folder, its version and its greatest length."""
+
+    name: str
+    version: int
+    longest: int
+    # A kind that is sealed the way engrave.py seals its drawing: the file starts with the seal (its prefix and the version), the lengths and
+    # checksums of both files and the night. Its companion is the second file, the ink picture. The names are those in the night's folder.
+    seal: str | None = None
+    companion: str | None = None
+    # A kind whose page is laid out for the words of its night: without a layout that fits, the page is the photograph page.
+    laid_out: bool = False
+
+
+@dataclass(frozen=True)
+class TemplateFile:
+    """The file as its maker wrote it: the version of the template, the night, and the length and hash that the maker saw."""
+
+    version: int
+    night: str
+    length: int
+    sha256: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class SealedFiles:
+    """The two files of a sealed kind as engrave_night() writes them: NIGHT.bin (data) and NIGHT-ink.webp (ink). The page reads the seal itself."""
+
+    data: bytes
+    ink: bytes
+    # The layout in numbers, as draw_night() writes it, for a kind that is laid out for the words of its night.
+    layout: Mapping[str, object] | None = None
+
+
+def lettering_of(night: Night) -> list[object]:
+    """What a layout was made for. A night whose word or type was changed after that needs a new drawing."""
+    line = night.word_line
+    return [night.word, line.font, line.weight, line.tracking, line.upper]
+
+
+def is_centred(night: Night) -> bool:
+    """Whether the edition's template sets the lettering on the middle line."""
+    return night.template in {"S1_PLATE", "S1_FRAME", "S1_SUBTITLE", "S1_WALL"} or (night.template == "S1_BLEED" and night.centred)
+
+
+def drawn_files(night: str, folder: Path) -> tuple[Path, Path, Path]:
+    """Where a night's drawing, its colours and its layout are."""
+    return folder / f"{night}.bin", folder / f"{night}-ink.webp", folder / f"{night}.json"
+
+
+def read_drawn(night: str, folder: Path) -> SealedFiles | None:
+    """The files of a night, or None when one is missing or cannot be read. plan_picture() checks what is in them."""
+    drawing, ink, layout = drawn_files(night, folder)
+    try:
+        return SealedFiles(drawing.read_bytes(), ink.read_bytes(), json.loads(layout.read_text("utf-8")))
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+@dataclass(frozen=True)
+class Picture:
+    """What the page shows in the photograph's place: the template's file (name, and its companion), or the photograph, and why."""
+
+    name: str | None = None
+    reason: str | None = None
+    companion: str | None = None
+    layout: Mapping[str, object] | None = None
+
+
+# The drawing that stands in for the photograph on every template: template id -> kind. 400 KB is the limit that engrave.py keeps.
+DRAWN = TemplateKind(name="drawing.bin", version=1, longest=400 * 1024, seal="DRAWN", companion="drawing-ink.webp", laid_out=True)
+TEMPLATE_KINDS: Mapping[str, TemplateKind] = {template: DRAWN for template in BARS}
+# The layouts of the drawn page, as drawn.py names them, and their names in the page. The numbers are in units of the sheet, with their greatest value.
+DRAWN_LAYOUTS = {"under": "under", "inside": "inside", "left free": "free", "in the sky": "sky"}
+# The largest word under a drawing on a narrow screen, as the owner chose it: on paper a share of the width of the window, on the dark ground a size.
+WORD_UNDER = {"paper": "17vw", "night": "84px"}
+LAYOUT_NUMBERS = {"x": 1350, "base": 900, "size": 400, "width": 1350, "cap": 400, "left": 1350, "block": 1350, "bearing": 1, "middle": 1}
+THEMES = {"paper": "light", "night": "dark"}
+
+
+SEAL_HEAD = 40
+
+
+def _seal_reason(given: SealedFiles, night: Night, kind: TemplateKind) -> str | None:
+    """Why a sealed pair is not whole, in the order that engraving.js checks: seal, version, night, length, checksums, size. None when it is."""
+    data, ink = given.data, given.ink
+    magic = re.fullmatch(rf"{re.escape(kind.seal or '')}(\d+)", data[:8].rstrip(b"\0").decode("ascii", "replace")) if len(data) >= SEAL_HEAD + 8 else None
+    if not magic:
+        return "damaged"
+    if int(magic.group(1)) != kind.version:
+        return "other version"
+    length, checksum, ink_length, ink_checksum = struct.unpack("<4I", data[8:24])
+    if data[24:40].rstrip(b"\0").decode("ascii", "replace") != str(night.date):
+        return "other night"
+    if length != len(data) or ink_length != len(ink):
+        return "cut"
+    if zlib.crc32(data[SEAL_HEAD:]) != checksum or zlib.crc32(ink) != ink_checksum:
+        return "damaged"
+    return "too long" if len(data) + len(ink) > kind.longest else None
+
+
+def _layout_reason(given: SealedFiles, night: Night) -> str | None:
+    """Why a layout cannot be used for this drawing and these words. None when it can."""
+    layout = given.layout if isinstance(given.layout, dict) else {}
+    if layout.get("kind") not in [*DRAWN_LAYOUTS] or layout.get("ground") not in [*THEMES]:
+        return "damaged"
+    for name, most in LAYOUT_NUMBERS.items():
+        value = layout.get(name)
+        # Infinity and not-a-number fail this too. A letter may begin a little before its pen.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not -1 <= value <= most:
+            return "damaged"
+    if layout["size"] < 8 or layout["width"] < 8:
+        return "damaged"
+    if layout.get("sha256") != hashlib.sha256(given.data).hexdigest():
+        return "other drawing"
+    return None if layout.get("lettering") == lettering_of(night) else "other lettering"
+
+
+def plan_picture(night: Night, kinds: Mapping[str, TemplateKind], files: Mapping[str, TemplateFile | SealedFiles]) -> Picture:
+    """The template's file when it is whole, of this night and of the version that the page reads. Else the photograph, and the reason."""
+    kind = kinds.get(night.template)
+    if kind is None:
+        return Picture()
+    given = files.get(str(night.date))
+    if given is None:
+        return Picture(reason="missing")
+    if kind.seal is not None or isinstance(given, SealedFiles):
+        if kind.seal is None or kind.companion is None or not isinstance(given, SealedFiles):
+            return Picture(reason="damaged")
+        reason = _seal_reason(given, night, kind) or (_layout_reason(given, night) if kind.laid_out else None)
+        return Picture(reason=reason) if reason else Picture(name=kind.name, companion=kind.companion, layout=given.layout if kind.laid_out else None)
+    if len(given.data) != given.length:
+        return Picture(reason="cut")
+    if hashlib.sha256(given.data).hexdigest() != given.sha256:
+        return Picture(reason="damaged")
+    if given.night != str(night.date):
+        return Picture(reason="other night")
+    if given.version != kind.version:
+        return Picture(reason="other version")
+    if not 0 < given.length <= kind.longest:
+        return Picture(reason="too long" if given.length else "empty")
+    return Picture(name=kind.name)
 
 
 # The night's stylesheet
@@ -54,16 +224,6 @@ class SiteReport:
 
 def _short(value: float) -> str:
     return f"{value:.4f}".rstrip("0").rstrip(".") or "0"
-
-
-def _unit(night: Night) -> tuple[float, float]:
-    """The width of the edition's unit on its grid, and that width over the unit's whole height."""
-    if night.layout == "wall":
-        return 1056, 1056 / (night.photo_height + 122)
-    if night.layout in {"photo", "bleed"}:
-        return GRID, GRID / night.photo_height
-    below = 271 if night.layout == "sleeve" else 171 + 0.66 * night.word_line.size + 0.618 * night.phrase_lines[0].size
-    return night.photo_width, night.photo_width / (night.photo_height + below)
 
 
 def _theme(colours: Mapping[str, str | None]) -> str:
@@ -74,55 +234,81 @@ def _theme(colours: Mapping[str, str | None]) -> str:
 
 def _on_photograph(name: str, line: Line, height: float, line_height: float, smallest: int | None, colour: str) -> str:
     """A line where the edition measured it, as a share of the photograph, so that it scales with it."""
-    size = f"calc(var(--u)*{_short(line.size)})"
+    # The phrase is never larger than elsewhere on these pages. Smaller, it stays inside the place that was measured.
+    size = f"calc(var(--u)*{_short(line.size)})" if name == "word" else f"min(var(--phrase),calc(var(--u)*{_short(line.size)}))"
     side, distance = ("right", GRID - line.x) if line.align == "right" else ("left", line.x)
     rules = [f"top:{_short((line.base - line.cap) / height * 100)}%", f"{side}:{_short(distance / GRID * 100)}%", f"color:{colour}", f"text-align:{line.align}",
              f"font-size:max({smallest}px,{size})" if smallest else f"font-size:{size}", f"line-height:{_short(line_height / line.size)}"]
     if line.align == "center":
         rules.append("transform:translateX(-50%)")
-    selector = f'[data-layout="photo"] .{name}'
+    selector = f'html[data-space="whole"][data-place="on"] .{name}'
     return f"{selector}{{{';'.join(rules)}}}\n"
 
 
-def _trim(name: str, line: Line, ratio: float, hanging: bool = False) -> str:
+def _trim(name: str, line: Line, ratio: float) -> str:
     """What text-box:trim-both cuts, as negative margins, for browsers that do not know it."""
     half, shift = ratio / 2, (line.ascent - line.descent) / 2 / line.size
     over, under = half + shift - line.cap / line.size, half - shift
-    if hanging:
-        # A block before the first line would take its text-indent away, so the line box itself is moved.
-        return f".{name}{{margin:-{_short(over)}em 0 -{_short(under)}em}}"
     return f".{name}::before{{margin-bottom:-{_short(over)}em}}.{name}::after{{margin-top:-{_short(under)}em}}"
 
 
-def night_css(night: Night) -> str:
-    """The numbers and colours of one night. Everything else is in page.css."""
+def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | None = None) -> str:
+    """The numbers and colours of one night in one layout. Everything else is in page.css and space.css."""
+    space = pick_space(night, space, facts)
+    night = dress(night, space, facts)
     word, phrase = night.word_line, night.phrase_lines[0]
     family, italic, _ = FONTS[word.font]
-    unit, part = _unit(night)
-    loud = sum(night.shape) / len(night.shape) if night.shape else 0.5
     values = {
-        "ar": _short(night.photo_width / night.photo_height), "uw": _short(unit), "par": _short(part), "pf": _short(phrase.size),
-        "air": _short(1 - loud), "wf": family, "ww": word.weight, "ws": "italic" if italic else "normal",
-        "wt": _short(word.tracking) + "em", "wr": _short(word.size / phrase.size),
+        "ar": _short(night.photo_width / night.photo_height), "pr": _short(GRID / night.height), "pf": _short(phrase.size),
+        "wf": family, "ww": word.weight, "ws": "italic" if italic else "normal",
+        "wt": _short(word.tracking) + "em", "wr": _short(word.size / phrase.size), "wl": _short(longest_part(night, space)),
+        "pl": len(night.phrase_lines), "pw": _short(night.photo_width),
     }
-    if night.layout == "entry":
-        indent = (night.phrase_lines[1].x - word.x) / phrase.size if len(night.phrase_lines) > 1 else 1.1
-        values |= {"ind": _short(indent), "hang": _short((phrase.x - word.x) / phrase.size - indent)}
-    css = [":root{" + "".join(f"--{name}:{value};" for name, value in values.items()) + _theme(night.colours["light"]) + "}\n",
-           "@media (prefers-color-scheme:dark){:root{" + _theme(night.colours["dark"]) + "}}\n"]
+    if place := photo_hold(night, space, facts) if space != DEFAULT_SPACE else None:
+        values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%"}
+
+    def theme(name: str) -> str:
+        grounds = dict(zip(("veil", "foot"), veils(night.colours[name], space, facts))) if place else {}
+        return ";".join([_theme(night.colours[name]), *(f"--{key}:{_short(value)}" for key, value in grounds.items())])
+
+    css = [":root{" + "".join(f"--{name}:{value};" for name, value in values.items()) + theme("light") + "}\n",
+           "@media (prefers-color-scheme:dark){:root{" + theme("dark") + "}}\n"]
     if night.ink:
         word_ink, phrase_ink, stop_ink = night.ink
-        # A centred phrase may stop shrinking at 15 px, because it grows evenly from its own middle.
-        css += [_on_photograph("word", word, night.height, word.size * WORD_RATIO, None, word_ink),
+        ground = max(WAITING_GROUNDS, key=lambda each: contrast(each, phrase_ink))
+        # On a phone and on paper the letters stand under the photograph, in the page's own ink.
+        css += ["@media screen and (min-width:701px){\n",
+                # A centred phrase may stop shrinking at 15 px, because it grows evenly from its own middle.
+                _on_photograph("word", word, night.height, word.size * WORD_RATIO, None, word_ink),
                 _on_photograph("phrase", phrase, night.height, phrase.line_height, 15 if phrase.align == "center" else None, phrase_ink),
-                f'[data-layout="photo"] .stop{{color:{stop_ink}}}\n',
+                f'html[data-space="whole"][data-place="on"] .stop{{color:{stop_ink}}}\n',
                 # Until the photograph arrives the lettering stands on the ground that shows it best.
-                f'[data-layout="photo"] figure img{{background:{max(WAITING_GROUNDS, key=lambda ground: contrast(ground, phrase_ink))}}}\n']
-    if night.layout == "entry":
-        css.append(f'[data-layout="entry"] .phrase{{line-height:{_short(phrase.line_height / phrase.size)}}}\n')
-    phrase_ratio = phrase.line_height / phrase.size if night.layout in {"entry", "photo"} else PHRASE_RATIO
-    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, phrase_ratio, hanging=night.layout == "entry") + "}\n")
+                f'html[data-space="whole"][data-place="on"] figure img{{background:{ground}}}\n',
+                f'html[data-space="whole"][data-place="on"] figure .blank{{background:{ground}}}\n}}\n']
+    css.append("@supports not (text-box:trim-both cap alphabetic){" + _trim("word", word, WORD_RATIO) + _trim("phrase", phrase, PHRASE_RATIO) + "}\n")
     return "".join(css)
+
+
+def _axis(night: Night, layout: Mapping[str, object]) -> str:
+    """The line on which the lettering of a drawn page stands: the middle, or the side of the picture that holds the word."""
+    if layout["kind"] in {"under", "in the sky"} or is_centred(night):
+        return "mid"
+    return "right" if layout["x"] + layout["width"] / 2 > SHEET / 2 else "left"
+
+
+def drawn_css(night: Night, layout: Mapping[str, object]) -> str:
+    """The numbers of one drawn page and its one ground, which the drawing decides and not the reader's theme. The rest is in drawn.css."""
+    number, kind = {name: float(layout[name]) for name in LAYOUT_NUMBERS}, layout["kind"]
+    theme, middle, width = THEMES[layout["ground"]], number["x"] + number["width"] / 2, number["width"]
+    # On a narrow screen the picture stands so much larger that the word can be read, and never so that the word is wider than the screen.
+    large = {"inside": min(1.6, 1210 / width), "in the sky": min(1.75, 1210 / width), "left free": SHEET / max(860, width + 90)}.get(kind, 1)
+    half = SHEET / 2 / large
+    shown = night.word.upper() if night.word_line.upper else night.word
+    values = {name: number[name] for name in ("x", "base", "size", "bearing", "middle", "left", "block")} | {
+        "em": width / number["size"], "large": large, "centre": middle, "end": number["x"] + width,
+        "look": min(max(middle, half), SHEET - half), "drop": int(bool(set(shown) & set("gjpqy")))}
+    rules = [f"--{name}:{_short(value)}" for name, value in values.items()] + [f"--most:{WORD_UNDER[layout['ground']]}", f"color-scheme:{theme}", _theme(night.colours[theme] | {"bg_play": night.colours[theme]["bg"]})]
+    return f'[data-layout="drawn"]{{{";".join(rules)}}}\n'
 
 
 # One night to HTML
@@ -157,19 +343,34 @@ def _photo_height(night: Night, width: int) -> int:
     return round(width * night.photo_height / night.photo_width)
 
 
-def _figure(night: Night, dark_plate: bool) -> str:
-    small, large = (escape(_with_query(night.photo_src, w=width, h=_photo_height(night, width), fit="crop", auto="format", q=80))
-                    for width in PHOTO_WIDTHS)
-    folder = f"/{night.date}/"
-    dark = f'<source media="(prefers-color-scheme:dark)" srcset="{folder}plate-dark.webp">' if dark_plate else ""
-    return (
-        f'<figure><img src="{large}" srcset="{small} {PHOTO_WIDTHS[0]}w, {large} {PHOTO_WIDTHS[1]}w" '
-        f'sizes="(max-width:760px) 100vw, {SHOWN_WIDTH[night.layout]}px" width="{PHOTO_WIDTHS[1]}" '
-        f'height="{_photo_height(night, PHOTO_WIDTHS[1])}" alt="{escape(night.alt)}" fetchpriority="high"></figure>'
-        # Shown only when the photograph does not come: the finished plate from our own files. The heading and the
-        # phrase stay in the page for a listener, so the plate says nothing.
-        f'<template class="still"><picture>{dark}<img src="{folder}plate.webp" alt="" width="{GRID}" height="{round(night.height)}"></picture></template>'
-    )
+def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: bool) -> str:
+    candidates = [(width, escape(_with_query(night.photo_src, w=width, h=_photo_height(night, width), fit="crop", auto="format", q=80)))
+                  for width in PHOTO_WIDTHS]
+    fallback = dict(candidates)[FALLBACK_WIDTH]
+    srcset = ", ".join(f"{address} {width}w" for width, address in candidates)
+    folder, height, tall = f"/{night.date}/", _photo_height(night, PHOTO_WIDTHS[-1]), f"{round(night.photo_width / night.photo_height * 100)}vh"
+    # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
+    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space == DEFAULT_SPACE else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    if picture.name and picture.companion:
+        # Under a drawing the photograph waits: a browser loads it only when the page shows it, or has no script.
+        asked = 'loading="lazy"' if picture.layout else 'fetchpriority="high"'
+        # A sealed kind: the figure keeps the photograph, which stays when the template's script refuses a file, and names the two files and the night.
+        shown = (f'<figure data-file="{folder}{escape(picture.name)}" data-ink="{folder}{escape(picture.companion)}" data-night="{night.date}">'
+                 f'<img src="{fallback}" srcset="{srcset}" sizes="{sizes}" width="{PHOTO_WIDTHS[-1]}" '
+                 f'height="{height}" alt="{escape(night.alt)}" {asked}></figure>')
+    elif picture.name:
+        # The template's own file stands in the photograph's place. If it does not come, the plate takes over as for a photograph.
+        shown = (f'<figure><img src="{folder}{escape(picture.name)}" width="{PHOTO_WIDTHS[-1]}" height="{height}" '
+                 f'alt="{escape(night.alt)}" fetchpriority="high"></figure>')
+    else:
+        shown = (f'<figure><img src="{fallback}" srcset="{srcset}" '
+                 f'sizes="{sizes}" width="{PHOTO_WIDTHS[-1]}" '
+                 f'height="{height}" alt="{escape(night.alt)}" fetchpriority="high"></figure>')
+    plate = "plate-dark.webp" if dark and dark_plate else "plate.webp"
+    other = f'<source media="(prefers-color-scheme:dark)" srcset="{folder}plate-dark.webp">' if dark_plate and not dark else ""
+    # Shown only when the picture does not come: the finished plate from our own files. The heading and the
+    # phrase stay in the page for a listener, so the plate says nothing.
+    return shown + f'<template class="still"><picture>{other}<img src="{folder}{plate}" alt="" width="{GRID}" height="{round(night.height)}"></picture></template>'
 
 
 def _phrase_html(night: Night) -> str:
@@ -194,77 +395,110 @@ def _sound_html(night: Night, bar: int) -> str:
     name, length = f"“{title}” {night.piece['credit']} {maker}", _clock(night.seconds)
     return (
         '<section class="sound" aria-label="Music for this edition">'
-        f'<div class="bar" data-state="rest" data-seconds="{night.seconds}"{shape}>'
+        f'<div class="bar" data-state="ready" data-seconds="{night.seconds}"{shape}>'
         f'<button class="mark" type="button" aria-label="Play {name}" data-name="{name}">{_mark_svg(bar)}</button>'
         f'<p class="title"{italic}>{title}</p>'
         '<div class="track" role="slider" tabindex="0" aria-label="Position in the piece" aria-valuemin="0" '
         f'aria-valuemax="{night.seconds}" aria-valuenow="0" aria-valuetext="0 seconds of {_spoken(night.seconds)}">'
         '<i class="line"></i><i class="dot"></i></div>'
         f'<span class="time" aria-hidden="true" data-full="{length}">{length}</span></div>'
-        # The reader's own player: the bar drives it, and it shows itself when the script does not run.
-        f'<audio class="plain" controls preload="none" aria-label="{name}" src="{escape(night.audio)}"></audio></section>'
+        # The page's own player, without controls and never seen: the bar drives it. It asks for the beginning of the recording only,
+        # and the bar comes in when the browser has it.
+        f'<audio class="plain" preload="metadata" src="{escape(night.audio)}"></audio></section>'
     )
 
 
 def _music_credit(raw: Mapping[str, object]) -> str:
     piece = {name: escape(str(value)) for name, value in raw.items()}
     maker = piece["maker"] if piece["credit"] == "by" else f'{piece["credit"]} {piece["maker"]}'
-    return (f'<span class="ctitle"><a href="{piece["url"]}">{piece["title"]}</a> · </span><span class="nb">{maker}</span> · '
-            f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> · <a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>')
+    return (f'<span class="nb">{maker}</span> · <a class="nb" href="{piece["url"]}">{piece["source"]}</a> · '
+            f'<a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>')
 
 
 def _credits_html(night: Night) -> str:
-    photographer, dated = escape(night.photographer), night.template in DATED
-    music = f'<div><dt class="caps">Music</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
-    page = _credit_link(night.photo_page)
-    photograph = (f'<a href="{page}" aria-label="Photograph by {photographer}, on Unsplash">on Unsplash</a>' if dated else
-                  f'<a href="{_credit_link(night.profile)}">{photographer}</a> · <a href="{page}" aria-label="This photograph on Unsplash">Unsplash</a>')
-    date = "" if dated else f'<time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time>'
-    return (f'<footer><div class="cred">{date}<dl id="credits">{music}'
-            f'<div><dt class="caps">Photograph</dt><dd>{photograph}</dd></div></dl></div>'
-            f'<a id="back" href="{EDITION}">Back to the edition</a></footer>')
+    music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
+    photograph = (f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a> · '
+                  f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>')
+    # One wording on every template. The music comes last, so that the place kept for it falls at the foot of the credits.
+    return (f'<footer><div class="cred"><time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time><dl id="credits">'
+            f'<div><dt class="caps">Photograph:</dt><dd>{photograph}</dd></div>{music}</dl></div>'
+            f'<div class="way"><a id="back" href="{EDITION}">Back to the edition</a><a id="privacy" href="{PRIVACY_PATH}">Privacy</a></div></footer>')
 
 
-def night_html(night: Night, files: Mapping[str, str], dark_plate: bool) -> str:
-    """The whole page. files gives each asset's published path."""
-    music = night.piece
-    bar = (2 if BARS[night.template] == 3 and not night.shape else BARS[night.template]) if music else 0
-    centred = night.layout in {"plate", "photo"} or (night.layout == "bleed" and night.centred)
-    state = {"layout": night.layout, "template": night.template, "bar": bar, "state": "rest", "credits": "centre" if centred else "edges",
-             "centred": int(night.centred), "slot": int(night.layout == "sleeve" and len(night.phrase_lines) == 2)}
+def privacy_html(files: Mapping[str, str], music: bool) -> str:
+    """The privacy page: plain, with no photograph, no bar and no script, and the way back."""
+    preload = f'<link rel="preload" href="{files[SMALL_FONT]}" as="font" type="font/woff2" crossorigin>\n'
+    return f"""<!doctype html>
+<html lang="en" data-layout="note">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Privacy</title>
+<link rel="canonical" href="{SITE}{PRIVACY_PATH}">
+<link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
+{preload}<link rel="stylesheet" href="{files['page.css']}">
+<main><h1>Privacy</h1><p>{PRIVACY_TEXT[music]}</p></main>
+<footer><div class="way"><a id="back" href="{EDITION}">Back to the edition</a></div></footer>
+<i id="end" hidden></i>
+</html>
+"""
+
+
+def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
+               facts: PhotoFacts | None = None) -> str:
+    """The whole page. files gives each asset's published path. A layout that is not known or not allowed gives the whole photograph."""
+    space, music, layout = pick_space(night, space, facts), night.piece, picture.layout
+    ground = night.colours[THEMES[layout["ground"]]]["bg"] if layout else ""
+    dark, night, side = is_dark(night, space, facts), dress(night, space, facts), page_side(night)
+    bar = (3 if layout else BARS[night.template]) if music else 0
+    bar = 2 if bar == 3 and not night.shape else bar
+    state = {"space": space, "place": page_place(night), "side": side, "template": night.template, "bar": bar, "state": "ready",
+             "credits": "centre" if side == "centre" else "edges",
+             "picture": "template" if picture.name else "photograph"}
+    if picture.reason:
+        state["fallback"] = picture.reason
+    if layout:
+        state |= {"drawing": DRAWN_LAYOUTS[layout["kind"]], "axis": _axis(night, layout)}
     attributes = "".join(f' data-{name}="{value}"' for name, value in state.items())
     word, folder = escape(night.word), f"/{night.date}/"
-    title = f'{escape(str(music["title"]))} · {word}' if music else f"{word} · {_date_text(night.date)}"
+    # The tab and a search result name the word and the date only: the piece is named by the bar, and the bar may not come.
+    title = f"{word} · {_date_text(night.date)}"
     upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
-    date = credit = ""
-    if night.template in DATED:
-        name = escape(night.photographer)
-        date = f'<time class="pdate" datetime="{night.date}">{_date_text(night.date)}</time>'
-        credit = f'<a class="pcredit" href="{_credit_link(night.profile)}" aria-label="Photograph by {name}">{name}</a>'
-    sound, inside = _sound_html(night, bar) if music else "", night.layout in {"wall", "entry"}
+    sound = _sound_html(night, bar) if music else ""
     fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2], SMALL_FONT))
     preload = "".join(f'<link rel="preload" href="{files[name]}" as="font" type="font/woff2" crossorigin>\n' for name in fonts)
     theme = "".join(
         f'<meta name="theme-color" media="(prefers-color-scheme:{name})" content="{night.colours[name]["bg"]}" data-play="{night.colours[name]["bg_play"]}">\n'
         for name in ("light", "dark"))
-    summary = escape(f"{night.word}. {night.phrase}" + (f" Music: {music['title']}, {music['credit']} {music['maker']}." if music else ""))
-    scripts = "".join(f'<script src="{files[name]}" defer></script>\n' for name in (("picture.js", "bar.js") if music else ("picture.js",)))
-    status = '<p class="sr" role="status"></p>\n' if music else ""
+    if layout:
+        # This one script runs before the first paint: it turns the answer, which is the photograph page, into the drawn page.
+        theme += f'<script src="{files["drawn.js"]}" data-ground="{ground}"></script>\n'
+        preload += "".join(f'<link rel="preload" href="{folder}{name}" as="fetch" crossorigin>\n' for name in (picture.name, picture.companion))
+    summary = escape(f"{night.word}. {night.phrase}")
+    # The scripts come last, and the browser is told that they are the least urgent: the words and the colours first, the picture next.
+    scripts = f'<script src="{files["engraving.js"]}" defer></script>\n' if layout else ""
+    scripts += "".join(f'<script src="{files[name]}" defer fetchpriority="low"></script>\n' for name in (("picture.js", "bar.js") if music else ("picture.js",)))
+    style = f'<link rel="stylesheet" href="{files["drawn.css"]}">\n' if layout else ""
     return f"""<!doctype html>
 <html lang="en"{attributes}>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 {theme}<title>{title}</title>
 <meta name="description" content="{summary}">
 <link rel="canonical" href="{SITE}{folder}">
 <link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
-<link rel="stylesheet" href="{folder}night.css">
-{scripts}<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{date}{_figure(night, dark_plate)}<p class="phrase"{italic}>{_phrase_html(night)}</p>{sound if inside else ""}{credit}</div></div>{"" if inside else sound}</main>
+<link rel="stylesheet" href="{files['space.css']}">
+{style}<link rel="stylesheet" href="{folder}night.css">
+<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark)}<p class="phrase"{italic}>{_phrase_html(night)}</p>{sound}</div></div></main>
 {_credits_html(night)}
-{status}</html>
+<i id="end" hidden></i>
+{scripts}</html>
 """
 
 
@@ -272,7 +506,8 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool) -> str:
 
 
 def _policy(nights: Iterable[Night]) -> str:
-    recordings = " ".join(sorted({"https://" + urlsplit(night.audio).netloc for night in nights if night.audio})) or "'none'"
+    # Only the music source's own storage is ever named (a night with a recording from another host is built without music).
+    recordings = f"https://{JAMENDO_HOST}" if any(night.audio for night in nights) else "'none'"
     return (f"default-src 'self'; img-src 'self' https://{PHOTO_HOST}; media-src {recordings}; object-src 'none'; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -289,8 +524,8 @@ def _licences(nights: Iterable[Night]) -> str:
     return "\n".join([*rows, "Photographs: Unsplash, credited on each page.", "Typefaces: SIL Open Font License 1.1, texts in /fonts/.", ""])
 
 
-def _publish_assets(out: Path, assets: Path) -> dict[str, str]:
-    """Copy style, script and fonts under names that change with their content, so a browser may keep them."""
+def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
+    """Copy style, script and fonts under names that change with their content, so a browser may keep them. Those of the drawing only for a site that has one."""
     files: dict[str, str] = {}
     (out / "a").mkdir()
     (out / "fonts").mkdir()
@@ -305,34 +540,66 @@ def _publish_assets(out: Path, assets: Path) -> dict[str, str]:
         publish(name, (assets / "fonts" / name).read_bytes())
         css = css.replace(f"url(fonts/{name})", f"url({files[name]})")
     publish("page.css", css.encode("utf-8"))
-    for name in ("picture.js", "bar.js", "icon.svg"):
+    for name in ("space.css", "picture.js", "bar.js", "icon.svg", *(("drawn.css", "drawn.js", "engraving.js") if drawn else ())):
         publish(name, (assets / name).read_bytes())
     for path in sorted((assets / "fonts").glob("OFL-*.txt")):
         shutil.copyfile(path, out / "fonts" / path.name)
     return files
 
 
-def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path) -> None:
-    files = _publish_assets(out, assets)
+def _weight(html: str, out: Path, night_css: str, template: bytes) -> int:
+    """What a first visit to the page loads from us, without the photograph and the music: the page, its style, script and fonts."""
+    paths = {address for address in re.findall(r'(?:href|src)="(/a/[^"]+)"', html)}
+    return len(html.encode("utf-8")) + len(night_css.encode("utf-8")) + len(template) + sum((out / path[1:]).stat().st_size for path in paths)
+
+
+def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
+                templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts]) -> dict[str, dict[str, object]]:
+    files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
     for night in ordered:
-        folder, dark = out / str(night.date), plates / f"{night.date}-dark.webp"
+        began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
         folder.mkdir()
-        shutil.copyfile(plates / f"{night.date}.webp", folder / "plate.webp")
-        if dark.is_file():
-            shutil.copyfile(dark, folder / "plate-dark.webp")
-        (folder / "night.css").write_text(night_css(night), "utf-8")
-        html = night_html(night, files, dark.is_file())
+        picture, template = pictures[str(night.date)], b""
+        if picture.name:
+            given = templates[str(night.date)]
+            # A drawing is two thirds of its page; packed it loses a third to a half of that. engraving.js unpacks it before it checks it.
+            template = gzip.compress(given.data, 9, mtime=0) if picture.layout else given.data
+            (folder / picture.name).write_bytes(template)
+            if picture.companion:
+                (folder / picture.companion).write_bytes(given.ink)
+                template += given.ink
+        seen = facts.get(str(night.date))
+        # A drawn page has the whole photograph as its way back.
+        space = DEFAULT_SPACE if picture.layout else pick_space(night, spaces.get(str(night.date)), seen)
+        css = night_css(night, space, seen) + (drawn_css(night, picture.layout) if picture.layout else "")
+        (folder / "night.css").write_text(css, "utf-8")
+        html = night_html(night, files, dark.is_file(), picture, space, seen)
         (folder / "index.html").write_text(html, "utf-8")
+        # A page that is dark for every reader names the dark plate only.
+        for name, plate in (("plate.webp", plates / f"{night.date}.webp"), ("plate-dark.webp", dark)):
+            if f"/{name}" in html:
+                shutil.copyfile(plate, folder / name)
         if night is ordered[0]:
             (out / "index.html").write_text(html, "utf-8")
-    (out / "404.html").write_text((assets / "404.html").read_text("utf-8").replace("{page.css}", files["page.css"]), "utf-8")
+        notes[str(night.date)] = {"template": picture.name or "photograph", "space": space, "reason": picture.reason, "bytes": _weight(html, out, css, template),
+                                  "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                                  "seconds": round(time.perf_counter() - began, 3)}
     (out / ".htaccess").write_text((assets / "htaccess").read_text("utf-8").replace("{policy}", _policy(ordered)), "utf-8")
     (out / "LICENCES.txt").write_text(_licences(ordered), "utf-8")
+    (out / "privacy").mkdir()
+    (out / "privacy" / "index.html").write_text(privacy_html(files, any(night.piece for night in ordered)), "utf-8")
+    return notes
 
 
-def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS) -> SiteReport:
-    """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it."""
-    out = out.resolve()
+def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
+               kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
+               spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None) -> SiteReport:
+    """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
+    templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
+    night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
+    piece: this is how the check of the site takes the bar off a night whose music address does not answer.
+    spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph."""
+    out, templates = out.resolve(), templates or {}
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
     report, nights = SiteReport(), {}
@@ -341,6 +608,9 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
             night = check_record(record)
             if night.date in nights:
                 raise ValueError("a second record for this date")
+            # The page asks one host for sound, the music source's own storage; a recording from any other host is refused and the night has no music.
+            if str(night.date) in without_music or (night.audio and urlsplit(night.audio).netloc != JAMENDO_HOST):
+                night = replace(night, piece=None, audio=None, shape=None)
             for name, ending in (("light", ""), ("dark", "-dark")):
                 path = plates / f"{night.date}{ending}.webp"
                 if not path.is_file():
@@ -360,7 +630,8 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:
-        _write_site(ordered, plates, work, assets)
+        pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
+        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {})
         work.chmod(0o755)
         work.replace(out)
     except BaseException:
@@ -370,11 +641,153 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     return report
 
 
+# The check of a built site
+
+
+@dataclass(frozen=True)
+class Answer:
+    status: int
+    headers: Mapping[str, str] = field(default_factory=dict)  # names in lower case
+    body: bytes = b""
+
+
+Fetch = Callable[[str, str, Mapping[str, str]], Answer]
+
+
+@dataclass
+class SiteCheck:
+    failures: list[str] = field(default_factory=list)
+    dead_music: list[str] = field(default_factory=list)
+
+
+class _NoFollow(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+# A page of ours is read whole (the player stands far down it); nothing of ours is larger.
+MOST_READ = 4_000_000
+
+
+def fetch_over_the_network(method: str, address: str, headers: Mapping[str, str]) -> Answer:
+    """One request, with no redirect followed, so that the check sees the answer itself. Never raises: a line that fails answers 0."""
+    request = urllib.request.Request(address, method=method, headers={"User-Agent": "listen-site-check", **headers})
+    try:
+        with urllib.request.build_opener(_NoFollow).open(request, timeout=20) as reply:
+            return Answer(reply.status, {name.lower(): value for name, value in reply.headers.items()}, reply.read(MOST_READ))
+    except urllib.error.HTTPError as error:
+        return Answer(error.code, {name.lower(): value for name, value in error.headers.items()})
+    except (OSError, ValueError):
+        return Answer(0)
+
+
+class _Addresses(HTMLParser):
+    """Every address that a page names, with the kind of thing it leads to: music (the player), style (a stylesheet) or other."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.found: list[tuple[str, str]] = []
+        self.feed(html)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        kind = "music" if tag == "audio" else "style" if tag == "link" and "stylesheet" in (values.get("rel") or "").split() else "other"
+        # data-file and data-ink are the two files of a template that draws its own picture.
+        for name in ("href", "src", "data-file", "data-ink"):
+            if values.get(name) and not values[name].startswith("#"):
+                self.found.append((values[name], kind))
+        if values.get("srcset"):
+            self.found += [(part.split()[0], "other") for part in values["srcset"].split(",") if part.strip()]
+
+
+PAGE_HEADERS = ("content-security-policy", "x-content-type-options", "referrer-policy")
+
+
+def _ask(fetch: Fetch, address: str, headers: Mapping[str, str], good: Callable[[Answer], bool]) -> Answer:
+    """One GET, and one more when the first is not good, so that one lost request names nothing."""
+    answer = fetch("GET", address, headers)
+    return answer if good(answer) else fetch("GET", address, headers)
+
+
+def _page_faults(path: str, page: Answer) -> list[str]:
+    faults = [f"{path}: the answer has no {name}" for name in PAGE_HEADERS if not page.headers.get(name)]
+    if not page.headers.get("content-type", "").startswith("text/html"):
+        faults.append(f"{path}: the page is not sent as text/html")
+    if "set-cookie" in {name.lower() for name in page.headers}:
+        faults.append(f"{path}: the page sets a cookie (Set-Cookie)")
+    kept = re.search(r"max-age=(\d+)", page.headers.get("cache-control", ""))
+    if not kept or int(kept[1]) > 600:
+        faults.append(f"{path}: the page is kept longer than 10 minutes, or not told how long")
+    return faults
+
+
+def _privacy_faults(base: str, fetch: Fetch, music: bool) -> list[str]:
+    page = _ask(fetch, base + PRIVACY_PATH, {}, lambda answer: answer.status == 200)
+    if page.status != 200:
+        return [f"{PRIVACY_PATH}: the page answers {page.status}"]
+    faults = _page_faults(PRIVACY_PATH, page)
+    written = re.search(r"<p>(.*?)</p>", page.body.decode("utf-8", "replace"), re.S)
+    if not written or " ".join(re.sub(r"<[^>]+>", " ", written[1]).split()) != PRIVACY_TEXT[music]:
+        faults.append(f"{PRIVACY_PATH}: the privacy text is not the one for a site {'with' if music else 'without'} music")
+    return faults
+
+
+def check_site(base: str, nights: Sequence[str], fetch: Fetch = fetch_over_the_network) -> SiteCheck:
+    """Open the front page, each night's page, each address and link that they name (the fonts in the stylesheet too, and the two files of a
+    template's own picture), and each music address, and name what fails. Each failed request is made once more first.
+    A music address that does not answer with sound puts its night in dead_music; build the site again with those nights in without_music.
+    Also tries the answers that the host must give: a lost address leads to the front page and is not kept; a missing file is 404; a hidden file is 404.
+    Each page must carry the host's headers."""
+    base, result, seen = base.rstrip("/"), SiteCheck(), {}
+    for path in ["/", *(f"/{date}/" for date in nights)]:
+        page = _ask(fetch, base + path, {}, lambda answer: answer.status == 200)
+        if page.status != 200:
+            result.failures.append(f"{path}: the page answers {page.status}")
+            continue
+        result.failures += _page_faults(path, page)
+        for address, kind in _Addresses(page.body.decode("utf-8", "replace")).found:
+            seen.setdefault(urljoin(base + path, address), ([], kind))[0].append(path)
+    pending = list(seen)
+    while pending:
+        address = pending.pop(0)
+        paths, kind = seen[address]
+        path = paths[0]
+        ours = address.startswith(base + "/")
+        if kind == "music":
+            sound = lambda answer: answer.status in (200, 206) and answer.headers.get("content-type", "").startswith("audio/") and bool(answer.body)
+            answer = _ask(fetch, address, {"Range": "bytes=0-1023"}, sound)
+            if not sound(answer):
+                result.failures.append(f"{path}: the music address does not answer with sound ({answer.status})")
+                # The front page is the newest night's page.
+                named = {max(nights) if each == "/" else each.strip("/") for each in paths}
+                result.dead_music += sorted(date for date in nights if date in named and date not in result.dead_music)
+            continue
+        answer = _ask(fetch, address, {}, lambda answer: answer.status == 200 or (not ours and 300 <= answer.status < 400))
+        if answer.status != 200 and (ours or not 300 <= answer.status < 400):
+            result.failures.append(f"{path}: {address} answers {answer.status}")
+        elif kind == "style" and ours:
+            for found in re.findall(r"url\(\s*[\"']?([^)\"']+)", answer.body.decode("utf-8", "replace")):
+                inner = urljoin(address, found)
+                if inner not in seen and not found.startswith("data:"):
+                    seen[inner] = ([path], "other")
+                    pending.append(inner)
+    result.failures += _privacy_faults(base, fetch, any(kind == "music" for _, kind in seen.values()))
+    lost = fetch("GET", base + "/2000-01-01/", {})
+    if lost.status != 302 or urljoin(base + "/2000-01-01/", lost.headers.get("location", "")) != base + "/" or "no-store" not in lost.headers.get("cache-control", ""):
+        result.failures.append(f"a lost address does not lead to the front page and stay unkept ({lost.status})")
+    if (missing := fetch("GET", base + "/a/missing.js", {})).status != 404:
+        result.failures.append(f"a missing file does not answer 404 ({missing.status})")
+    if fetch("GET", base + "/.git/config", {}).status != 404:
+        result.failures.append("a hidden file does not answer 404")
+    return result
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", type=Path, required=True, help="folder with one JSON record for each edition")
     parser.add_argument("--plates", type=Path, required=True, help="folder with the finished plates")
     parser.add_argument("--out", type=Path, required=True, help="empty folder for the site")
+    parser.add_argument("--drawings", type=Path, help="folder with the drawings that drawn.draw_night wrote; without one every page is the photograph page")
     options = parser.parse_args(arguments)
     records = []
     for path in sorted(options.records.glob("*.json")):
@@ -382,7 +795,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
             records.append(json.loads(path.read_text("utf-8")))
         except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
-    report = build_site(records, options.plates, options.out)
+    drawings = {path.stem: files for path in sorted(options.drawings.glob("*.bin")) if (files := read_drawn(path.stem, options.drawings))} if options.drawings else {}
+    report = build_site(records, options.plates, options.out, templates=drawings)
     print(f"pages: {len(report.nights)}")
     for date, reason in report.left_out:
         print(f"left out {date}: {reason}", file=sys.stderr)

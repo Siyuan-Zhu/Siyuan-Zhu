@@ -1,0 +1,241 @@
+"""The three compositional pages: which of them a photograph and a word allow, and what each edition's page says about itself."""
+from dataclasses import replace
+import re
+
+from PIL import Image, ImageFont
+import pytest
+
+from src.sound.edition import FONTS, contrast, read_night
+from src.sound.listen_page import ASSETS, build_site, night_css, night_html
+from src.sound.space import (
+    CLEAR, DEFAULT_SPACE, FRAMES, SEEN_LEAST, SPACES, PhotoFacts, allowed, ems, hold, page_place, page_side, pick_space, tones, veil,
+)
+from tests.listen_records import TEMPLATES
+from tests.test_listen_page import Files, Page, night, plates, silent  # noqa: F401
+
+STYLE = (ASSETS / "space.css").read_text("utf-8")
+CALM = PhotoFacts()
+
+
+def edition(template="S1_PLATE", **changes):
+    return replace(read_night(night(template)), **changes)
+
+
+def test_the_whole_photograph_is_the_page_when_no_other_is_named_or_allowed():
+    assert DEFAULT_SPACE == "whole" and SPACES == ("whole", "edge", "window")
+    for asked in (None, "", "diagonal", "window", 3, ["edge"]):
+        assert pick_space(edition(), asked, None) == "whole"
+    assert pick_space(edition(), "window", CALM) == "window"
+    assert 'data-space="whole"' in night_html(edition(), Files(), True)
+    assert 'data-space="whole"' in night_html(edition(), Files(), True, space="window")
+
+
+def test_without_facts_only_the_whole_photograph_is_allowed():
+    assert allowed(edition(), None) == ("whole",)
+    assert allowed(edition(), CALM) == SPACES
+
+
+@pytest.mark.parametrize("box, expected", [
+    ((0.4, 0.1, 0.6, 0.4), ("whole", "edge", "window")),   # a face high in the middle
+    ((0.0, 0.1, 0.2, 0.4), ("whole", "edge", "window")),   # at the side: the photograph is held there
+    ((0.4, 0.6, 0.6, 0.9), ("whole", "edge")),             # low: the letters of the whole window would cover it
+    ((0.1, 0.1, 0.9, 0.4), ("whole",)),                    # a wide group: a phone would cut it
+    ((0.4, 0.0, 0.6, 1.0), ("whole",)),                    # from top to bottom: a wide window would cut it
+])
+def test_a_face_that_would_be_cut_or_covered_rules_the_layout_out(box, expected):
+    assert allowed(edition(), PhotoFacts(keep=(box,))) == expected
+
+
+def test_several_faces_count_together():
+    assert allowed(edition(), PhotoFacts(keep=((0.0, 0.1, 0.1, 0.2), (0.9, 0.1, 1.0, 0.2)))) == ("whole",)
+
+
+def test_an_upright_picture_is_only_shown_whole():
+    assert allowed(edition(photo_width=600, photo_height=900), CALM) == ("whole",)
+
+
+def test_a_long_word_or_phrase_is_not_set_on_the_whole_window():
+    word = edition().word_line
+    for text in ("Counterrevolutionary", "The very long word of a night"):
+        assert "window" not in allowed(edition(word=text, word_line=replace(word, text=text)), CALM)
+    phrase = "One line that goes on and on, " * 5
+    assert allowed(edition(phrase=phrase.strip()), CALM) == ("whole", "edge")
+
+
+@pytest.mark.parametrize("space", FRAMES)
+@pytest.mark.parametrize("ratio", [1.0, 1.25, 1.5, 1.78])
+def test_what_must_be_seen_stays_in_the_frame_at_every_crop(space, ratio):
+    narrow, wide = FRAMES[space]
+    boxes = [(x / 20, y / 20, (x + w) / 20, (y + h) / 20) for x in range(0, 19, 3) for y in range(0, 19, 3)
+             for w in (2, 5, 9) for h in (2, 5, 9) if x + w <= 20 and y + h <= 20]
+    held = 0
+    for box in boxes:
+        place = hold(space, ratio, PhotoFacts(keep=(box,)))
+        if place is None:
+            continue
+        held += 1
+        for frame in [narrow + (wide - narrow) * step / 12 for step in range(13)]:
+            across, down = min(1, frame / ratio), min(1, ratio / frame)
+            left, top = place[0] * (1 - across), place[1] * (1 - down)
+            assert left <= box[0] + 1e-6 and box[2] <= left + across + 1e-6, (box, frame)
+            assert top <= box[1] + 1e-6 and box[3] <= top + down * CLEAR[space] + 1e-6, (box, frame)
+    # A wide photograph would show less than a third of itself on a phone under letters that stand on it: never that.
+    assert held > 20 if narrow / ratio >= SEEN_LEAST else held == 0
+
+
+@pytest.mark.parametrize("font", sorted(FONTS))
+def test_no_word_is_wider_than_its_estimate(font):
+    face = ImageFont.truetype(str(ASSETS / "fonts" / FONTS[font][2]), 200)
+    for word in ("Harvest", "Mmmm", "WWW", "Lantern", "Illimitable", "Candlemaker", "Watercolour", "Counterrevolutionary", "Orchard", "O", "Çédille", "Wirrwarr", "Jamboree"):
+        for text, upper in ((word, False), (word.upper(), True)):
+            real = face.getlength(text) / 200
+            assert real <= ems(text, upper, 0.0) + 1e-6 and ems(text, upper, 0.0) <= real * 2.1, text
+
+
+@pytest.mark.parametrize("theme, ground", [("light", 0), ("dark", 255), ("light", 120), ("dark", 60)])
+def test_the_veil_gives_every_ink_its_contrast(theme, ground):
+    colours = edition().colours[theme]
+    for names in (("word", "ink"), ("ink", "quiet", "accent")):
+        inks = [colours[name] or colours["ink"] for name in names]
+        part = veil(colours["bg"], inks, ground / 255)
+        mixed = [round(part * int(colours["bg"][start:start + 2], 16) + (1 - part) * ground) for start in (1, 3, 5)]
+        assert min(contrast(ink, "#%02x%02x%02x" % tuple(mixed)) for ink in inks) >= 4.5
+    assert veil(colours["bg"], [colours["ink"]], 0.0 if theme == "dark" else 1.0) <= 0.6
+
+
+def test_the_tones_are_read_where_the_letters_stand():
+    picture = Image.new("RGB", (300, 200), "white")
+    picture.paste((0, 0, 0), (0, 90, 300, 200))
+    darkest, middle, lightest = tones(picture)
+    assert darkest == 0 and middle < 0.2 and lightest < 0.2
+    assert tones(Image.new("L", (30, 20), 255)) == (1.0, 1.0, 1.0)
+
+
+SIDES = {"S1_PLATE": ("under", "centre"), "S1_SLEEVE": ("above", "left"), "S1_WALL": ("under", "left"), "S1_BLEED": ("under", "left"),
+         "S1_ENTRY": ("under", "left"), "S1_FRAME": ("on", "centre"), "S1_SUBTITLE": ("on", "centre"), "S1_CAESURA": ("on", "left")}
+
+
+@pytest.mark.parametrize("space", SPACES)
+@pytest.mark.parametrize("music", [True, False])
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_each_plate_gives_each_layout(template, music, space):
+    record = night(template) if music else silent(template)
+    html = night_html(read_night(record), Files(), True, space=space, facts=CALM)
+    built, page = Page(html), Page(html).all("html")[0]
+    text = " ".join(re.sub(r"<[^>]+>", " ", html.split("<main>")[1]).split())
+    assert (page["data-space"], page["data-place"], page["data-side"]) == (space, *SIDES[template])
+    assert "data-layout" not in page
+    # The words of the credits are the same on every template, and each is there once.
+    assert text.count("3 February 2030") == 1 and text.count("Avery Example · Unsplash") == 1
+    assert len(built.classed("sound")) == len(built.all("audio")) == int(music)
+    assert [link["href"] for link in built.all("link") if link.get("rel") == "stylesheet"] == ["/a/page.css", "/a/space.css", "/2030-02-03/night.css"]
+
+
+def test_the_split_band_keeps_its_two_sides():
+    bleed = edition("S1_BLEED")
+    phrase = (replace(bleed.phrase_lines[0], align="right", x=1142.0),)
+    assert page_side(replace(bleed, phrase_lines=phrase)) == "apart"
+    assert page_side(replace(bleed, centred=True, phrase_lines=phrase)) == "centre"
+    assert page_place(bleed) == "under"
+
+
+def test_a_dark_photograph_gives_the_whole_window_its_dark_ground_for_every_reader():
+    dark, light = PhotoFacts(tones=(0.0, 0.05, 0.4)), PhotoFacts(tones=(0.3, 0.7, 1.0))
+    css = night_css(edition(), "window", dark)
+    assert "--bg:#170d0c" in css and "#fcefee" not in css
+    assert "--bg:#fcefee" in night_css(edition(), "window", light) and "--bg:#fcefee" in night_css(edition(), "edge", dark)
+    html = night_html(edition(), Files(), True, space="window", facts=dark)
+    assert "#fcefee" not in html and "plate-dark.webp" in html and "plate.webp" not in html
+
+
+def test_the_ground_stays_as_it_is_when_the_piece_plays():
+    for space in SPACES:
+        html = night_html(edition(), Files(), True, space=space, facts=PhotoFacts(tones=(0.3, 0.7, 1.0)))
+        assert re.findall(r'content="(#\w+)" data-play="(#\w+)"', html) == [("#fcefee", "#fcefee"), ("#170d0c", "#170d0c")]
+
+
+def test_letters_on_the_whole_photograph_keep_their_measured_place():
+    # In every layout, because the browser itself goes to the whole photograph when the picture fails; the rules say that they are for that page only.
+    for space in SPACES:
+        css = night_css(edition("S1_SUBTITLE"), space, CALM)
+        assert 'html[data-space="whole"][data-place="on"] .word{top:' in css and "right:4.8333%" in css
+        assert all('[data-space="whole"]' in rule for rule in css.splitlines() if "{top:" in rule)
+
+
+def test_the_photograph_leaves_room_for_every_line_and_for_the_bar():
+    for template, lines in (("S1_PLATE", 1), ("S1_SLEEVE", 2)):
+        assert f"--pl:{lines};" in night_css(edition(template))
+    below = re.search(r"--lines:[^;]+;--below:[^;]+;", STYLE)[0]
+    assert all(name in below for name in ("--face", "--phrase", "--pl", "--sound", "--rise"))
+
+
+def test_the_whole_photograph_is_clearly_larger_than_in_the_readme_in_every_window():
+    # The README shows the 1200 units of a plate 846 px wide, so this is the photograph's width there, in px for each unit.
+    factor = float(re.search(r"--floor:min\(calc\(var\(--pw\)\*([\d.]+)px\),calc\(100svh\*var\(--ar\)\)\)", STYLE)[1])
+    assert factor >= 1.25 * 846 / 1200
+    for template in TEMPLATES:
+        assert f"--pw:{edition(template).photo_width:g};" in night_css(edition(template))
+
+
+def test_from_edge_to_edge_the_photograph_takes_the_height_that_is_left_and_not_its_own_shape():
+    # page.css gives every figure the photograph's shape, so that nothing moves when the photograph comes.
+    assert "aspect-ratio:auto" in re.search(r'\[data-space="edge"\] figure\{[^}]+\}', STYLE)[0]
+
+
+def test_without_music_no_room_is_kept_for_a_bar():
+    assert '[data-space][data-bar="0"] body{--sound:0px;--rise:0px}' in STYLE
+    html = night_html(read_night(silent()), Files(), True, space="window", facts=CALM)
+    assert 'data-bar="0"' in html and "sound" not in html.split("<main>")[1].split("</main>")[0]
+
+
+def test_when_the_photograph_fails_the_page_is_the_whole_one():
+    script = (ASSETS / "picture.js").read_text("utf-8")
+    for state in ("plate", "none"):
+        assert re.search(rf"root\.dataset\.photo = '{state}';\s*root\.dataset\.space = 'whole';", script)
+
+
+def block(query):
+    """The one @media block of the style with this query, whole."""
+    start, depth = STYLE.index("@media " + query + "{"), 0
+    for index in range(start, len(STYLE)):
+        depth += {"{": 1, "}": -1}.get(STYLE[index], 0)
+        if STYLE[index] == "}" and depth == 0:
+            return STYLE[start:index + 1]
+    raise AssertionError(query)
+
+
+def test_paper_calm_and_no_script():
+    moving = block("screen and (prefers-reduced-motion:no-preference)")
+    rest = STYLE.replace(moving, "")
+    assert "animation" in moving and "animation" not in rest and "transition" not in rest
+    assert "@media (scripting:none){.sound,.music-credit{display:none!important}}" in STYLE
+    # Every rule that lays letters on the photograph or cuts it is for a screen, so paper has the plain stack.
+    paper = rest.replace(block("screen"), "").replace(block("screen and (max-width:700px)"), "").replace(block("screen and (min-width:701px)"), "")
+    assert "object-fit" not in paper and "position:absolute" not in paper
+
+
+def test_the_style_and_the_rule_count_with_the_same_frames():
+    places = {"edge": '[data-space="edge"]', "edge, on": '[data-space="edge"][data-place="on"]', "window": '[data-space="window"]'}
+    assert set(places) == set(FRAMES)
+    for space, (narrow, wide) in FRAMES.items():
+        assert f"{places[space]} body{{--narrow:{narrow};--wide:{wide};" in STYLE
+
+
+def test_the_ground_under_letters_that_stand_on_the_photograph_is_only_as_strong_as_they_need():
+    photo, dark = edition("S1_FRAME"), PhotoFacts(tones=(0.0, 0.05, 0.3))
+    strength = {space: [float(value) for value in re.findall(r"--(?:veil|foot):([\d.]+)", night_css(photo, space, dark))] for space in ("edge", "window")}
+    assert max(strength["edge"]) <= 0.3 < 0.6 <= min(strength["window"])
+
+
+def test_the_browser_is_told_the_size_that_the_layout_shows():
+    sizes = {space: re.search(r'sizes="([^"]+)"', night_html(edition(), Files(), True, space=space, facts=CALM))[1] for space in SPACES}
+    assert sizes["edge"] == sizes["window"] == "(max-width:760px) 110vw, max(100vw,150vh)"
+    assert sizes["whole"] == "(max-width:760px) 100vw, min(100vw,150vh)"
+
+
+def test_the_site_takes_a_layout_for_a_night_and_falls_back_by_itself(tmp_path, plates):
+    records = [night(), night("S1_FRAME", "2030-02-04"), night("S1_SLEEVE", "2030-02-05")]
+    report = build_site(records, plates, tmp_path / "site", spaces={"2030-02-03": "window", "2030-02-04": "edge"}, facts={"2030-02-03": CALM})
+    shown = {date: re.search(r'data-space="(\w+)"', (tmp_path / "site" / date / "index.html").read_text("utf-8"))[1] for date in report.nights}
+    assert shown == {"2030-02-03": "window", "2030-02-04": "whole", "2030-02-05": "whole"}
+    assert {date: note["space"] for date, note in report.pictures.items()} == shown

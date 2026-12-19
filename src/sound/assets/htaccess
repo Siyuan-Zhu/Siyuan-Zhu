@@ -1,4 +1,3 @@
-ErrorDocument 404 /404.html
 Options -Indexes
 RedirectMatch 404 "/\.git"
 <IfModule mod_headers.c>
@@ -6,19 +5,31 @@ RedirectMatch 404 "/\.git"
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "no-referrer"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  # A page is kept by a browser for 5 minutes only, so that an old page leaves soon.
   <FilesMatch "\.(html|txt)$">
-    Header set Cache-Control "no-cache"
+    Header set Cache-Control "public, max-age=300"
   </FilesMatch>
-  <FilesMatch "^night\.css$|\.webp$">
+  <FilesMatch "^night\.css$|\.webp$|\.bin$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
   <FilesMatch "\.[0-9a-f]{10}\.(css|js|svg|woff2)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
+  # The answer that leads a lost address to the front page is never kept.
+  Header always set Cache-Control "no-store" env=LEADS_HOME
 </IfModule>
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule (^|/)\.git - [R=404,L]
+  # The host renews its certificate through files under .well-known: our rules never touch them.
+  RewriteRule ^\.well-known/ - [L]
+  RewriteRule (^|/)\. - [R=404,L]
   RewriteCond %{HTTP_HOST} ^www\.readmeproject\.app$ [NC]
   RewriteRule ^(.*)$ https://readmeproject.app/$1 [R=301,L]
+  # An address of a night that is not there leads to the newest edition. No page words the loss.
+  # Every unknown address does, also a folder with no page of its own (/a/, /fonts/). Only the endings that our own files have stay a plain 404,
+  # so that a missing part is seen.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME}/index.html !-f
+  RewriteCond %{REQUEST_URI} !\.(js|css|webp|bin|woff2|svg|txt|png|jpg|ico)$
+  RewriteRule ^ / [R=302,L,E=LEADS_HOME:1]
 </IfModule>

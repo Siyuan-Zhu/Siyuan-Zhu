@@ -7,7 +7,8 @@
 @font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Marc;src:url(fonts/marcellus.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap}
-:root{--bg:#f7f7f7;--bg2:#e8e8e8;--ink:#1c1c1c;--quiet:#5f5f5f;--accent:#5f5f5f;--word:var(--ink);--ar:1.5;
+/* --reach: the furthest place of the piece that the reader reached, 0 to 1 (the script sets it; a template's own picture may follow it). */
+:root{--reach:0;--bg:#f7f7f7;--bg2:#e8e8e8;--ink:#1c1c1c;--quiet:#5f5f5f;--accent:#5f5f5f;--word:var(--ink);--ar:1.5;
   --edge:clamp(20px,4.4vw,72px);--pad:max(var(--edge),calc((100vw - 1480px)/2));--cw:calc(100vw - 2*var(--pad));
   }
 @media (prefers-color-scheme:dark){:root{--bg:#121212;--bg2:#0a0a0a;--ink:#e8e8e8;--quiet:#8a8a8a;--accent:#8a8a8a}}
@@ -15,9 +16,11 @@
 html{background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%}
 html.ready{transition:background-color 1.6s cubic-bezier(.3,0,.15,1)}
 /* While the piece plays the ground goes from the resting colour towards the deeper one, as far as the recording is loud at that moment (--lv, 0 to 1, set once a second). */
-html[data-state=playing]{background:color-mix(in oklab,var(--bg2) calc(35% + var(--lv,.5)*65%),var(--bg))}
-@media (prefers-reduced-motion:reduce){html.ready{transition:background-color .15s linear}html[data-state=playing]{background:var(--bg2)}}
+html[data-state=plays]{background:color-mix(in oklab,var(--bg2) calc(35% + var(--lv,.5)*65%),var(--bg))}
+@media (prefers-reduced-motion:reduce){html.ready{transition:background-color .15s linear}html[data-state=plays]{background:var(--bg2)}}
 [hidden]{display:none!important}
+/* Nothing of the page is laid out until all of it has come (the last element, #end): a page that comes in two parts would otherwise move its plate when the second part arrives. */
+html:not(:has(#end)) body>*{display:none}
 body{margin:0;min-height:100dvh;display:grid;padding:clamp(18px,3.4vh,40px) var(--pad) clamp(16px,3vh,30px);font:500 13px/1.55 Darker,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 main{display:contents}
 .caps{font:500 11.5px/1.5 Darker,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--quiet)}
@@ -33,8 +36,9 @@ body{--u:calc(var(--plw)/var(--uw,1082));--phrase:clamp(17px,calc(var(--u)*var(-
 .word[data-upper]{text-transform:uppercase;margin-right:calc(var(--wt,0)*-1)}
 .phrase{grid-area:phrase;margin:0;text-wrap:balance;font:400 var(--phrase)/1.28 Corm,Georgia,serif;text-box:trim-both cap alphabetic}
 .phrase[data-italic]{font-style:italic}
-figure{grid-area:photo;margin:0}
-figure img{display:block;width:100%;height:auto;aspect-ratio:var(--ar);background:color-mix(in srgb,var(--ink) 6%,var(--bg))}
+/* The figure keeps the photograph's shape before the photograph has come: an unloaded img has no height of its own, so the page would jump when it arrived. */
+figure{grid-area:photo;margin:0;width:100%;aspect-ratio:var(--ar)}
+figure img,figure .blank{display:block;width:100%;height:100%;object-fit:cover;background:color-mix(in srgb,var(--ink) 6%,var(--bg))}
 .pdate,.pcredit{display:none;font:500 var(--small)/1 Darker,system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--quiet);text-decoration:none;text-box:trim-both cap alphabetic}
 .pdate{white-space:nowrap}
 /* A name of unusual length takes a second line. It never pushes the phrase, the bar or the page. */
@@ -58,51 +62,66 @@ a.pcredit:hover{color:var(--ink)}
 .sound{grid-area:sound;display:flex;font-size:var(--t)}
 footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(var(--phrase)*2.618)}
 /* the bar */
-.bar{position:relative;display:inline-grid;grid-template:"title title title" auto "mark track time" auto/auto minmax(0,1fr) auto;align-items:center;column-gap:.6em;row-gap:.12em;max-width:100%;min-width:min(100%,15em)}
-.title{grid-area:title;margin:0;min-width:0;overflow-wrap:anywhere;font:400 1em/1.22 Corm,Georgia,serif;text-wrap:balance;cursor:pointer}
+/* The bar as the owner chose it (the drawn pages): the title, 8 px below it a row of 20 px with the mark, the recording's shape and the time. */
+.bar{position:relative;display:inline-grid;grid-template:"title title title" auto "mark track time" 20px/auto minmax(0,1fr) auto;align-items:end;column-gap:max(.6em,18px);row-gap:8px;max-width:100%;min-width:min(100%,15em)}
+/* Press areas are 44 x 44 and none lies over another: the mark's area is wider than its glyph, so the track starts beyond it. */
+.title{grid-area:title;margin:0;min-width:0;overflow-wrap:anywhere;font:400 1em/1.22 Corm,Georgia,serif;text-wrap:balance;pointer-events:none}
 .title[data-italic]{font-style:italic}
-.mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);font:inherit;width:44px;height:44px;padding:0;margin:calc((.62em - 44px)/2);cursor:pointer;display:grid;place-items:center;border-radius:6px;transition:transform .16s cubic-bezier(.2,0,0,1)}
+.mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);font:inherit;width:44px;height:44px;padding:0;margin:-12px -15.5px;align-self:center;cursor:pointer;display:grid;place-items:center;border-radius:6px;transition:transform .16s cubic-bezier(.2,0,0,1)}
 .mark:active{transform:scale(.96)}
-.mark svg{display:block;width:.62em;height:.62em;overflow:visible}
-.mark .pause,.bar[data-state=playing] .mark .play{display:none}.bar[data-state=playing] .mark .pause{display:block}
-.track{grid-area:track;position:relative;height:.5em;padding:18px 0;margin:-18px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
-.track svg{position:absolute;left:0;right:0;top:18px;width:100%;height:.5em;display:block}
+@media (prefers-reduced-motion:reduce){.mark{transition:none}.mark:active{transform:none}}
+.bar[data-state=paused] .mark .play{fill:currentColor;fill-opacity:.18}
+.mark svg{position:relative;top:4px;display:block;width:13px;height:14px;overflow:visible}
+.mark .pause,.bar[data-state=plays] .mark .play{display:none}.bar[data-state=plays] .mark .pause{display:block}
+.track{grid-area:track;position:relative;height:20px;padding:12px 0;margin:-12px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
+.track svg{position:absolute;left:0;right:0;top:12px;width:100%;height:20px;display:block}
 .track .base{color:var(--quiet);opacity:.8}
 .track .played{color:var(--ink);clip-path:inset(-2px calc(100% - var(--p)*100%) -2px 0)}
 .track .line,.track .line::before{position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--quiet) 78%,transparent)}
 .track .line::before{content:"";top:-.25px;height:1.5px;right:auto;width:calc(var(--p)*100%);background:var(--accent)}
 .track .dot{position:absolute;top:50%;left:calc(var(--p)*100%);width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .15s}
-.bar:not([data-state=rest]) .dot,.track:hover .dot,.track:focus-visible .dot{opacity:1}
-.time{grid-area:time;display:grid;font:500 .8em/1 Corm,Georgia,serif;font-variant-numeric:lining-nums tabular-nums;color:var(--quiet);white-space:nowrap;text-align:right}
+.bar:not([data-state=ready]) .dot,.track:hover .dot,.track:focus-visible .dot{opacity:1}
+.time{grid-area:time;display:grid;font:500 15px/1 Corm,Georgia,serif;font-variant-numeric:lining-nums tabular-nums;color:var(--quiet);white-space:nowrap;text-align:right}
 .time::after{content:attr(data-full);height:0;visibility:hidden}
 :focus{outline:none}:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-[data-bar="1"] .bar{grid-template:"mark title time" auto "track track track" auto/auto minmax(0,1fr) auto;column-gap:.5em;row-gap:.34em}
+[data-bar="1"] .bar{grid-template:"mark title time" auto "track track track" auto/auto minmax(0,1fr) auto;column-gap:.5em;row-gap:max(.34em,30px)}
 [data-bar="1"] .title{text-align:left}
 [data-bar="1"] .time{transform:translateY(.1em)}
 [data-bar="2"] .lv{transform-box:fill-box;transform-origin:bottom}
-@media (prefers-reduced-motion:no-preference){[data-bar="2"][data-state=playing] .lv{animation:lv 1.1s ease-in-out infinite alternate}[data-bar="2"] .lv:nth-child(2){animation-delay:-.4s}[data-bar="2"] .lv:nth-child(3){animation-delay:-.75s}}
+@media (prefers-reduced-motion:no-preference){[data-bar="2"][data-state=plays] .lv{animation:lv 1.1s ease-in-out infinite alternate}[data-bar="2"] .lv:nth-child(2){animation-delay:-.4s}[data-bar="2"] .lv:nth-child(3){animation-delay:-.75s}}
 @keyframes lv{from{transform:scaleY(.45)}to{transform:scaleY(1)}}
 /* credits */
-footer{display:flex;justify-content:space-between;align-items:end;align-items:last baseline;gap:14px 40px;flex-wrap:wrap;color:var(--quiet)}
+/* The credits as the owner chose them (the drawn pages): 13 px small capitals, one line of words each: "Photograph: NAME · Unsplash", "Music: MAKER · Jamendo · LICENCE". */
+footer{display:flex;justify-content:space-between;align-items:end;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px);flex-wrap:wrap;color:var(--quiet);font:500 13px/1.5 Darker,system-ui,sans-serif;font-feature-settings:"lnum";letter-spacing:.07em;text-transform:uppercase}
+.cred{display:flex;flex-wrap:wrap;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px)}
+.caps{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit}
 .nb{white-space:nowrap}
 /* A maker's name stays in one piece where it fits, and breaks where the line is shorter than the name. */
 span.nb{display:inline-flex;max-width:100%;white-space:normal}
 dd{overflow-wrap:anywhere}
 .fdate{display:block}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-a.pcredit{position:relative}a.pcredit::after{content:"";position:absolute;inset:-16px 0}
-dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 16px;align-items:baseline}
-dl>div{display:contents}
-dd{margin:0}
-footer a{color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent);padding-block:4px}
+/* The bar and the music credit come in only when the recording is there and can play (the script sets data-sound). Their places are kept,
+   so that nothing moves when they come. Without the script, or without an answer, they are not seen, not read and not pressed. */
+html:not([data-sound=here]) .sound,html:not([data-sound=here]) .music-credit{visibility:hidden}
+html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}
+a.pcredit{position:relative}a.pcredit::after{content:"";position:absolute;inset:-20px 0}
+dl{margin:0;display:flex;flex-wrap:wrap;gap:0 clamp(18px,2.2vw,40px);align-items:last baseline}
+dl>div{display:block}
+dt,dd{display:inline;margin:0}
+dt{margin-right:.4em}
+footer a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent);padding-block:4px}
 footer a:hover{color:var(--ink)}
-/* Credits on a centred page meet on the page's centre line, as a film sets them: what it is at the left of the line, who made it at the right. */
+/* Credits on a centred page meet on the page's centre line. */
 [data-credits="centre"] footer{display:block;text-align:center}
-[data-credits="centre"] dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:.9em}
-[data-credits="centre"][data-bar="0"] dl{grid-template-columns:auto auto;justify-content:center}
-[data-credits="centre"] dt{text-align:right}[data-credits="centre"] dd{text-align:left}
+[data-credits="centre"] .cred,[data-credits="centre"] dl{justify-content:center}
 [data-credits="centre"] .fdate{margin-bottom:calc(var(--phrase)*.382)}
-[data-credits="centre"] #back{display:inline-block;margin-top:calc(var(--phrase)*.618)}
+.way{display:flex;flex-wrap:wrap;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px)}
+[data-credits="centre"] .way{justify-content:center;margin-top:calc(var(--phrase)*.618)}
+/* The privacy page (its own layout, "note"): the common colours, one column of text. */
+[data-layout="note"] main{display:block;align-self:start;width:min(34em,100%);justify-self:center;margin-top:clamp(40px,12vh,120px)}
+[data-layout="note"] h1{margin:0 0 1em;font:500 20px/1.3 Darker,system-ui,sans-serif}
+[data-layout="note"] p{margin:0;font:500 16px/1.6 Darker,system-ui,sans-serif}
+[data-layout="note"] footer{display:block;width:min(34em,100%);margin-top:clamp(28px,6vh,56px);justify-self:center;align-self:start}
 @media (max-width:760px){footer{display:grid;justify-content:start;row-gap:calc(var(--phrase)*.618)}}
 [data-credits="centre"][data-bar="1"] .bar{min-width:0}
 
@@ -230,23 +249,22 @@ footer a:hover{color:var(--ink)}
 /* Browsers without text-box: night.css gives these two their heights as negative margins, from the night's own faces. */
 @supports not (text-box:trim-both cap alphabetic){.word::before,.word::after,.phrase::before,.phrase::after{content:"";display:block}[data-layout="entry"] .phrase::before,[data-layout="entry"] .phrase::after{content:none}.pdate,.pcredit{position:relative;top:-.101em}.pdate{line-height:.563}.pcredit{margin-bottom:-.5185em}.pcredit::before{content:"";display:block;margin-bottom:-.5185em}}
 /* The photograph's address failed: the finished plate stands in its place and already shows the word, the phrase, the date and the name. */
-[data-photo="plate"] figure img{aspect-ratio:auto}
+[data-photo="plate"] figure{aspect-ratio:auto}
+[data-photo="plate"] figure img{height:auto}
 [data-photo="plate"] .word,[data-photo="plate"] .phrase{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The date and the name show in live type on a phone, where the plate's own line is only 5 or 6 px high. */
 @media (min-width:601px){[data-photo="plate"] .pdate,[data-photo="plate"] .pcredit{position:absolute;width:1px;height:1px;margin:0;padding:0!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 /* A reader who comes to the photographer's link by keyboard must see it. */
 [data-photo="plate"] .pcredit:focus{width:auto;max-width:min(100%,var(--cw));height:auto;overflow:visible;clip-path:none;white-space:normal;z-index:2;background:var(--bg)}
-/* The reader's own player takes the bar's place when the script does not run: at once where scripts are off, after three seconds where the file is missing. */
-.ready .plain{display:none}
-.plain{width:min(100%,22em,calc(var(--u)*470));min-width:220px;height:0;visibility:hidden;animation:plain 0s 3s forwards}
-html:not(.ready) .bar{animation:gone 0s 3s forwards}
-html:not(.ready) .ctitle{position:absolute;visibility:hidden;animation:back 0s 3s forwards}
-@keyframes plain{to{height:54px;visibility:visible}}
-@keyframes gone{to{position:absolute;visibility:hidden}}
-@keyframes back{to{position:static;visibility:visible}}
-@media (scripting:none){.plain,html:not(.ready) .bar,html:not(.ready) .ctitle{animation-delay:0s}}
 /* High contrast modes drop these colours. */
 @media (forced-colors:active){.track{color:CanvasText}.track .line{background:GrayText}.track .line::before,.track .dot{background:Highlight}.track .base{color:GrayText;opacity:1}.track .played{color:Highlight}}
-.missing{align-self:center;justify-self:center;grid-row:2;text-align:center;font-size:16px}
-.missing h1{font:400 30px/1.2 Corm,Georgia,serif;margin:0 0 .6em}
-.missing a{color:inherit}
+/* Paper: dark ink on white, without the bar and the music credit. */
+@media print{
+  html,html[data-state]{background:#fff!important;color:#000}
+  body *{color:#000!important;background:transparent!important}
+  .sound,.music-credit{display:none!important}
+  /* Lettering that stood on the photograph stands below it: black on the picture could not be read. */
+  [data-layout="photo"] .plate-in{display:grid!important}
+  [data-layout="photo"] .word,[data-layout="photo"] .phrase{position:static!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important;transform:none!important;width:auto!important;margin:.6em 0 0!important;text-align:center!important;white-space:normal!important;justify-self:center}
+  [data-layout="photo"] .word{order:2}[data-layout="photo"] .phrase{order:3}
+}
