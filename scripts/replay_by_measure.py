@@ -62,8 +62,9 @@ PRACTICE_ID = re.compile(r"2026-\d\d-\d\d(-g[1-9]\d?)?", re.ASCII)
 PRACTICE_MOST = 30
 # What forget leaves behind: the sum already counted, so the total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
-# The total over all starts. It pays for the 27 nights whose posts are stored, at about 0.18 held for each.
-MAX_USD = Decimal("10.00")  # the owner, 19 Dec 2026: another 5.00 beside the first 5.00
+# The total over all starts: the practice evenings and the exam nights together (raised from 5.00 on 19 Dec 2026).
+# The month's ceiling is a guard of its own, checked before each night, and this total never lifts it.
+MAX_USD = Decimal("10.00")
 AGAIN = 3
 # A night in which this many replies were cut off by their output limit stops the run: the limit is too low.
 CUT_REPLIES = 2
