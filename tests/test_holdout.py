@@ -326,6 +326,43 @@ def test_script_missing_intake_with_a_failed_record_write_still_prints_the_reaso
     assert seen.out == "" and seen.err == "failed NotStored\n"
 
 
+def archive_without_the_row_of(monkeypatch, url_hash):
+    real = choose_music._archive_parts
+
+    def parts(store, meta_id):
+        got = real(store, meta_id)
+        got["intake_rows"] = [row for row in got["intake_rows"] if row["url_hash"] != url_hash]
+        return got
+    monkeypatch.setattr(choose_music, "_archive_parts", parts)
+
+
+ARCHIVED = ["one\nfirst body", "two\nsecond body", "three\nthird body"]
+
+
+def test_the_real_read_edition_counts_the_posts_the_group_names(monkeypatch):
+    from tests.test_choose_music import seed as seed_archive
+    store = InMemoryStateStore()
+    seed_archive(store, day=DAY, posts=ARCHIVED)
+    archive_without_the_row_of(monkeypatch, "h2")
+    edition = choose_music.read_edition(store, DAY)
+    assert edition.expected == 3 and len(edition.posts) == 2 and edition.post_ids == ("h0", "h1")
+
+
+def test_script_through_the_real_read_edition_ends_in_intake_missing(monkeypatch, capsys):
+    from tests.test_choose_music import seed as seed_archive
+    store = InMemoryStateStore()
+    seed_archive(store, day=DAY, posts=ARCHIVED)
+    archive_without_the_row_of(monkeypatch, "h2")
+    monkeypatch.setattr(seal_night, "build_store", lambda: store)
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
+    monkeypatch.setattr(seal_night, "git_commit", lambda root: "abc123")
+    monkeypatch.setattr(seal_night.holdout, "method_sha256_at", lambda root, commit: "m" * 64)
+    assert seal_night.main([DAY]) == 3
+    assert capsys.readouterr().out == "[seal_night] intake_missing expected=3 found=2\n"
+    assert store.load_run_record("holdout_seal:" + DAY) is None
+    assert store.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)["found"] == 2
+
+
 # fix 2: a past night is never sealed with a later commit
 
 
