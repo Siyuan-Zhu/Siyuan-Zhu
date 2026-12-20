@@ -305,8 +305,11 @@ def _decided(source: Source, asked: roles.Asked, votes: Mapping[str, Any], again
     repeats = {n for n, title in enumerate(every) if measured.repeats(title, source.night, reader)}
     both = [(votes.get(one), again.get(two)) for one, two in zip(roles.READERS, roles.AGAIN_READERS)]
     cast = [(one or [roles.Vote()] * len(source.first)) + (two or [roles.Vote()] * len(source.second)) for one, two in both if one or two]
-    order, refused, counts = roles.decide(cast, len(every), repeats, {n for n in asked.vetoed if n < len(every)})
-    return order, refused, counts
+    return roles.decide(cast, len(every), repeats, {n for n in asked.vetoed if n < len(every)})
+
+
+def _as_code(text: Any) -> str:
+    return text if isinstance(text, str) and choice.CODE.fullmatch(text) else "other"
 
 
 def _refusal(said: Mapping[str, str], names: Sequence[str]) -> Optional[str]:
@@ -367,7 +370,7 @@ def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, 
         elif source.second_asked:
             again = asked.votes(source.night, source.beside, source.second, again=True, first=len(source.first) + 1)
     except Exception:  # a fault around the votes leaves what was answered
-        asked.said.update({name: "error" for name in (name for names in looks for name in names) if name not in asked.said})
+        asked.said.update({name: "error" for names in looks for name in names if name not in asked.said})
     if unmarked:
         raise OSError("a call was not marked as sent")
     order, refused, counts = _decided(source, asked, votes, again, deps.reader)
@@ -513,11 +516,8 @@ def report_lines(store: Any, days: Sequence[str], model: str) -> List[str]:
     """What is stored of these evenings, as numbers and fixed codes only, so that no text can leave."""
     records = [record for record in _stored(store) if record.get("model") == model and record.get("date") in days]
 
-    def code(text: Any) -> str:
-        return text if isinstance(text, str) and choice.CODE.fullmatch(text) else "other"
-
     def told(name: str, found: Sequence[Any]) -> str:
-        said = collections.Counter(map(code, found))
+        said = collections.Counter(map(_as_code, found))
         return f"{LINE}{name} " + (" ".join(f"{one}={said[one]}" for one in sorted(said)) or "none")
 
     tokens = max((count for record in records for count in (record.get("output_tokens") or {}).values() if type(count) is int), default=0)
@@ -532,8 +532,7 @@ def _why_left_out(record: Mapping[str, Any], practice: Optional[Mapping[str, Any
     gone, is not the one that was revoted (another time, another list of titles) or its floor changed, or its places do not fit.
     practice is the practice record as it stands now (None when absent); it is read only for an evening that ended as a revote."""
     if record.get("reason") != "revoted":
-        text = record.get("reason")
-        return text if isinstance(text, str) and choice.CODE.fullmatch(text) else "other"
+        return _as_code(record.get("reason"))
     named = (practice or {}).get("titles_named")
     if not isinstance(named, list):
         return "practice_gone"

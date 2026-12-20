@@ -693,7 +693,7 @@ def test_a_run_that_stopped_names_why_in_plain_words(command, monkeypatch):
     assert code == 1 and out.splitlines()[0] == f"[revote_music] evenings=0 calls=0 stopped={old.STOP_MONTH}" and "[revote_music] stopped_because=month_ceiling" in out
 
 
-# a second review: a failed first look, a lost lock, the room of a one-look night
+# a failed first look, a lost lock, the room of a one-look night
 
 def test_a_first_look_with_a_reader_that_did_not_answer_gives_no_second_look():
     from tests.test_sound_choice import reply
