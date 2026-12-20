@@ -495,6 +495,14 @@ def test_a_stored_cut_beyond_the_record_limit_still_stops_an_overlapping_run():
     assert stopped.value.code == "exists" and stopped.value.days == [DAYS[0]]
 
 
+def test_a_stored_cut_with_no_readable_days_is_skipped_and_does_not_stop_the_run():
+    w = world()
+    w.store.save_run_record(f"{atf.CUT_KIND}:odd", {"kind": atf.CUT_KIND, "run_id": f"{atf.CUT_KIND}:odd", "days": "not a list", "written_at": "2026-12-01T00:00:00+00:00"})
+    w.store.save_run_record(f"{atf.CUT_KIND}:none", {"kind": atf.CUT_KIND, "run_id": f"{atf.CUT_KIND}:none", "written_at": "2026-12-01T00:00:01+00:00"})
+    run(w, run_key="2-1")
+    assert len(w.store.load_run_records(kind=atf.CUT_KIND, limit=50)) == 3
+
+
 def test_a_new_cut_asked_for_is_allowed_over_a_partial_overlap():
     w = world()
     seed_cut(w, "old", [DAYS[1]], "2026-12-01T00:00:00+00:00")
