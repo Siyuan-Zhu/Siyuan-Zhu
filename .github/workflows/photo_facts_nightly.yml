@@ -35,8 +35,6 @@ jobs:
       FIRESTORE_PROJECT_ID: ${{ secrets.FIRESTORE_PROJECT_ID || secrets.GCP_PROJECT_ID || 'git-readme-features' }}
       GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
       FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
-      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-      GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
       STATE_STORE_BACKEND: firestore
     steps:
       - uses: actions/checkout@v4
@@ -58,10 +56,14 @@ jobs:
           APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
           ZEITGEIST_LIVE_LLM: "1"
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
         run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
       - name: Photograph facts for tonight
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ZEITGEIST_LIVE_LLM: "1"
           TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
         run: python scripts/photo_facts_nightly.py

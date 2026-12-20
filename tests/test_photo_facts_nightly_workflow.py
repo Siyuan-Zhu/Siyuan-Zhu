@@ -121,7 +121,8 @@ def test_the_ledger_is_refreshed_before_the_run_step_with_the_music_run_s_enviro
     step = text[text.rindex("\n      - ", 0, refresh):text.index("\n      - ", refresh)]
     theirs = music[music.index("      - name: Refresh the spend ledger"):]
     theirs = theirs[:theirs.index("\n      - name: Choose music")]
-    assert [line for line in step.splitlines() if line.strip()][2:] == [line for line in theirs.splitlines() if line.strip()][3:]
+    own = ("FIREBASE_SERVICE_ACCOUNT:", "GOOGLE_APPLICATION_CREDENTIALS_JSON:")  # its own two, beside the music run's
+    assert [line for line in step.splitlines() if line.strip() and not line.strip().startswith(own)][2:] == [line for line in theirs.splitlines() if line.strip()][3:]
     assert "if:" not in step and "continue-on-error" not in text
 
 
@@ -130,9 +131,24 @@ def test_the_refresh_and_the_run_step_see_the_same_store_settings_from_the_job()
     job = _job_env(text)
     assert "STATE_STORE_BACKEND: firestore" in job
     for name in ("FIRESTORE_COLLECTION_PREFIX", "FIRESTORE_DATABASE_ID", "FIRESTORE_PROJECT_ID", "GCP_PROJECT_ID",
-                 "GOOGLE_CLOUD_PROJECT", "GCP_WIF_PROVIDER", "GOOGLE_APPLICATION_CREDENTIALS_JSON", "SPEND_POLICY_SHA256"):
+                 "GOOGLE_CLOUD_PROJECT", "GCP_WIF_PROVIDER", "SPEND_POLICY_SHA256"):
         assert sum(line.startswith(name + ":") for line in job) == 1, name
         assert text.count("          " + name + ":") == 0, name  # on no step: only at job level
     assert text.count("STATE_STORE_BACKEND") == 1
     refresh = text[text.index("      - name: Refresh the spend ledger"):text.index("      - name: Photograph facts")]
     assert "STATE_STORE_BACKEND" not in refresh and "firestore" not in refresh.lower()
+
+
+def test_the_two_credentials_are_on_the_refresh_and_the_run_step_only_and_the_same_on_both():
+    text = _text()
+    names = ("GOOGLE_APPLICATION_CREDENTIALS_JSON", "FIREBASE_SERVICE_ACCOUNT")
+    refresh = text[text.index("      - name: Refresh the spend ledger"):text.index("      - name: Photograph facts")]
+    run = text[text.index("      - name: Photograph facts"):]
+    head = text[:text.index("      - name: Refresh the spend ledger")]
+    for name in names:
+        assert name not in head, name  # not at job level, and so not on checkout, setup or install
+        assert name not in "".join(_job_env(text)), name
+        line = next(line for line in refresh.splitlines() if line.strip().startswith(name + ":"))
+        assert line in run.splitlines() and text.count(line) == 2 and text.count(name + ":") == 2
+        assert line.strip() == name + ": " + D + "{{ secrets." + name + " }}"
+    assert text.count("secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON") == 2
