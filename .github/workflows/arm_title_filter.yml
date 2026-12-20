@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       dates:
-        description: "Practice evenings, as 2026-11-24-g3, separated by commas, 30 at most"
+        description: "Practice evenings, as 2026-11-24-g3, separated by commas, 40 at most"
         type: string
         required: true
       new_cut:
