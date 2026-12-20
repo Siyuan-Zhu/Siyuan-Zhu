@@ -11,7 +11,7 @@
   const MOVING = 450, GIVE_UP = 12000;
   const now = () => performance.now();
   let stale = false, wanted = false, started = false, state = 'ready', stillSince = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
-  let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, reloading = false, arrived = false, broken = false;
+  let pressedAt = 0, lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, reloading = false, arrived = false, broken = false;
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
@@ -64,6 +64,10 @@
       lastSecond = -1;
       setValue();
     }
+    // Pressed, and the time has not moved yet: the mark waits, without a word.
+    bar.toggleAttribute('data-wait', wanted && !moved);
+    mark.toggleAttribute('aria-busy', wanted && !moved);
+    if (mark.hasAttribute('aria-busy')) mark.setAttribute('aria-busy', 'true');
     const label = (state === 'plays' ? 'Pause ' : 'Play ') + mark.dataset.name;
     if (mark.getAttribute('aria-label') !== label) mark.setAttribute('aria-label', label);
     cancelAnimationFrame(frame);
@@ -74,7 +78,7 @@
   // A press, a try again by itself, and the end of the tries: the sound stops, the bar stays, the mark shows play.
   const start = () => {
     wanted = started = true;
-    stillSince = now();
+    stillSince = pressedAt = now();
     // The bar shows Pause when the time moves in this play, not from the last one. "Has not moved" is never recent: the clock counts from the page's start.
     lastMove = -Infinity;
     lastTime = audio.currentTime;
@@ -106,6 +110,8 @@
     const at = audio.currentTime;
     if (at !== lastTime) { lastTime = at; lastMove = stillSince = now(); moved = true; }
     if (audio.readyState > 0 && !loading) resumeAt = at;
+    // The 12 s count starts when the recording's metadata is there (a slow line can take 12 s for it), or at an error, or 30 s after the press.
+    if (!arrived && !audio.error && now() - pressedAt < 30000) stillSince = now();
     if (recent() && !audio.paused) tries = 0;
     else if (now() - stillSince >= GIVE_UP) { stillSince = now(); giveUp(); return; }
     show();
@@ -233,6 +239,7 @@
   // A browser that offers nothing before a press (Safari on an iPhone, in low power mode) gets one audio.load() after the page has loaded.
   // The bar is there either way; a press starts the recording. Nothing is fetched by range and nothing is guessed. No real iPhone was tried.
   let asked = false;
-  const ask = () => { if (asked || arrived || audio.error || audio.readyState >= 1) return; asked = true; audio.load(); };
+  // Never while a download runs (a slow line) or after a press: load() would start the download again and drop the play.
+  const ask = () => { if (asked || arrived || started || audio.error || audio.readyState >= 1 || audio.networkState === audio.NETWORK_LOADING) return; asked = true; audio.load(); };
   if (document.readyState === 'complete') setTimeout(ask, 1500); else addEventListener('load', () => setTimeout(ask, 1500), {once: true});
 })();

@@ -71,6 +71,10 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .mark:active{transform:scale(.96)}
 @media (prefers-reduced-motion:reduce){.mark{transition:none}.mark:active{transform:none}}
 .bar[data-state=paused] .mark .play{fill:currentColor;fill-opacity:.18}
+/* Pressed, and the sound has not come yet: the mark breathes (still and faint with reduced motion). */
+.bar[data-wait] .mark svg{animation:wait .9s ease-in-out infinite alternate}
+@keyframes wait{to{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.bar[data-wait] .mark svg{animation:none;opacity:.55}}
 .mark svg{position:relative;top:4px;display:block;width:13px;height:14px;overflow:visible}
 .mark .pause,.bar[data-state=plays] .mark .play{display:none}.bar[data-state=plays] .mark .pause{display:block}
 .track{grid-area:track;position:relative;height:20px;padding:12px 0;margin:-12px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
