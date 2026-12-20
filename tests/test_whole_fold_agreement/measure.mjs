@@ -66,14 +66,11 @@ const measure = `(async () => {
   await new Promise((done) => setTimeout(done, 200));
   const base = (one) => { const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
     one.append(probe); const y = probe.getBoundingClientRect().bottom; probe.remove(); return y; };
-  const phrase = document.querySelector('.phrase'), word = document.querySelector('.word'), root = document.documentElement.dataset;
-  const lines = new Set([...phrase.getClientRects()].length ? (() => { const r = document.createRange(); r.selectNodeContents(phrase); return [...r.getClientRects()].map((one) => Math.round(one.bottom)); })() : []).size;
-  return {vh: innerHeight, space: root.space, place: root.place, side: root.side, word: base(word), phrase: base(phrase), lines,
-    figure: document.querySelector('figure').getBoundingClientRect().bottom, measure: phrase.getBoundingClientRect().width, sound: document.querySelector('.sound')?.getBoundingClientRect().width || 0, texts: (() => { const r = document.createRange(), out = []; const walk = document.createTreeWalker(phrase, NodeFilter.SHOW_TEXT); let n; while ((n = walk.nextNode())) for (let i = 0; i < n.length; i++) { r.setStart(n, i); r.setEnd(n, i + 1); const b = Math.round(r.getBoundingClientRect().bottom); if (!out.length || out[out.length - 1][0] !== b) out.push([b, '']); out[out.length - 1][1] += n.data[i]; } return out.map((one) => one[1]); })(), word_px: parseFloat(getComputedStyle(word).fontSize), phrase_px: parseFloat(getComputedStyle(phrase).fontSize)};
+  return {space: document.documentElement.dataset.space, word: base(document.querySelector('.word')), phrase: base(document.querySelector('.phrase'))};
 })()`;
 
 const rows = [];
-for (const record of records.filter((one) => one.label.includes(process.env.ONLY || ''))) for (const [width, height] of windows) {
+for (const record of records) for (const [width, height] of windows) {
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
   await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
   await send('Page.navigate', {url: origin + '/' + record.date + '/'});
