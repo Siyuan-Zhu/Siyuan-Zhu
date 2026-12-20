@@ -64,9 +64,9 @@ const measure = `(async () => {
   for (let i = 0; i < 100 && !(img.complete && img.naturalWidth); i++) await new Promise((done) => setTimeout(done, 50));
   await new Promise((done) => setTimeout(done, 400));
   const box = (one) => { const r = one.getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height}; };
-  const figure = box(document.querySelector('figure')), shown = box(img), fit = getComputedStyle(img).objectFit;
+  const figure = box(document.querySelector('figure')), shown = box(img);
   return {vh: innerHeight, vw: innerWidth, place: document.documentElement.dataset.place, word: box(document.querySelector('.word')), phrase: box(document.querySelector('.phrase')),
-    figure, shown, fit, natural: img.naturalWidth / img.naturalHeight, wide: document.documentElement.scrollWidth - innerWidth,
+    figure, shown, natural: img.naturalWidth / img.naturalHeight, wide: document.documentElement.scrollWidth - innerWidth,
     size: {word: parseFloat(getComputedStyle(document.querySelector('.word')).fontSize), phrase: parseFloat(getComputedStyle(document.querySelector('.phrase')).fontSize)}};
 })()`;
 
