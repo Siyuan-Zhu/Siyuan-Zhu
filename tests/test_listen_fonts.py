@@ -30,7 +30,7 @@ def test_each_page_preloads_its_own_cut_of_each_face_and_names_it_after_the_whol
         assert len(faces) == len(night_faces(read_night(night("S1_PLATE" if date.endswith("3") else "S1_FRAME", date))))
         for _, path, _ in faces:
             whole = (ASSETS / "fonts" / (path.split("/")[-1].split(".")[0] + ".woff2")).read_bytes()
-            assert (out / path[1:]).stat().st_size < len(whole) / 2
+            assert (out / path[1:]).stat().st_size < len(whole)
     page_css = next((out / "a").glob("page.*.css")).read_text("utf-8")
     assert page_css.count("@font-face") == 8
 

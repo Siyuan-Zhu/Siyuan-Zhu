@@ -24,10 +24,14 @@ import tempfile
 import time
 import zlib
 from html.parser import HTMLParser
+from io import BytesIO
 from typing import Callable, Collection, Iterable, Mapping, Sequence
 import urllib.error
 import urllib.request
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+
+from fontTools import subset as font_subset
+from fontTools.ttLib import TTFont
 
 from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
@@ -53,6 +57,8 @@ FALLBACK_WIDTH = 1296
 # The width of the sheet that a drawing is made on.
 SHEET = 1350
 SMALL_FONT = "darker.woff2"
+# What every page may show whatever its night: printable ASCII (the clock's digits among it) and the marks that the build writes.
+ALWAYS_SHOWN = "".join(map(chr, range(0x20, 0x7F))) + "\N{NO-BREAK SPACE}·‘’“”–—…′″"
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
 # Bar 3 draws the recording's loudness, 2 is a plain line, 1 sets everything on one line.
@@ -510,6 +516,71 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
 """
 
 
+# The night's own fonts
+
+
+class _ShownText(HTMLParser):
+    """Every character that a page can show: its text and the alt text of its pictures."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self.feed(html)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.parts += [value for name, value in attrs if name == "alt" and value]
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
+def shown_characters(html: str) -> str:
+    """The characters of the page in both cases (a word may be set in capitals, the credits always are), and those that every page may show."""
+    text = "".join(_ShownText(html).parts)
+    return "".join(sorted({each for each in text + text.upper() + text.lower() + ALWAYS_SHOWN if each.isprintable()}))
+
+
+def subset_font(data: bytes, characters: str) -> bytes:
+    """The font cut to these characters, as WOFF2, with its axes and all its layout features. The same input gives the same bytes (the font
+    keeps its own date)."""
+    options = font_subset.Options()
+    options.flavor, options.layout_features = "woff2", ["*"]
+    font = TTFont(BytesIO(data), recalcTimestamp=False)
+    subsetter = font_subset.Subsetter(options)
+    subsetter.populate(unicodes=[ord(each) for each in characters])
+    subsetter.subset(font)
+    out = BytesIO()
+    font_subset.save_font(font, out, options)
+    return out.getvalue()
+
+
+def _unicode_range(characters: str) -> str:
+    ranges: list[list[int]] = []
+    for point in sorted({ord(each) for each in characters}):
+        if ranges and ranges[-1][1] == point - 1:
+            ranges[-1][1] = point
+        else:
+            ranges.append([point, point])
+    return ",".join(f"U+{first:X}" if first == last else f"U+{first:X}-{last:X}" for first, last in ranges)
+
+
+def night_faces(night: Night) -> list[str]:
+    """The font files that a night's page can use: the phrase's, the word's, the small type's and the bar's."""
+    return list(dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2], SMALL_FONT, *(("corm.woff2",) if night.piece else ()))))
+
+
+def _night_fonts(night: Night, html: str, assets: Path, publish: Callable[[str, bytes], str]) -> tuple[dict[str, str], str]:
+    """Each face of the night cut to the characters of its page and published, and the @font-face rules that name the cuts. night.css comes
+    after page.css, so its faces are tried first; their unicode-range sends a character outside the cut to page.css's whole face, which then loads."""
+    characters, faces, css = shown_characters(html), {}, []
+    rules = re.findall(r"@font-face\{[^}]*\}", (assets / "page.css").read_text("utf-8"))
+    for name in night_faces(night):
+        rule = next(rule for rule in rules if f"url(fonts/{name})" in rule)
+        faces[name] = publish(name, subset_font((assets / "fonts" / name).read_bytes(), characters))
+        css.append(rule.replace(f"url(fonts/{name})", f"url({faces[name]})")[:-1] + f";unicode-range:{_unicode_range(characters)}}}\n")
+    return faces, "".join(css)
+
+
 # The site folder
 
 
@@ -538,6 +609,13 @@ def _marked(name: str, data: bytes) -> str:
     return f"{stem}.{hashlib.sha256(data).hexdigest()[:10]}.{ending}"
 
 
+def _publish(out: Path, name: str, data: bytes) -> str:
+    """Write a file into /a/ under a name that changes with its content, so that a browser may keep it, and give its address."""
+    path = f"/a/{_marked(name, data)}"
+    (out / path[1:]).write_bytes(data)
+    return path
+
+
 def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
     """Copy style, script and fonts under names that change with their content, so a browser may keep them. Those of the drawing only for a site that has one."""
     files: dict[str, str] = {}
@@ -545,8 +623,7 @@ def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
     (out / "fonts").mkdir()
 
     def publish(name: str, data: bytes) -> None:
-        files[name] = f"/a/{_marked(name, data)}"
-        (out / files[name][1:]).write_bytes(data)
+        files[name] = _publish(out, name, data)
 
     css = (assets / "page.css").read_text("utf-8")
     for name in sorted(set(re.findall(r"url\(fonts/([\w-]+\.woff2)\)", css))):
@@ -587,12 +664,15 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         seen = facts.get(str(night.date))
         # A drawn page has the whole photograph as its way back.
         space = DEFAULT_SPACE if picture.layout else pick_space(night, spaces.get(str(night.date)), seen)
-        css = night_css(night, space, seen) + (drawn_css(night, picture.layout) if picture.layout else "")
-        marks["night.css"] = _marked("night.css", css.encode("utf-8"))
-        (folder / marks["night.css"]).write_bytes(css.encode("utf-8"))
         both = {"plate.webp": plates / f"{night.date}.webp", "plate-dark.webp": dark}
         marks |= {name: _marked(name, plate.read_bytes()) for name, plate in both.items() if plate.is_file()}
-        html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link)
+        # The page is written twice: the first time only to learn which characters it shows, for the night's own fonts.
+        faces, font_css = _night_fonts(night, night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link), assets,
+                                       lambda name, data: _publish(out, name, data))
+        css = night_css(night, space, seen) + (drawn_css(night, picture.layout) if picture.layout else "") + font_css
+        marks["night.css"] = _marked("night.css", css.encode("utf-8"))
+        (folder / marks["night.css"]).write_bytes(css.encode("utf-8"))
+        html = night_html(night, files | faces, dark.is_file(), picture, space, seen, marks, privacy_link)
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.
         for name, plate in both.items():
