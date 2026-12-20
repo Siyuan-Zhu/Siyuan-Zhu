@@ -54,6 +54,27 @@ def gone(old: Path, new: Path) -> list[str]:
     return sorted(set(served(files(old))) - set(files(new)))
 
 
+SIZE_WATCH = 500_000_000   # the site grows by one night a day; past this the night's row says so
+
+
+def carried(front: Path, last: Path, day: str, into: Path) -> None:
+    """Tonight's front with every night and marked file of the site that is up: no past /DATE/ page is ever dropped.
+    Tonight's own night is the builder's; a marked file with one name and two contents is refused."""
+    keep_copy(front, into)
+    mine, old = files(front), files(last)
+    for path, data in old.items():
+        top = path.split("/", 1)[0]
+        is_night = len(top) == 10 and top[4] == "-" and top != day and "/" in path
+        if not (is_night or path.startswith("a/")):
+            continue
+        if path in mine:
+            if mine[path] != data and path.startswith("a/"):
+                raise Red(f"a marked file has one name and two contents: {path}")
+            continue
+        (into / path).parent.mkdir(parents=True, exist_ok=True)
+        (into / path).write_bytes(data)
+
+
 def keep_copy(source: Path, into: Path) -> None:
     shutil.copytree(source, into, ignore=lambda d, names: [n for n in names if n == HOST_TOOL])
 
@@ -278,19 +299,26 @@ def _night(world, kept, day, alerts, upload, last_try):
         steps.append(("canary", canary_seal, len(tonight)))
         if world.front_switch():
             world.verify(built)                                     # the builder's own seal, right before the upload
-            world.upload(built.folder)
-            if not world.check_front(built) or not world.live_equals(built.folder, [], absent=gone(canary, built.folder), rounds=1):
+            front = work / "front"
+            carried(built.folder, last_up, day, front)
+            front_built = Built(front, built.name, built.seal)
+            world.upload(front)
+            if not world.check_front(built) or not world.live_equals(front, None, absent=gone(canary, front)):
                 raise Red("the front is not on the host as sealed")
             steps.append("front")
-            keep(kept, day, built.folder)
+            kept_site = keep(kept, day, front)
         else:
             steps.append("front_off")
-            keep(kept, day, canary)
+            kept_site = keep(kept, day, canary)
+        sizes = [p.stat().st_size for p in kept_site.rglob("*") if p.is_file()]
+        row |= {"site_files": len(sizes), "site_bytes": sum(sizes)}
+        if sum(sizes) > SIZE_WATCH:
+            row["size_watch"] = f"the site is {sum(sizes) // 1_000_000} MB"
         row |= {"result": "green", "up": day, "uploaded": True}
         log.write(row)
     except Exception as stop:
         return _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up if last_up is not None else None,
-                        replaced=locals().get("canary") if uploaded else None, front=locals().get("built"))
+                        replaced=locals().get("canary") if uploaded else None, front=locals().get("front_built"))
     try:   # tidying after green never undoes the night
         (alerts / f"ALERT-{day}.txt").unlink(missing_ok=True)
         row["gone"] = prune(kept, day)

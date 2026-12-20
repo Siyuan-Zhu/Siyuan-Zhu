@@ -103,7 +103,7 @@ def go(w, kept, tmp_path, **kw):
 def test_a_green_night_puts_the_canary_then_the_front_and_keeps_the_folder_sealed(tmp_path, kept):
     w = World(tmp_path); up_now(w, kept)
     row = go(w, kept, tmp_path)
-    assert row["result"] == "green" and w.uploads == ["canary", "QUIET"]
+    assert row["result"] == "green" and w.uploads == ["canary", "front"]
     assert w.host == nightly.files(nightly.sealed(kept / "2026-12-20")) and b"tonight" in w.host["index.html"]
     assert nightly.Log(kept).up() == "2026-12-20" and not (tmp_path / "alerts" / "ALERT-2026-12-20.txt").exists()
 
@@ -306,7 +306,7 @@ def test_tidying_that_fails_after_green_keeps_the_night(tmp_path, kept):
         row = go(w, kept, tmp_path)
     finally:
         nightly.prune = real
-    assert row["result"] == "green" and row["tidy"] == "failed OSError" and w.uploads == ["canary", "QUIET"]
+    assert row["result"] == "green" and row["tidy"] == "failed OSError" and w.uploads == ["canary", "front"]
     assert nightly.Log(kept).up() == "2026-12-20" and b"tonight" in w.host["index.html"]
 
 
@@ -373,6 +373,31 @@ def test_a_forced_rollback_repairs_a_site_left_unknown(tmp_path, kept):
         nightly.rollback(w, kept, tmp_path / "alerts")
     row = nightly.rollback(w, kept, tmp_path / "alerts", force=True)
     assert row["result"] == "rolled_back" and w.host == nightly.files(kept / "2026-12-19" / "site")
+
+
+def test_a_front_upload_never_drops_a_night_that_was_up(tmp_path, kept):
+    w = World(tmp_path, front=False); up_now(w, kept)
+    assert go(w, kept, tmp_path)["result"] == "green"           # 19 and 20 are up
+    w.front = True
+    row = nightly.night(w, kept, "2026-12-21", tmp_path / "alerts")
+    assert row["result"] == "green" and w.uploads[-1] == "front"
+    for night in ("2026-12-19", "2026-12-20", "2026-12-21"):
+        assert f"{night}/index.html".encode() and w.host.get(f"{night}/index.html")
+    assert b"2026-12-21" in w.host["index.html"]                  # the front is tonight's
+    assert set(nightly.files(kept / "2026-12-21" / "site")) >= {"2026-12-19/index.html", "2026-12-20/index.html"}
+
+
+def test_each_night_records_the_size_of_the_site(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    row = go(w, kept, tmp_path)
+    assert row["site_files"] > 0 and row["site_bytes"] > 0 and "size_watch" not in row
+    real = nightly.SIZE_WATCH
+    nightly.SIZE_WATCH = 1
+    try:
+        row = nightly.night(w, kept, "2026-12-21", tmp_path / "alerts")
+    finally:
+        nightly.SIZE_WATCH = real
+    assert row["result"] == "green" and "size_watch" in row
 
 
 def test_seven_nights_are_kept_and_the_one_up_never_goes(tmp_path, kept):
