@@ -2,6 +2,8 @@
    whatever fails after that, it gives the photograph page back, without a word. engraving.js draws; bar.js says how far the piece is. */
 (() => {
   const root = document.documentElement, state = root.dataset, ground = document.currentScript.dataset.ground, began = performance.now();
+  // The pace of the colour while the piece plays: press (today), even, answer or music. See "pace: begin" below.
+  const PACE = 'prototype', pace = document.currentScript.dataset.pace || PACE;
   const before = {space: 'whole', place: state.place, side: state.side, template: state.template, credits: state.credits};
   const bars = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, content: meta.content, play: meta.dataset.play}));
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
@@ -97,9 +99,69 @@
     note(foot, inside.map(([left, top, right, bottom]) => [left - sheet.left, top - sheet.top, right - sheet.left, bottom - sheet.top]));
   };
 
-  // The colour follows the furthest place that the reader reached (bar.js sends it). In the first 4 seconds more than a quarter of the sheet opens, so that the
-  // press is answered where the reader sees it; a smaller share stays in the thin strokes of one edge. The piece brings the rest.
+  // The colour follows the furthest place that the reader reached (bar.js sends it). How fast it comes is the pace that the switch names (PACE, or
+  // data-pace on this script). With reduced motion, prototype shows the whole colour at once; the other paces follow the time, in the 8 steps that
+  // bar.js gives.
+  // pace: begin
+  // How much of the sheet has its colour when the reader has reached this share of the piece. Each pace gives 0 at the start and 1 at the end, and
+  // never less for a later place. press (until 20 December): in the first 4 seconds more than a quarter of the sheet opens, so that the press is answered where
+  // the reader sees it; the piece brings the rest. even: the share of the time. answer: 5 % in the first 1.5 s, then the rest in even steps.
+  // music: the share of the loudness (data-shape on the bar) that has sounded; without a loudness it is even. prototype: the rule of the approved
+  // prototype pages (18-19 December): 5.5 % in the 4 s after the sound starts, then the rest at a rate that grows with the loudness and with how much a
+  // passage stands out from the 7 s round it; nothing in silence; whole 1.2 s before the end. The loudness is from 0 to 1.
+  const PACES = ['press', 'even', 'answer', 'music', 'prototype'];
+  const rates = new WeakMap();
+  const heard = (shape, seconds) => {
+    if (!shape || !shape.length || !shape.every((value) => value >= 0)) return null;
+    let made = rates.get(shape);
+    if (made && made.seconds === seconds) return made;
+    const n = shape.length, dt = seconds / n, k = Math.max(1, Math.round(7 / dt));
+    const mean = (values) => { const sums = [0]; for (const value of values) sums.push(sums[sums.length - 1] + value); return values.map((_, i) => { const a = Math.max(0, i - k), b = Math.min(n, i + k + 1); return (sums[b] - sums[a]) / (b - a); }); };
+    const near = mean(shape), spread = mean(shape.map((value, i) => Math.abs(value - near[i]))), sum = [0];
+    for (let i = 0; i < n; i++) sum.push(sum[i] + (shape[i] < .02 ? 0 : (.3 + .7 * shape[i]) * (.3 + .7 * (1 + Math.tanh(1.3 * (shape[i] - near[i]) / (spread[i] + .03))))));
+    made = sum[n] > 0 ? {seconds, sum, onset: Math.min(1.5, Math.max(0, shape.findIndex((value) => value > .04) * dt))} : null;
+    if (made) rates.set(shape, made);
+    return made;
+  };
+  const share = (name, reach, seconds, shape) => {
+    if (reach >= 1) return 1;
+    if (name === 'even') return reach;
+    if (name === 'answer') {
+      const joint = 1.5 / seconds;
+      if (!(joint < 1)) return reach;
+      return reach < joint ? .05 * (1 - (1 - reach / joint) ** 2) : .05 + .95 * (reach - joint) / (1 - joint);
+    }
+    if (name === 'music') {
+      const sum = shape && shape.length && shape.every((value) => value >= 0) ? shape.reduce((all, value) => all + value, 0) : 0;
+      if (!(sum > 0)) return reach;
+      const place = reach * shape.length, whole = Math.floor(place);
+      let heard = (place - whole) * (shape[whole] || 0);
+      for (let i = 0; i < whole; i++) heard += shape[i];
+      return heard / sum;
+    }
+    if (name === 'prototype') {
+      const t = reach * seconds, end = Math.max(1, seconds - 1.2), made = heard(shape, seconds);
+      if (t >= end) return 1;
+      if (t <= 0) return 0;
+      let played = t / end, onset = 0;
+      if (made) {
+        const {sum} = made, n = sum.length - 1, x = t / end * n, i = Math.min(n - 1, Math.floor(x));
+        played = (sum[i] + (sum[i + 1] - sum[i]) * (x - i)) / sum[n];
+        onset = made.onset;
+      }
+      // A piece too short for the 4 s (never one that the chooser takes) opens over what it has, so that nothing jumps at the end.
+      const opening = Math.max(0, Math.min(1, (t - onset) / Math.max(.5, Math.min(4, end - onset))));
+      return .055 * (1 - (1 - opening) ** 2) + .945 * played;
+    }
+    return .28 * (1 - (1 - Math.min(1, reach * seconds / 4)) ** 2) + .72 * reach;
+  };
+  // With reduced motion the colour does not move with the piece. Today's way: the share of the time, in the 8 steps of bar.js (the first after an
+  // eighth of the piece). The prototype's way: the whole colour at once, as soon as the piece has started.
+  const still = (name, reach, started) => name === 'prototype' ? (started || reach > 0 ? 1 : 0) : reach;
+  // pace: end
   const total = () => Number($('.bar').dataset.seconds);
+  let loudness;
+  const shape = () => loudness ??= ($('.bar').dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
   let goal = 0, colour = 0, frame = 0, last = 0;
   const step = (now) => {
     const part = calm.matches ? 1 : 1 - Math.exp(-Math.min(100, now - last) / 110);
@@ -110,9 +172,16 @@
   };
   const follow = () => { if (engraving && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
   document.addEventListener('reach', ({detail: {reach}}) => {
-    goal = calm.matches || reach >= 1 ? reach : .28 * (1 - (1 - Math.min(1, reach * total() / 4)) ** 2) + .72 * reach;
+    furthest = reach;
+    goal = calm.matches ? still(pace, reach, started) : share(pace, reach, total(), shape());
     follow();
   });
+  // Media events do not bubble; they are heard here on their way down.
+  let started = false, furthest = 0;
+  document.addEventListener('playing', () => {
+    started = true;
+    if (calm.matches) { goal = still(pace, furthest, started); follow(); }
+  }, true);
 
   // The bar or the type has come after the drawing was measured. The old drawing lies over the new one and goes slowly, and the bar comes into its place.
   const refit = () => {
