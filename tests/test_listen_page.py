@@ -632,8 +632,9 @@ def test_the_player_is_not_seen_and_asks_for_the_beginning_of_the_recording_only
 
 def test_the_bar_comes_in_at_load_from_the_length_of_the_piece_and_does_not_wait_for_the_recording():
     arrival = SCRIPT.split("// The bar comes in")[1]
-    assert "root.dataset.sound = 'here'" in arrival and "addEventListener('load', open" in arrival
-    assert "solid" not in arrival and "audio.readyState >= 1" not in arrival.split("const ask")[0]
+    assert "root.dataset.sound = 'here'" in arrival and ".then(open)" in arrival and "setTimeout(open, 5000)" in arrival
+    assert "addEventListener('load', open" not in arrival  # the window's load event waits for the recording's metadata
+    assert "solid" not in arrival and "arrived" not in arrival.split("const gone")[0]
     # An error before the recording has come or been pressed still takes the bar and the music credit away.
     assert "audio.addEventListener('error', gone)" in arrival and "root.dataset.music = 'gone'" in arrival
     for event in ("loadedmetadata", "loadeddata", "canplay", "durationchange"):
@@ -1355,13 +1356,13 @@ def test_a_second_press_while_the_first_still_loads_does_not_start_the_download_
     assert "else if (stale) { tries = 0; reload(); } else if (broken) { tries = 1; reload(); } else if (!wanted) start();" in toggle
 
 
-def test_the_credit_row_of_a_recording_that_does_not_come_goes_when_the_answer_is_an_error_or_5_s_have_passed():
+def test_the_credit_row_and_the_bar_go_when_the_recording_answers_with_an_error_and_not_because_it_is_slow():
     outside, _ = _split_media(STYLE)
     assert "html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}" in outside and "html[data-music=gone] .music-credit" not in outside
-    assert "{ if (root.dataset.sound === 'here') return; delete root.dataset.music; root.dataset.sound = 'here'; }" in SCRIPT
-    assert "const gone = () => { if (!arrived) root.dataset.music = 'gone'; };" in SCRIPT
-    assert "audio.addEventListener('error', gone);" in SCRIPT and "setTimeout(gone, 5000);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
-    assert "delete root.dataset.music;" in SCRIPT
+    assert "{ if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }" in SCRIPT
+    assert "const gone = () => { if (arrived || started) return; delete root.dataset.sound; root.dataset.music = 'gone'; };" in SCRIPT
+    assert "audio.addEventListener('error', gone);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
+    assert "setTimeout(gone" not in SCRIPT
 
 
 # A standstill of the time does not take the Pause away (the three-browser run: plays, paused, plays within 2 s)
