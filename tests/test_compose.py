@@ -121,29 +121,35 @@ def named(*each):
 ALL = (SKY_NAME, FREE, INSIDE, UNDER, WHOLE, EDGE, WINDOW)
 
 
-@pytest.mark.parametrize("have, music, expected", [
-    (ALL, True, SKY_NAME),
-    (ALL[1:], True, FREE),
-    (ALL[2:], True, INSIDE),
-    ((UNDER, WHOLE, EDGE, WINDOW), True, UNDER),  # with music, a word under the picture comes before the photograph spaces
-    ((WHOLE, EDGE, WINDOW), True, EDGE),          # the whole window is never taken
-    ((WHOLE, WINDOW), True, WHOLE),
-    (ALL, False, EDGE),
-    ((SKY_NAME, WHOLE, WINDOW), False, WHOLE),
-    ((WHOLE,), True, WHOLE),
+@pytest.mark.parametrize("have, expected", [
+    (ALL, SKY_NAME),
+    (ALL[1:], FREE),
+    (ALL[2:], INSIDE),
+    ((UNDER, WHOLE, EDGE, WINDOW), UNDER),  # a word under the picture comes before the photograph spaces
+    ((SKY_NAME, WHOLE, WINDOW), SKY_NAME),
+    ((WHOLE, EDGE, WINDOW), EDGE),          # the whole window is never taken
+    ((WHOLE, WINDOW), WHOLE),
+    ((WHOLE,), WHOLE),
 ])
-def test_the_fixed_rule_takes_the_word_in_the_picture_then_under_it_with_music_else_the_edge_else_the_whole(have, music, expected):
-    assert fixed_choice(named(*have), music).name == expected
+def test_the_fixed_rule_takes_the_word_in_the_picture_then_under_it_else_the_edge_else_the_whole(have, expected):
+    assert fixed_choice(named(*have)).name == expected
 
 
-@pytest.mark.parametrize("have, music, expected", [
-    ((UNDER, EDGE, WHOLE), True, UNDER),
-    ((INSIDE, UNDER, WHOLE), True, INSIDE),
-    ((UNDER, EDGE, WHOLE), False, EDGE),
-    ((UNDER, WHOLE), False, WHOLE),
+@pytest.mark.parametrize("have, expected", [
+    ((UNDER, EDGE, WHOLE), UNDER),
+    ((UNDER, WHOLE), UNDER),
+    ((INSIDE, UNDER, WHOLE), INSIDE),
+    ((FREE, INSIDE, UNDER, EDGE), FREE),
+    ((EDGE, WHOLE), EDGE),
+    ((WHOLE,), WHOLE),
 ])
-def test_with_music_the_word_under_the_picture_comes_after_the_word_in_it_and_before_the_spaces_without_music_never(have, music, expected):
-    assert fixed_choice(named(*have), music).name == expected
+def test_without_music_the_page_takes_the_drawing_too(have, expected):
+    assert fixed_choice(named(*have)).name == expected
+
+
+def test_the_reason_still_says_with_or_without_music():
+    pick = named(UNDER)[0]
+    assert compose.fixed_reason(pick, True).startswith("the fixed rule with music") and compose.fixed_reason(pick, False).startswith("the fixed rule without music")
 
 
 def test_the_record_names_every_candidate_and_the_pick_and_no_path():
@@ -159,9 +165,8 @@ def test_with_no_facts_the_night_of_19_december_is_the_whole_photograph_or_a_dra
     # their trial there are none: the edge is a taste pair for the gallery, not what the night composes to.
     found = candidates(night(), encoded(crowded()), None, tmp_path)
     assert EDGE not in names(found) and WINDOW not in names(found) and WHOLE in names(found)
-    for music in (True, False):
-        assert fixed_choice(found, music).name != EDGE
-        assert fixed_choice(found, music).name == WHOLE or fixed_choice(found, music).name.startswith("drawn")
+    pick = fixed_choice(found).name
+    assert pick != EDGE and (pick == WHOLE or pick.startswith("drawn"))
 
 
 # The command
@@ -212,7 +217,7 @@ def test_the_choices_are_written_and_a_night_with_music_and_no_drawing_in_the_pi
 def test_a_night_without_music_says_so(site):
     folder, _, run = site
     (folder / "records" / f"{DATE}.json").write_text(json.dumps(record() | {"piece": None, "recording": None}))
-    assert run() == 0 and "without music" in choices_of(folder)["reason"] and choices_of(folder)["pick"] == EDGE
+    assert run() == 0 and "without music" in choices_of(folder)["reason"] and choices_of(folder)["pick"] == UNDER
 
 
 @SHAPED

@@ -24,9 +24,9 @@ from src.sound.engrave import MAX_BYTES
 from src.sound.listen_page import SealedFiles, SiteReport, accepted_nights, read_drawn
 from src.sound.space import PhotoFacts, allowed
 
-# The drawn layouts as drawn.py names them, in the order of the fixed rule, with the folder that each one is made in.
+# The drawn layouts as drawn.py names them, in the order that they are made in, with the folder that each one is made in.
 DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": "under"}
-# The ones that put the word in the picture: with music the fixed rule takes the first of these that was made, else the drawing under it.
+# The ones that put the word in the picture: the fixed rule takes the first of these that was made, else the drawing under it.
 IN_THE_PICTURE = ("drawn: in the sky", "drawn: left free", "drawn: inside")
 NOT_POSSIBLE = "is not possible here"
 # What the picture itself says against a drawing (engrave.NoDrawing and breaks_marks): the night is whole and keeps its photograph spaces.
@@ -65,15 +65,12 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in allowed(night, facts)]
 
 
-def fixed_choice(found: list[Candidate], music: bool) -> Candidate:
-    """The rule until the art director is proven, which never takes the whole window.
-    With music: the drawing that puts the word in the picture (in the sky, then left free, then inside), else the drawing under the picture,
-    else the photograph from edge to edge when it is allowed, else the whole photograph.
-    Without music: the photograph from edge to edge when it is allowed, else the whole photograph; a drawing under the picture is made
-    and kept, but never taken."""
+def fixed_choice(found: list[Candidate]) -> Candidate:
+    """The rule until the art director is proven, which never takes the whole window, the same for a night with music and a night without:
+    the drawing that puts the word in the picture (in the sky, then left free, then inside), else the drawing under the picture,
+    else the photograph from edge to edge when it is allowed, else the whole photograph."""
     by_name = {each.name: each for each in found}
-    order = (*IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole") if music else ("space: edge", "space: whole")
-    for name in order:
+    for name in (*IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole"):
         if name in by_name:
             return by_name[name]
     raise ValueError("no candidate that the fixed rule can take")
@@ -211,7 +208,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         music, name = has_music(night), by_date.get(date, every)
         used = used or (every is not None and date not in by_date)
         if name is None:
-            pick = fixed_choice(found, music)
+            pick = fixed_choice(found)
             why = fixed_reason(pick, music)
         else:
             pick = next((each for each in found if each.name == name), None)

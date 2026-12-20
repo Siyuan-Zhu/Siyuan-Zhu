@@ -240,17 +240,15 @@ def test_compose_builds_a_page_and_says_what_it_chose(world, tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr[-600:]
     chosen = lines_of(done, COMPOSED)
     assert set(chosen) == {"PAGE", "QUIET"} and not lines_of(done, FELL_BACK) and "gives no drawing" not in done.stdout
-    # without music the fixed rule never takes a drawing
-    assert chosen["QUIET"][2].startswith("space: ")
-    # with music the fixed rule takes the drawing that puts the word in the picture, for this photograph too
-    assert chosen["PAGE"][2].startswith("drawn: "), done.stdout
+    # both pages take the drawing that puts the word in the picture, for this photograph too
+    assert chosen["QUIET"][2].startswith("drawn: ") and chosen["PAGE"][2].startswith("drawn: "), done.stdout
     assert seals(out)["picture"]["template"] != "photograph"
     assert (out / "PAGE" / DAY / "index.html").is_file() and (out / "QUIET" / DAY / "index.html").is_file()
 
 
 def test_compose_without_music_reads_the_facts_of_the_photograph(world, tmp_path):
-    """Facts reach compose: the same photograph is shown from edge to edge, or whole, as what must be seen allows."""
-    photo = a_photograph(tmp_path / "photo.webp")
+    """Facts reach compose: the same photograph, one that gives no drawing, is shown from edge to edge, or whole, as what must be seen allows."""
+    photo = a_photograph(tmp_path / "photo.webp", flat=True)
     kept = {"none": None, "small": [[0.4, 0.4, 0.6, 0.6]], "all": [[0.0, 0.0, 1.0, 1.0]]}
     picked = {}
     for label, keep in kept.items():
@@ -288,6 +286,15 @@ def test_a_photograph_that_gives_no_drawing_gives_the_photograph_page(world, tmp
     # a night without music has one page and says so once
     done, out = build_quiet(world, tmp_path / "q", ["--photograph", str(flat)])
     assert done.returncode == 0 and set(lines_of(done, FELL_BACK)) == {"QUIET"}, done.stdout
+
+
+def test_compose_without_music_takes_a_drawing_when_one_is_made(world, tmp_path):
+    photo = a_photograph(tmp_path / "photo.webp")
+    done, out = build_quiet(world, tmp_path / "q", ["--compose", str(photo)])
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    chosen = lines_of(done, COMPOSED)
+    assert set(chosen) == {"QUIET"} and chosen["QUIET"][2].startswith("drawn: "), done.stdout
+    assert seals(out)["picture"]["template"] != "photograph"
 
 
 def test_compose_of_a_photograph_that_gives_no_drawing_takes_a_space(world, tmp_path):
@@ -347,7 +354,7 @@ def test_every_reason_that_the_code_can_give_makes_a_line_that_the_runner_reads(
 
 def test_a_space_says_its_own_reason_and_not_the_rule_before_it(world, tmp_path):
     from src.sound import compose
-    photo = a_photograph(tmp_path / "photo.webp")
+    photo = a_photograph(tmp_path / "photo.webp", flat=True)
     done, _ = build_quiet(world, tmp_path / "q", ["--compose", str(photo)])
     assert done.returncode == 0, done.stdout
     assert COMPOSED.fullmatch(lines_of(done, COMPOSED)["QUIET"][0]) and compose.SPACE_REASONS["whole"] in done.stdout and "fixed rule" not in done.stdout
