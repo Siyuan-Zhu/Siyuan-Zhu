@@ -27,6 +27,7 @@ on:
 concurrency:
   group: site-publish
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     environment: site-publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,6 +71,8 @@ jobs:
           service_account: ${{ vars.SITE_PUBLISH_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Publish the night
+        id: publish
+        timeout-minutes: 120
         env:
           SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
           SITE_FRONT: ${{ vars.SITE_FRONT }}
@@ -98,3 +101,24 @@ jobs:
           elif [ "$WANT_ROLLBACK" = "rollback-force" ]; then set -- --rollback --force "$@"
           elif [ "$WANT_REHEARSE" = "true" ]; then set -- --rehearse "$@"; fi
           python scripts/site_publish.py "$@"
+      - name: After a stop, put the night that was up back
+        if: cancelled() || failure()
+        timeout-minutes: 25
+        env:
+          SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
+          SITE_FRONT: ${{ vars.SITE_FRONT }}
+          SITE_KEPT_BUCKET: ${{ vars.SITE_KEPT_BUCKET }}
+          SITE_HIDDEN_PATH: ${{ secrets.SITE_HIDDEN_PATH }}
+          HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+          STATE_STORE_BACKEND: firestore
+          GCP_PROJECT_ID: git-readme-features
+          GOOGLE_CLOUD_PROJECT: git-readme-features
+          FIRESTORE_PROJECT_ID: git-readme-features
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+          WANT_DATE: ${{ inputs.date }}
+        run: |
+          case "$WANT_DATE" in ""|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) exit 2;; esac
+          set --
+          if [ -n "$WANT_DATE" ]; then set -- "$WANT_DATE"; fi
+          python scripts/site_publish.py --after-stop "$@"

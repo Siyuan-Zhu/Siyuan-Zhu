@@ -92,6 +92,9 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, na
             nap(5)
 
 
+COMPOSED = __import__("re").compile(r"^[a-z][a-z :_-]{0,40}( \([a-z0-9 ,:_-]{0,80}\))?$")   # "space: edge (fits the focus)"
+
+
 def switch(name: str) -> bool:
     """A switch is a repository variable holding the word on; anything else, or none, is off."""
     return os.environ.get(name, "").strip().lower() == "on"
@@ -257,7 +260,8 @@ class RunnerWorld:
         text = done.stdout + done.stderr
         if done.returncode or said_no(text, "make_first"):
             raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")
-        self.composed = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("composed:")), None)
+        said = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("composed:")), None)
+        self.composed = said if said and COMPOSED.match(said) else ("not a known shape" if said else None)   # it is printed in a public log
         seals = json.loads((out / "SEALS.json").read_text())["seals"]
         return Built(out / "QUIET", "QUIET", seals["QUIET"])
 

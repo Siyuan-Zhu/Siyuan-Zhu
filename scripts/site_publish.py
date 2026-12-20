@@ -14,6 +14,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 
@@ -22,9 +23,9 @@ sys.path.insert(0, str(ROOT))
 
 from src.site_publish import nightly  # noqa: E402
 
-nightly_night, nightly_rollback = nightly.night, nightly.rollback
+nightly_night, nightly_rollback, nightly_recover = nightly.night, nightly.rollback, nightly.recover
 WORK = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "site-publish"
-GOOD = ("green", "recovered", "waiting", "already_done", "walked", "rolled_back")
+GOOD = ("green", "recovered", "waiting", "already_done", "walked", "rolled_back", "nothing_to_recover")
 
 
 def today() -> str:
@@ -69,7 +70,7 @@ def main(argv: list[str]) -> int:
         return 0
     words = [a for a in argv if not a.startswith("--")]
     flags = [a for a in argv if a.startswith("--")]
-    if len(words) > 1 or any(f not in ("--rehearse", "--rollback", "--force") for f in flags) or ("--force" in flags and "--rollback" not in flags):
+    if len(words) > 1 or any(f not in ("--rehearse", "--rollback", "--force", "--after-stop") for f in flags) or ("--force" in flags and "--rollback" not in flags):
         print("red: one date at most, and only --rehearse, --rollback or --rollback --force")
         return 2
     try:
@@ -79,46 +80,53 @@ def main(argv: list[str]) -> int:
     except ValueError:
         print("red: not a date")
         return 2
-    rehearse, back = "--rehearse" in argv, "--rollback" in argv
+    rehearse, back, after = "--rehearse" in argv, "--rollback" in argv, "--after-stop" in argv
     if day and day != today() and not (rehearse or back):
         print("red: only tonight's night goes up; another date only with --rehearse")
         return 2
     kept, alerts = WORK / "kept", WORK / "kept" / "alerts"
-    world = make_world()
-    bucket = None if rehearse else make_bucket()
+    world = bucket = None
+    pulled = False
     row: dict = {"result": "red", "why": "unexpected", "steps": []}
     try:
+        world = make_world()
+        bucket = None if rehearse else make_bucket()
         if bucket is not None:
+            shutil.rmtree(kept, ignore_errors=True)
             bucket.pull(kept)
+            pulled = True          # only a whole pull may ever be pushed back: the push deletes what the folder lacks
             nightly.ON_WRITE = bucket.push
-        if back:
+        if after:
+            row = nightly_recover(world, kept, alerts, day or today())
+        elif back:
             row = nightly_rollback(world, kept, alerts, day, force="--force" in flags)
         else:
-            # this runs after the edition's own success: an edition not on main is red at once, never "waiting"
-            row = nightly_night(world, kept, day or today(), alerts, upload=not rehearse, last_try=dt.time(0, 0))
+            # waiting until 07:13 if the edition is not on main yet: a later catch-up edition starts this again
+            row = nightly_night(world, kept, day or today(), alerts, upload=not rehearse)
     except Exception as stop:
         row = {"result": "red", "why": str(stop) if isinstance(stop, nightly.Red) else f"unexpected {type(stop).__name__}", "steps": []}
     finally:
         nightly.ON_WRITE = None
-        if hasattr(world, "close"):
+        if world is not None and hasattr(world, "close"):
             world.close()
-        if bucket is not None:
+        if bucket is not None and pulled:
             try:
                 bucket.push(kept)
             except Exception as lost:
                 row = {**row, "result": "red", "kept": f"not saved: {type(lost).__name__}"}
     print(masked(row))
-    night = row.get("day") or day or today()
-    if not rehearse:
-        try:
-            save_night(night, row)
+    night = day or today()
+    if not rehearse and row.get("result") not in ("already_done", "nothing_to_recover"):
+        try:   # one record a night; a rollback or a recovery gets its own record and never replaces the night's
+            save_night(night if not (back or after) else f"{night}:{'rollback' if back else 'recover'}:{dt.datetime.now(dt.timezone.utc):%H%M%S}", row)
         except Exception:
             print("the night's record could not be saved in the store")
     if row.get("result") not in GOOD:
-        try:
-            save_alert(night, masked(row.get("why", "")))
-        except Exception:
-            print("the alert could not be saved in the store")
+        if not rehearse:
+            try:
+                save_alert(night, masked(row.get("why", "")))
+            except Exception:
+                print("the alert could not be saved in the store")
         return 1
     return 0
 

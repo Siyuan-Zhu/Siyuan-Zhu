@@ -121,7 +121,7 @@ def test_a_night_pulls_the_bucket_writes_through_and_pushes_at_the_end(wired, mo
     assert site_publish.main([]) == 0
     _, _, upload, last_try, hooked = rec.calls[0]
     assert upload and hooked and wired.pulls == 1 and wired.pushes >= 1
-    assert last_try.hour == 0 and last_try.minute == 0   # after the edition's own success, an edition not on main is red, not waiting
+    assert last_try is None   # the core's own last try (07:13): a catch-up edition starts this again
     assert nightly.ON_WRITE is None                       # the hook is taken off again
     assert len(wired.saved) == 1 and wired.saved[0][1]["result"] == "green"
 
@@ -159,6 +159,50 @@ def test_rollback_goes_through_the_core_with_the_bucket(wired, monkeypatch):
     monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)
     assert site_publish.main(["--rollback", "2026-12-18"]) == 0
     assert rec.calls == [("rollback", "2026-12-18")] and wired.pulls == 1 and wired.pushes >= 1
+
+
+def test_a_failed_pull_is_never_pushed_back(wired, monkeypatch):
+    def fail(kept):
+        wired.pulls += 1
+        raise nightly.Red("the kept nights could not be read from the bucket")
+    wired.pull = fail
+    monkeypatch.setattr(site_publish, "nightly_night", lambda *a, **k: pytest.fail("no night without the kept nights"))
+    assert site_publish.main([]) == 1 and wired.pushes == 0
+
+
+def test_a_red_rehearsal_saves_no_alert(wired, monkeypatch):
+    alerts = []
+    monkeypatch.setattr(site_publish, "save_alert", lambda day, text: alerts.append(day))
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "red", "why": "x", "steps": []}).night)
+    assert site_publish.main(["--rehearse", "2026-12-19"]) == 1 and alerts == [] and wired.saved == []
+
+
+def test_a_bucket_that_is_not_set_still_leaves_an_alert(monkeypatch, tmp_path):
+    monkeypatch.setenv("SITE_PUBLISH", "on")
+    monkeypatch.delenv("SITE_KEPT_BUCKET", raising=False)
+    monkeypatch.setattr(site_publish, "make_world", lambda: object())
+    monkeypatch.setattr(site_publish, "WORK", tmp_path / "work")
+    alerts = []
+    monkeypatch.setattr(site_publish, "save_alert", lambda day, text: alerts.append(text))
+    monkeypatch.setattr(site_publish, "save_night", lambda day, row: None)
+    assert site_publish.main([]) == 1 and alerts and "SITE_KEPT_BUCKET" in alerts[0]
+
+
+def test_a_rollback_never_replaces_the_nights_record_and_already_done_saves_nothing(wired, monkeypatch):
+    monkeypatch.setattr(site_publish, "today", lambda: "2026-12-20")
+    monkeypatch.setattr(site_publish, "nightly_rollback", Recorder({"result": "rolled_back", "steps": []}).rollback)
+    site_publish.main(["--rollback", "2026-12-18"])
+    assert wired.saved[-1][0].startswith("2026-12-18:rollback:")
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "already_done", "steps": []}).night)
+    count = len(wired.saved)
+    site_publish.main([])
+    assert len(wired.saved) == count
+
+
+def test_a_composed_line_of_an_unknown_shape_is_not_printed():
+    assert runner.COMPOSED.match("space: edge (fits the focus)") and runner.COMPOSED.match("drawn: ink")
+    assert not runner.COMPOSED.match("space: edge (https://images.unsplash.com/photo-1)")
+    assert not runner.COMPOSED.match("x" * 200)
 
 
 def test_rollback_force_only_with_rollback_and_strict_words(wired, monkeypatch):
@@ -264,10 +308,13 @@ def test_the_workflow_starts_after_the_edition_or_by_hand_only():
 
 
 def test_the_workflow_runs_from_main_in_its_environment_one_at_a_time():
-    assert "concurrency:\n  group: site-publish\n  cancel-in-progress: false" in TEXT
+    assert "concurrency:\n  group: site-publish\n  cancel-in-progress: false\n  queue: max" in TEXT
+    stop = block("After a stop")
+    assert "if: cancelled() || failure()" in stop and "--after-stop" in stop
     assert "permissions:\n  contents: read\n  id-token: write\n" in TEXT
     assert "    environment: site-publish\n" in TEXT
-    assert int(re.search(r"timeout-minutes: (\d+)", TEXT).group(1)) <= 90
+    job, publish, stop = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TEXT))
+    assert publish + stop <= job <= 180   # the after-stop step always has time left to run
     job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
     assert "github.ref == 'refs/heads/main'" in job_if and "conclusion == 'success'" in job_if
 
@@ -282,8 +329,10 @@ def test_the_host_tool_is_pinned_by_its_checksum():
     assert "c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc" in TEXT and "sha256sum -c" in TEXT
 
 
-def test_secrets_reach_only_the_step_that_publishes_and_no_literal_hidden_path():
-    for name in ("HOSTINGER_API_TOKEN", "SITE_HIDDEN_PATH", "PRIVATE_WORDS"):
+def test_secrets_reach_only_the_publish_and_the_after_stop_steps_and_no_literal_hidden_path():
+    for name in ("HOSTINGER_API_TOKEN", "SITE_HIDDEN_PATH"):
+        assert TEXT.count(f"secrets.{name}") == 2 and f"secrets.{name}" in block("Publish the night") and f"secrets.{name}" in block("After a stop")
+    for name in ("PRIVATE_WORDS", "UNSPLASH_ACCESS_KEY"):
         assert TEXT.count(f"secrets.{name}") == 1 and f"secrets.{name}" in block("Publish the night")
     assert not re.search(r"\b[0-9a-f]{32}\b", TEXT.replace("c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc", ""))
 

@@ -400,6 +400,34 @@ def test_each_night_records_the_size_of_the_site(tmp_path, kept):
     assert row["result"] == "green" and "size_watch" in row
 
 
+def test_after_a_stop_mid_upload_the_night_that_was_up_goes_back(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    nightly.Log(kept).write({"day": "2026-12-20", "result": "uploading"})
+    w.host = {"index.html": b"half"}
+    row = nightly.recover(w, kept, tmp_path / "alerts", "2026-12-20")
+    assert row["result"] == "red" and ("way_back", "2026-12-19", True) in row["steps"]
+    assert w.host == nightly.files(kept / "2026-12-19" / "site")
+    assert "stopped during an upload" in (tmp_path / "alerts" / "ALERT-2026-12-20.txt").read_text()
+    w.uploads.clear()
+    assert nightly.recover(w, kept, tmp_path / "alerts", "2026-12-20")["result"] == "nothing_to_recover" and w.uploads == []
+
+
+def test_a_push_failure_on_the_green_line_does_not_undo_the_night(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    calls = []
+
+    def push(where):
+        calls.append(1)
+        if len(calls) >= 2:
+            raise OSError("bucket")
+    nightly.ON_WRITE = push
+    try:
+        row = go(w, kept, tmp_path)
+    finally:
+        nightly.ON_WRITE = None
+    assert row["result"] == "green" and w.uploads == ["canary", "front"]
+
+
 def test_seven_nights_are_kept_and_the_one_up_never_goes(tmp_path, kept):
     for n in range(20, 28):
         seed(kept, f"2026-12-{n}")

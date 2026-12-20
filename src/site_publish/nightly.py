@@ -132,7 +132,10 @@ class Log:
         with self.path.open("a") as out:
             out.write(json.dumps(row, sort_keys=True, default=str) + "\n")
         if ON_WRITE is not None:
-            ON_WRITE(self.path.parent)
+            try:
+                ON_WRITE(self.path.parent)
+            except Exception:
+                self.push_failed = True   # the line is kept here; the runner copies everything again at the end and says if it cannot
 
 
 @contextmanager
@@ -298,6 +301,7 @@ def _night(world, kept, day, alerts, upload, last_try):
             raise Red("the canary is not on the host as made")
         steps.append(("canary", canary_seal, len(tonight)))
         if world.front_switch():
+            may_upload(world)
             world.verify(built)                                     # the builder's own seal, right before the upload
             front = work / "front"
             carried(built.folder, last_up, day, front)
@@ -350,6 +354,31 @@ def _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up, r
     alert(alerts, day, line)
     log.write(row)
     return row
+
+
+def recover(world, kept: Path, alerts: Path, day: str) -> dict:
+    """After a run was stopped from outside (a timeout, a cancel): if an upload of day was left without an end, the kept night
+    that is up goes back up and is checked. Otherwise nothing."""
+    with alone(kept):
+        log = Log(kept)
+        row = {"day": day, "at": world.now().isoformat(timespec="seconds"), "steps": ["recover"]}
+        rows = log.of(day)
+        if not rows or rows[-1].get("result") != "uploading":   # a red after an upload already went back up in the run itself
+            return {**row, "result": "nothing_to_recover"}
+        up = log.up() or ([p.name for p in kept_nights(kept) if p.name < day] or [None])[-1]
+        ok = False
+        try:
+            last_up = sealed(kept / up) if up and (kept / up).is_dir() else None
+            if last_up is not None:
+                ok = back_up(world, last_up, [p for p in (kept / f".{day}" / "canary", kept / f".{day}" / "front") if p.exists()])
+        except Exception:
+            ok = False
+        row |= {"result": "red", "uploaded": True, "why": "the run was stopped during an upload",
+                "steps": ["recover", ("way_back", up, ok)]}
+        alert(alerts, day, f"{row['at']} nightly page: the run was stopped during an upload"
+              + ("; last night is back up" if ok else "; SITE MAY BE BROKEN: last night did not go back up"))
+        log.write(row)
+        return row
 
 
 def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: bool = False) -> dict:
