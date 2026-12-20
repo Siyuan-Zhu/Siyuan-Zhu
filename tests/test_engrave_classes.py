@@ -6,7 +6,7 @@ from pathlib import Path
 from src.sound import compose, engrave
 
 # NoDrawing is also made from these two names: breaks_marks gives a reason (its returns are read below), and a child's answer is checked against REASONS.
-FROM_ELSEWHERE = {"reason", "header['reason']"}
+FROM_ELSEWHERE = {"reason", "header['reason']", "refused.reason", "kept.reason"}  # the last two are the Engraver's copies of a refusal it kept
 
 
 def read_reasons():
