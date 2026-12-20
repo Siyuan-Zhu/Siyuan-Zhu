@@ -136,7 +136,7 @@ const words = '[document.body.innerText.replace(document.querySelector(".time").
 const state = `({time: document.querySelector("audio").currentTime, paused: document.querySelector("audio").paused, label: document.querySelector(".mark").getAttribute("aria-label"),
   loads: window.seen.loads, intervals: window.seen.intervals.size, progress: window.seen.progress, sound: document.documentElement.dataset.sound, music: document.documentElement.dataset.music})`;
 
-// The bar is never seen before the recording's metadata is there: hidden from the first frame, shown once, and in a place that does not change.
+// The bar comes in at load from the length of the piece, before the recording's metadata: hidden in the first frame, shown once, in a place that does not change.
 // The bar rises into its place (space.css), which moves its own drawn box up and down and nothing else; so the bar is held to its width, height and left edge.
 await test('a recording that comes late', 'normal', async (page) => {
   await page.until(here, 10000);
@@ -144,7 +144,7 @@ await test('a recording that comes late', 'normal', async (page) => {
   const frames = await page.ask('window.seen.bar'), first = frames.findIndex((frame) => frame.v !== 'hidden');
   const kinds = frames.map((frame) => frame.v).filter((kind, i, all) => kind !== all[i - 1]).join(' ');
   check('a recording that comes late: the bar is hidden in the first frame that has it', frames.length > 10 && frames[0].v === 'hidden', frames.slice(0, 3));
-  check('a recording that comes late: it shows once, after the metadata, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready >= 1, [kinds, frames[first]]);
+  check('a recording that comes late: it shows once, before the metadata, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready === 0, [kinds, frames[first]]);
   check('a recording that comes late: nothing moves when it shows', first > 0 && JSON.stringify([frames[first].box.filter((_, i) => i !== 1), frames[first].rest]) === JSON.stringify([frames[first - 1].box.filter((_, i) => i !== 1), frames[first - 1].rest]), [frames[first - 1], frames[first]]);
 }, 2500);
 

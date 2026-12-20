@@ -630,12 +630,14 @@ def test_the_player_is_not_seen_and_asks_for_the_beginning_of_the_recording_only
     assert "plain" not in re.sub(r"class=\"plain\"", "", STYLE.replace(".plain", "")) and "@keyframes plain" not in STYLE
 
 
-def test_the_bar_counts_an_answer_by_its_metadata_or_first_bytes_and_says_which_events_it_relies_on():
+def test_the_bar_comes_in_at_load_from_the_length_of_the_piece_and_does_not_wait_for_the_recording():
+    arrival = SCRIPT.split("// The bar comes in")[1]
+    assert "root.dataset.sound = 'here'" in arrival and "addEventListener('load', open" in arrival
+    assert "solid" not in arrival and "audio.readyState >= 1" not in arrival.split("const ask")[0]
+    # An error before the recording has come or been pressed still takes the bar and the music credit away.
+    assert "audio.addEventListener('error', gone)" in arrival and "root.dataset.music = 'gone'" in arrival
     for event in ("loadedmetadata", "loadeddata", "canplay", "durationchange"):
-        assert f"'{event}'" in SCRIPT
-    assert "audio.readyState >= 1" in SCRIPT and "!audio.error" in SCRIPT and "root.dataset.sound = 'here'" in SCRIPT
-    assert "iPhone" in SCRIPT and "readyState" in SCRIPT.split("iPhone")[0]
-    assert "addEventListener('load', open" in SCRIPT
+        assert f"'{event}'" in arrival
 
 
 def test_there_are_three_states_and_no_word_for_anybody():
