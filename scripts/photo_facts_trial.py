@@ -237,6 +237,12 @@ def _restore(store: Any, record_id: str, earlier: Optional[Dict[str, Any]]) -> N
         pass
 
 
+def printed(facts: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What the log shows of a night: the facts without the words the model wrote (resonance and mood), which stay in
+    the private record."""
+    return None if facts is None else {key: value for key, value in facts.items() if key not in ("resonance", "mood")}
+
+
 def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tuple[bytes, str]]], raw_client: Any,
               guard: Any, store: Any, *, max_usd: Decimal, now: Callable[[], datetime] = _now) -> Dict[str, Any]:
     budget = Budget(max_usd)
@@ -255,7 +261,7 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         record_id = f"{KIND}:{day}"
         earlier = store.load_run_record(record_id)
         if earlier is not None and earlier.get("by") == BY and earlier.get("reason") not in photo_facts.MEASURE_AGAIN:
-            nights[day] = earlier["facts"]
+            nights[day] = printed(earlier.get("facts"))
             continue
         try:
             photo = fetch(PHOTO_URL % photo_id)
@@ -296,8 +302,8 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         if not run_record.write_run_record(store, record_id, saved):
             stopped = "unstored"
             break
-        nights[day] = reading.facts
-        unparsed += not reading.facts["sure"]
+        nights[day] = printed(reading.facts)
+        unparsed += reading.facts is None
     return {"by": BY, "nights": nights, "calls": budget.calls, "not_fetched": not_fetched, "stopped": stopped,
             "spent_usd": str(_money(budget.spent).quantize(Decimal("0.0001"))), "unparsed": unparsed}
 

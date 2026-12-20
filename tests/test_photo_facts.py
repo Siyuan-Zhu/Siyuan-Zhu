@@ -16,89 +16,205 @@ from src.zeitgeist import photo_facts as pf
 from src.state_store import FirestoreStateStore, InMemoryStateStore
 from src.zeitgeist.spend_guard import SpendBlocked
 
-UNSURE = {"focus": [0.5, 0.5], "keep": [], "sure": False}
+UNSURE = None  # the facts of an answer that is unsure
 DAYTIME = datetime(2026, 12, 17, 17, 0, tzinfo=timezone.utc)  # 12:00 in New York
 QUIET = datetime(2026, 12, 17, 8, 30, tzinfo=timezone.utc)  # 03:30 in New York
 IMAGE = b"\xff\xd8invented image bytes"
 
 
 def good(**changes):
-    reply = {"keep": [{"box_2d": [100, 200, 600, 800], "what": "a lamp"},
-                      {"box_2d": [150, 250, 300, 400], "what": "a face"}], "focus": [300, 450]}
+    reply = {"subject": {"where": [300, 450], "count": 1, "size": 0.4},
+             "keep": [{"box_2d": [100, 200, 600, 800], "what": "thing", "strict": True},
+                      {"box_2d": [150, 250, 300, 400], "what": "face", "strict": True}],
+             "heart": [[200, 300, 500, 700], [160, 260, 290, 390]],
+             "direction": "left", "resonance": "a lamp alone in a dark room", "mood": ["quiet", "warm"],
+             "graphic_strength": "strong", "confidence": "high"}
     reply.update(changes)
     return json.dumps(reply)
+
+
+def ok_box(box=(100, 200, 600, 800), what="thing"):
+    return {"box_2d": list(box), "what": what, "strict": True}
+
+
+GOOD_FACTS = {"subject": {"where": [0.45, 0.3], "count": 1, "size": 0.4},
+              "keep": [{"box": [0.2, 0.1, 0.8, 0.6], "what": "thing", "strict": True},
+                       {"box": [0.25, 0.15, 0.4, 0.3], "what": "face", "strict": True}],
+              "heart": [[0.3, 0.2, 0.7, 0.5], [0.26, 0.16, 0.39, 0.29]],
+              "direction": "left", "resonance": "a lamp alone in a dark room", "mood": ["quiet", "warm"],
+              "graphic_strength": "strong", "confidence": "high"}
+
+
+def shown(facts):
+    """What the trial prints of a night: the facts without the words the model wrote."""
+    return None if facts is None else {key: value for key, value in facts.items() if key not in ("resonance", "mood")}
+
+
+def reason_of(text):
+    return pf.read(FakeClient(lambda n: text), "m", IMAGE, "image/png").reason
 
 
 # read_facts
 
 
-def test_a_good_reply_becomes_shares_with_focus_as_x_then_y_and_boxes_as_left_top_right_bottom():
-    assert pf.read_facts(good()) == {"focus": [0.45, 0.3], "keep": [[0.2, 0.1, 0.8, 0.6], [0.25, 0.15, 0.4, 0.3]],
-                                     "sure": True}
+def test_a_good_reply_becomes_the_producer_facts_in_shares_from_the_top_left():
+    assert pf.read_facts(good()) == GOOD_FACTS
 
 
-def test_box_2d_is_ymin_xmin_ymax_xmax_in_thousandths():
-    facts = pf.read_facts(good(keep=[{"box_2d": [10, 20, 30, 40], "what": "x"}], focus=[1, 2]))
-    assert facts["keep"] == [[0.02, 0.01, 0.04, 0.03]] and facts["focus"] == [0.002, 0.001]
+def test_a_box_is_ymin_xmin_ymax_xmax_in_thousandths_and_comes_out_as_left_top_right_bottom():
+    facts = pf.read_facts(good(keep=[ok_box((100, 600, 300, 900))], heart=[[100, 600, 300, 900]]))
+    assert facts["keep"][0]["box"] == [0.6, 0.1, 0.9, 0.3] and facts["heart"] == [[0.6, 0.1, 0.9, 0.3]]
+
+
+def test_a_point_is_y_x_in_thousandths_and_comes_out_as_x_then_y():
+    assert pf.read_facts(good(subject={"where": [250, 800], "count": 1, "size": 0.2}))["subject"]["where"] == [0.8, 0.25]
 
 
 def test_shares_are_rounded_to_four_decimals():
-    facts = pf.read_facts(good(keep=[{"box_2d": [1, 2, 333.33333, 3], "what": "x"}], focus=[1000, 0]))
-    assert facts["keep"] == [[0.002, 0.001, 0.003, 0.3333]] and facts["focus"] == [0.0, 1.0]
+    facts = pf.read_facts(good(keep=[ok_box((1, 2, 333.33333, 3))], heart=[[1, 2, 333.33333, 3]],
+                               subject={"where": [1000, 0], "count": 2, "size": 1}))
+    assert facts["keep"][0]["box"] == [0.002, 0.001, 0.003, 0.3333] and facts["subject"]["where"] == [0.0, 1.0]
+    assert facts["subject"]["count"] == 2 and facts["subject"]["size"] == 1
 
 
 def test_a_fenced_reply_is_read():
-    assert pf.read_facts("```json\n" + good() + "\n```")["sure"] is True
-    assert pf.read_facts("```\n" + good() + "\n```")["sure"] is True
-
-
-def test_no_boxes_is_a_sure_answer():
-    assert pf.read_facts(good(keep=[])) == {"focus": [0.45, 0.3], "keep": [], "sure": True}
+    assert pf.read_facts("```json\n" + good() + "\n```") == GOOD_FACTS
+    assert pf.read_facts("```\n" + good() + "\n```\n") == GOOD_FACTS
 
 
 def test_eight_boxes_are_allowed_and_nine_are_not():
-    box = {"box_2d": [0, 0, 10, 10], "what": "x"}
-    assert pf.read_facts(good(keep=[box] * 8))["sure"] is True
-    assert pf.read_facts(good(keep=[box] * 9)) == UNSURE
+    box = ok_box((0, 0, 10, 10))
+    assert reason_of(good(keep=[box] * 8, heart=[[0, 0, 10, 10]] * 8)) == "ok"
+    assert reason_of(good(keep=[box] * 9, heart=[[0, 0, 10, 10]] * 9)) == "malformed"
+    assert pf.read_facts(good(keep=[box] * 9, heart=[[0, 0, 10, 10]] * 9)) is None
+
+
+def test_heart_is_as_long_as_keep_and_each_heart_is_inside_its_keep_box():
+    assert reason_of(good(heart=[[200, 300, 500, 700]])) == "malformed"
+    assert reason_of(good(heart=[[200, 300, 500, 700], [160, 260, 290, 390], [0, 0, 1, 1]])) == "malformed"
+    assert reason_of(good(heart=[[200, 300, 500, 700], [150, 250, 300, 401]])) == "malformed"
+    assert reason_of(good(heart=[[160, 260, 290, 390], [200, 300, 500, 700]])) == "malformed"  # in the other's order
+    assert reason_of(good(heart=[[100, 200, 600, 800], [150, 250, 300, 400]])) == "ok"  # the whole box is inside
+
+
+def test_mood_is_one_to_three_single_words():
+    for mood, reason in [(["a"], "ok"), (["a", "b", "c"], "ok"), ([], "malformed"), (["a", "b", "c", "d"], "malformed"),
+                         (["two words"], "malformed"), ([""], "malformed"), (["a "], "malformed"), ([1], "malformed"),
+                         ("quiet", "malformed"), (None, "malformed")]:
+        assert reason_of(good(mood=mood)) == reason, mood
+
+
+def test_resonance_is_one_line_of_at_most_120_characters():
+    for line, reason in [("x" * 120, "ok"), ("x" * 121, "malformed"), ("", "malformed"), ("two\nlines", "malformed"),
+                         (5, "malformed"), (None, "malformed")]:
+        assert reason_of(good(resonance=line)) == reason, line
+
+
+@pytest.mark.parametrize("field, value", [
+    ("direction", "up"), ("direction", None), ("direction", ["left"]), ("graphic_strength", "huge"),
+    ("graphic_strength", "Strong"), ("confidence", "medium"), ("confidence", 0.9), ("confidence", True)])
+def test_a_word_outside_its_list_is_malformed(field, value):
+    assert reason_of(good(**{field: value})) == "malformed"
+
+
+@pytest.mark.parametrize("value", ["left", "right", "toward", "away", "none"])
+def test_every_direction_is_taken(value):
+    assert pf.read_facts(good(direction=value))["direction"] == value
+
+
+@pytest.mark.parametrize("entry", [
+    {"box_2d": [0, 0, 10, 10], "what": "animal", "strict": True}, {"box_2d": [0, 0, 10, 10], "what": "thing", "strict": False},
+    {"box_2d": [0, 0, 10, 10], "what": "thing", "strict": 1}, {"box_2d": [0, 0, 10, 10], "what": "thing"},
+    {"box_2d": [0, 0, 10, 10], "strict": True}, {"what": "thing", "strict": True},
+    {"box_2d": [0, 0, 10, 10], "what": "thing", "strict": True, "extra": 1},
+    {"box_2d": [0, 0, 10], "what": "thing", "strict": True}, {"box_2d": [0, 0, 10, 10, 5], "what": "thing", "strict": True},
+    {"box_2d": [0, 0, 10, 1001], "what": "thing", "strict": True}, {"box_2d": [-1, 0, 10, 10], "what": "thing", "strict": True},
+    {"box_2d": [0, 0, 10, 0], "what": "thing", "strict": True}, {"box_2d": [0, 0, 0, 10], "what": "thing", "strict": True},
+    {"box_2d": [10, 0, 5, 10], "what": "thing", "strict": True}, {"box_2d": [0, 10, 10, 5], "what": "thing", "strict": True},
+    {"box_2d": ["0", 0, 10, 10], "what": "thing", "strict": True}, {"box_2d": [True, 0, 10, 10], "what": "thing", "strict": True},
+    {"box_2d": [None, 0, 10, 10], "what": "thing", "strict": True}, "box", None, [0, 0, 10, 10]])
+def test_a_keep_entry_with_a_fault_is_malformed(entry):
+    assert pf.read_facts(good(keep=[entry], heart=[[0, 0, 10, 10]])) is None
+
+
+@pytest.mark.parametrize("subject", [
+    {"where": [300, 450], "count": -1, "size": 0.4}, {"where": [300, 450], "count": 1.5, "size": 0.4},
+    {"where": [300, 450], "count": True, "size": 0.4}, {"where": [300, 450], "count": "1", "size": 0.4},
+    {"where": [300, 450], "count": 1, "size": -0.1}, {"where": [300, 450], "count": 1, "size": 1.1},
+    {"where": [300, 450], "count": 1, "size": True}, {"where": [300, 450], "count": 1, "size": "0.4"},
+    {"where": [1001, 5], "count": 1, "size": 0.4}, {"where": [5, -1], "count": 1, "size": 0.4},
+    {"where": [5], "count": 1, "size": 0.4}, {"where": [1, 2, 3], "count": 1, "size": 0.4},
+    {"where": ["a", "b"], "count": 1, "size": 0.4}, {"where": None, "count": 1, "size": 0.4},
+    {"where": 500, "count": 1, "size": 0.4}, {"count": 1, "size": 0.4}, {"where": [1, 2], "size": 0.4},
+    {"where": [1, 2], "count": 1}, {"where": [1, 2], "count": 1, "size": 0.4, "extra": 1}, [], None, "x"])
+def test_a_subject_with_a_fault_is_malformed(subject):
+    assert pf.read_facts(good(subject=subject)) is None
+
+
+def test_the_edges_of_the_ranges_are_taken():
+    facts = pf.read_facts(good(subject={"where": [0, 1000], "count": 0, "size": 0}, keep=[ok_box((0, 0, 1000, 1000))],
+                               heart=[[0, 0, 1000, 1000]]))
+    assert facts["subject"] == {"where": [1.0, 0.0], "count": 0, "size": 0} and facts["keep"][0]["box"] == [0.0, 0.0, 1.0, 1.0]
+
+
+def _without(key):
+    reply = json.loads(good())
+    del reply[key]
+    return json.dumps(reply)
 
 
 @pytest.mark.parametrize("raw", [
-    "not json", "", "[]", "null", "42", "{}",
-    '{"keep": []}', '{"focus": [1, 2]}',
-    good(keep="none"), good(keep={"box_2d": [0, 0, 1, 1]}), good(keep=["box"]), good(keep=[{"what": "x"}]),
-    good(keep=[{"box_2d": [0, 0, 10], "what": "x"}]), good(keep=[{"box_2d": [0, 0, 10, 10, 5], "what": "x"}]),
-    good(keep=[{"box_2d": [0, 0, 10, 1001], "what": "x"}]), good(keep=[{"box_2d": [-1, 0, 10, 10], "what": "x"}]),
-    good(keep=[{"box_2d": [0, 0, 10, 0], "what": "x"}]),
-    good(keep=[{"box_2d": [0, 0, 0, 10], "what": "x"}]),
-    good(keep=[{"box_2d": [10, 0, 5, 10], "what": "x"}]),
-    good(keep=[{"box_2d": [0, 10, 10, 5], "what": "x"}]),
-    good(keep=[{"box_2d": ["0", 0, 10, 10], "what": "x"}]),
-    good(keep=[{"box_2d": [True, 0, 10, 10], "what": "x"}]),
-    good(keep=[{"box_2d": [None, 0, 10, 10], "what": "x"}]),
-    good(focus=[1001, 5]), good(focus=[5, -1]), good(focus=[5]), good(focus=[1, 2, 3]), good(focus=["a", "b"]),
-    good(focus=None), good(focus=500),
-    '{"keep": [{"box_2d": [0, 0, NaN, 10]}], "focus": [1, 2]}',
-    '{"keep": [], "focus": [NaN, 2]}',
-], ids=lambda raw: str(raw)[:48])
-def test_any_fault_gives_the_unsure_facts(raw):
-    assert pf.read_facts(raw) == UNSURE
-
-
-def test_the_unsure_facts_are_new_each_time():
-    pf.read_facts("nope")["keep"].append([0, 0, 1, 1])
-    assert pf.read_facts("nope") == UNSURE
+    "not json", "", "[]", "null", "42", "{}", '{"keep": []}', '{"focus": [1, 2]}',
+    good(keep="none"), good(keep={"box_2d": [0, 0, 1, 1]}), good(heart="none"), good(heart=[5, 5]),
+    good(heart=[[0, 0, 10]]), good(heart=[["0", 0, 10, 10], [0, 0, 10, 10]]),
+    json.dumps({**json.loads(good()), "extra": 1}),
+    '{"keep": [{"box_2d": [0, 0, NaN, 10], "what": "thing", "strict": true}], "heart": [[0, 0, 5, 5]]}',
+    '{"subject": {"where": [NaN, 2], "count": 1, "size": 0.5}}',
+    # the first shape of the reply, before this one
+    '{"keep": [{"box_2d": [100, 200, 600, 800], "what": "a lamp"}], "focus": [300, 450]}',
+] + [_without(key) for key in ("subject", "keep", "heart", "direction", "resonance", "mood", "graphic_strength", "confidence")],
+    ids=lambda raw: str(raw)[:48])
+def test_any_fault_gives_no_facts_and_the_reason_malformed(raw):
+    assert pf.read_facts(raw) is None and reason_of(raw) == "malformed"
 
 
 @pytest.mark.parametrize("raw", [None, 5, b"bytes", object()])
 def test_read_facts_never_raises(raw):
-    assert pf.read_facts(raw) == UNSURE
+    assert pf.read_facts(raw) is None
 
 
-def test_the_prompt_says_what_to_mark_and_how_to_answer():
+def test_a_valid_reply_that_says_little_keeps_its_facts_and_says_why():
+    assert reason_of(good()) == "ok"
+    assert reason_of(good(confidence="low")) == "low_confidence"
+    assert reason_of(good(confidence="mid")) == "ok"
+    assert reason_of(good(subject={"where": [500, 500], "count": 0, "size": 0}, keep=[], heart=[])) == "no_subject"
+    assert reason_of(good(keep=[], heart=[])) == "empty"
+    nothing = pf.read(FakeClient(lambda n: good(keep=[], heart=[])), "m", IMAGE, "image/png")
+    assert nothing.facts["keep"] == [] and nothing.facts["heart"] == []
+    low = pf.read(FakeClient(lambda n: good(confidence="low")), "m", IMAGE, "image/png")
+    assert low.facts == {**GOOD_FACTS, "confidence": "low"}
+
+
+def test_the_prompt_asks_for_each_field_once_in_the_models_own_box_format():
     text = pf.PROMPT
-    for part in ("box_2d", "ymin", "xmin", "ymax", "xmax", "thousandths", "focus", "keep", "JSON", "face"):
+    for name in ("subject", "where", "count", "size", "keep", "box_2d", "what", "strict", "heart", "direction", "resonance",
+                 "mood", "graphic_strength", "confidence"):
+        assert text.count('"%s"' % name) == 1, name
+    for part in ("ymin", "xmin", "ymax", "xmax", "thousandths", "JSON", "face", "person", "thing", "toward", "away", "middling",
+                 "120"):
         assert part in text
-    assert pf.BY == "gemini-boxes@c1"
+    assert pf.BY == "gemini-boxes@c2" and len(pf.PROMPT_SHA256) == 64
+
+
+def test_the_reasons_and_the_ones_asked_again():
+    assert pf.REASONS == ("ok", "malformed", "empty", "low_confidence", "cut_off", "no_subject", "unreadable", "failed")
+    assert pf.MEASURE_AGAIN == ("malformed", "cut_off", "failed")
+
+
+def test_a_photograph_with_no_bytes_is_unreadable_and_no_call_is_made():
+    client = FakeClient()
+    reading = pf.read(client, "m", b"", "image/png")
+    assert (reading.facts, reading.reason, reading.text) == (None, "unreadable", "") and client.models.calls == []
 
 
 # ask
@@ -265,17 +381,20 @@ def test_a_run_fetches_each_photograph_asks_once_and_prints_one_json_object_of_n
     result = output(capsys)
     assert list(result) == ["by", "nights", "calls", "not_fetched", "stopped", "spent_usd", "unparsed"]
     assert result["unparsed"] == 0
-    assert result["by"] == "gemini-boxes@c1" and result["calls"] == 2
+    assert result["by"] == "gemini-boxes@c2" and result["calls"] == 2
     assert result["not_fetched"] == [] and result["stopped"] is None and result["spent_usd"] == "0.0400"
-    assert result["nights"] == {"2026-12-01": pf.read_facts(good()), "2026-12-02": pf.read_facts(good())}
-    assert "what" not in json.dumps(result) and "lamp" not in json.dumps(result)
+    assert result["nights"] == {"2026-12-01": shown(GOOD_FACTS), "2026-12-02": shown(GOOD_FACTS)}
+    assert "resonance" not in json.dumps(result) and "lamp" not in json.dumps(result) and "quiet" not in json.dumps(result)
 
-    def only_numbers(value):
+    def only_numbers_and_fixed_words(value):
+        if isinstance(value, dict):
+            return all(only_numbers_and_fixed_words(item) for item in value.values())
         if isinstance(value, list):
-            return all(only_numbers(item) for item in value)
-        return isinstance(value, (int, float, bool))
+            return all(only_numbers_and_fixed_words(item) for item in value)
+        return isinstance(value, (int, float, bool)) or value in {"thing", "face", "person", "left", "right", "toward", "away",
+                                                                  "none", "strong", "middling", "weak", "low", "mid", "high"}
 
-    assert all(set(facts) == {"focus", "keep", "sure"} and only_numbers(list(facts.values()))
+    assert all(set(facts) == set(GOOD_FACTS) - {"resonance", "mood"} and only_numbers_and_fixed_words(facts)
                for facts in result["nights"].values())
     assert {call["model"] for call in world.client.models.calls} == {"gemini-3.8-flash"}
 
@@ -381,8 +500,8 @@ def test_a_call_that_fails_after_it_was_admitted_keeps_its_cost_and_the_run_goes
     world.client = FakeClient(lambda n: RuntimeError("invented fault") if n == 1 else good())
     run("--plan", plan("abcdef", "ghijkl"), "--max-usd", "0.4")
     result = output(capsys)
-    assert result["calls"] == 2 and result["nights"]["2026-12-01"] == UNSURE
-    assert result["nights"]["2026-12-02"]["sure"] is True
+    assert result["calls"] == 2 and result["nights"]["2026-12-01"] is None
+    assert result["nights"]["2026-12-02"] is not None
 
 
 # the fetch
@@ -599,12 +718,6 @@ def test_a_line_a_library_prints_during_a_good_run_is_not_shown(world, monkeypat
     assert output(capsys)["calls"] == 1
 
 
-def test_a_fenced_reply_with_a_trailing_newline_still_parses():
-    text = '```json\n{"keep": [{"box_2d": [100, 200, 300, 400], "what": "a face"}], "focus": [500, 500]}\n```\n'
-    facts = pf.read_facts(text)
-    assert facts["sure"] is True and facts["keep"] == [[0.2, 0.1, 0.4, 0.3]]
-
-
 # reasons
 
 def ended(text, finish="STOP", usage=None):
@@ -646,11 +759,6 @@ def test_a_fault_or_a_reply_with_no_text_is_failed_and_costs_no_retry():
     assert pf.read(FakeClient(lambda n: Odd()), "m", IMAGE, "image/png").reason == "failed"
 
 
-def test_the_reasons_and_the_ones_asked_again():
-    assert pf.REASONS == ("ok", "malformed", "cut_off", "failed")
-    assert pf.MEASURE_AGAIN == ("malformed", "cut_off", "failed")
-
-
 def test_ask_still_hides_the_reason_and_the_reply_limit_is_set():
     assert pf.ask(FakeClient(lambda n: ended(good(), "MAX_TOKENS")), "m", IMAGE, "image/png") == (UNSURE, good())
     assert pf.MAX_OUTPUT_TOKENS == 1500
@@ -681,7 +789,7 @@ def test_a_night_is_stored_with_its_own_run_id_its_reason_and_numbers_only(world
     assert saved["model"] == "gemini-3.8-flash" and len(saved["prompt_sha256"]) == 64
     assert saved["reply_facts"]["output_tokens"] == 100 and saved["reply_facts"]["thinking_tokens"] == 40
     assert Decimal(saved["charged_usd"]) == Decimal("0.0045") and saved["settled_from_usage"] is True
-    assert "lamp" not in json.dumps(saved) and "abcdef" not in json.dumps(saved)
+    assert "abcdef" not in json.dumps(saved) and saved["facts"]["resonance"] == GOOD_FACTS["resonance"]
     assert list(output(capsys)) == ["by", "nights", "calls", "not_fetched", "stopped", "spent_usd", "unparsed"]
 
 
@@ -715,7 +823,7 @@ def test_a_night_with_its_facts_is_not_asked_or_fetched_again_and_its_facts_are_
     assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 0
     assert world.client.models.calls == [] and world.fetch.urls == []
     result = output(capsys)
-    assert result["calls"] == 0 and result["nights"] == {DAY1: pf.read_facts(good())} and result["unparsed"] == 0
+    assert result["calls"] == 0 and result["nights"] == {DAY1: shown(GOOD_FACTS)} and result["unparsed"] == 0
     assert Decimal(record(world)["charged_usd"]) == Decimal("0.02")
 
 
@@ -912,3 +1020,23 @@ def test_a_firestore_store_passes_the_gate_and_the_client_check_comes_next(world
     monkeypatch.setattr(trial, "_client_and_guard", lambda: (None, None))
     assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 2
     assert capsys.readouterr().out.strip() == "[photo_facts_trial] refused=%d" % trial.REFUSE_CLIENT
+
+
+@pytest.mark.parametrize("reply, reason", [
+    (good(confidence="low"), "low_confidence"), (good(keep=[], heart=[]), "empty"),
+    (good(subject={"where": [500, 500], "count": 0, "size": 0}, keep=[], heart=[]), "no_subject")])
+def test_a_valid_reply_that_says_little_is_stored_with_its_facts_and_its_reason_and_is_kept(world, capsys, reply, reason):
+    world.client = FakeClient(lambda n: reply)
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world)["reason"] == reason and record(world)["facts"] is not None
+    assert output(capsys)["unparsed"] == 0
+    world.client = FakeClient()
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert world.client.models.calls == [] and record(world)["reason"] == reason
+
+
+def test_the_words_the_model_wrote_are_stored_but_never_printed(world, capsys):
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world)["facts"]["mood"] == ["quiet", "warm"] and record(world)["facts"]["resonance"]
+    printed = capsys.readouterr().out
+    assert "lamp" not in printed and "quiet" not in printed and "mood" not in printed
