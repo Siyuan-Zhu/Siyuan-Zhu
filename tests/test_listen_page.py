@@ -632,7 +632,7 @@ def test_the_bar_comes_in_from_its_length_alone_when_the_page_has_loaded_and_doe
 
 
 def test_the_recording_is_asked_for_after_the_first_strokes_the_loaded_page_at_rest_or_4_s_and_at_once_on_a_press():
-    assert "const prepare = () => { if (!audio.src) audio.src = audio.dataset.src; };" in SCRIPT
+    assert "function prepare() { if (!audio.src) audio.src = audio.dataset.src; }" in SCRIPT
     assert "root.dataset.in !== 'wait'" in SCRIPT and "attributeFilter: ['data-in']" in SCRIPT
     assert "requestIdleCallback(prepare" in SCRIPT and "setTimeout(prepare, Math.max(0, 4000 - now()))" in SCRIPT
     start = SCRIPT.split("const start = () => {")[1].split("\n  };")[0]

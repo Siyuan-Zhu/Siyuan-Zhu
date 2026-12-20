@@ -12,9 +12,6 @@
   const now = () => performance.now();
   let stale = false, wanted = false, started = false, state = 'ready', stillSince = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
   let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, reloading = false, arrived = false, broken = false;
-  // The recording is asked for once the drawing's first strokes are painted, or the page has loaded and is at rest, or 4 s have passed: before that it
-  // would take the line from the drawing and the fonts. A press asks at once. preload="metadata" then brings the start only, as the privacy page says.
-  const prepare = () => { if (!audio.src) audio.src = audio.dataset.src; };
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
@@ -228,6 +225,9 @@
   for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, () => { arrived = true; });
   audio.addEventListener('error', gone);
 
+  // The recording is asked for once the drawing's first strokes are painted, or the page has loaded and is at rest, or 4 s have passed: before that it
+  // would take the line from the drawing and the fonts. A press asks at once (start). preload="metadata" then brings the start only, as the privacy page says.
+  function prepare() { if (!audio.src) audio.src = audio.dataset.src; }
   const strokes = new MutationObserver(() => { if (root.dataset.in !== 'wait') { strokes.disconnect(); requestAnimationFrame(() => requestAnimationFrame(prepare)); } });
   if (root.dataset.in === 'wait') strokes.observe(root, {attributeFilter: ['data-in']});
   const rest = () => window.requestIdleCallback ? requestIdleCallback(prepare, {timeout: 1000}) : setTimeout(prepare, 200);
