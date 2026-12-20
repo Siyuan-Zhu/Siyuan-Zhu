@@ -45,7 +45,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts import choose_music as night
 from scripts import replay_music_choice as old
-from src.sound import catalogue, choice, limits, measured_night, roles
+from src.sound import catalogue, choice, limits, measured_night, roles, withdrawn
 from src.sound.measured import Night
 from src.state_store import FirestoreStateStore
 from src.zeitgeist import run_record
@@ -416,8 +416,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 lines, code = _command(args)
             except old.Refused as refused:
                 lines, code = [f"{LINE}refused={refused.code}"], 2
-            except BaseException:
-                lines, code = [f"{LINE}failed=1"], 3
+            except withdrawn.Unsure as unsure:  # its reason is a fixed word; nothing of the store's own text
+                lines, code = [f"{LINE}refused={unsure.reason}"], 2
+            except BaseException as failure:  # the class only: its text may hold what must not leave
+                lines, code = [f"{LINE}failed=1 error={type(failure).__name__}"], 3
     finally:
         logging.disable(logging.NOTSET)
     for line in lines:
