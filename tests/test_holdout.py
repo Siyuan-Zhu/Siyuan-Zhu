@@ -369,6 +369,15 @@ def test_today_in_new_york_follows_the_zone_not_utc():
     assert seal_night.today_new_york(datetime(2026, 12, 20, 5, 0, tzinfo=timezone.utc)) == "2026-12-20"
 
 
+def test_intake_gap_is_the_one_place_that_says_posts_are_missing():
+    assert holdout.intake_gap(missing(2)) == (3, 2)
+    assert holdout.intake_gap(missing(0)) == (3, 0)
+    assert holdout.intake_gap(missing(3)) is None
+    assert holdout.intake_gap(None) is None
+    assert holdout.intake_gap(choose_music.Edition("Kiln", "p", [], "r", (), expected=0)) is None  # only Instagram posts: no_posts
+    assert holdout.intake_gap(EDITION) is None  # expected not known
+
+
 # fix 2: a past night is never sealed with a later commit
 
 

@@ -72,9 +72,9 @@ def seal(day: str, commit: Optional[str] = None, report: Callable[[str], None] =
     made_by = commit or git_commit(ROOT)
     if made_by == "none":
         raise LookupError("no edition commit")
-    if edition is not None and edition.expected is not None and len(edition.posts) != edition.expected:
+    if (gap := holdout.intake_gap(edition)) is not None:
         # Before the record is written, so a store that fails still leaves the reason.
-        report(f"[seal_night] intake_missing expected={edition.expected} found={len(edition.posts)}")
+        report(f"[seal_night] intake_missing expected={gap[0]} found={gap[1]}")
     word = holdout.seal_night(store, day, edition=edition, edition_commit=made_by,
                               method_sha256=holdout.method_sha256_at(ROOT, made_by), now=lambda: datetime.now(timezone.utc))
     return word

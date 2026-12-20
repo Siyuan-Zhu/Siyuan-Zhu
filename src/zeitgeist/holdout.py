@@ -14,7 +14,7 @@ import secrets
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import run_record
 
@@ -63,6 +63,13 @@ def method_sha256(root: Path) -> str:
     return digest.hexdigest()
 
 
+def intake_gap(edition: Any) -> Optional[Tuple[int, int]]:
+    """(expected, found) when the group names more posts than the intake rows gave, else None."""
+    if edition is None or edition.expected is None or len(edition.posts) == edition.expected:
+        return None
+    return edition.expected, len(edition.posts)
+
+
 def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, method_sha256: str,
                now: Callable[[], datetime]) -> str:
     """Seal the night once: "sealed", "exists" (the first seal stays, and tonight's posts and edition run are the same), "exists_differs" (the first seal stays, and
@@ -70,11 +77,11 @@ def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, metho
     (the group names more posts than the intake rows gave: nothing is sealed, a counts-only record says so)."""
     if edition is None:
         return "no_posts"
-    if edition.expected is not None and len(edition.posts) != edition.expected:
+    if (gap := intake_gap(edition)) is not None:
         record_id = f"{INTAKE_MISSING_ID}:{day}"
         written = run_record.write_run_record(store, record_id, {
-            "kind": INTAKE_MISSING_KIND, "status": "intake_missing", "date": day, "expected": edition.expected,
-            "found": len(edition.posts), "edition_run_id": edition.run_id})
+            "kind": INTAKE_MISSING_KIND, "status": "intake_missing", "date": day, "expected": gap[0],
+            "found": gap[1], "edition_run_id": edition.run_id})
         if not written:
             raise NotStored("intake_missing_not_stored")
         return "intake_missing"
