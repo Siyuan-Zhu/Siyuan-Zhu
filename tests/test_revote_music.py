@@ -532,8 +532,9 @@ def test_unlock_deletes_the_lock_alone_and_never_in_actions(command, monkeypatch
     for minutes in (1, 99):  # a run that may still be spending: its limit and a margin have not passed
         lock(minutes)
         assert command("unlock") == (2, f"[revote_music] refused={rv.REFUSE_FRESH_LOCK}\n") and command.store.load_run_record(rv.LOCK_ID)
-    command.store.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "run_id": rv.LOCK_ID, "token": "dead"})  # a lock with no time is not old either
-    assert command("unlock")[0] == 2
+    for bad in ({}, {"written_at": "not a time"}):  # a lock with no time or an unreadable one counts as old: renew always writes a time, so the rule cannot be dodged
+        command.store.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "run_id": rv.LOCK_ID, "token": "dead", **bad})
+        assert command("unlock") == (0, "[revote_music] unlocked=1\n")
     lock(101)
     assert command("unlock") == (0, "[revote_music] unlocked=1\n") and command("unlock") == (0, "[revote_music] unlocked=0\n")
     assert command.store.load_run_record(rm.LOCK_ID) and kept(command.store) is not None
@@ -545,7 +546,7 @@ def test_the_export_gives_each_evening_its_model_choice_order_counts_readers_and
     command("run", "--max-usd", "2.00", "--model", HYDROGEN, P1, P2)
     command("run", "--max-usd", "2.00", "--model", NEON, P1)
     out = tmp_path / "revote.json"
-    assert command("export", "--model", HYDROGEN, str(out)) == (0, "[revote_music] evenings=2\n")
+    assert command("export", "--model", HYDROGEN, str(out)) == (0, "[revote_music] evenings=2 dropped=0\n")
     rows = json.loads(out.read_text())
     assert set(rows) == {P1, P2} and set(rows[P1]) == {"model", "choice", "order", "counts", "readers_heard", "choice_checked", "thinking_level"} and rows[P1]["model"] == HYDROGEN
     assert rows[P1]["choice"] == TITLES[0] and rows[P1]["order"][:2] == TITLES[:2] and rows[P1]["counts"][0]["title"] == TITLES[0]
@@ -563,7 +564,7 @@ def test_the_export_turns_places_into_titles_and_drops_an_evening_whose_practice
     key = rm.replay_id(P1, 0, True)
     record = store.load_run_record(key)
     text = json.dumps(kept(store))
-    assert all(title not in text for title in TITLES) and set(kept(store)["practice"]) == {"run_id", "written_at", "list_sha256"}
+    assert all(title not in text for title in TITLES) and set(kept(store)["practice"]) == {"written_at", "list_sha256"}
     store.save_run_record(key, {**record, "titles_named": ["Other One", *record["titles_named"][1:]]})  # a title swapped, the same length
     assert rv.export_rows(store, HYDROGEN) == {}
     store.save_run_record(key, {**record, "titles_named": record["titles_named"][:4]})
@@ -689,3 +690,85 @@ def test_a_run_that_stopped_names_why_in_plain_words(command, monkeypatch):
     monkeypatch.setattr(old, "month_ceiling", lambda now: Decimal("1.1"))
     code, out = command("run", "--max-usd", "1", "--model", HYDROGEN, P1)
     assert code == 1 and out.splitlines()[0] == f"[revote_music] evenings=0 calls=0 stopped={old.STOP_MONTH}" and "[revote_music] stopped_because=month_ceiling" in out
+
+
+# a second review: a failed first look, a lost lock, the room of a one-look night
+
+def test_a_first_look_with_a_reader_that_did_not_answer_gives_no_second_look():
+    from tests.test_sound_choice import reply
+
+    again = stored(practised(InMemoryStateStore()), P1, TITLES[:7], second=2)
+    model = Model(readers=[reads("Kiln", adds=TITLES[:2])] * 5 + [reply("{", finish="MAX_TOKENS")])
+    assert revote(again, deps_of(model)) == {"evenings": 1, "calls": 3, "stopped": old.STOP_FAILED}
+    record = kept(again)
+    assert len(model.calls) == 3 and record["reason"] == "short_of_readers" and record["order"] == []
+    assert {record["roles"][name] for name in roles.AGAIN_READERS} == {"after_failure"}
+
+
+def test_after_a_call_that_could_not_be_marked_no_further_call_goes_out_and_the_count_of_sent_calls_stays_right(monkeypatch):
+    real = run_record.write_run_record
+    monkeypatch.setattr(rv.run_record, "write_run_record", lambda store, key, record: False if record.get("sent") == 2 else real(store, key, record))
+    again = stored(practised(InMemoryStateStore()), P1, TITLES[:7], second=2)
+    model = readers()
+    assert revote(again, deps_of(model))["stopped"] == old.STOP_UNSTORED
+    assert len(model.calls) == 1 and kept(again)["sent"] == 1
+
+
+def test_a_run_whose_lock_was_taken_mid_evening_sends_no_further_call_and_leaves_the_other_lock():
+    again = stored(practised(InMemoryStateStore()), P1, TITLES[:7], second=2)
+
+    def takes(prompt):
+        again.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "token": "second-run", "written_at": NOON.isoformat()})
+        return reads("Kiln", adds=TITLES[:2])(prompt)
+
+    model = Model(readers=[takes] * 12)
+    assert revote(again, deps_of(model))["stopped"] == old.STOP_UNSTORED
+    assert len(model.calls) <= 3 and again.load_run_record(rv.LOCK_ID)["token"] == "second-run"
+
+
+def test_the_lock_is_renewed_only_while_it_is_still_this_run_s_and_a_failed_renewal_stops_the_run_as_not_stored():
+    store = ready()
+    real, loads = store.load_run_record, []
+
+    def load(key):
+        found = real(key)
+        if key == rv.LOCK_ID:
+            loads.append(1)
+            if len(loads) == 1:  # the check at the start of the evening passed; now another run takes the lock
+                store.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "token": "second-run", "written_at": NOON.isoformat()})
+        return found
+
+    store.load_run_record = load
+    model = readers()
+    assert revote(store, deps_of(model)) == {"evenings": 0, "calls": 0, "stopped": old.STOP_UNSTORED}
+    assert model.calls == [] and real(rv.LOCK_ID)["token"] == "second-run"
+
+
+def test_a_night_whose_second_look_was_never_sent_needs_room_for_three_calls_only():
+    again = stored(practised(InMemoryStateStore()), P1, TITLES[:7], second=2, again_roles="no_time")
+    model = readers(adds=TITLES[:1])
+    assert revote(again, deps_of(model), cap=str(rv.call_limit(HYDROGEN) * 3)) == {"evenings": 1, "calls": 3, "stopped": 0}
+    sent = stored(practised(InMemoryStateStore()), P1, TITLES[:7], second=2)
+    assert revote(sent, deps_of(readers()), cap=str(rv.call_limit(HYDROGEN) * 3))["stopped"] == old.STOP_CAP
+
+
+def test_no_second_look_when_the_stored_evening_has_no_titles_for_it_even_if_its_roles_say_so():
+    store = ready(roles={name: "answered" for name in roles.AGAIN_READERS})
+    assert rv.read_source(store, P1, rm.practice_evenings(store)).second_asked is False
+
+
+def test_the_records_moved_aside_are_left_out_in_both_key_shapes():
+    store = ready()
+    for key in (f"{rv.KIND}:{HYDROGEN}:tried1:{P1}", f"{rv.KIND}:{HYDROGEN}:{P1}:tried1"):
+        store.save_run_record(key, {"kind": rv.KIND, "run_id": key, "date": P1, "model": HYDROGEN, "reason": "started", "held_usd": ["0.5"], "sent": 1})
+    assert rv._stored(store) == [] and rv.counted(store) == Decimal("0")
+
+
+def test_the_export_says_how_many_evenings_it_dropped_and_why(command, tmp_path):
+    command("run", "--max-usd", "2.00", "--model", HYDROGEN, P1, P2)
+    key = rm.replay_id(P1, 0, True)
+    record = command.store.load_run_record(key)
+    command.store.save_run_record(key, {**record, "titles_named": ["Other One", *record["titles_named"][1:]]})
+    command.store.delete_run_record(rm.replay_id(P2, 0, True))
+    assert command("export", "--model", HYDROGEN, str(tmp_path / "out.json")) == (
+        0, "[revote_music] evenings=0 dropped=2\n[revote_music] dropped_because practice_gone=1 titles_changed=1\n")

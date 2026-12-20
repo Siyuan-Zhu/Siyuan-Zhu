@@ -11,7 +11,7 @@ asks its readers, decides with the night's own arithmetic and stores one private
 holds places (numbers from 0 into the practice record's titles_named), counts and a vote code for each reader and place: no title, no
 quote, no reader text, so that a take-down of the practice record reaches all that there is of a title. An evening is not asked again
 once a call was sent, a hold was written or its holds did not settle; an evening that stopped before that is moved to a key of its own
-(:tried:N) and may be asked afresh. N is a hard total in dollars over all starts of this command and all models, and a sum of it is
+(music_revote:MODEL:triedN:ID) and may be asked afresh. N is a hard total in dollars over all starts of this command and all models, and a sum of it is
 kept apart from the records: an evening is started only when the full hold of every call it may make fits in what is left, and each
 call's hold is saved before the call goes out. A call that the spend policy or our own limits refuse is never asked of another model;
 the run stops at the first evening where that happened. Prints numbers and codes only.
@@ -21,8 +21,10 @@ score is under the floor) or unchecked (the walk never reached it). The choice o
 is taken or not refused, or "none"; choice_checked says whether it is the taken one, the only one whose tracks are known to pass.
 
 dry --model M ID... counts the tokens of the reader prompts that run would send, with the model's own count function, and sends no
-generate call. export OUT_FILE --model M writes {evening: {model, choice, order, counts, readers_heard, choice_checked}} with the titles
-read from the current practice record. unlock deletes this script's lock record alone. export, dry and unlock refuse in GitHub Actions;
+generate call. export OUT_FILE --model M writes {evening: {model, choice, order, counts, readers_heard, choice_checked, thinking_level}}
+with the titles read from the current practice record (thinking_level is the level the spend policy gave the model at the revote, or null).
+An evening is left out when its practice record is gone, is not the one that was revoted (another time, another list of titles) or
+has another floor, and export prints how many were left out and why. unlock deletes this script's lock record alone. export, dry and unlock refuse in GitHub Actions;
 export writes a file that only the owner can read, only outside a git checkout.
 """
 from __future__ import annotations
@@ -73,7 +75,7 @@ REFUSE_VOTER = 11
 # Why a run stopped, after the codes of old.STOP_*: all of Jamendo is withdrawn.
 STOP_WITHDRAWN = 10
 STOP_WORDS = {old.STOP_CAP: "cap", old.STOP_UNSTORED: "record_not_stored", old.STOP_HOLD: "hold_not_settled", old.STOP_LOCKED: "locked",
-              old.STOP_REFUSED: "call_refused", old.STOP_CUT: "reply_cut", old.STOP_FAILED: "readers_failed",
+              old.STOP_REFUSED: "call_refused", old.STOP_FAILED: "readers_failed",
               old.STOP_MONTH: "month_ceiling", old.STOP_TIME: "time", STOP_WITHDRAWN: "jamendo_withdrawn"}
 # A lock that is younger than the run's own time limit and this margin may belong to a run that is still spending: unlock refuses it.
 REFUSE_FRESH_LOCK = 12
@@ -196,16 +198,16 @@ def read_source(store: Any, day: str, evenings: Mapping[str, Night]) -> Source:
         raise choice.Stop("refusals_cut")
     first = _looks(named, record.get("ranking"), record.get("looks"))
     taken = _taken(record, len(named))
-    asked = any(record["roles"].get(name) not in (None, *NOT_SENT) for name in roles.AGAIN_READERS)
+    asked = bool(named[first:]) and any(record["roles"].get(name) not in (None, *NOT_SENT) for name in roles.AGAIN_READERS)
     return Source(evenings[day], [evenings[one] for one in beside], named[:first], named[first:], taken,
                   frozenset(_refused(record, named) - {taken}), asked, fingerprint(record))
 
 
 def fingerprint(record: Mapping[str, Any]) -> Dict[str, Any]:
     """What identifies the practice record that was read, without a title: a practice run that was forgotten and made again has
-    another time, and a title that a take-down changed has another hash."""
+    another time, and a title that a take-down changed has another hash. (Its run id is the same for every run of an evening.)"""
     titles = json.dumps(record.get("titles_named"), ensure_ascii=False).encode("utf-8")
-    return {"run_id": record.get("run_id"), "written_at": record.get("written_at"), "list_sha256": hashlib.sha256(titles).hexdigest()}
+    return {"written_at": record.get("written_at"), "list_sha256": hashlib.sha256(titles).hexdigest()}
 
 
 def reader_prompts(source: Source) -> List[str]:
@@ -222,9 +224,9 @@ def reader_prompts(source: Source) -> List[str]:
 
 
 def _stored(store: Any) -> List[Dict[str, Any]]:
-    """The records of the evenings: not the lock, the kept sum, or an evening that was moved aside."""
+    """The records of the evenings: not the lock, the kept sum, or an evening that was moved aside (under either shape of its key)."""
     return [record for record in store.load_run_records(kind=KIND, limit=old.RECORD_LIMIT)
-            if record.get("run_id") not in (LOCK_ID, KEPT_ID) and not re.fullmatch(KIND + r":[^:]+:tried\d+:.+", str(record.get("run_id")))]
+            if record.get("run_id") not in (LOCK_ID, KEPT_ID) and not re.fullmatch(KIND + r":[^:]+:(tried\d+:.+|.+:tried\d+)", str(record.get("run_id")))]
 
 
 def _by_evening(store: Any) -> Dict[str, Decimal]:
@@ -295,7 +297,7 @@ def _decided(source: Source, asked: roles.Asked, votes: Mapping[str, Any], again
     both = [(votes.get(one), again.get(two)) for one, two in zip(roles.READERS, roles.AGAIN_READERS)]
     cast = [(one or [roles.Vote()] * len(source.first)) + (two or [roles.Vote()] * len(source.second)) for one, two in both if one or two]
     order, refused, counts = roles.decide(cast, len(every), repeats, {n for n in asked.vetoed if n < len(every)})
-    return order, refused, counts, bool(cast or asked.vetoed)
+    return order, refused, counts
 
 
 def _refusal(said: Mapping[str, str], names: Sequence[str]) -> Optional[str]:
@@ -307,10 +309,11 @@ def _thinking_level(guard: Any, model: str) -> Optional[str]:
     return limits._look(guard, lambda document: document["providers"]["gemini"]["request_limits"][f"generate_content:{model}"]["thinking_level"], None)
 
 
-def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, room: Decimal) -> Dict[str, Any]:
+def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, room: Decimal, ours: Callable[[], bool] = lambda: True) -> Dict[str, Any]:
     """One evening: its readers asked with this model, its record stored as it goes. Returns the record.
 
-    room is the money left of the total. Raises OSError when the record cannot be stored, or when a call could not be marked as sent."""
+    room is the money left of the total; ours says whether the run's lock is still its own, and is looked at before each call goes out.
+    Raises OSError when the record cannot be stored, or when a call could not be marked as sent (or the lock was lost)."""
     size = len(source.first) + len(source.second)
     record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "model": model, "date": day, "reason": "started", "held_usd": []}
     one = threading.RLock()  # the readers are asked side by side, and each call is noted
@@ -325,10 +328,15 @@ def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, 
 
     def mark_sent() -> None:
         with one:
+            if unmarked or not ours():  # after one call that could not be marked, or when the lock went to another run, none goes out
+                unmarked.append(True)
+                raise OSError("a call may not go out")
+            sent = record.get("sent", 0)
             try:
-                save({"sent": record.get("sent", 0) + 1})
+                save({"sent": sent + 1})
             except OSError:
-                unmarked.append(True)  # the call does not go out, and the run stops after this evening
+                record["sent"] = sent  # the call does not go out: the count stays what was stored
+                unmarked.append(True)  # and the run stops after this evening
                 raise
 
     looks = (roles.READERS, roles.AGAIN_READERS) if source.second_asked else (roles.READERS,)
@@ -345,15 +353,17 @@ def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, 
         votes = asked.votes(source.night, source.beside, source.first)
         if source.second_asked and _refusal(asked.said, roles.READERS):  # a refused first look would give a second look of other votes
             asked.said.update({name: "after_refusal" for name in roles.AGAIN_READERS})
+        elif source.second_asked and (unmarked or any(asked.said.get(name) != "answered" for name in roles.READERS)):
+            asked.said.update({name: "after_failure" for name in roles.AGAIN_READERS})  # the evening is short already: no more money on it
         elif source.second_asked:
             again = asked.votes(source.night, source.beside, source.second, again=True, first=len(source.first) + 1)
     except Exception:  # a fault around the votes leaves what was answered
         asked.said.update({name: "error" for name in (name for names in looks for name in names) if name not in asked.said})
     if unmarked:
         raise OSError("a call was not marked as sent")
-    order, refused, counts, heard = _decided(source, asked, votes, again, deps.reader)
+    order, refused, counts = _decided(source, asked, votes, again, deps.reader)
     short = any(asked.said.get(name) not in ("answered", "after_refusal") for names in looks for name in names)
-    reason = _refusal(asked.said, (*roles.READERS, *roles.AGAIN_READERS)) or ("short_of_readers" if short else "revoted" if heard else "no_votes")
+    reason = _refusal(asked.said, (*roles.READERS, *roles.AGAIN_READERS)) or ("short_of_readers" if short else "revoted")
     placed = order if reason == "revoted" else []
     chosen = next((n for n in placed if n == source.taken or n not in source.refused), "none")
     save({"reason": reason, "choice": chosen, "choice_checked": chosen != "none" and chosen == source.taken, "order": placed,
@@ -376,13 +386,8 @@ def _stop_after(record: Mapping[str, Any]) -> Optional[int]:
         return old.STOP_HOLD
     if record.get("reason") in REFUSALS or any(one in REFUSALS for one in said):
         return old.STOP_REFUSED
-    if record.get("reason") == "short_of_readers":  # a reader that failed leaves the evening short of its votes
-        return old.STOP_FAILED
-    return old.STOP_CUT if said.count("reply_cut") >= rm.CUT_REPLIES else None
-
-
-def _unanswered(record: Mapping[str, Any]) -> bool:
-    return "answered" not in (record.get("roles") or {}).values()
+    # a reader that failed (a reply cut or short, a call that went wrong) leaves the evening short of its votes
+    return old.STOP_FAILED if record.get("reason") == "short_of_readers" else None
 
 
 def run_revote(store: Any, deps: Any, model: str, days: Sequence[str], *, max_usd: Decimal, now: Callable[[], datetime],
@@ -402,9 +407,10 @@ def run_revote(store: Any, deps: Any, model: str, days: Sequence[str], *, max_us
         return (store.load_run_record(LOCK_ID) or {}).get("token") == token
 
     def renew() -> bool:
-        """The lock with a time of now, so that unlock can tell a run that is still going from one that died."""
-        return run_record.write_run_record(store, LOCK_ID, {"record_schema": 1, "kind": LOCK_ID, "token": token,
-                                                            "written_at": datetime.now(timezone.utc).isoformat()})
+        """The lock with a time of now, so that unlock can tell a run that is still going from one that died. Only while it is
+        still this run's, and checked again after the write (the store has no write that compares)."""
+        return ours() and run_record.write_run_record(store, LOCK_ID, {"record_schema": 1, "kind": LOCK_ID, "token": token,
+                                                                        "written_at": datetime.now(timezone.utc).isoformat()}) and ours()
 
     try:
         if "jamendo" in night.withdrawn.checked(store, count_needed=False).sources:
@@ -420,7 +426,7 @@ def run_revote(store: Any, deps: Any, model: str, days: Sequence[str], *, max_us
 def _revote_evenings(store: Any, deps: Any, model: str, days: Sequence[str], max_usd: Decimal, now: Callable[[], datetime],
                      max_minutes: Decimal, clock: Callable[[], float], counts: Dict[str, int], ours: Callable[[], bool],
                      renew: Callable[[], bool]) -> None:
-    began, today, failed, evenings = clock(), now().astimezone(night.NEW_YORK).date(), 0, rm.practice_evenings(store)
+    began, today, evenings = clock(), now().astimezone(night.NEW_YORK).date(), rm.practice_evenings(store)
     try:
         _keep_total(store)
     except OSError:
@@ -441,7 +447,7 @@ def _revote_evenings(store: Any, deps: Any, model: str, days: Sequence[str], max
                 return
             continue
         # The most that this evening may hold, as one: it is not started when that does not fit, so that no evening is cut short.
-        needed = call_limit(model) * len(roles.READERS) * (2 if source.second else 1)
+        needed = call_limit(model) * len(roles.READERS) * (2 if source.second_asked else 1)
         room = max_usd - counted(store)
         figure, ceiling = old.month_figure(deps.base_guard, today), old.month_ceiling(now())
         stop = (old.STOP_TIME if Decimal(str(clock() - began)) >= max_minutes * 60 else
@@ -453,15 +459,14 @@ def _revote_evenings(store: Any, deps: Any, model: str, days: Sequence[str], max
                 if not renew():
                     raise OSError("the lock was not stored")
                 _start_over(store, model, day, before)
-                record = revote_evening(store, deps, model, day, source, room)
+                record = revote_evening(store, deps, model, day, source, room, ours)
                 _keep_total(store)
             except OSError:
                 stop = old.STOP_UNSTORED
             else:
                 counts["evenings"] += 1
                 counts["calls"] += len(record["held_usd"])
-                failed = failed + 1 if _unanswered(record) else 0
-                stop = _stop_after(record) or (old.STOP_FAILED if failed == old.FAILED_IN_A_ROW else None)
+                stop = _stop_after(record)
         if stop:
             counts["stopped"] = stop
             return
@@ -512,20 +517,38 @@ def report_lines(store: Any, days: Sequence[str], model: str) -> List[str]:
             f"{LINE}largest_reply_tokens readers={tokens}"]
 
 
-def export_rows(store: Any, model: str) -> Dict[str, Dict[str, Any]]:
+def _why_left_out(store: Any, record: Mapping[str, Any]) -> Optional[str]:
+    """Why an evening cannot be exported, as a fixed word, or None when it can: it did not end as a revote, its practice record is
+    gone, is not the one that was revoted (another time, another list of titles) or its floor changed, or its places do not fit."""
+    if record.get("reason") != "revoted":
+        text = record.get("reason")
+        return text if isinstance(text, str) and choice.CODE.fullmatch(text) else "other"
+    named = (store.load_run_record(rm.replay_id(record["date"], 0, True)) or {}).get("titles_named")
+    if not isinstance(named, list):
+        return "practice_gone"
+    practice = store.load_run_record(rm.replay_id(record["date"], 0, True))
+    if len(named) != record.get("named_count") or record.get("practice") != fingerprint(practice):
+        return "titles_changed"
+    if record.get("floor") != measured.FLOOR:
+        return "floor_changed"
+    places = [*record["order"], *([record["choice"]] if type(record["choice"]) is int else []), *(row["place"] for row in record["counts"])]
+    return None if all(type(n) is int and 0 <= n < len(named) for n in places) else "places_out_of_range"
+
+
+def export_rows(store: Any, model: str, left_out: Optional[collections.Counter] = None) -> Dict[str, Dict[str, Any]]:
     """The revoted evenings of one model, by evening, with the titles read from the practice record as it stands now: what a local
-    scorer needs to deal reader sheets. An evening whose practice record is gone, or has other titles in number than at the revote, is left out."""
+    scorer needs to deal reader sheets. An evening that did not end as a revote, whose practice record is gone or is not the one that
+    was revoted (another time, another list of titles), or whose floor changed, is left out; left_out counts those by reason."""
     rows: Dict[str, Dict[str, Any]] = {}
     for record in sorted(_stored(store), key=lambda record: str(record.get("date"))):
-        if record.get("model") != model or record.get("reason") != "revoted":
+        if record.get("model") != model:
             continue
-        practice = store.load_run_record(rm.replay_id(record["date"], 0, True)) or {}
-        named = practice.get("titles_named")
-        places = [*record["order"], *([record["choice"]] if type(record["choice"]) is int else []), *(row["place"] for row in record["counts"])]
-        # The same practice record as at the revote (not one that was forgotten and made again, nor one with a title changed), and the same floor.
-        if (not isinstance(named, list) or len(named) != record.get("named_count") or record.get("practice") != fingerprint(practice)
-                or record.get("floor") != measured.FLOOR or not all(type(n) is int and 0 <= n < len(named) for n in places)):
+        why = _why_left_out(store, record)
+        if why:
+            if left_out is not None:
+                left_out[why] += 1
             continue
+        named = store.load_run_record(rm.replay_id(record["date"], 0, True))["titles_named"]
         rows[record["date"]] = {"model": model, "choice": named[record["choice"]] if type(record["choice"]) is int else "none",
                                 "order": [named[n] for n in record["order"]], "counts": [{**row, "title": named[row["place"]]} for row in record["counts"]],
                                 "readers_heard": record.get("readers_heard"), "choice_checked": record.get("choice_checked"),
@@ -554,13 +577,13 @@ def _cap(text: str) -> Decimal:
 
 def _stale(lock: Mapping[str, Any]) -> bool:
     """Whether a lock is older than the run's own time limit and a margin, so that no run can still be spending under it. A lock whose
-    time cannot be read is not old."""
+    time cannot be read counts as old: a run writes a time before each evening, so a lock without one is not a run's own."""
     try:
         written = datetime.fromisoformat(str(lock["written_at"]))
         written = written if written.tzinfo else written.replace(tzinfo=timezone.utc)
         return (datetime.now(timezone.utc) - written).total_seconds() > (old.MAX_MINUTES + LOCK_MARGIN_MINUTES) * 60
     except Exception:
-        return False
+        return True
 
 
 def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
@@ -577,9 +600,11 @@ def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
     model = _model(args.model)
     if args.mode == "export":
         out = rm._out(args.out_file)
-        rows = export_rows(rm._firestore(), model)
+        left_out: collections.Counter = collections.Counter()
+        rows = export_rows(rm._firestore(), model, left_out)
         old._write_private(out, json.dumps(rows, indent=2, sort_keys=True) + "\n")
-        return [f"{LINE}evenings={len(rows)}"], 0
+        why = [f"{LINE}dropped_because " + " ".join(f"{one}={left_out[one]}" for one in sorted(left_out))] if left_out else []
+        return [f"{LINE}evenings={len(rows)} dropped={sum(left_out.values())}", *why], 0
     cap = _cap(args.max_usd) if args.mode == "run" else None
     days = rm._evenings(args.dates)
     store = rm._firestore()
