@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -123,7 +123,8 @@ def _shrunk(photo: Tuple[bytes, str]) -> Optional[Tuple[bytes, str]]:
     The boxes are shares of the frame, so they stay true."""
     try:
         with Image.open(BytesIO(photo[0])) as opened:
-            picture = opened.convert("RGB")
+            # Browsers show a photograph the way its EXIF turn says, and the boxes are in the frame people see.
+            picture = ImageOps.exif_transpose(opened).convert("RGB")
         picture.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
         encoded = BytesIO()
         picture.save(encoded, format="JPEG", quality=85)

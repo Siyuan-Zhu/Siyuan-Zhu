@@ -1182,6 +1182,42 @@ def test_a_small_photograph_is_not_enlarged_and_a_tall_one_keeps_its_shape(world
     assert sizes == [(200, 100), (192, 384)]
 
 
+def tagged(orientation, size=(2, 1)):
+    image = Image.new("RGB", size, (30, 60, 90))
+    exif = Image.Exif()
+    if orientation is not None:
+        exif[0x0112] = orientation
+    buffer = io.BytesIO()
+    image.save(buffer, "JPEG", exif=exif)
+    return buffer.getvalue()
+
+
+def sent_size(world):
+    part = next(item for item in world.client.models.calls[-1]["contents"] if not isinstance(item, str))
+    with Image.open(io.BytesIO(part.inline_data.data)) as sent:
+        return sent.size
+
+
+@pytest.mark.parametrize("orientation", [6, 8])
+def test_a_photograph_tagged_a_quarter_turn_reaches_the_model_upright(world, orientation):
+    world.fetch = Fetcher(body=tagged(orientation), mime="image/jpeg")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert sent_size(world) == (1, 2)
+
+
+def test_a_tall_tagged_photograph_is_turned_before_it_is_shrunk(world):
+    world.fetch = Fetcher(body=tagged(6, (1000, 500)), mime="image/jpeg")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert sent_size(world) == (192, 384)
+
+
+@pytest.mark.parametrize("orientation", [None, 1])
+def test_a_photograph_without_a_turn_is_unchanged(world, orientation):
+    world.fetch = Fetcher(body=tagged(orientation), mime="image/jpeg")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert sent_size(world) == (2, 1)
+
+
 @pytest.mark.parametrize("body", [b"not a picture", b"", PHOTO[:40]])
 def test_a_download_that_is_not_a_picture_costs_nothing_and_is_not_fetched(world, capsys, body):
     world.fetch = Fetcher(body=body)
