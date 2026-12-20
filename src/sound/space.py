@@ -6,6 +6,9 @@ window  the photograph in the whole window, with a ground for the letters that g
 
 A layout is ruled out only when something would be lost: a face or the subject would leave the window or lie under the letters, or the
 word would not fit. Nothing here says which of the allowed layouts is best.
+
+No crop ever cuts what is named (keep). Where the letters stand on the photograph, the whole window keeps every named part clear of
+them; the photograph from edge to edge with its words on it keeps only the heart of each part clear, and the letters may cover the rest.
 """
 
 from __future__ import annotations
@@ -23,6 +26,9 @@ Box = tuple[float, float, float, float]
 # which the letters leave clear.
 FRAMES = {"edge": (0.62, 2.6), "edge, on": (0.51, 2.6), "window": (0.66, 2.6)}
 CLEAR = {"edge": 1.0, "edge, on": 0.6, "window": 0.55}
+# For each frame, the boxes that the letters must leave clear: the named parts themselves, or only their hearts. Every crop keeps the
+# named parts whole. From edge to edge with the words under or above, no letter stands on the photograph, so its clear part is all of it.
+WORDS_CLEAR_OF = {"edge": "keep", "edge, on": "heart", "window": "keep"}
 # A crop that shows less than this of one side of a photograph is another picture.
 SEEN_LEAST = 0.33
 # The longest word, in its own type size, that stays large on a phone's whole window, and the longest phrase under it.
@@ -40,17 +46,26 @@ class PhotoFacts:
     """What somebody has seen in the photograph. The record does not hold it, so without it a night gets the whole photograph.
 
     Places are shares of the photograph, from its left and its top. keep holds what must be seen whole: each face, and the subject where
-    it can be named. tones are the darkest, the middle and the lightest grey of the part where letters may stand, as tones() gives them.
+    it can be named. heart holds, for each box of keep, the part of it that matters most, inside it; without hearts each box is its own
+    heart. tones are the darkest, the middle and the lightest grey of the part where letters may stand, as tones() gives them.
     """
 
     focus: tuple[float, float] = (0.5, 0.5)
     keep: tuple[Box, ...] = ()
     tones: tuple[float, float, float] = (0.0, 0.5, 1.0)
+    heart: tuple[Box, ...] = ()
 
     def __post_init__(self) -> None:
-        boxes = all(len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1 for box in self.keep)
+        boxes = all(len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1 for box in (*self.keep, *self.heart))
         if not boxes or not all(0 <= value <= 1 for value in (*self.focus, *self.tones)) or len(self.focus) != 2 or len(self.tones) != 3:
             raise ValueError("the facts of the photograph are not shares of it")
+        if not self.heart:
+            object.__setattr__(self, "heart", self.keep)
+        inside = len(self.heart) == len(self.keep) and all(
+            outer[0] - 1e-9 <= inner[0] and outer[1] - 1e-9 <= inner[1] and inner[2] <= outer[2] + 1e-9 and inner[3] <= outer[3] + 1e-9
+            for outer, inner in zip(self.keep, self.heart))
+        if not inside:
+            raise ValueError("each heart is one part of its own box of keep")
 
 
 def tones(picture) -> tuple[float, float, float]:
@@ -84,15 +99,22 @@ def _steered(want: float, seen: float, clear: float) -> float:
     return want if seen >= 1 else min(1.0, max(0.0, (want - seen * clear / 2) / (1 - seen)))
 
 
-def _held(low: float, high: float, want: float, seen: float, clear: float) -> float | None:
-    """Where to hold one side of the photograph so that low to high is in the clear part of the frame, whether the frame shows
-    only the share seen of that side, all of it, or anything between. None when no place does it."""
-    if high > clear + 1e-9 or high - low > seen * clear + 1e-9:
+def _held(named: tuple[float, float], clear_of: tuple[float, float], want: float, seen: float, clear: float) -> float | None:
+    """Where to hold one side of the photograph so that the named span (low, high) is in the frame and the span clear_of is in its clear
+    part, whether the frame shows only the share seen of that side, all of it, or anything between. None when no place does it."""
+    (low, high), (low_clear, high_clear) = named, clear_of
+    if high_clear > clear + 1e-9 or max(high - seen, high_clear - seen * clear) > min(low, low_clear) + 1e-9:
         return None
     if seen >= 1:
         return want
-    least, most = (high - seen * clear) / (1 - seen), low / (1 - seen)
+    least = max((high - seen) / (1 - seen), (high_clear - seen * clear) / (1 - seen))
+    most = min(low, low_clear) / (1 - seen)
     return min(1.0, max(least, min(most, _steered(want, seen, clear))))
+
+
+def _span(boxes: tuple[Box, ...], side: int) -> tuple[float, float]:
+    """From the least to the most of these boxes along one side: 0 across, 1 down."""
+    return min(box[side] for box in boxes), max(box[side + 2] for box in boxes)
 
 
 def hold(frame: str, ratio: float, facts: PhotoFacts) -> tuple[float, float] | None:
@@ -104,8 +126,11 @@ def hold(frame: str, ratio: float, facts: PhotoFacts) -> tuple[float, float] | N
     if not facts.keep:
         # Nothing must be seen: the focus only steers, towards the middle of the clear part.
         return _steered(facts.focus[0], across, 1.0), _steered(facts.focus[1], down, clear)
-    left, top, right, bottom = (pick(box[side] for box in facts.keep) for side, pick in enumerate((min, min, max, max)))
-    place = (_held(left, right, (left + right) / 2, across, 1.0), _held(top, bottom, (top + bottom) / 2, down, clear))
+    clear_of = facts.heart if WORDS_CLEAR_OF[frame] == "heart" else facts.keep
+    # Across, the photograph is steered to the middle of what is named; down, to the middle of what the letters leave clear.
+    (left, right), (top, bottom) = _span(facts.keep, 0), _span(clear_of, 1)
+    place = (_held((left, right), _span(clear_of, 0), (left + right) / 2, across, 1.0),
+             _held(_span(facts.keep, 1), (top, bottom), (top + bottom) / 2, down, clear))
     return None if None in place else place
 
 
