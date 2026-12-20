@@ -24,7 +24,7 @@ from array import array
 from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
@@ -55,6 +55,10 @@ LEAST = (675, 450)  # the least size of the picture once it is cut to the sheet:
 # Every reason a drawing can be refused for; a child that answers with another one is not believed.
 REASONS = ("not_a_picture", "too_small", "damaged", "too_large", "file_too_big", "one_tone", "noise", "no_strokes", "too_slow",
            "too_much_memory", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "child_died")
+# A drawing that was too slow or took too much memory is asked once more with the photograph brought down to this long side (in pixels),
+# when the photograph is longer than that.
+RETRY_AT = ("too_slow", "too_much_memory")
+REDUCED = 2400
 ANSWER = b"DRAWNANS"  # what a child that draws answers with, and what is asked of it
 
 
@@ -139,8 +143,9 @@ def rgb(colour: str):
     return np.array([int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)])
 
 
-def decode(data: bytes) -> Image.Image:
-    """Any readable picture as a plain 8-bit RGB one: turned as the camera held it, transparency on grey, 16 bits scaled."""
+def decode(data: bytes, longest: Optional[int] = None) -> Image.Image:
+    """Any readable picture as a plain 8-bit RGB one: turned as the camera held it, transparency on grey, 16 bits scaled.
+    With longest, a JPEG that is longer is read at a reduced scale (the less memory) where it can be."""
     if len(data) > MAX_BYTES:
         raise NoDrawing("file_too_big", f"{len(data)} bytes")
     try:
@@ -155,6 +160,8 @@ def decode(data: bytes) -> Image.Image:
         raise NoDrawing("too_large", f"{im.width} x {im.height}")
     if im.width < 8 or im.height < 8:
         raise NoDrawing("too_small", f"{im.width} x {im.height}")
+    if longest and max(im.size) > longest:
+        im.draft("RGB", (longest, longest))
     try:
         return plain(im)
     except MemoryError:
@@ -814,25 +821,71 @@ def ask_child(command: Sequence[str], request: bytes, seconds: float) -> Drawing
     raise refused
 
 
-def draw_photograph(photograph: bytes, seconds: float = SECONDS, own: Optional[str] = None) -> Drawing:
+def draw_photograph(photograph: bytes, seconds: float = SECONDS, own: Optional[str] = None, longest: Optional[int] = None) -> Drawing:
     """The drawing of a photograph, or NoDrawing with the reason. It is made in a child process (this file run as a program), which is
     killed when the seconds are over: a picture that is slow to read, or takes too much memory for the machine, can then do no harm here.
-    own is the page's own ink as '#rrggbb' (the ink of the ground by default)."""
+    own is the page's own ink as '#rrggbb' (the ink of the ground by default). longest, when given, is the long side in pixels that the photograph
+    is brought down to first (see Engraver)."""
     if own is not None and not HEX.fullmatch(own):
         raise ValueError("own is a colour as #rrggbb")
-    request = frame({"seconds": max(seconds - 1, 0), "own": own}, photograph)
+    if longest is not None and (type(longest) is not int or longest < 1):
+        raise ValueError("longest is a number of pixels")
+    request = frame({"seconds": max(seconds - 1, 0), "own": own, "longest": longest}, photograph)
     return ask_child([sys.executable, "-I", str(Path(__file__).resolve())], request, seconds)
 
 
-def draw_here(photograph: bytes, seconds: float = SECONDS, own: Optional[str] = None) -> Drawing:
+class Engraver:
+    """The engraving of one photograph for one night, asked once and kept. Every drawn layout of the night is made from the same drawing (all
+    are made on the sheet of the same size, and the page's own ink is the one thing that can differ: it is part of what is asked). A drawing
+    that was too slow or took too much memory is asked once more with the photograph brought down to REDUCED; the answer of that, the drawing
+    or its refusal, is kept, so a night is asked twice at most however many layouts ask. A refusal is kept and raised again for each layout."""
+
+    def __init__(self, photograph: bytes, seconds: float = SECONDS) -> None:
+        self.photograph, self.seconds = photograph, seconds
+        self.kept: Dict[Optional[str], Union[Drawing, NoDrawing]] = {}
+
+    def drawing(self, own: Optional[str] = None) -> Drawing:
+        if own not in self.kept:
+            self.kept[own] = self.ask(own)
+        kept = self.kept[own]
+        if isinstance(kept, NoDrawing):
+            raise NoDrawing(kept.reason, kept.detail) from None  # a new error for each layout: it holds no frame of an earlier layout
+        return kept
+
+    def ask(self, own: Optional[str]) -> Union[Drawing, NoDrawing]:
+        try:
+            try:
+                return draw_photograph(self.photograph, self.seconds, own)
+            except NoDrawing as heavy:
+                if heavy.reason not in RETRY_AT or not self.longer_than_reduced():
+                    raise
+                return draw_photograph(self.photograph, self.seconds, own, REDUCED)
+        except NoDrawing as refused:
+            return NoDrawing(refused.reason, refused.detail)  # kept without its traceback, which holds the frames of the drawing
+
+    def longer_than_reduced(self) -> bool:
+        """Whether a retry at REDUCED would make the picture smaller; a photograph whose size cannot be read is asked again."""
+        try:
+            with Image.open(io.BytesIO(self.photograph)) as im:
+                return max(im.size) > REDUCED
+        except Exception:
+            return True
+
+
+def draw_here(photograph: bytes, seconds: float = SECONDS, own: Optional[str] = None, longest: Optional[int] = None) -> Drawing:
     """draw_photograph in this process: the child's work, and what the tests of the drawing call."""
     if own is not None and not HEX.fullmatch(own):
         raise ValueError("own is a colour as #rrggbb")
+    if longest is not None and (type(longest) is not int or longest < 1):
+        raise ValueError("longest is a number of pixels")
     watch = Watch(seconds)
     try:
-        im = decode(photograph)
+        im = decode(photograph, longest)
         if min(im.width, im.height * W / H) < LEAST[0] or min(im.height, im.width * H / W) < LEAST[1]:
             raise NoDrawing("too_small", f"{im.width} x {im.height}")
+        if longest and max(im.size) > longest:
+            scale = longest / max(im.size)
+            im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
         return drawing_of(sheet(im), watch, own)
     except MemoryError:
         raise NoDrawing("too_much_memory") from None
@@ -912,7 +965,7 @@ def child() -> None:
     """What the child does: read the request on the standard input, write the answer on the standard output."""
     header, (photograph,) = unframe(sys.stdin.buffer.read())
     try:
-        drawing = draw_here(photograph, float(header["seconds"]), header["own"])
+        drawing = draw_here(photograph, float(header["seconds"]), header["own"], header.get("longest"))
         answer = frame({"status": "ok", "ground": drawing.ground, "light": drawing.light, "strokes": drawing.strokes, "nodes": drawing.nodes,
                         "detail": drawing.detail, "ink_share": drawing.ink_share, "chroma": drawing.chroma},
                        drawing.raw, drawing.ink.tobytes())
