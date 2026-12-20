@@ -22,6 +22,10 @@ def _text():
     return WORKFLOW.read_text(encoding="utf-8")
 
 
+def _run_env(text):
+    return _step_env(text[text.index("      - name: Photograph facts for tonight"):])
+
+
 def _steps(text):
     body = text.split("    steps:\n", 1)[1]
     return ["      - " + part for part in body.split("\n      - ")[0:1]] + ["      - " + part for part in body.split("\n      - ")[1:]]
@@ -66,7 +70,7 @@ def test_a_step_fails_unless_the_repository_is_the_public_one_and_it_comes_befor
 
 def test_it_runs_the_script_with_the_firestore_store_and_nothing_from_the_dispatcher():
     text = _text()
-    env = _step_env(text)
+    env = _run_env(text)
     assert "STATE_STORE_BACKEND: firestore" in env or 'STATE_STORE_BACKEND: "firestore"' in env
     runs = [line.strip() for line in text.splitlines() if line.strip().startswith("run:") or line.strip().startswith("- run:")]
     assert any(line.endswith("python scripts/photo_facts_nightly.py") for line in runs)
@@ -74,7 +78,7 @@ def test_it_runs_the_script_with_the_firestore_store_and_nothing_from_the_dispat
 
 
 def test_the_sign_in_is_the_comparison_run_s():
-    ours, theirs = _step_env(_text()), _step_env(COMPARISON.read_text(encoding="utf-8"))
+    ours, theirs = _run_env(_text()), _step_env(COMPARISON.read_text(encoding="utf-8"))
     for name in SIGN_IN:
         line = next(line for line in theirs if line.startswith(name + ":"))
         assert line in ours, name
@@ -97,3 +101,18 @@ def test_the_policy_pin_is_still_identical_everywhere():
     apify_build_source.test_every_workflow_policy_pin_is_identical()
     pin = re.findall(r"SPEND_POLICY_SHA256:\s*['\"]([a-f0-9]{64})['\"]", _text())
     assert len(pin) == 1
+
+
+def test_the_ledger_is_refreshed_before_the_run_step_with_the_music_run_s_environment():
+    text = _text()
+    music = (ROOT / ".github/workflows/music_run.yml").read_text(encoding="utf-8")
+    command = "run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json"
+    assert text.count(command) == 1 and command in music
+    refresh = text.index(command)
+    assert (text.index("      - run: pip install -r requirements.txt") < text.index("github.repository != '" + PUBLIC + "'")
+            < refresh < text.index("run: python scripts/photo_facts_nightly.py"))
+    step = text[text.rindex("\n      - ", 0, refresh):text.index("\n      - ", refresh)]
+    theirs = music[music.index("      - name: Refresh the spend ledger"):]
+    theirs = theirs[:theirs.index("\n      - name: Choose music")]
+    assert [line for line in step.splitlines() if line.strip()][2:] == [line for line in theirs.splitlines() if line.strip()][3:]
+    assert "if:" not in step and "continue-on-error" not in text
