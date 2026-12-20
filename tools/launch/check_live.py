@@ -10,7 +10,8 @@ hidden= says if the hidden test page is up: with_bar, without_bar or gone. cooki
 Each page is asked plain, in gzip and in brotli. All must be as sealed in three whole rounds in a row, 5 seconds apart. An old copy is waited for
 up to 5 minutes (late= says how many seconds after the start the last one was seen); then it is a fault.
 The licence is read from Jamendo's own answer when JAMENDO_CLIENT_ID is in the environment, else from the track's page. A track page that
-names no licence gives licence=not_read and exit code 3: the tool does not say "still as stored" of something it did not read.
+names no licence gives licence=not_read and exit code 3 (licence=no_key when the key was missing): the tool does not say "still as stored"
+of something it did not read.
 With --local no address outside this machine is asked; the stand-in answers for the other places.
 """
 import argparse
@@ -316,8 +317,8 @@ class Check:
                     page = self.asker.twice(onward, most=2_000_000)
             named = sorted(set(LICENCE.findall(page.body.decode("utf-8", "replace"))))
         if not named:
-            self.licence = "not_read"
-            self.unsure.append("the licence cannot be read at its source")
+            self.licence = "not_read" if key else "no_key"
+            self.unsure.append("the licence cannot be read at its source" + ("" if key else " (no JAMENDO_CLIENT_ID)"))
         elif stored in named:
             self.licence = "ok"
         else:
