@@ -18,6 +18,8 @@ MAX_BOXES = 8
 MAX_OUTPUT_TOKENS = 1500
 MAX_RESONANCE = 120
 MAX_MOOD = 3
+MAX_MOOD_WORD = 24
+MAX_COUNT = 50
 
 # The model answers in Gemini's own formats: a box is [ymin, xmin, ymax, xmax] and a point is [y, x], in thousandths of
 # the height and the width. The facts this module hands on are [left, top, right, bottom] and [x, y], shares from 0 to 1.
@@ -44,9 +46,10 @@ PROMPT_SHA256 = hashlib.sha256(PROMPT.encode("utf-8")).hexdigest()
 
 # Why an answer is what it is. Only malformed, cut_off and failed give no facts, and a night with one of them is not a
 # measurement of the model: the next start of the trial asks it again. The others say little but are answers.
-OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE, FAILED = (
-    "ok", "malformed", "empty", "low_confidence", "cut_off", "no_subject", "unreadable", "failed")
-REASONS = (OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE, FAILED)
+# given_up is the trial's: a night whose reply was malformed twice is not asked a third time.
+OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE, FAILED, GIVEN_UP = (
+    "ok", "malformed", "empty", "low_confidence", "cut_off", "no_subject", "unreadable", "failed", "given_up")
+REASONS = (OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE, FAILED, GIVEN_UP)
 MEASURE_AGAIN = (MALFORMED, CUT_OFF, FAILED)
 
 WHATS = ("face", "person", "thing")
@@ -100,7 +103,7 @@ def _facts(data: Any) -> Dict[str, Any]:
     if type(subject) is not dict or set(subject) != {"where", "count", "size"}:
         raise ValueError("not a subject")
     where, count, size = subject["where"], subject["count"], subject["size"]
-    if type(where) is not list or len(where) != 2 or type(count) is not int or count < 0:
+    if type(where) is not list or len(where) != 2 or type(count) is not int or not 0 <= count <= MAX_COUNT:
         raise ValueError("not a subject")
     if type(size) not in (int, float) or not math.isfinite(size) or not 0 <= size <= 1:
         raise ValueError("not a share")
@@ -118,11 +121,14 @@ def _facts(data: Any) -> Dict[str, Any]:
         keep.append({"box": _shares(outer), "what": _word(entry["what"], WHATS), "strict": True})
         heart.append(_shares(core))
     resonance, mood = data["resonance"], data["mood"]
-    if type(resonance) is not str or not 0 < len(resonance.strip()) <= MAX_RESONANCE or "\n" in resonance or "\r" in resonance:
+    resonance = resonance.strip() if type(resonance) is str else ""
+    if not 0 < len(resonance) <= MAX_RESONANCE or len(resonance.splitlines()) != 1:
         raise ValueError("not one line")
     if (type(mood) is not list or not 0 < len(mood) <= MAX_MOOD
-            or any(type(word) is not str or not word or word != word.strip() or len(word.split()) != 1 for word in mood)):
-        raise ValueError("not one to three words")
+            or any(type(word) is not str or not 0 < len(word) <= MAX_MOOD_WORD or len(word.split()) != 1 or word != word.strip()
+                   for word in mood)
+            or len({word.casefold() for word in mood}) != len(mood)):
+        raise ValueError("not one to three different words")
     return {"subject": {"where": [_share(x), _share(y)], "count": count, "size": size}, "keep": keep, "heart": heart,
             "direction": _word(data["direction"], DIRECTIONS), "resonance": resonance, "mood": list(mood),
             "graphic_strength": _word(data["graphic_strength"], STRENGTHS), "confidence": _word(data["confidence"], CONFIDENCES)}

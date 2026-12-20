@@ -106,8 +106,27 @@ def test_mood_is_one_to_three_single_words():
 
 def test_resonance_is_one_line_of_at_most_120_characters():
     for line, reason in [("x" * 120, "ok"), ("x" * 121, "malformed"), ("", "malformed"), ("two\nlines", "malformed"),
-                         (5, "malformed"), (None, "malformed")]:
-        assert reason_of(good(resonance=line)) == reason, line
+                         (5, "malformed"), (None, "malformed"), ("x" * 120 + "   ", "ok"), ("  " + "x" * 120 + "\n", "ok"),
+                         ("x" * 121 + "  ", "malformed"), ("   ", "malformed"), ("a\N{LINE SEPARATOR}b", "malformed"),
+                         ("a\N{PARAGRAPH SEPARATOR}b", "malformed"), ("a\x85b", "malformed"), ("a\x0bb", "malformed"),
+                         ("a\x0cb", "malformed"), ("a\rb", "malformed")]:
+        assert reason_of(good(resonance=line)) == reason, repr(line)
+
+
+def test_the_resonance_is_stored_stripped():
+    assert pf.read_facts(good(resonance="  x" + "y" * 118 + " \n"))["resonance"] == "x" + "y" * 118
+
+
+def test_a_mood_word_is_at_most_24_characters_and_no_word_is_repeated():
+    assert reason_of(good(mood=["x" * 24])) == "ok" and reason_of(good(mood=["x" * 25])) == "malformed"
+    assert reason_of(good(mood=["calm", "calm"])) == "malformed"
+    assert reason_of(good(mood=["calm", "Calm"])) == "malformed"
+    assert reason_of(good(mood=["calm", "warm", "calm"])) == "malformed"
+
+
+def test_at_most_fifty_equal_subjects():
+    assert reason_of(good(subject={"where": [5, 5], "count": 50, "size": 0.5})) == "ok"
+    assert reason_of(good(subject={"where": [5, 5], "count": 51, "size": 0.5})) == "malformed"
 
 
 @pytest.mark.parametrize("field, value", [
@@ -207,7 +226,8 @@ def test_the_prompt_asks_for_each_field_once_in_the_models_own_box_format():
 
 
 def test_the_reasons_and_the_ones_asked_again():
-    assert pf.REASONS == ("ok", "malformed", "empty", "low_confidence", "cut_off", "no_subject", "unreadable", "failed")
+    assert pf.REASONS == ("ok", "malformed", "empty", "low_confidence", "cut_off", "no_subject", "unreadable", "failed",
+                          "given_up")
     assert pf.MEASURE_AGAIN == ("malformed", "cut_off", "failed")
 
 
@@ -938,7 +958,7 @@ def test_no_charge_carries_over_from_an_earlier_night(world, monkeypatch):
 def test_the_room_is_the_cap_less_what_every_start_charged(world):
     stored(world.store, "2030-01-01", charged_usd="0.2000")
     stored(world.store, "2030-01-02", charged_usd="0.1500")
-    stored(world.store, "2030-01-03", charged_usd=None)
+    stored(world.store, "2030-01-03", charged_usd="0")
     assert trial.room(world.store, Decimal("0.50")) == Decimal("0.15")
     assert trial.room(world.store, Decimal("0.10")) == Decimal("0.10")
 
@@ -1040,3 +1060,69 @@ def test_the_words_the_model_wrote_are_stored_but_never_printed(world, capsys):
     assert record(world)["facts"]["mood"] == ["quiet", "warm"] and record(world)["facts"]["resonance"]
     printed = capsys.readouterr().out
     assert "lamp" not in printed and "quiet" not in printed and "mood" not in printed
+
+
+@pytest.mark.parametrize("fields", [{"charged_usd": None}, {}, {"charged_usd": None, "cost_usd": None}, {"cost_usd": "lots"}])
+def test_a_record_with_no_readable_charge_counts_as_the_whole_cap(world, fields):
+    stored(world.store, "2030-01-01", **fields)
+    assert trial.room(world.store, Decimal("0.50")) is None
+
+
+def test_a_charge_of_zero_that_is_written_counts_as_nothing(world):
+    stored(world.store, "2030-01-01", charged_usd="0")
+    assert trial.room(world.store, Decimal("0.50")) == Decimal("0.50")
+
+
+def test_a_cost_equal_to_the_reserve_still_counts_as_settled_from_usage(world):
+    world.guard = FakeGuard(cost="0.021")
+    usage = SimpleNamespace(prompt_token_count=5000, total_token_count=5400)  # 5000 at 3 and 400 at 15 dollars per million
+    world.client = FakeClient(lambda n: Reply(good(), usage))
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert Decimal(record(world)["charged_usd"]) == Decimal("0.021") and record(world)["settled_from_usage"] is True
+
+
+def test_every_record_is_written_at_the_time_the_run_was_given(world):
+    seen = []
+    world.client = FakeClient(lambda n: seen.append(record(world)) or good())
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert seen[0]["written_at"] == DAYTIME.isoformat() and record(world)["written_at"] == DAYTIME.isoformat()
+
+
+def test_a_record_counts_the_tries_and_the_malformed_tries_of_its_night(world):
+    seen = []
+    world.client = FakeClient(lambda n: seen.append(record(world)) or "not json")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert seen[0]["tries"] == 1 and (record(world)["tries"], record(world)["malformed_tries"]) == (1, 1)
+    assert record(world)["reason"] == "malformed"
+    world.client = FakeClient(lambda n: ended(good(), "MAX_TOKENS"))
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert (record(world)["tries"], record(world)["malformed_tries"], record(world)["reason"]) == (2, 1, "cut_off")
+
+
+def test_a_night_whose_reply_is_malformed_twice_is_given_up_and_never_asked_again(world, capsys):
+    world.client = FakeClient(lambda n: "not json")
+    for _ in range(2):
+        run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world)["reason"] == "given_up" and record(world)["facts"] is None
+    assert (record(world)["tries"], record(world)["malformed_tries"]) == (2, 2)
+    assert Decimal(record(world)["charged_usd"]) == Decimal("0.04")
+    capsys.readouterr()
+    world.client, world.fetch = FakeClient(), Fetcher()
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 0
+    assert world.client.models.calls == [] and world.fetch.urls == []
+    result = output(capsys)
+    assert result["calls"] == 0 and result["nights"] == {DAY1: None}
+    assert record(world)["reason"] == "given_up" and record(world)["tries"] == 2
+
+
+def test_a_malformed_try_after_other_tries_is_not_yet_a_second_malformed_one(world):
+    world.client = FakeClient(lambda n: ended(good(), "MAX_TOKENS"))
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    world.client = FakeClient(lambda n: "not json")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world)["reason"] == "malformed" and record(world)["malformed_tries"] == 1
+
+
+def test_the_docstring_names_what_is_printed_and_does_not_claim_numbers_only():
+    text = " ".join(trial.__doc__.split())
+    assert "numbers only" not in text and "fixed words" in text and "no free text" in text

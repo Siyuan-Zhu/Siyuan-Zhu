@@ -12,9 +12,12 @@ Each asked night leaves one private record, photo_facts_trial:DATE: the facts, w
 photograph id or label is stored. Before each call a placeholder record (reason failed, the reserve as the charge) is
 stored, so a call that dies is still counted. N is a total for all starts together, 0.50 at most: a start may spend the
 smaller of N and 0.50 less what the stored records say earlier starts charged, and refuses when nothing is left. A night
-whose record is ok is not asked again; one that is malformed, cut_off or failed is asked again on the next start. The
+whose record has facts or a reason of its own is not asked again; one that is malformed, cut_off or failed is asked again
+on the next start, except that a reply malformed twice is given_up. Each record counts its tries and malformed tries. The
 cap across starts needs the real store: the run refuses unless STATE_STORE_BACKEND is firestore and the store is
-Firestore. It publishes nothing, and prints one JSON object of numbers and true or false only.
+Firestore. It publishes nothing. It prints one JSON object of numbers, true or false, dates and fixed words (the kinds
+and directions in the facts, and the word that says why a run stopped), with no free text: the words the model wrote
+stay in the private record.
 """
 from __future__ import annotations
 
@@ -62,6 +65,7 @@ FAILED_LINE = "[photo_facts_trial] failed=1"
 REFUSE_CAP, REFUSE_PLAN, REFUSE_CLIENT, REFUSE_STORE, REFUSE_SPENT = 1, 2, 3, 4, 5
 KIND = "photo_facts_trial"
 RECORD_LIMIT = 5000
+MAX_MALFORMED = 2
 
 
 class QuietHours(RuntimeError):
@@ -171,7 +175,7 @@ class Watched:
 
     def generate_content(self, **kwargs: Any) -> Any:
         self._budget.last = None
-        self.settled = False
+        self._budget.settled = self.settled = False
         self._budget.before_call = self._check_hours
         try:
             reply = self._client.models.generate_content(**kwargs)
@@ -181,9 +185,8 @@ class Watched:
             if self._budget.last is not None and refused_before_dispatch(error):
                 self._budget.release()
             raise
-        reserved = self._budget.last
         self._budget.settle(reply)
-        self.settled = reserved is not None and self._budget.last != reserved
+        self.settled = self._budget.settled
         return reply
 
 
@@ -196,13 +199,20 @@ def _decimal(value: Any) -> Optional[Decimal]:
 
 
 def _charged(record: Optional[Dict[str, Any]]) -> Decimal:
-    """What a stored record says its night was charged in all (a schema-1 record: its cost_usd); nothing when it says
-    nothing, the whole cap when it cannot be read."""
-    value = None if record is None else record.get("charged_usd", record.get("cost_usd"))
-    if value is None:
+    """What a stored record says its night was charged in all (a schema-1 record: its cost_usd). No record is nothing; a
+    record that says nothing readable, or null, is the whole cap."""
+    if record is None:
         return Decimal("0")
-    number = _decimal(value)
+    value = record.get("charged_usd")
+    if value is None:
+        value = record.get("cost_usd")
+    number = None if value is None else _decimal(value)
     return MAX_USD if number is None else number
+
+
+def _count(record: Optional[Dict[str, Any]], name: str) -> int:
+    value = None if record is None else record.get(name)
+    return value if type(value) is int and value >= 0 else 0
 
 
 def room(store: Any, cap: Decimal) -> Optional[Decimal]:
@@ -272,12 +282,13 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
             continue
         # An earlier ask's charge stays in the sum, so the cap holds.
         before = _charged(earlier)
+        tries, malformed_tries = _count(earlier, "tries") + 1, _count(earlier, "malformed_tries")
         placed: List[bool] = []
 
         def place(day: str = day, record_id: str = record_id, before: Decimal = before) -> None:
             placeholder = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": None,
                            "reason": photo_facts.FAILED, "reply_facts": None, "model": MODEL,
-                           "written_at": datetime.now(timezone.utc).isoformat(),
+                           "tries": tries, "malformed_tries": malformed_tries, "written_at": now().isoformat(),
                            "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
             if not run_record.write_run_record(store, record_id, placeholder):
                 error = SpendBlocked("the charge could not be stored")
@@ -295,9 +306,11 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
                        else "blocked")
             break
         charged = before + (budget.last or Decimal("0"))
-        saved = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": reading.facts, "reason": reading.reason,
-                 "reply_facts": reply_facts(reading.reply), "model": MODEL,
-                 "written_at": datetime.now(timezone.utc).isoformat(), "charged_usd": str(charged),
+        malformed_tries += reading.reason == photo_facts.MALFORMED
+        reason = photo_facts.GIVEN_UP if reading.reason == photo_facts.MALFORMED and malformed_tries >= MAX_MALFORMED else reading.reason
+        saved = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": reading.facts, "reason": reason,
+                 "reply_facts": reply_facts(reading.reply), "model": MODEL, "tries": tries,
+                 "malformed_tries": malformed_tries, "written_at": now().isoformat(), "charged_usd": str(charged),
                  "settled_from_usage": watched.settled}
         if not run_record.write_run_record(store, record_id, saved):
             stopped = "unstored"
