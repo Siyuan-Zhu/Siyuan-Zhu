@@ -21,9 +21,10 @@ ARM = ROOT / ".github/workflows/arm_title_filter.yml"
 NEW_YORK = ZoneInfo("America/New_York")
 FREE_GATE = "Refuse during the edition window"
 OLD_GATE = "Refuse at night and before today's edition"
-OLD_HOUR = "refused: it is not 05:00 to 21:59 in New York"
-# sha256 of the old gate step as it stood on main before this change (the step's own lines, without its new if: line).
-OLD_GATE_SHA256 = "48a4e619cdce0f38411130ad6faa5543913966819bf2c26dd0c7d8b7d87c119a"
+OLD_HOUR = "refused: it is 22:00 or later in New York"
+# sha256 of the paid gate step (the step's own lines, without its if: line). It changes only on purpose: the last change
+# let a paid run start at any hour before 22:00 once today's edition is on main.
+OLD_GATE_SHA256 = "56b2562a1bb4e67816c25f56063df6d3b7895fcc93874f28e9da3d77afd7dec6"
 
 
 def _ny(text):

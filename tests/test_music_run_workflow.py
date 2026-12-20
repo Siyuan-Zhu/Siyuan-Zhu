@@ -201,7 +201,7 @@ def test_a_limit_with_shell_in_it_stays_one_word(monkeypatch):
     assert calls[0][-1] == "1; echo x"
 
 
-HOUR = "refused: it is not 05:00 to 21:59 in New York"
+HOUR = "refused: it is 22:00 or later in New York"
 EDITION = "refused: today's edition is not on main"
 
 
@@ -216,10 +216,10 @@ def _gate(monkeypatch, folder, now):
 
 
 @pytest.mark.parametrize("now, answer", [
-    ("2026-12-19T09:59", HOUR), ("2026-12-19T10:00", 0), ("2026-12-20T02:59", 0), ("2026-12-20T03:00", HOUR),  # winter: 04:59, 05:00, 21:59, 22:00
-    ("2026-07-19T08:59", HOUR), ("2026-07-19T09:00", 0), ("2026-07-20T01:59", 0), ("2026-07-20T02:00", HOUR),  # summer: the same four
+    ("2026-12-19T09:00", 0), ("2026-12-19T09:59", 0), ("2026-12-19T10:00", 0), ("2026-12-20T02:59", 0), ("2026-12-20T03:00", HOUR),  # winter: 04:00, 04:59, 05:00, 21:59, 22:00
+    ("2026-07-19T08:00", 0), ("2026-07-19T08:59", 0), ("2026-07-19T09:00", 0), ("2026-07-20T01:59", 0), ("2026-07-20T02:00", HOUR),  # summer: the same five
 ])
-def test_with_today_s_edition_there_it_starts_from_05_00_to_21_59_in_new_york(now, answer, tmp_path, monkeypatch):
+def test_with_today_s_edition_there_it_starts_at_any_hour_until_22_00_in_new_york(now, answer, tmp_path, monkeypatch):
     _feed(tmp_path, now[:8] + "19", now[:8] + "18")
     assert _gate(monkeypatch, tmp_path, now) == answer
 
@@ -228,6 +228,11 @@ def test_with_today_s_edition_there_it_starts_from_05_00_to_21_59_in_new_york(no
 def test_it_refuses_when_the_newest_edition_of_the_public_feed_is_not_today_s(dates, tmp_path, monkeypatch):
     _feed(tmp_path, *dates)
     assert _gate(monkeypatch, tmp_path, "2026-12-19T17:00") == EDITION
+
+
+def test_at_03_00_with_only_yesterday_s_edition_there_it_refuses_with_the_edition_message(tmp_path, monkeypatch):
+    _feed(tmp_path, "2026-12-18", "2026-12-17")
+    assert _gate(monkeypatch, tmp_path, "2026-12-19T08:00") == EDITION
 
 
 @pytest.mark.parametrize("content", [None, b"", b"{", b"[]", b"null", b'{"entries": null}', b'{"entries": [1]}', b'{"entries": [{}]}', bytes([0xFF, 0xFE])])
