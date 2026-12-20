@@ -115,6 +115,10 @@ def _pairs(pairs: List[Any]) -> Dict[str, Any]:
     return dict(pairs)
 
 
+def _refuse_constant(name: str) -> Any:
+    raise ValueError(name)
+
+
 def _is_int(value: Any) -> bool:
     return type(value) is int
 
@@ -127,8 +131,7 @@ def _unfenced(text: str) -> str:
 def parse(text: str, n_posts: int) -> Union[Dict[str, Any], Malformed]:
     """The feeling in a reply, or Malformed(reason): not_json, missing_field, extra_field, bad_value, repeated_mood, post_out_of_range."""
     try:
-        data = json.loads(_unfenced(text), parse_constant=lambda name: (_ for _ in ()).throw(ValueError(name)),
-                          object_pairs_hook=_pairs)
+        data = json.loads(_unfenced(text), parse_constant=_refuse_constant, object_pairs_hook=_pairs)
     except Exception:
         return Malformed("not_json")
     if not isinstance(data, dict):
