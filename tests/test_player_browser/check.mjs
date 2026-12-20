@@ -30,9 +30,10 @@ const HEAD = 44 + BYTES * 2;
 // every 250 ms; cut: the first 2 s, then (after line.cut()) every answer is 404; missing: 404 from the start. A test may hold every answer back (delay, in ms).
 const line = {mode: 'normal', delay: 0, photoDelay: 0, asked: [], open: new Set(), cut() { this.mode = 'missing'; for (const response of this.open) response.destroy(); }};
 const answerSound = (request, response, waited) => {
+  if (!waited) line.came.push(Date.now());
   if (line.delay && !waited) return void setTimeout(() => answerSound(request, response, true), line.delay);
   const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || ''), from = range ? Number(range[1]) : 0, to = range && range[2] ? Math.min(Number(range[2]), sound.length - 1) : sound.length - 1;
-  line.asked.push({range: request.headers.range || '', mode: line.mode, at: Date.now()});
+  line.asked.push({range: request.headers.range || '', mode: line.mode});
   if (line.mode === 'missing') { response.writeHead(404, {'content-type': 'text/plain', 'content-length': 2}); return response.end('no'); }
   response.writeHead(range ? 206 : 200, {'content-type': 'audio/wav', 'content-length': to + 1 - from, 'accept-ranges': 'bytes', ...(range && {'content-range': 'bytes ' + from + '-' + to + '/' + sound.length})});
   if (line.mode === 'normal') return response.end(sound.subarray(from, to + 1));
@@ -102,7 +103,7 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
 
 /* One test: a fresh context, the recording in the given mode, and a way to ask the page. Each test has 40 s. */
 const test = async (name, mode, use, delay = 0, photoDelay = 0) => {
-  Object.assign(line, {mode, delay, photoDelay, asked: [], given: false});
+  Object.assign(line, {mode, delay, photoDelay, asked: [], came: [], given: false});
   const browserContextId = (await raw('Target.createBrowserContext')).browserContextId, targetId = (await raw('Target.createTarget', {url: 'about:blank', browserContextId})).targetId;
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session);
   for (const domain of ['Runtime', 'Page', 'Network']) await send(domain + '.enable');
@@ -147,7 +148,8 @@ await test('a recording that comes late', 'normal', async (page) => {
   const loaded = await page.ask('performance.timeOrigin + performance.getEntriesByType("navigation")[0].loadEventStart');
   check('a recording that comes late: the bar is hidden in the first frame that has it', frames.length > 10 && frames[0].v === 'hidden', frames.slice(0, 3));
   check('a recording that comes late: it shows once, before the recording has come, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready === 0, [kinds, frames[first]]);
-  check('a recording that comes late: the recording is asked for only once the page has loaded', line.asked.length > 0 && line.asked[0].at >= loaded, [line.asked, loaded]);
+  for (let i = 0; i < 50 && !line.came.length; i++) await wait(100);
+  check('a recording that comes late: the recording is asked for only once the page has loaded', line.came.length > 0 && line.came[0] >= loaded, [line.came, loaded]);
   check('a recording that comes late: nothing moves when it shows', first > 0 && JSON.stringify([frames[first].box.filter((_, i) => i !== 1), frames[first].rest]) === JSON.stringify([frames[first - 1].box.filter((_, i) => i !== 1), frames[first - 1].rest]), [frames[first - 1], frames[first]]);
 }, 2500);
 
