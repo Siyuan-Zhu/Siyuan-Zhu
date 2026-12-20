@@ -4,6 +4,7 @@ Invented words and small drawn photographs only. The drawn layouts need the meas
 """
 import json
 import os
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -124,13 +125,24 @@ ALL = (SKY_NAME, FREE, INSIDE, UNDER, WHOLE, EDGE, WINDOW)
     (ALL, True, SKY_NAME),
     (ALL[1:], True, FREE),
     (ALL[2:], True, INSIDE),
-    ((UNDER, WHOLE, EDGE, WINDOW), True, EDGE),  # a word under the picture is never taken
-    ((UNDER, WHOLE, WINDOW), True, WHOLE),       # nor the whole window
+    ((UNDER, WHOLE, EDGE, WINDOW), True, UNDER),  # with music, a word under the picture comes before the photograph spaces
+    ((WHOLE, EDGE, WINDOW), True, EDGE),          # the whole window is never taken
+    ((WHOLE, WINDOW), True, WHOLE),
     (ALL, False, EDGE),
     ((SKY_NAME, WHOLE, WINDOW), False, WHOLE),
     ((WHOLE,), True, WHOLE),
 ])
-def test_the_fixed_rule_takes_the_first_that_puts_the_word_in_the_picture_with_music_else_the_edge_else_the_whole(have, music, expected):
+def test_the_fixed_rule_takes_the_word_in_the_picture_then_under_it_with_music_else_the_edge_else_the_whole(have, music, expected):
+    assert fixed_choice(named(*have), music).name == expected
+
+
+@pytest.mark.parametrize("have, music, expected", [
+    ((UNDER, EDGE, WHOLE), True, UNDER),
+    ((INSIDE, UNDER, WHOLE), True, INSIDE),
+    ((UNDER, EDGE, WHOLE), False, EDGE),
+    ((UNDER, WHOLE), False, WHOLE),
+])
+def test_with_music_the_word_under_the_picture_comes_after_the_word_in_it_and_before_the_spaces_without_music_never(have, music, expected):
     assert fixed_choice(named(*have), music).name == expected
 
 
@@ -186,12 +198,13 @@ def refused(call):
 
 
 @SHAPED
-def test_the_choices_are_written_and_a_night_with_no_drawing_in_the_picture_gets_the_edge(site):
+def test_the_choices_are_written_and_a_night_with_music_and_no_drawing_in_the_picture_gets_the_drawing_under_it(site):
     folder, _, run = site
     assert run() == 0
     said = choices_of(folder)
-    assert said["pick"] == EDGE and UNDER in [each["name"] for each in said["candidates"]] and "with music" in said["reason"]
-    assert 'data-space="edge"' in (folder / "out" / DATE / "index.html").read_text("utf-8")
+    assert said["pick"] == UNDER and EDGE in [each["name"] for each in said["candidates"]] and "with music" in said["reason"]
+    page = (folder / "out" / DATE / "index.html").read_text("utf-8")
+    assert 'data-drawing="under"' in page and 'data-space="edge"' not in page
     assert str(folder) not in json.dumps(said)
 
 
@@ -199,7 +212,7 @@ def test_the_choices_are_written_and_a_night_with_no_drawing_in_the_picture_gets
 def test_a_night_without_music_says_so(site):
     folder, _, run = site
     (folder / "records" / f"{DATE}.json").write_text(json.dumps(record() | {"piece": None, "recording": None}))
-    assert run() == 0 and "without music" in choices_of(folder)["reason"]
+    assert run() == 0 and "without music" in choices_of(folder)["reason"] and choices_of(folder)["pick"] == EDGE
 
 
 @SHAPED
@@ -223,7 +236,10 @@ def test_a_pick_that_is_not_among_the_candidates_refuses_the_build(asked, site, 
 def test_the_drawn_candidates_are_kept_beside_the_site_and_not_in_it(site):
     folder, _, run = site
     assert run() == 0
-    assert (folder / "out-candidates" / DATE / "under" / f"{DATE}.bin").is_file() and not list((folder / "out").rglob("*.bin"))
+    assert (folder / "out-candidates" / DATE / "under" / f"{DATE}.bin").is_file()
+    in_site = list((folder / "out").rglob("*.bin"))  # only the drawing that the night took
+    assert len(in_site) == 1 and in_site[0].parent == folder / "out" / DATE and re.fullmatch(r"drawing\.[0-9a-f]+\.bin", in_site[0].name)
+    assert not list((folder / "out").rglob("*-candidates"))
 
 
 def test_the_command_refuses_without_the_measure_of_the_letters(site, monkeypatch, capsys):
