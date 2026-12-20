@@ -2,8 +2,11 @@ name: Photo Facts Trial
 
 # Owner-dispatched. The paid trial of the model's facts for a night's photograph: for each date it reads assets/pulse/DATE.webp from the
 # checkout of the ref, asks the night's model once (through the spend guard), and stores one private record per night in the private
-# database (photo_facts_trial:DATE: the model's facts only, the hash of the frozen prompt, the model). max_usd is a hard total for the
-# start (the script refuses more than 0.50). Publishes nothing: no commit, no push, no README, no artifact. The log carries numbers only.
+# database (photo_facts_trial:DATE: the model's facts only, why there are none, the reply's finish reason and token counts, what the night
+# was charged, the hash of the frozen prompt, the model). A night whose record says cut_off or malformed is asked again on the next start.
+# max_usd is a hard total in dollars for all starts together, 0.50 at most: a start may spend max_usd less what the stored records say
+# earlier starts charged, and refuses to start when nothing is left. Publishes nothing: no commit, no push, no README, no artifact. The log
+# carries numbers only.
 on:
   workflow_dispatch:
     inputs:

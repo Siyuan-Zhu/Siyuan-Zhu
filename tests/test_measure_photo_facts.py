@@ -127,7 +127,7 @@ def test_every_record_says_why_and_holds_the_counts_of_the_reply_and_no_text(che
     record = record_of(store)
     assert record["reason"] == reason and (record["facts"] is None) == none
     assert set(record["reply_facts"]) == {"model_version", "finish_reason", "thinking_tokens", "output_tokens"}
-    assert "subject" not in json.dumps(record) and "a stage" not in json.dumps(record)
+    assert '"subject"' not in json.dumps(record) and "a stage" not in json.dumps(record)
 
 
 def test_the_counts_of_a_reply_are_stored(checkout):
@@ -226,6 +226,8 @@ def test_a_refusal_after_dispatch_keeps_the_reserve(checkout):
 
 
 def test_the_cap_refuses_the_nth_call(checkout):
+    folder = checkout / "assets" / "pulse"
+    (folder / "2030-02-05.webp").write_bytes((folder / f"{DATES[0]}.webp").read_bytes())
     store, budget, client, counts = money_run(checkout, lambda b: Guarded(b), cap=RESERVE * 2 + Decimal("0.001"),
                                               dates=DATES + ("2030-02-05",))
     assert client.dispatched == 2 and counts["stored"] == 2 and counts["stopped"] == measure.STOP_CAP

@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import math
+from dataclasses import dataclass
 from typing import Any, Callable
 
 import numpy as np
@@ -177,8 +178,11 @@ def _number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _reply_of(text: object) -> tuple[list[Box], float] | None:
-    """The boxes and the confidence of a reply that has exactly the asked form, else None. Strict: nothing is repaired."""
+def _reply_of(text: object) -> tuple[str, list[Box], float] | None:
+    """The subject, boxes and confidence of a reply that has exactly the asked form, else None. Strict: nothing is repaired.
+
+    The subject may be empty (the prompt asks for that when no one subject can be named) and the boxes may be an empty list.
+    """
     try:
         said = json.loads(text) if isinstance(text, str) else None
     except ValueError:
@@ -186,7 +190,7 @@ def _reply_of(text: object) -> tuple[list[Box], float] | None:
     if not isinstance(said, dict) or set(said) != {"subject", "boxes", "confidence"}:
         return None
     subject, boxes, confidence = said["subject"], said["boxes"], said["confidence"]
-    if not isinstance(subject, str) or not 0 < len(subject.strip()) <= MOST_SUBJECT or not _number(confidence) or not 0 <= confidence <= 1:
+    if not isinstance(subject, str) or len(subject.strip()) > MOST_SUBJECT or not _number(confidence) or not 0 <= confidence <= 1:
         return None
     if not isinstance(boxes, list) or len(boxes) > MOST_BOXES:
         return None
@@ -198,7 +202,7 @@ def _reply_of(text: object) -> tuple[list[Box], float] | None:
         if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
             return None
         found.append((float(left), float(top), float(right), float(bottom)))
-    return found, float(confidence)
+    return subject.strip(), found, float(confidence)
 
 
 def _padded(box: Box) -> Box:
@@ -213,26 +217,68 @@ def _small_jpeg(picture: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def facts_by_model(photograph: bytes, client: Any) -> PhotoFacts | None:
-    """What the model saw in the photograph, from one call, or None when the reply is not good or it is not sure.
+# Why facts_by_model gave no facts. Only "ok" has facts. A night with cut_off or malformed is not a measurement of the model: ask it again.
+OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE = (
+    "ok", "malformed", "empty", "low_confidence", "cut_off", "no_subject", "unreadable")
+REASONS = (OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE)
+MEASURE_AGAIN = (CUT_OFF, MALFORMED)
+# The reply limit of the one call: thinking plus the short JSON reply (about 100 tokens). The guard reserves the whole limit at Neon's
+# 15 USD a million (0.03 USD) and about 0.005 USD of input (a 384 px picture at 1091 tokens, the prompt and the guard's allowance):
+# about 0.035 USD a call, so 14 nights fit in the 0.50 USD cap. It is under the least output the Neon policy allows (4000).
+MAX_OUTPUT_TOKENS = 2000
 
-    client is the guarded Gemini client. A picture that cannot be read gives None before any call. A refused spend raises SpendRefused, so that None always means "not sure" and nothing else. A call that fails otherwise raises what it raised.
+
+@dataclass(frozen=True)
+class Reading:
+    """What one ask of the model came to: the facts (None unless reason is ok), why, and the raw reply (None when nothing was asked)."""
+
+    facts: PhotoFacts | None
+    reason: str
+    reply: Any = None
+
+
+def _cut_off(reply: Any) -> bool:
+    finish = getattr((getattr(reply, "candidates", None) or [None])[0], "finish_reason", None)
+    return "MAX_TOKENS" in str(getattr(finish, "name", finish)).upper()
+
+
+def read_by_model(photograph: bytes, client: Any) -> Reading:
+    """Ask the model once about the photograph and say what came of it, with a fixed reason for every None.
+
+    client is the guarded Gemini client. A picture that cannot be read gives reason unreadable before any call. A refused spend raises
+    SpendRefused, so that no facts never means "refused". A call that fails otherwise raises what it raised. A reply that stopped at the
+    output limit is cut_off whatever its text says.
     """
     try:
         with Image.open(io.BytesIO(photograph)) as opened:
             picture = opened.convert("RGB")
     except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
-        return None
+        return Reading(None, UNREADABLE)
     from google.genai import types
 
     contents = [FACTS_PROMPT, types.Part.from_bytes(data=_small_jpeg(picture), mime_type="image/jpeg")]
+    config = {"response_mime_type": "application/json", "max_output_tokens": MAX_OUTPUT_TOKENS}
     try:
-        reply = client.models.generate_content(model=MODEL, contents=contents, config={"response_mime_type": "application/json"})
+        reply = client.models.generate_content(model=MODEL, contents=contents, config=config)
     except SpendBlocked as error:
         raise SpendRefused("the spend guard refused the call") from error
+    if _cut_off(reply):
+        return Reading(None, CUT_OFF, reply)
     read = _reply_of(getattr(reply, "text", None))
-    if read is None or read[1] < MIN_CONFIDENCE or not read[0]:
-        return None
-    keep = tuple(_padded(box) for box in read[0])
+    if read is None:
+        return Reading(None, MALFORMED, reply)
+    subject, boxes, confidence = read
+    if not subject:
+        return Reading(None, NO_SUBJECT, reply)
+    if not boxes:
+        return Reading(None, EMPTY, reply)
+    if confidence < MIN_CONFIDENCE:
+        return Reading(None, LOW_CONFIDENCE, reply)
+    keep = tuple(_padded(box) for box in boxes)
     focus = ((min(box[0] for box in keep) + max(box[2] for box in keep)) / 2, (min(box[1] for box in keep) + max(box[3] for box in keep)) / 2)
-    return PhotoFacts(focus=focus, keep=keep, tones=tones(picture))
+    return Reading(PhotoFacts(focus=focus, keep=keep, tones=tones(picture)), OK, reply)
+
+
+def facts_by_model(photograph: bytes, client: Any) -> PhotoFacts | None:
+    """What the model saw in the photograph, from one call, or None (read_by_model says why). Raises as read_by_model does."""
+    return read_by_model(photograph, client).facts
