@@ -2,9 +2,16 @@
 
 The embedding function is passed in (production passes the pinned bge-small; tests pass a fake). Four genes change the search:
 - query_sources: which texts of the night are asked: the unsaid sentence, the phrase, the feeling text. Each gives its own ranking of
-  all tracks; the rankings are fused by reciprocal rank (RRF, k = 60), so a track that one query alone finds still gets in.
+  all tracks.
+- merge: how the rankings of several sources become one list. quota is the old search, catalogue.nearest_titles: the first source
+  (the unsaid) gives its first NEAR_FIRST titles, and each later source adds its own best NEAR_LATER titles that are not in yet, taken
+  from its first LATER_POOL titles; the sources are taken in the fixed order unsaid, phrase, feeling. A title counts once and brings
+  all its tracks, which follow each other. With one source only that source's first NEAR_FIRST titles are kept. The list is then cut
+  at top (TOP), so with three sources the last titles of the feeling are cut. rrf fuses the full rankings of all sources by
+  reciprocal rank (RRF, k = 60), so a track that one query alone ranks high still gets in.
 - index_text: what is embedded for each track: its title, or its title with its own moods, genres and instruments.
-- tags_fusion: a keyword ranking over the tracks' tags (BM25) is fused with the vector ranking of each query by RRF.
+- tags_fusion: a keyword ranking over the tracks' tags (BM25) is fused with the vector ranking of each query by RRF. This happens
+  inside each source, whatever merge is: quota only chooses among the sources, on the rankings that fusion has made.
 - mmr: the top list is reordered so that near-duplicates do not fill the first places (maximal marginal relevance, lambda).
 The list is the first TOP track ids. MMR only reorders those tracks; it never brings in one that was left out, so it cannot change
 which tracks enter the list, and so not hubness().
@@ -24,7 +31,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from src.sound.catalogue import QUERY_PREFIX, Catalogue, title_key
+from src.sound.catalogue import NEAR_PHRASE, NEAR_UNSAID, PHRASE_POOL, QUERY_PREFIX, Catalogue, title_key
 from src.sound.measured import PLACES
 
 TOP = 300
@@ -34,6 +41,12 @@ SOURCES = ("unsaid", "phrase", "feeling")
 INDEX_TEXTS = ("title", "title+tags")
 MMR_OFF = "off"
 MMR_LAMBDAS = (0.5, 0.7, 0.9)
+MERGES = ("quota", "rrf")
+# The quota of the old search: titles of the first source, titles that each later source adds, and how far down a later source's
+# ranking its new titles are looked for.
+NEAR_FIRST = NEAR_UNSAID
+NEAR_LATER = NEAR_PHRASE
+LATER_POOL = PHRASE_POOL
 # The tag lists that go into a track's text, in this order.
 TAG_NAMES = ("moods", "genres", "instruments")
 # BM25.
@@ -42,7 +55,7 @@ BM25_B = 0.75
 # RRF scores are sums of fractions that differ by very little deep in a list: they are rounded to this many places, not to PLACES.
 RRF_PLACES = 10
 BATCH = 256
-CONFIG_KEYS = ("query_sources", "index_text", "tags_fusion", "mmr")
+CONFIG_KEYS = ("query_sources", "index_text", "tags_fusion", "mmr", "merge")
 
 
 class RetrievalError(ValueError):
@@ -61,12 +74,13 @@ class NightTexts:
 
 @dataclass(frozen=True)
 class Genes:
-    """One setting of the search genes. The defaults are the two queries on titles alone, no fusion, no MMR."""
+    """One setting of the search genes. The defaults are the old search: the two queries on titles alone, no fusion, no MMR, quota."""
 
     query_sources: Sequence[str] = ("unsaid", "phrase")
     index_text: str = "title"
     tags_fusion: bool = False
     mmr: Any = MMR_OFF
+    merge: str = "quota"
 
     def __post_init__(self) -> None:
         sources = self.query_sources
@@ -82,15 +96,18 @@ class Genes:
             raise RetrievalError("tags_fusion must be true or false")
         if not (self.mmr == MMR_OFF and isinstance(self.mmr, str)) and not (type(self.mmr) is float and self.mmr in MMR_LAMBDAS):
             raise RetrievalError(f"mmr must be off or one of {', '.join(map(str, MMR_LAMBDAS))}")
+        if not isinstance(self.merge, str) or self.merge not in MERGES:
+            raise RetrievalError(f"merge must be one of {', '.join(MERGES)}")
         object.__setattr__(self, "query_sources", tuple(one for one in SOURCES if one in sources))
 
     def config(self) -> Dict[str, Any]:
         """The genes as plain data, as from_config reads them."""
-        return {"query_sources": list(self.query_sources), "index_text": self.index_text, "tags_fusion": self.tags_fusion, "mmr": self.mmr}
+        return {"query_sources": list(self.query_sources), "index_text": self.index_text, "tags_fusion": self.tags_fusion, "mmr": self.mmr,
+                "merge": self.merge}
 
     @classmethod
     def from_config(cls, config: Mapping[str, Any]) -> "Genes":
-        """The genes of a config that holds exactly the four keys; a missing or another key is refused."""
+        """The genes of a config that holds exactly the five keys; a missing or another key is refused."""
         if not isinstance(config, Mapping) or set(config) != set(CONFIG_KEYS):
             raise RetrievalError(f"a config holds exactly these keys: {', '.join(CONFIG_KEYS)}")
         return cls(**{key: config[key] for key in CONFIG_KEYS})
@@ -107,6 +124,7 @@ class Index:
     track_ids: List[str]
     vectors: np.ndarray
     tie: np.ndarray
+    rows: np.ndarray
     terms: Dict[str, Tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
     lengths: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
@@ -153,13 +171,13 @@ def build_index(catalogue: Catalogue, embed: Callable[[List[str]], Any], index_t
             tags.append(item.get("tags") or {})
     if not ids:
         return Index(index_text, [], np.zeros((0, int(np.shape(catalogue.vectors)[-1]) if np.ndim(catalogue.vectors) == 2 else 0), "float32"),
-                     np.zeros(0, dtype=int))
+                     np.zeros(0, dtype=int), np.zeros(0, dtype=int))
     if index_text == "title":
         vectors = np.asarray(catalogue.vectors, dtype="float32")[rows_of]
     else:
         texts = [track_text(title, own) for title, own in zip(titles, tags)]
         vectors = _unit(np.concatenate([_embedded(embed, texts[start:start + BATCH]) for start in range(0, len(texts), BATCH)]))
-    keys = [(title_key(title), one) for title, one in zip(titles, ids)]
+    keys = [(title_key(title), n) for n, title in enumerate(titles)]  # a row keeps its tracks in its own order
     tie = np.empty(len(ids), dtype=int)
     tie[sorted(range(len(ids)), key=lambda n: keys[n])] = np.arange(len(ids))
     found: Dict[str, Tuple[List[int], List[int]]] = {}
@@ -172,14 +190,14 @@ def build_index(catalogue: Catalogue, embed: Callable[[List[str]], Any], index_t
             places.append(n)
             counts.append(count)
     terms = {word: (np.array(places), np.array(counts, dtype="float64")) for word, (places, counts) in found.items()}
-    return Index(index_text, ids, vectors, tie, terms, lengths)
+    return Index(index_text, ids, vectors, tie, np.array(rows_of, dtype=int), terms, lengths)
 
 
 # the orders
 
 
 def _by(scores: np.ndarray, tie: np.ndarray) -> np.ndarray:
-    """The positions, best score first; equal scores go by tie, which numbers the tracks in order of title key, then track id."""
+    """The positions, best score first; equal scores go by tie, which numbers the tracks in order of title key, then place in the row."""
     return np.lexsort((tie, -scores))
 
 
@@ -245,6 +263,20 @@ def _spread(index: Index, pool: np.ndarray, lam: float) -> np.ndarray:
     return pool[taken]
 
 
+def _quota(orders: Sequence[np.ndarray], index: Index) -> np.ndarray:
+    """The old list of catalogue.nearest_titles, over titles: see the module text. orders hold the positions of the tracks."""
+    taken: set = set()
+    chosen: List[np.ndarray] = []
+    for n, order in enumerate(orders):
+        rows = index.rows[order]
+        _, first = np.unique(rows, return_index=True)
+        titles = rows[np.sort(first)]
+        wanted = titles[:NEAR_FIRST] if n == 0 else np.array([row for row in titles[:LATER_POOL] if row not in taken][:NEAR_LATER], dtype=int)
+        chosen.append(order[np.isin(rows, wanted)])
+        taken.update(int(row) for row in wanted)
+    return np.concatenate(chosen)
+
+
 def _texts(night: Any, genes: Genes) -> List[str]:
     """The text of each chosen source, in the fixed order of the sources; a source without text is refused."""
     found = []
@@ -273,7 +305,9 @@ def _pool(night: Any, genes: Genes, catalogue: Catalogue, embed: Callable[[List[
     if queries.shape[1] != index.vectors.shape[1]:
         raise RetrievalError("the queries and the tracks have vectors of different lengths")
     orders = [_order_for(index, vector, text, genes.tags_fusion) for vector, text in zip(queries, texts)]
-    if len(orders) > 1:
+    if genes.merge == "quota":
+        order = _quota(orders, index)
+    elif len(orders) > 1:
         order = _by(np.round(_rrf(orders, len(index.track_ids)), RRF_PLACES), index.tie)
     else:
         order = orders[0]
