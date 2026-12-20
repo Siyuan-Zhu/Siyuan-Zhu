@@ -29,7 +29,8 @@ PROMPT = (
     "box around the subject where it can be named, the thing the photograph is of. Mark nothing else: no "
     "background, sky or texture. If there is no face and no nameable subject (a pattern, a field, fog), give no "
     "boxes. A box just holds the thing whole, with no extra margin. For each box also give a smaller box, in the same "
-    "order, around the heart of it, the part that matters most. "
+    "order, around its heart, drawn tight: for a face or a person, the face itself; for a thing, the centre of the named "
+    "thing; never the whole keep box. Words will never sit over a heart. "
     'Answer only JSON: {"subject": {"where": [y, x], "count": 1, "size": 0.25}, '
     '"keep": [{"box_2d": [ymin, xmin, ymax, xmax], "what": "face", "strict": true}], '
     '"heart": [[ymin, xmin, ymax, xmax]], "direction": "left", "resonance": "one line", "mood": ["quiet"], '
@@ -38,7 +39,7 @@ PROMPT = (
     "subject.size is the share of the photograph's area the subject takes, from 0 to 1. what is face, person or thing, "
     "and strict is always true. keep has at most 8 boxes and heart has exactly as many, each inside its box. "
     "direction is where the subject looks or moves: left, right, toward, away or none. resonance is one line of at "
-    "most 120 characters on what the photograph says. mood is one to three single words. graphic_strength is strong, "
+    "most 120 characters on how the photograph moves a reader. mood is one to three single words. graphic_strength is strong, "
     "middling or weak, how well the photograph holds as a picture alone. confidence is low, mid or high. "
     "Boxes and points are in thousandths (0 to 1000) of the height and of the width of the photograph."
 )
