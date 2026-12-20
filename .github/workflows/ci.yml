@@ -2,8 +2,15 @@ name: Release acceptance
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# One run per pull-request head. A branch push alone starts nothing.
+# A newer push to the same pull request replaces its older run; runs on main and by hand each get their own group, so none is ever replaced.
+concurrency:
+  group: acceptance-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
