@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from src.sound import drawn
 from src.sound.edition import JAMENDO_HOST, Night
-from src.sound.engrave import MAX_BYTES
+from src.sound.engrave import MAX_BYTES, Engraver
 from src.sound.listen_page import SealedFiles, SiteReport, accepted_nights, read_drawn
 from src.sound.space import PhotoFacts, allowed
 
@@ -74,10 +74,10 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
     """Every layout that this night allows. Each drawn layout is made in its own folder inside folder; a space needs no file."""
     if not drawn.can_shape():
         raise Stop("no_raqm", "the letters cannot be measured on this machine (raqm is missing), so the drawn layouts cannot be asked")
-    found, failed = [], []
+    found, failed, engraver = [], [], Engraver(photograph)  # one engraving for the night: every layout that passes is made from it
     for kind, short in DRAWN.items():
         (folder / short).mkdir(parents=True, exist_ok=True)
-        made = drawn.draw_night(photograph, night, folder / short, kind)
+        made = drawn.draw_night(photograph, night, folder / short, kind, engraver)
         if made.kind == kind:
             found.append(Candidate(f"drawn: {kind}", folder / short, made.reason))
             continue

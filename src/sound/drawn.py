@@ -356,9 +356,10 @@ def set_round_the_word(raw: bytes, lettering: Lettering, layout: Layout) -> byte
     return raw[:8] + heads.tobytes() + raw[8 + 12 * n:8 + 12 * n + 5 * m] + np.round(tones * 255).astype("u1").tobytes()
 
 
-def draw_night(photograph: bytes, night: Night, folder: Path, layout: str | None = None) -> Layout:
+def draw_night(photograph: bytes, night: Night, folder: Path, layout: str | None = None, engraver: engrave.Engraver | None = None) -> Layout:
     """Choose the layout and write the three files of the night into the folder, whole or not at all. A layout "photograph" leaves no file.
-    With layout (one of the four kinds) that layout is drawn when it is possible for this photograph; else the night gets "photograph"."""
+    With layout (one of the four kinds) that layout is drawn when it is possible for this photograph; else the night gets "photograph".
+    engraver is the night's engraving, asked once for every layout that is made (compose.py gives one; else this call has its own)."""
     name, lettering = str(night.date), Lettering.of(night)
     drawing_file, ink_file, layout_file = files = drawn_files(name, folder)
     try:
@@ -373,7 +374,7 @@ def draw_night(photograph: bytes, night: Night, folder: Path, layout: str | None
             layout = choose_layout(sheet, lettering)
         if layout.kind == "photograph":
             return layout
-        drawing = engrave.draw_photograph(photograph, own=night.colours["light" if layout.ground == "paper" else "dark"]["ink"])
+        drawing = (engraver or engrave.Engraver(photograph)).drawing(night.colours["light" if layout.ground == "paper" else "dark"]["ink"])
         raw = drawing.raw if layout.kind in {"under", "inside"} else set_round_the_word(drawing.raw, lettering, layout)
         out = io.BytesIO()
         drawing.ink.save(out, "WEBP", quality=88)
