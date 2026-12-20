@@ -95,14 +95,24 @@ def test_the_superseded_ten_dollar_reload_shape_is_refused():
         auto.validate_policy(policy,auto.digest(policy),NOW)
 
 
-@pytest.mark.parametrize('ceiling,accepted',[('30.00',True),('30.01',False),('0',False)])
-def test_policy_cash_ceiling_is_at_most_thirty(ceiling,accepted):
+@pytest.mark.parametrize('ceiling,accepted',[('30.00',True),('40.00',True),('40.01',False),('0',False)])
+def test_policy_cash_ceiling_is_at_most_forty(ceiling,accepted):
     policy=fixtures()[1];policy['cash_ceiling_usd']=ceiling
     if accepted:
         assert auto.validate_policy(policy,auto.digest(policy),NOW)==policy
     else:
-        with pytest.raises(SpendBlocked,match='30 USD cash ceiling'):
+        with pytest.raises(SpendBlocked,match='approved cash ceiling'):
             auto.validate_policy(policy,auto.digest(policy),NOW)
+
+
+@pytest.mark.parametrize('ceiling,accepted',[('30.00',True),('40.00',True),('40.01',False),('29.99',False)])
+def test_the_reload_shape_admits_a_ceiling_from_the_reload_limit_up_to_forty(ceiling,accepted):
+    policy=with_approved_reload(fixtures()[1]);policy['cash_ceiling_usd']=ceiling
+    assert policy['providers']['gemini']['bounded_auto_reload_attestation']['monthly_auto_charge_limit_usd']=='30'
+    if accepted:
+        assert auto.validate_policy(policy,auto.digest(policy),NOW)==policy
+    else:
+        with pytest.raises(SpendBlocked):auto.validate_policy(policy,auto.digest(policy),NOW)
 
 
 def test_reload_on_cannot_fit_the_previous_two_fifty_policy_or_allow_peer_cash():

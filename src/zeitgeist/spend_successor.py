@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from .automatic_spend import CASH_CEILING_USD, _time
+from .automatic_spend import APPROVED_CASH_CEILING_USD, CASH_CEILING_USD, _time
 from .spend_guard import (EMBEDDING_2_DIMENSIONS, EMBEDDING_2_OPERATION, GEMINI_4, GEMINI_38_2026_TARIFF,
                           GEMINI_38_2027_TARIFF, GEMINI_38_TARIFFS, HYDROGEN_MODEL, HYDROGEN_OPERATION,
                           HYDROGEN_OUTPUT_TOKENS, NEON_MODEL, NEON_OPERATION, NEON_OUTPUT_TOKENS)
@@ -385,6 +385,19 @@ def ceiling_ledger(ledger: dict, policy: dict, policy_sha: str) -> dict:
     result = _project_ledger(ledger, policy, policy_sha)
     result["cash_ceiling_usd"] = policy["cash_ceiling_usd"]
     return result
+
+
+CEILING_SUCCESSOR_FROM_USD = format(CASH_CEILING_USD, ".2f")
+CEILING_SUCCESSOR_TO_USD = format(APPROVED_CASH_CEILING_USD, ".2f")
+
+
+def build_ceiling_successor(installed: dict) -> dict:
+    """The installed policy with cash_ceiling_usd raised from 30.00 to 40.00; nothing else."""
+    if installed.get("cash_ceiling_usd") != CEILING_SUCCESSOR_FROM_USD:
+        raise RuntimeError(f"Installed cash ceiling is not {CEILING_SUCCESSOR_FROM_USD}")
+    successor = copy.deepcopy(installed)
+    successor["cash_ceiling_usd"] = CEILING_SUCCESSOR_TO_USD
+    return successor
 
 
 def assert_no_open_reservation(ledger: dict) -> None:

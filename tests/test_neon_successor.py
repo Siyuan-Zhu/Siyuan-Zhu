@@ -133,7 +133,8 @@ def test_neon_receipt_ids_follow_the_hydrogen_pair():
         'spend_successor_20261128', 'spend_rollback_20261128',
         'spend_successor_20261128_cushion', 'spend_rollback_20261128_cushion',
         'spend_successor_december_2026', 'spend_rollback_december_2026',
-        'spend_successor_20261210', 'spend_rollback_20261210', 'spend_successor_2027', 'spend_rollback_2027')
+        'spend_successor_20261210', 'spend_rollback_20261210', 'spend_successor_2027', 'spend_rollback_2027',
+        'spend_successor_20261220_ceiling')
 
 
 def test_neon_receipt_extends_the_chain_after_the_hydrogen_install(monkeypatch):
