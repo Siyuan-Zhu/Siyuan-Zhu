@@ -69,12 +69,15 @@ def seal(day: str, commit: Optional[str] = None, report: Callable[[str], None] =
         if stop.reason != "no_new_edition":
             raise
         edition = None
+    if (gap := holdout.intake_gap(edition)) is not None:
+        # Decided before any git lookup, and the line comes before the record is written: a bad commit, a clone
+        # without feed history or a store that fails still leaves the reason.
+        report(f"[seal_night] intake_missing expected={gap[0]} found={gap[1]}")
+        holdout.record_intake_missing(store, day, edition, gap)
+        return "intake_missing"
     made_by = commit or git_commit(ROOT)
     if made_by == "none":
         raise LookupError("no edition commit")
-    if (gap := holdout.intake_gap(edition)) is not None:
-        # Before the record is written, so a store that fails still leaves the reason.
-        report(f"[seal_night] intake_missing expected={gap[0]} found={gap[1]}")
     word = holdout.seal_night(store, day, edition=edition, edition_commit=made_by,
                               method_sha256=holdout.method_sha256_at(ROOT, made_by), now=lambda: datetime.now(timezone.utc))
     return word

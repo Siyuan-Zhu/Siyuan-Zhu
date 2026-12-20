@@ -70,6 +70,15 @@ def intake_gap(edition: Any) -> Optional[Tuple[int, int]]:
     return edition.expected, len(edition.posts)
 
 
+def record_intake_missing(store: Any, day: str, edition: Any, gap: Tuple[int, int]) -> None:
+    """The counts-only record of a night whose intake rows are missing, written once: an earlier one stays."""
+    made = run_record.create_run_record(store, f"{INTAKE_MISSING_ID}:{day}", {
+        "kind": INTAKE_MISSING_KIND, "status": "intake_missing", "date": day, "expected": gap[0], "found": gap[1],
+        "edition_run_id": edition.run_id})
+    if made is None:
+        raise NotStored("intake_missing_not_stored")
+
+
 def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, method_sha256: str,
                now: Callable[[], datetime]) -> str:
     """Seal the night once: "sealed", "exists" (the first seal stays, and tonight's posts and edition run are the same), "exists_differs" (the first seal stays, and
@@ -78,12 +87,7 @@ def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, metho
     if edition is None:
         return "no_posts"
     if (gap := intake_gap(edition)) is not None:
-        record_id = f"{INTAKE_MISSING_ID}:{day}"
-        written = run_record.write_run_record(store, record_id, {
-            "kind": INTAKE_MISSING_KIND, "status": "intake_missing", "date": day, "expected": gap[0],
-            "found": gap[1], "edition_run_id": edition.run_id})
-        if not written:
-            raise NotStored("intake_missing_not_stored")
+        record_intake_missing(store, day, edition, gap)
         return "intake_missing"
     if not edition.posts:
         return "no_posts"

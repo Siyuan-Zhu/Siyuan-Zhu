@@ -319,7 +319,7 @@ def test_script_missing_intake_with_a_failed_record_write_still_prints_the_reaso
     def refuse(*args, **kwargs):
         printed_at_write.append(capsys.readouterr().out)
         raise OSError("down")
-    monkeypatch.setattr(wired, "save_run_record", refuse)
+    monkeypatch.setattr(wired, "create_run_record", refuse)
     assert seal_night.main([DAY]) == 1
     assert printed_at_write == ["[seal_night] intake_missing expected=3 found=2\n"]
     seen = capsys.readouterr()
@@ -376,6 +376,30 @@ def test_intake_gap_is_the_one_place_that_says_posts_are_missing():
     assert holdout.intake_gap(None) is None
     assert holdout.intake_gap(choose_music.Edition("Kiln", "p", [], "r", (), expected=0)) is None  # only Instagram posts: no_posts
     assert holdout.intake_gap(EDITION) is None  # expected not known
+
+
+def test_missing_intake_is_decided_before_any_git_lookup(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+
+    def no_git(*args):
+        raise RuntimeError("no feed history")
+    monkeypatch.setattr(seal_night, "git_commit", no_git)
+    monkeypatch.setattr(seal_night.holdout, "method_sha256_at", no_git)
+    assert seal_night.main([DAY, "--commit", "e" * 40]) == 3
+    assert seal_night.main([DAY]) == 3
+    assert capsys.readouterr().out == "[seal_night] intake_missing expected=3 found=2\n" * 2
+    assert wired.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)["found"] == 2
+    assert wired.load_run_record("holdout_seal:" + DAY) is None
+
+
+def test_an_intake_missing_record_that_exists_is_left_alone_and_still_exits_3(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(1))
+    assert seal_night.main([DAY]) == 3
+    first = wired.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+    assert seal_night.main([DAY]) == 3
+    assert wired.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY) == first and first["found"] == 1
+    assert capsys.readouterr().out.splitlines()[-1] == "[seal_night] intake_missing expected=3 found=2"
 
 
 # fix 2: a past night is never sealed with a later commit
