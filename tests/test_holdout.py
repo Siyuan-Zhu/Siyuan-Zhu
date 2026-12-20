@@ -75,7 +75,30 @@ def test_posts_hash_changes_with_a_post():
 
 
 SEAL_KEYS = {"kind", "date", "sealed_at", "posts_sha256", "post_count", "post_ids_sha256", "edition_run_id",
-             "edition_commit", "method_sha256", "schema_version"}
+             "edition_commit", "method_sha256", "schema_version", "run_id"}
+
+
+def test_every_record_carries_its_own_name_so_the_take_down_reader_never_takes_it_for_a_hand_made_take_down():
+    from src.sound import withdrawn
+    store = InMemoryStateStore()
+    seal(store)
+    holdout.open_sealed(store, DAY, why="debugging", who="me", now=lambda: NOW)
+    assert store.load_run_record("holdout_seal:" + DAY)["run_id"] == "holdout_seal:" + DAY
+    opens = store.load_run_records(kind=holdout.OPEN_KIND)
+    assert len(opens) == 1 and opens[0]["run_id"].startswith("holdout_open:" + DAY + ":")
+    assert not withdrawn.checked(store, count_needed=False).unread
+
+
+def test_a_store_that_cannot_write_fails_the_seal_and_the_opening_and_never_says_exists():
+    store = InMemoryStateStore()
+    seal(store)
+    broken = InMemoryStateStore()
+    broken.create_run_record = lambda *a, **k: (_ for _ in ()).throw(OSError("down"))
+    with pytest.raises(holdout.NotStored):
+        seal(broken)
+    store.create_run_record = broken.create_run_record
+    with pytest.raises(holdout.NotStored):
+        holdout.open_sealed(store, DAY, why="debugging", who="me", now=lambda: NOW)
 
 
 def test_seal_holds_the_posts_only():

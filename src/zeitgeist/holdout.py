@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List
 
+from . import run_record
+
 SCHEMA_VERSION = 1
 KIND = "holdout_seal"
 OPEN_KIND = "holdout_open"
@@ -23,6 +25,10 @@ OPEN_KIND = "holdout_open"
 METHOD_FILES = ("src/sound/roles.py", "src/sound/measured_night.py", "src/sound/measured.py", "src/sound/choice.py")
 RECORD_LIMIT = 100000
 WEEKLY = "weekly"
+
+
+class NotStored(RuntimeError):
+    """The store did not take the record: a seal or an opening that is not written must not pass as done."""
 
 
 def seal_id(day: str) -> str:
@@ -71,7 +77,11 @@ def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, metho
         "edition_run_id": edition.run_id, "edition_commit": edition_commit,
         "method_sha256": method_sha256, "schema_version": SCHEMA_VERSION,
     }
-    return "sealed" if store.create_run_record(seal_id(day), document) else "exists"
+    # Through run_record, which writes the record's own name into it: a record without one is read as a hand-made take-down.
+    made = run_record.create_run_record(store, seal_id(day), document)
+    if made is None:
+        raise NotStored("seal_not_stored")
+    return "sealed" if made else "exists"
 
 
 def open_sealed(store: Any, day: str, *, why: str, who: str, now: Callable[[], datetime]) -> Dict[str, Any]:
@@ -81,7 +91,8 @@ def open_sealed(store: Any, day: str, *, why: str, who: str, now: Callable[[], d
         raise LookupError("not sealed")
     moment = now().astimezone(timezone.utc)
     record_id = f"{OPEN_KIND}:{day}:{moment.strftime('%Y%m%dT%H%M%SZ')}:{secrets.token_hex(3)}"
-    store.create_run_record(record_id, {"kind": OPEN_KIND, "date": day, "why": why, "who": who, "at": moment.isoformat()})
+    if not run_record.create_run_record(store, record_id, {"kind": OPEN_KIND, "date": day, "why": why, "who": who, "at": moment.isoformat()}):
+        raise NotStored("opening_not_stored")
     return seal
 
 
