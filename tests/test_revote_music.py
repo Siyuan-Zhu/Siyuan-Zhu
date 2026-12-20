@@ -758,11 +758,13 @@ def test_no_second_look_when_the_stored_evening_has_no_titles_for_it_even_if_its
     assert rv.read_source(store, P1, rm.practice_evenings(store)).second_asked is False
 
 
-def test_the_records_moved_aside_are_left_out_in_both_key_shapes():
+def test_a_record_moved_aside_is_left_out_of_the_report_and_the_export_but_its_money_counts_toward_the_total():
     store = ready()
-    for key in (f"{rv.KIND}:{HYDROGEN}:tried1:{P1}", f"{rv.KIND}:{HYDROGEN}:{P1}:tried1"):
-        store.save_run_record(key, {"kind": rv.KIND, "run_id": key, "date": P1, "model": HYDROGEN, "reason": "started", "held_usd": ["0.5"], "sent": 1})
-    assert rv._stored(store) == [] and rv.counted(store) == Decimal("0")
+    key = f"{rv.KIND}:{HYDROGEN}:tried1:{P1}"
+    store.save_run_record(key, {"kind": rv.KIND, "run_id": key, "date": P1, "model": HYDROGEN, "reason": "started", "held_usd": ["0.5"], "sent": 1})
+    assert rv._stored(store) == [] and rv.counted(store) == Decimal("0.5")
+    assert rv.export_rows(store, HYDROGEN) == {} and not any("0.5" in line for line in rv.report_lines(store, [P1], HYDROGEN))
+    assert revote(store, deps_of(readers()), cap="0.5")["stopped"] == old.STOP_CAP  # the room is the total less what was held, moved aside or not
 
 
 def test_the_export_says_how_many_evenings_it_dropped_and_why(command, tmp_path):

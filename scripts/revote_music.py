@@ -223,17 +223,26 @@ def reader_prompts(source: Source) -> List[str]:
 # the money
 
 
+def _moved(record: Mapping[str, Any]) -> bool:
+    """Whether a record is an evening that was moved aside (music_revote:MODEL:triedN:ID)."""
+    return re.fullmatch(KIND + r":[^:]+:tried\d+:.+", str(record.get("run_id"))) is not None
+
+
+def _evenings(store: Any) -> List[Dict[str, Any]]:
+    """Every record of an evening, those moved aside too: not the lock or the kept sum. What counts toward the total."""
+    return [record for record in store.load_run_records(kind=KIND, limit=old.RECORD_LIMIT) if record.get("run_id") not in (LOCK_ID, KEPT_ID)]
+
+
 def _stored(store: Any) -> List[Dict[str, Any]]:
-    """The records of the evenings: not the lock, the kept sum, or an evening that was moved aside (under either shape of its key)."""
-    return [record for record in store.load_run_records(kind=KIND, limit=old.RECORD_LIMIT)
-            if record.get("run_id") not in (LOCK_ID, KEPT_ID) and not re.fullmatch(KIND + r":[^:]+:(tried\d+:.+|.+:tried\d+)", str(record.get("run_id")))]
+    """The records of the evenings as they stand (for the report and the export): not those moved aside. Their money still counts."""
+    return [record for record in _evenings(store) if not _moved(record)]
 
 
 def _by_evening(store: Any) -> Dict[str, Decimal]:
     """What each evening counts, every hold in full: the larger of its stored record and what the kept sum has of it."""
     kept = (store.load_run_record(KEPT_ID) or {}).get("parts")
     found = {str(key): Decimal(str(value)) for key, value in kept.items()} if isinstance(kept, dict) else {}
-    for record in _stored(store):
+    for record in _evenings(store):
         found[record["run_id"]] = max(old._held(record), found.get(record["run_id"], Decimal("0")))
     return found
 
