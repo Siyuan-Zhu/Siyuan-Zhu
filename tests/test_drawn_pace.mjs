@@ -8,7 +8,7 @@ import test from 'node:test';
 const source = fs.readFileSync(new URL('../src/sound/assets/drawn.js', import.meta.url), 'utf8');
 const block = /\/\/ pace: begin[\s\S]*?\/\/ pace: end/.exec(source);
 assert.ok(block, 'drawn.js has no block between "pace: begin" and "pace: end"');
-const {share, still, PACES} = new Function(block[0] + '\nreturn {share, still, PACES};')();
+const {share, still, PACES, PACE} = new Function(block[0] + '\nreturn {share, still, PACES, PACE};')();
 
 const SECONDS = 185, TIMES = [0, 1.5, 4, 30, 90, SECONDS];
 // An invented loudness: quiet at the start, loud in the middle, quiet again at the end, one value in 100 for each part of the piece.
@@ -16,13 +16,16 @@ const SHAPE = Array.from({length: 120}, (_, i) => Math.round(8 + 80 * Math.sin(M
 const at = (name, seconds, shape = SHAPE) => share(name, seconds / SECONDS, SECONDS, shape);
 const close = (got, want, why) => assert.ok(Math.abs(got - want) < 1e-9, why + ': got ' + got + ', want ' + want);
 
-test('the switch knows five paces, and today\'s is the one that it gives by default', () => {
+test('the switch knows five paces, and the prototype\'s is the one that it gives by default', () => {
   assert.deepEqual([...PACES].sort(), ['answer', 'even', 'music', 'press', 'prototype']);
-  for (const t of TIMES) close(share(undefined, t / SECONDS, SECONDS, SHAPE), at('press', t), 'no name at ' + t + ' s');
-  for (const t of TIMES) close(share('something else', t / SECONDS, SECONDS, SHAPE), at('press', t), 'an unknown name at ' + t + ' s');
+  assert.equal(PACE, 'prototype');
+  for (const t of [...TIMES, 2, 60]) close(share(undefined, t / SECONDS, SECONDS, SHAPE), at('prototype', t), 'no name at ' + t + ' s');
+  for (const t of [...TIMES, 2, 60]) close(share('something else', t / SECONDS, SECONDS, SHAPE), at('prototype', t), 'an unknown name at ' + t + ' s');
+  assert.equal(still(undefined, 0, true), 1, 'no name, reduced motion, once it plays');
+  assert.equal(still('something else', .125, false), 1, 'an unknown name, reduced motion, after a jump');
 });
 
-test('press (today): the formula that the page had before the switch, unchanged', () => {
+test('press (until 20 December): the formula that the page had before the switch, unchanged', () => {
   const before = (reach) => reach >= 1 ? reach : .28 * (1 - (1 - Math.min(1, reach * SECONDS / 4)) ** 2) + .72 * reach;
   for (const t of [...TIMES, .5, 2, 3.9, 100, 184.9]) close(at('press', t), before(t / SECONDS), 'press at ' + t + ' s');
 });
@@ -95,7 +98,7 @@ test('prototype without a loudness it can use: the opening, then even steps to 1
   }
 });
 
-test('reduced motion: today the share of the time; the prototype the whole colour once the piece has started', () => {
+test('reduced motion: press, even, answer and music the share of the time; the prototype the whole colour once the piece has started', () => {
   for (const name of ['press', 'even', 'answer', 'music']) for (const reach of [0, .125, .5, 1]) assert.equal(still(name, reach, true), reach, name + ' at ' + reach);
   assert.equal(still('prototype', 0, false), 0, 'before the press');
   assert.equal(still('prototype', 0, true), 1, 'once it plays');
@@ -104,7 +107,7 @@ test('reduced motion: today the share of the time; the prototype the whole colou
 
 test('every pace: 0 at the start, exactly 1 at the end, never back, never a jump', () => {
   for (const name of PACES) for (const [seconds, shape] of [[SECONDS, name === 'prototype' ? LOUD : SHAPE], [185, undefined], [3, LOUD], [600, [0, 0, .09, 0, .01]], [616, LOUD.concat(LOUD, LOUD)]]) {
-    // Today's pace has never had room for a piece shorter than its 4 s: it jumps to the end. It stays as it was.
+    // The press pace has never had room for a piece shorter than its 4 s: it jumps to the end. It stays as it was.
     if (name === 'press' && seconds < 4) continue;
     assert.equal(share(name, 0, seconds, shape), 0, name + ' at 0');
     assert.equal(share(name, 1, seconds, shape), 1, name + ' at the end');

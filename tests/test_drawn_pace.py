@@ -1,6 +1,5 @@
 """The pace of the colour on a drawn page: the pure functions in drawn.js, checked by tests/test_drawn_pace.mjs with node."""
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,8 +15,3 @@ def test_the_pace_of_the_colour_keeps_its_promises():
         pytest.skip("no node")
     done = subprocess.run([node, str(Path(__file__).with_name("test_drawn_pace.mjs"))], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-2000:]
-
-
-def test_a_drawn_page_takes_the_colour_at_the_pace_of_the_prototype():
-    source = (Path(__file__).parent.parent / "src" / "sound" / "assets" / "drawn.js").read_text("utf-8")
-    assert re.search(r"const PACE = 'prototype'", source)
