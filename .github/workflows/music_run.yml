@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
+      SPEND_POLICY_SHA256: "cc50416e669ccb2cbc60a3fae73e275d97b0bcab4e5a905799d6749b17126762"
       STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
       FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
       FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
