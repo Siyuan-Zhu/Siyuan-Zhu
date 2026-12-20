@@ -49,6 +49,6 @@ jobs:
           CHROME: /usr/bin/google-chrome
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
-          python -m tests.test_whole_fold_agreement.make_site "$RUNNER_TEMP/whole-fold"
-          node tests/test_whole_fold_agreement/measure.mjs "$RUNNER_TEMP/whole-fold"
-          python -m tests.test_whole_fold_agreement.compare "$RUNNER_TEMP/whole-fold"
+          python -m tests.test_whole_fold_agreement.make_site /tmp/whole-fold
+          node tests/test_whole_fold_agreement/measure.mjs /tmp/whole-fold
+          python -m tests.test_whole_fold_agreement.compare /tmp/whole-fold
