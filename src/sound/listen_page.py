@@ -825,6 +825,11 @@ def refuse(code: str, text: str) -> int:
     return 2
 
 
+def crashed(fault: Exception) -> int:
+    """A fault that no refusal foresaw: it ends the build like any refusal, with the kind of the fault in the code (internal_keyerror)."""
+    return refuse(f"internal_{type(fault).__name__}", f"{type(fault).__name__}: {fault}")
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", type=Path, required=True, help="folder with one JSON record for each edition")
@@ -863,6 +868,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
             composed = compose_nights(records, options.plates, options.photographs, options.photo_facts, private, options.pick)
         except ValueError as refusal:
             return refuse(getattr(refusal, "code", "refused"), str(refusal))
+        except Exception as fault:  # a crash is a stop too, with its kind in the code
+            return crashed(fault)
         drawings |= composed.drawings
         spaces, facts, choices = composed.spaces, composed.facts, composed.choices
     try:
@@ -871,12 +878,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return refuse("build_refused", str(refusal))
     except OSError as fault:
         return refuse("site_unwritable", f"the site cannot be written in {options.out} ({fault.strerror or type(fault).__name__})")
+    except Exception as fault:
+        return crashed(fault)
     if options.photographs:
         from src.sound.compose import write_choices
         try:
             write_choices(private, choices, report)
         except OSError as fault:
             return refuse("choices_unwritable", f"the choices cannot be written in {private} ({fault.strerror or type(fault).__name__})")
+        except Exception as fault:
+            return crashed(fault)
     print(f"pages: {len(report.nights)}")
     for date, reason in report.left_out:
         print(f"left out {date}: {reason}", file=sys.stderr)

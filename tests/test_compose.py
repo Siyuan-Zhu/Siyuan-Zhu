@@ -377,6 +377,7 @@ def test_a_crash_in_the_build_ends_with_one_line_that_says_where(site, monkeypat
     assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "internal_runtimeerror" and "the plate is gone" in stops[0]
 
 
+@SHAPED
 def test_a_crash_that_writes_the_choices_ends_with_one_line_that_says_where(site, monkeypatch, capsys):
     def crash(*arguments, **keywords):
         raise TypeError("not JSON")
