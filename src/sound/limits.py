@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 from src.zeitgeist.automatic_guard import request_digest
 from src.zeitgeist.spend_guard import SpendBlocked
 
-NIGHT_USD = Decimal("0.25")
+NIGHT_USD = Decimal("0.75")
 MONTH_USD = Decimal("7.75")
 # The three calls read text only, each with an output cap of 4,500 tokens. Each limit is the call's expected hold plus
 # the 10% the guard may add to a price, and the three together stay inside the night's limit.

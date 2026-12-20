@@ -435,7 +435,7 @@ def test_the_command_reruns_a_killed_night_in_actions_and_takes_its_dead_lock(co
 
 
 @pytest.mark.parametrize("argv, refused", [
-    (("run", "--max-usd", "5.01", D1), old.REFUSE_CAP), (("run", "--max-usd", "0", D1), old.REFUSE_CAP),
+    (("run", "--max-usd", "10.01", D1), old.REFUSE_CAP), (("run", "--max-usd", "0", D1), old.REFUSE_CAP),
     (("run", "--max-usd", "x", D1), old.REFUSE_CAP), (("run", "--max-usd", "nan", D1), old.REFUSE_CAP),
     (("run", "--max-usd", "1"), old.REFUSE_DATES), (("run", "--max-usd", "1", "yesterday"), old.REFUSE_DATES),
     (("run", "--max-usd", "1", *(f"2026-11-{n:02d}" for n in range(1, 16))), old.REFUSE_DATES),
@@ -471,8 +471,9 @@ def test_forget_refuses_while_a_lock_exists_and_unlock_takes_the_lock_alone(comm
     assert old._store().load_run_record(rm.KEPT_ID)["held_usd"] != ["0"]
 
 
-def test_the_most_that_the_command_takes_is_5_dollars_and_that_pays_for_the_27_nights_of_the_exam():
-    assert rm.MAX_USD == Decimal("5.00") >= 26 * Decimal("0.18") + roles.NIGHT_USD and rm.KIND in parts.KINDS and measured_night.MEASURED == "measured"
+def test_the_cap_over_all_starts_is_10_00():
+    # Set by the owner's spending decision for the paid music tests, 19 Dec.
+    assert rm.MAX_USD == Decimal("10.00") >= 26 * Decimal("0.18") + roles.NIGHT_USD and rm.KIND in parts.KINDS and measured_night.MEASURED == "measured"
 
 
 # practice evenings

@@ -68,8 +68,8 @@ PRACTICE_ID = re.compile(r"2026-\d\d-\d\d(-g[1-9]\d?)?", re.ASCII)
 PRACTICE_MOST = 30
 # What forget leaves behind: the sum already counted, so the total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
-# The total over all starts. It pays for the 27 nights whose posts are stored, at about 0.18 held for each.
-MAX_USD = Decimal("5.00")
+# The total over all starts, for every paid music test together (counted spend plus what a run may still hold).
+MAX_USD = Decimal("10.00")
 AGAIN = 3
 RERUN = 2
 # A lock older than this was left by a run that the job's 90 minutes killed; only a rerun takes it.

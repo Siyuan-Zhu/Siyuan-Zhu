@@ -257,6 +257,10 @@ def test_the_gate_reads_the_feed_that_the_page_s_join_takes_for_the_current_edit
     assert handover.FEED_PATH in _step("Refuse at night") and max(handover._feed(tmp_path)) == "2026-12-19"
 
 
+def test_the_title_list_step_stops_after_15_minutes_so_a_hung_fetch_cannot_hold_the_shared_queue():
+    assert "timeout-minutes: 15" in _step("Build the title list")
+
+
 def test_the_hour_is_checked_before_anything_is_installed_or_run():
     names = [part for _, part in _steps()]
     first_work = next(i for i, part in enumerate(names) if "pip install" in part or "python scripts/" in part)
