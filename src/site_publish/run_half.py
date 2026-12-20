@@ -64,7 +64,7 @@ def both_ways(look, attempt) -> bool:
     """This runner has the shaping libraries (raqm) for Sound's drawing; the edition's runner may not, and then it drew
     the plates without shaping. So when no plan matches with shaping, try once more with it off, as that runner draws."""
     on = look.shaping_available()
-    print(f"shaping on this runner: {'on' if on else 'off'}", flush=True)
+    print(f"raqm available on this runner: {'yes' if on else 'no'}", flush=True)   # the same words as the edition's log
     if attempt():
         return True
     if not on:
