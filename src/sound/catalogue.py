@@ -150,6 +150,12 @@ def build(tracks, embed, *, model: str, revision: str) -> Catalogue:
     return Catalogue(rows, vectors.astype("float16"), model, revision)
 
 
+def nearest_order(vectors: np.ndarray, query: np.ndarray) -> np.ndarray:
+    """The rows of vectors from the nearest to the query to the furthest: float32 scores, as stored, and a stable sort, so that
+    equal scores keep the order of the rows. nearest_titles and the retrieval of src.sound.retrieval both order by this."""
+    return np.argsort(-(np.asarray(vectors, dtype="float32") @ np.asarray(query, dtype="float32")), kind="stable")
+
+
 def nearest_titles(
     made: Catalogue, embed, unsaid: str, phrase: str, *, near_unsaid: int = NEAR_UNSAID, near_phrase: int = NEAR_PHRASE
 ) -> list[dict]:
@@ -159,10 +165,10 @@ def nearest_titles(
     """
     query = np.asarray(embed([QUERY_PREFIX + unsaid, QUERY_PREFIX + phrase]), dtype="float32")
     vectors = made.vectors.astype("float32")
-    by_unsaid = np.argsort(-(vectors @ query[0]), kind="stable")[:near_unsaid]
+    by_unsaid = nearest_order(vectors, query[0])[:near_unsaid]
     chosen = [int(i) for i in by_unsaid]
     taken = set(chosen)
-    by_phrase = np.argsort(-(vectors @ query[1]), kind="stable")[:PHRASE_POOL]
+    by_phrase = nearest_order(vectors, query[1])[:PHRASE_POOL]
     chosen += [int(i) for i in by_phrase if int(i) not in taken][:near_phrase]
     return [{"n": n, "title": made.rows[i]["title"], "tracks": made.rows[i]["tracks"]} for n, i in enumerate(chosen, 1)]
 

@@ -266,7 +266,10 @@ def test_each_track_of_one_title_gets_its_own_vector_from_its_own_tags():
     two = build([tagged("Cafe Rain", id="1", moods=["melancholy"]), tagged("Cafe Rain", id="2", moods=["jazz"]), tagged("Other Place", id="3")])
     night = NightTexts(unsaid="melancholy", phrase="")
     assert ranked(night, plain(index_text="title+tags"), two, fake_embed)[0] == "1"
-    assert ranked(NightTexts(unsaid="jazz", phrase=""), plain(index_text="title+tags"), two, fake_embed)[0] == "2"
+    # the title is as near as its nearest track, and brings all its tracks in the order of its row
+    assert ranked(NightTexts(unsaid="jazz", phrase=""), plain(index_text="title+tags"), two, fake_embed) == ["1", "2", "3"]
+    other = build([tagged("Cafe Rain", id="1", moods=["melancholy"]), tagged("Cafe Rain", id="2", moods=["calm"]), tagged("Zed Piece", id="3", moods=["jazz"])])
+    assert ranked(NightTexts(unsaid="jazz", phrase=""), plain(index_text="title+tags"), other, fake_embed) == ["3", "1", "2"]
 
 
 def test_a_prepared_index_gives_the_same_list_and_asks_the_model_for_nothing_more():
