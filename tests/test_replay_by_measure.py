@@ -27,6 +27,9 @@ D1, D2, D3 = "2026-12-05", "2026-12-06", "2026-12-07"
 POSTS = {D1: "They counted the last coins at noon.", D2: "The river came up to the second step.", D3: "Nobody here slept before the rain."}
 
 
+REAL_READING = old.month_reading
+
+
 @pytest.fixture(autouse=True)
 def three_nights(monkeypatch, tmp_path):
     """Three stored editions that share no post, and the month's ceiling out of the way: it has tests of its own."""
@@ -35,7 +38,7 @@ def three_nights(monkeypatch, tmp_path):
     monkeypatch.setattr(cm, "FEED", feed)
     read = cm.read_edition
     monkeypatch.setattr(cm, "read_edition", lambda store, day: dataclasses.replace(read(store, day), post_ids=(day,)))
-    monkeypatch.setattr(old, "month_figure", lambda guard, today: Decimal("1"))
+    monkeypatch.setattr(old, "month_reading", lambda guard, today: (Decimal("1"), Decimal("30.00")))
 
 
 def filled(store=None):
@@ -125,10 +128,21 @@ def test_a_lock_stops_a_second_start_and_goes_with_its_own_run():
     assert store.load_run_record(rm.LOCK_ID) is None
 
 
-@pytest.mark.parametrize("figure, stopped", [(None, old.STOP_MONTH), ("99", old.STOP_MONTH), ("1", 0)])
-def test_the_month_s_ceiling_holds_here_too(monkeypatch, figure, stopped):
-    monkeypatch.setattr(old, "month_figure", lambda guard, today: None if figure is None else Decimal(figure))
+@pytest.mark.parametrize("figure, cap, stopped", [(None, "30", old.STOP_MONTH), ("99", "30", old.STOP_MONTH), ("1", "30", 0),
+                                                  ("1", None, old.STOP_MONTH), ("28", "30", old.STOP_MONTH), ("28", "40", 0)])
+def test_the_month_s_ceiling_holds_here_too(monkeypatch, figure, cap, stopped):
+    monkeypatch.setattr(old, "month_reading", lambda guard, today: (None if figure is None else Decimal(figure),
+                                                                      None if cap is None else Decimal(cap)))
     assert replay(filled(), fakes())["stopped"] == stopped
+
+
+def test_a_run_whose_installed_cap_cannot_be_read_stops_for_the_month_through_the_command(command, monkeypatch):
+    monkeypatch.setattr(old, "month_reading", REAL_READING)
+    command.deps.base_guard.snapshot = lambda: {"cash_exposure_usd": "1", "month": "2026-12"}
+    code, out = command("run", "--max-usd", "1", D1)
+    assert code == 1 and out.splitlines()[0] == f"[replay_by_measure] nights=0 calls=0 stopped={old.STOP_MONTH}"
+    command.deps.base_guard.snapshot = lambda: {"cash_exposure_usd": "1", "month": "2026-12", "cash_ceiling_usd": "30.00"}
+    assert command("run", "--max-usd", "1", D1)[1].startswith("[replay_by_measure] nights=1")
 
 
 def test_a_ledger_that_did_not_settle_replies_that_are_cut_and_calls_that_fail_twice_stop_the_run():
@@ -373,7 +387,6 @@ def test_night_record_gives_a_final_night_else_its_newest_final_rerun_else_the_w
 def command(monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.delenv(old.DATES_ENV, raising=False)
-    monkeypatch.setattr(old, "month_ceiling", lambda now: Decimal("27"))
     store, deps = filled(firestore()), fakes()
     monkeypatch.setattr(old, "_store", lambda: store)
     monkeypatch.setattr(cm, "measured_deps", lambda store: deps)
