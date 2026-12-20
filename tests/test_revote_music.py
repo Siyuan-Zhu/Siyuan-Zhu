@@ -624,7 +624,7 @@ def test_a_call_that_could_not_be_marked_as_sent_stops_the_run_as_not_stored(mon
     assert revote(store, deps_of(model))["stopped"] == old.STOP_UNSTORED and model.calls == []
 
 
-@pytest.mark.parametrize("said, asked", [("no_time", False), ("error", False), ("call_limit", False), ("answered", True), ("call_failed", True)])
+@pytest.mark.parametrize("said, asked", [*((code, False) for code in rv.NOT_SENT), ("answered", True), ("call_failed", True)])
 def test_the_second_look_is_voted_only_if_the_night_sent_its_calls(said, asked):
     again = stored(practised(InMemoryStateStore()), P1, TITLES[:7], second=2, again_roles=said)
     model = readers(adds=TITLES[:1])
