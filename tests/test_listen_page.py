@@ -1195,10 +1195,10 @@ def test_the_figure_keeps_the_photograph_s_shape_before_the_photograph_has_come(
 
 # The privacy statement (Jamendo's API terms, 3.1: a transparent privacy policy that informs the users)
 
-PRIVACY_WITH_MUSIC = ("Our pages set no cookies and do not count visits. Hostinger, which hosts the site, may set one cookie on a first visit to check that a browser is asking. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
+PRIVACY_WITH_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
                       "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
                       "Each of them can see your IP address and which browser you use.")
-PRIVACY_WITHOUT_MUSIC = ("Our pages set no cookies and do not count visits. Hostinger, which hosts the site, may set one cookie on a first visit to check that a browser is asking. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
+PRIVACY_WITHOUT_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
                          "Unsplash for the photograph. Each of them can see your IP address and which browser you use.")
 
 
