@@ -977,7 +977,7 @@ def test_live_faults(made, host):
     says({JAMENDO: {"status": 200, "type": "text/html"}}, 1, "music=gone")
     says({JAMENDO: {"status": 503}}, 3, "live=unsure", "music=no_answer")
     says({track: {"body": '<a href="https://creativecommons.org/licenses/by-nc-nd/3.0/">'}}, 1, "licence=changed")
-    says({track: {"body": "<div id=app></div>"}}, 3, "licence=not_read")
+    says({track: {"body": "<div id=app></div>"}}, 3, "licence=no_key")  # no key in PLAIN: the line names the missing key, not only "not read"
     says({track: {"status": 301, "type": "text/html", "body": "", "location": "/track/1000001/the-door"}}, 0, "licence=ok")
     says({track: {"status": 404}}, 1, "jamendo.com/track")
     says({"https://creativecommons.org/licenses/by/3.0/": {"status": 429}}, 3, "live=unsure")
@@ -996,6 +996,16 @@ def test_live_faults(made, host):
     (site.root / ".htaccess").write_text("")
     code, line = live(made, "PAGE", site, others)
     assert code == 1 and "rules" in line
+
+
+def test_with_the_key_an_answer_that_names_no_licence_is_not_read(made, host):
+    """With the key, an unreadable Jamendo answer is "not read" (exit 3), never "no_key"; the key itself is never printed."""
+    site, others = host
+    others.wrong = {"https://api.jamendo.com/v3.0/tracks/?client_id=inventedkey&format=json&id=1000001": {"body": "not json"}}
+    done = tool_run([sys.executable, str(HERE / "check_live.py"), str(made), "PAGE", "--local", site.base, "--stand-in", others.base, "--pace", "0"],
+                    capture_output=True, text=True, env={**PLAIN, "JAMENDO_CLIENT_ID": "inventedkey"})
+    assert done.returncode == 3 and "licence=not_read" in done.stdout, done.stdout + done.stderr
+    assert "inventedkey" not in done.stdout + done.stderr
 
 
 def test_unknown_addresses_and_the_hosts_own_folder(made, host):
