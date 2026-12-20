@@ -454,7 +454,7 @@ def test_a_second_run_for_the_same_days_is_refused_unless_a_new_cut_is_asked_for
 
 
 def seed_cut(w, name, days, written_at):
-    w.store.save_run_record(f"{atf.CUT_KIND}:{name}", {"kind": atf.CUT_KIND, "run": name, "days": list(days), "written_at": written_at})
+    w.store.save_run_record(f"{atf.CUT_KIND}:{name}", {"kind": atf.CUT_KIND, "run_id": f"{atf.CUT_KIND}:{name}", "run": name, "days": list(days), "written_at": written_at})
 
 
 def test_a_cut_that_shares_only_some_days_is_refused_and_names_them_and_nothing_is_written():
