@@ -10,8 +10,8 @@
   // movement it stays ready (after a first press) or paused (after a pause), and the mark says Play. At the end the bar is ready again.
   const MOVING = 450, GIVE_UP = 12000;
   const now = () => performance.now();
-  let stale = false, wanted = false, started = false, state = 'ready', lastByte = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
-  let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, arrived = false;
+  let stale = false, wanted = false, started = false, state = 'ready', stillSince = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
+  let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, arrived = false, broken = false;
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
@@ -74,7 +74,7 @@
   // A press, a try again by itself, and the end of the tries: the sound stops, the bar stays, the mark shows play.
   const start = () => {
     wanted = started = true;
-    lastByte = now();
+    stillSince = now();
     // The bar shows Pause when the time moves in this play, not from the last one. "Has not moved" is never recent: the clock counts from the page's start.
     lastMove = -Infinity;
     lastTime = audio.currentTime;
@@ -82,12 +82,13 @@
     clearInterval(watchdog);
     watchdog = setInterval(check, 200);
     loading = true;
-    audio.play().catch((error) => { if (error.name === 'NotAllowedError') { wanted = false; started = audio.currentTime > 0; show(); } }).finally(() => { loading = false; });
+    audio.play().catch((error) => { if (error.name === 'NotAllowedError') { stop(); started = audio.currentTime > 0; show(); } }).finally(() => { loading = false; });
   };
-  const stop = () => { wanted = false; clearInterval(watchdog); clearTimeout(again); };
+  const stop = () => { wanted = false; broken = false; clearInterval(watchdog); clearTimeout(again); };
   const reload = () => {
     const at = resumeAt;
     stale = false;
+    broken = false;
     loading = true;
     audio.load();
     audio.currentTime = at;
@@ -99,14 +100,14 @@
     // The first try again keeps what the mark shows: the sound is still wanted, and the reader may stop it at any time.
     if (tries === 0) { tries = 1; const was = moved; reload(); moved = was; } else { stale = true; stop(); audio.pause(); show(); }
   };
-  // Every 200 ms while the reader wants sound: has the time moved, and did a byte come in the last 12 s?
+  // Every 200 ms while the reader wants sound: has the time moved in the last 12 s? Bytes that come in do not count: a line can bring a few and never enough to play.
   const check = () => {
     if (!wanted) return show();
     const at = audio.currentTime;
-    if (at !== lastTime) { lastTime = at; lastMove = now(); moved = true; }
+    if (at !== lastTime) { lastTime = at; lastMove = stillSince = now(); moved = true; }
     if (audio.readyState > 0 && !loading) resumeAt = at;
     if (recent() && !audio.paused) tries = 0;
-    else if (now() - lastByte >= GIVE_UP) { lastByte = now(); giveUp(); return; }
+    else if (now() - stillSince >= GIVE_UP) { stillSince = now(); giveUp(); return; }
     show();
   };
   const toggle = () => {
@@ -121,7 +122,7 @@
     audio.currentTime = Math.min(total - .25, Math.max(0, value));
     lastTime = resumeAt = audio.currentTime;
     follow();
-    lastByte = now();
+    stillSince = now();
     lastSecond = -1;
     setValue();
     paint();
@@ -162,18 +163,17 @@
     seek(to);
   });
 
-  // A byte has come in: the count of 12 seconds starts again.
-  for (const name of ['progress', 'loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, () => { lastByte = now(); });
   audio.addEventListener('timeupdate', () => { follow(); check(); });
   // A hidden window draws no frames, a turned phone changes the size: either way the picture is brought up to the place at once.
   for (const [target, name] of [[document, 'visibilitychange'], [window, 'resize'], [window, 'orientationchange'], [window, 'pageshow'], [calm, 'change']]) target.addEventListener(name, () => { shown = -1; follow(); });
   // A play that someone else asked for (a media key): the page follows it. The event comes a moment after the call, so a pause in between has already been seen.
   audio.addEventListener('play', () => { if (!wanted && !audio.paused) { start(); show(); } });
-  audio.addEventListener('pause', () => { if (wanted && !audio.ended && !loading) { stop(); show(); } });
+  // Chrome pauses the audio after an error that comes while the sound is wanted; that pause is not the reader's, and the try again below goes on.
+  audio.addEventListener('pause', () => { if (wanted && !audio.ended && !loading && !broken) { stop(); show(); } });
   audio.addEventListener('seeked', show);
   audio.addEventListener('ended', () => { follow(1); stop(); started = false; audio.currentTime = 0; lastTime = resumeAt = 0; show(); });
   // The browser gives a lost connection and a missing recording the same error: either way the page tries again, a little later.
-  audio.addEventListener('error', () => { if (wanted) { clearTimeout(again); again = setTimeout(() => { lastByte = -Infinity; check(); }, 800); } });
+  audio.addEventListener('error', () => { if (wanted) { broken = true; clearTimeout(again); again = setTimeout(() => { stillSince = -Infinity; check(); }, 800); } });
 
   // Bar 3: the recording's loudness as thin strokes, a dot where it is nearly silent.
   if (root.dataset.bar === '3') {

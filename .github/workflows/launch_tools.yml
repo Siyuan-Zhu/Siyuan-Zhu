@@ -9,6 +9,7 @@ on:
       - "requirements.txt"
       - "requirements-ci.lock"
       - "tests/test_launch_tools.py"
+      - "tests/test_player_browser/**"
       - ".github/workflows/launch_tools.yml"
   push:
     branches:
@@ -20,6 +21,7 @@ on:
       - "requirements.txt"
       - "requirements-ci.lock"
       - "tests/test_launch_tools.py"
+      - "tests/test_player_browser/**"
       - ".github/workflows/launch_tools.yml"
 
 permissions:
@@ -48,3 +50,23 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: pytest tests/test_launch_tools.py -q
+
+  player:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+      - name: Play the listening page's player in headless Chrome
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_player_browser.make_site player-site
+          node tests/test_player_browser/check.mjs player-site

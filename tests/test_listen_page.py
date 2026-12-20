@@ -1305,11 +1305,11 @@ def test_a_new_press_on_play_does_not_show_plays_from_the_time_the_last_play_mov
 # A value for "never" must not be a small number: the clock counts from the page's start, so 0 is "a moment ago" in the first seconds of a page
 
 def test_nothing_that_means_never_is_a_small_number_in_the_clock_of_the_page():
-    assert "lastByte = now(), lastMove = -Infinity," in SCRIPT
+    assert "stillSince = now(), lastMove = -Infinity," in SCRIPT
     assert SCRIPT.split("const start = () => {")[1].split("};")[0].count("lastMove = -Infinity;") == 1
     assert SCRIPT.split("const reload = () => {")[1].split("};")[0].count("lastMove = -Infinity;") == 1
-    assert "lastByte = -Infinity; check();" in SCRIPT
-    assert not re.search(r"(lastMove|lastByte) = 0\b", SCRIPT)
+    assert "stillSince = -Infinity; check();" in SCRIPT
+    assert not re.search(r"(lastMove|stillSince) = 0\b", SCRIPT)
 
 
 # Second reading: musts and shoulds
