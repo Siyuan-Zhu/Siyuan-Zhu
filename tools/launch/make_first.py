@@ -7,6 +7,11 @@
   make_first.py doctor [--public [--hidden-path PATH]] [--repo PATH]    one line for each thing the build needs: OK, or FIX with the way to mend it; exit 2 if one is missing
   make_first.py touch FOLDER              gives every file the present time; directly before each verify and upload
   make_first.py verify OUT NAME SEAL
+  make_first.py listen DATE --out DIR [--main REF] [--repo PATH]
+                the night's music record (soundtrack_measured_replay:DATE) and the jury's file (~/.config/egm-sound/jury/DATE.json,
+                or SOUND_JURY_DIR) to DIR/TRIAL.json and DIR/FACTS.json for build without --live. One line, its last:
+                exit 3 "waiting: no music record" or "waiting: no jury"; exit 0 "quiet: ...", "quiet: jury ..." or "music: TRACK";
+                exit 4 "error: CODE"
 
 PAGE is the night with its music, QUIET the same night without it. HIDDEN and HIDDEN-QUIET are the same pair for a drawn page with
 invented words and a generated picture, under a path that nobody can guess. It plays a tone of ours, or with --hidden-track the trial's
@@ -613,6 +618,111 @@ def facts(options: argparse.Namespace) -> str:
     return f"facts: {options.out}"
 
 
+# listen: the night's music record to the two files that build takes
+
+JURY = Path(".config", "egm-sound", "jury")  # under the home directory, read at run time; SOUND_JURY_DIR stands in its place
+REASON = re.compile(r"[a-z][a-z0-9_]{0,40}")
+
+
+def night_word(repo: Path, main: str, day: str) -> str:
+    """The night's word as build holds the facts against it: from the edition's entry in main's public feed."""
+    from src.sound import handover
+    feed = json.loads(git(repo, "show", f"{main}:{handover.FEED_PATH}"))
+    entry = next((entry for entry in feed["entries"] if entry.get("date") == day), None)
+    if entry is None:
+        raise Refused(f"main's feed has no edition of {day}")
+    return handover.feed_values(entry)["word"]
+
+
+def jury_says(path: Path, day: str, track_id: object) -> str | None:
+    """Why the jury's file gives no yes for this track on this night, or None for a yes."""
+    try:
+        jury = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return "malformed"
+    if (not isinstance(jury, dict) or jury.get("verdict") not in ("yes", "no") or type(jury.get("of")) is not int or jury["of"] != 5
+            or type(jury.get("yes")) is not int or not 0 <= jury["yes"] <= jury["of"] or not isinstance(jury.get("date"), str)
+            or type(jury.get("track_id")) not in (str, int) or str(jury["track_id"]) == ""):
+        return "malformed"
+    if jury["date"] != day:
+        return "date"
+    if jury["verdict"] != "yes":
+        return "no"
+    if str(jury["track_id"]) != str(track_id):
+        return "other track"
+    return None
+
+
+def write_private(path: Path, text: str) -> None:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(text)
+
+
+def listen(day: str, out: Path, store: object, repo: Path, main: str) -> tuple[str, int]:
+    """The last line and the exit code: 3 waiting, 0 quiet or music. With music, out holds TRIAL.json and FACTS.json."""
+    from scripts import replay_by_measure
+    record = store.load_run_record(replay_by_measure.replay_id(day))
+    if record is None:
+        return "waiting: no music record", 3
+    if not isinstance(record, dict):
+        raise TypeError("the music record is not a record")
+    reason = record.get("reason")
+    if reason != "chosen":
+        return f"quiet: {reason if isinstance(reason, str) and REASON.fullmatch(reason) else 'other'}", 0
+    if not record.get("track_id") or not record.get("title"):
+        return "quiet: no track", 0
+    jury = Path(os.environ.get("SOUND_JURY_DIR") or Path.home() / JURY) / f"{day}.json"
+    if not jury.exists():
+        return "waiting: no jury", 3
+    why = jury_says(jury, day, record["track_id"])
+    if why:
+        return f"quiet: jury {why}", 0
+    row = {"date": day, "reason": "chosen", "track_id": str(record["track_id"]), "title": record["title"]}
+    if record.get("maker_id"):
+        row["maker_id"] = str(record["maker_id"])
+    row = chosen_row([row], day)
+    word = night_word(repo, main, day)
+    take_client_id()
+    facts = ask_jamendo(row, day, word)
+    music_of(facts, row, day, word)
+    out.mkdir(parents=True, exist_ok=True)
+    write_private(out / "TRIAL.json", json.dumps([row], ensure_ascii=False, indent=1))
+    write_private(out / "FACTS.json", json.dumps(facts, ensure_ascii=False, indent=1))  # last: build without --live needs it
+    return f"music: {row['track_id']}", 0
+
+
+def replay_store() -> object:
+    """The shared store, as replay_by_measure's export reads it; any other store is refused."""
+    from scripts import replay_by_measure
+    return replay_by_measure._firestore()
+
+
+def listen_main(argv: list[str], store_of=None) -> int:
+    """make_first.py listen: one line, its own exit code, and no status line after it. A fault is exit 4 with its class only."""
+    import logging
+    from contextlib import redirect_stderr, redirect_stdout
+    parser = argparse.ArgumentParser(prog="make_first.py listen")
+    parser.add_argument("date", type=lambda text: datetime.date.fromisoformat(text).isoformat())
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--main", default="origin/main")
+    parser.add_argument("--repo", type=Path, default=REPO)
+    options = parser.parse_args(argv)
+    logging.disable(logging.CRITICAL)
+    try:
+        # Library prints and log records can carry the posts or the store's text; none of it leaves this process.
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            if str(options.repo) not in sys.path:
+                sys.path.append(str(options.repo))
+            line, code = listen(options.date, options.out, (store_of or replay_store)(), options.repo, options.main)
+    except Exception as error:  # the class only: its text may hold what must not leave
+        line, code = f"error: {type(error).__name__}", 4
+    finally:
+        logging.disable(logging.NOTSET)
+    print(line, flush=True)
+    return code
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     tasks = parser.add_subparsers(dest="task", required=True)
@@ -667,4 +777,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["listen"]:  # its last line is its own: the night's job reads it
+        raise SystemExit(listen_main(sys.argv[2:]))
     raise SystemExit(run_tool("make_first", main))
