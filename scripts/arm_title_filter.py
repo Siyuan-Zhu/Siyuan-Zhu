@@ -51,11 +51,11 @@ PRACTICE_ID = re.compile(r"(\d{4}-\d\d-\d\d)-g[1-9]\d?", re.ASCII)
 
 
 class Refused(Exception):
-    """A fixed code, and the number of things that it counts when there is one."""
+    """A fixed code, the number of things that it counts when there is one, and the days that it names when there are some."""
 
-    def __init__(self, code: str, count: Optional[int] = None) -> None:
+    def __init__(self, code: str, count: Optional[int] = None, days: Optional[Sequence[str]] = None) -> None:
         super().__init__(code)
-        self.code, self.count = code, count
+        self.code, self.count, self.days = code, count, list(days) if days else None
 
 
 def parse_dates(text: str) -> List[str]:
@@ -81,8 +81,10 @@ def parse_dates(text: str) -> List[str]:
 def stored_nights(store: Any, days: Sequence[str]) -> Tuple[Dict[str, Night], Dict[str, Dict[str, Any]], int]:
     """The evenings and, for each, the record of its first choice under its own id; and how many "again" turns of these days exist
     and are left unread. Raises Refused("missing", n) with the number of days that lack either."""
+    # practice_evenings does scan: it reads the stored music_practice records, newest first, up to RECORD_LIMIT of them, so an evening
+    # beyond that limit counts as lacking below. The reads after it are bounded: one load by id for each given day (30 at most) and
+    # for each of its 3 "again" turns.
     evenings = rbm.practice_evenings(store)
-    # Bounded reads: one load by id for each given day (30 at most) and for each of its 3 "again" turns; no scan of the store.
     found = {day: store.load_run_record(rbm.replay_id(day, practice=True)) for day in days}
     again = sum(store.load_run_record(rbm.replay_id(day, turn, practice=True)) is not None for day in days for turn in range(1, rbm.AGAIN + 1))
     lacking = [day for day in days if day not in evenings or not isinstance(found[day], dict) or found[day].get("again")]
@@ -146,6 +148,17 @@ def choose(named: Sequence[str], votes: Sequence[Sequence[roles.Vote]], repeats:
 # the run
 
 
+def overlapping_days(store: Any, days: Sequence[str]) -> List[str]:
+    """The days among these that any stored cut already has, sorted. Every stored cut is read: the limit is as large as a count can
+    be, as the store reads the whole collection whatever the limit, so no cut is left out for being old."""
+    taken: Set[str] = set()
+    for one in store.load_run_records(kind=CUT_KIND, limit=sys.maxsize):
+        stored = one.get("days")
+        if isinstance(stored, list):
+            taken.update(day for day in stored if isinstance(day, str))
+    return sorted(taken & set(days))
+
+
 def _tags(made: Any, track_id: Any) -> Optional[Any]:
     """The tags of a track when the catalogue has them (catalogue.tags_of), else None."""
     found = getattr(catalogue, "tags_of", None)
@@ -181,7 +194,7 @@ def run(store: Any, made: Any, reader: Reader, days: Sequence[str], *, plays: Op
     """The whole arm on these stored nights. Returns the lines for the log; raises Refused.
 
     plays(address) tells whether a play address answers; without it no stream is tried. run_key names this run's records; new_cut
-    allows a second cut for the same days."""
+    allows a cut for days that a stored cut already has, whether all of them or some."""
     run_key = run_key or make_run_key()
     try:
         made = measured_night.whole(made)
@@ -231,8 +244,9 @@ def run(store: Any, made: Any, reader: Reader, days: Sequence[str], *, plays: Op
     cut = float(np.percentile(every, PERCENTILE))
     key = run_key
     now = datetime.now(timezone.utc)
-    if not new_cut and any(one.get("days") == list(days) for one in store.load_run_records(kind=CUT_KIND, limit=rbm.old.RECORD_LIMIT)):
-        raise Refused("exists")
+    shared = [] if new_cut else overlapping_days(store, days)
+    if shared:
+        raise Refused("exists", len(shared), shared)
     made_cut = run_record.create_run_record(store, f"{CUT_KIND}:{key}", {
             "record_schema": 1, "kind": CUT_KIND, "date": now.date().isoformat(), "run": key, "days": list(days), "cut": cut,
             "percentile": PERCENTILE, "method": "linear", "titles": len(every), "unmeasured": unmeasured,
@@ -421,7 +435,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dates", default=None, help="practice ids, comma separated; else the environment %s" % DATES_ENV)
     parser.add_argument("--local-fake", action="store_true", help="an in-memory store and a fake embedder; refused inside GitHub Actions")
-    parser.add_argument("--new-cut", action="store_true", help="allow a second cut for days that already have one (also: %s=true)" % NEW_CUT_ENV)
+    parser.add_argument("--new-cut", action="store_true", help="allow a cut for days that a stored cut already has (also: %s=true)" % NEW_CUT_ENV)
     args = parser.parse_args(argv)
     actions = os.environ.get("GITHUB_ACTIONS") == "true"
     try:
@@ -438,7 +452,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         new_cut = args.new_cut or os.environ.get(NEW_CUT_ENV, "").strip().lower() == "true"
         lines = run(store, made, reader, days, plays=plays, new_cut=new_cut)
     except Refused as refused:
-        print(LINE + f"refused={refused.code}" + (f" count={refused.count}" if refused.count is not None else ""))
+        print(LINE + f"refused={refused.code}" + (f" count={refused.count}" if refused.count is not None else "")
+              + (f" days={','.join(refused.days)}" if refused.days else ""))
         return 2
     except Exception as error:  # nothing of the error but its class goes to the log
         print(LINE + f"refused=error type={type(error).__name__}")
