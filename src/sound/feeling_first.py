@@ -43,8 +43,8 @@ def feeling_text(reading: Mapping[str, Any]) -> str:
     if not isinstance(reading, Mapping):
         raise ValueError("no reading")
     moods = reading.get("moods")
-    if (not isinstance(moods, (list, tuple)) or not 1 <= len(moods) <= MOODS_MOST or len(set(moods)) != len(moods)
-            or any(not isinstance(mood, str) or mood not in feeling.MOODS for mood in moods)):
+    if (not isinstance(moods, (list, tuple)) or not 1 <= len(moods) <= MOODS_MOST
+            or any(not isinstance(mood, str) or mood not in feeling.MOODS for mood in moods) or len(set(moods)) != len(moods)):
         raise ValueError("moods are not on the list")
     parts = [f"moods: {', '.join(moods)}"]
     for name in FIELDS:
@@ -162,16 +162,27 @@ def _output_tokens(bounded: Any) -> Optional[int]:
     return value if type(value) is int else None
 
 
+def _refuse_unless_room_is_plain(request: Any) -> None:
+    tokens = _output_tokens(request)
+    if tokens is None or not 1 <= tokens <= TOKENS:
+        raise LimitRefused("call_limit")
+
+
 class _Guard(limits.NightGuard):
     """The repo's night guard, and a call that may write more than TOKENS tokens, or says nothing of it, is refused first.
 
-    The money limit alone would let a larger call through when it fits the call's figure, so the room is checked itself.
+    The money limit alone would let a larger call through when it fits the call's figure, so the room is checked itself. The
+    caller's own request is read before the spend guard under this one rewrites it (it fills in a missing count and turns text, a
+    float or a bool into a whole number), so only a plain whole number from the caller is taken. The request that the spend guard
+    returns is checked again before it is priced or held.
     """
 
+    def bounded_genai_request(self, operation: str, kwargs: Any, **narrowing: Any) -> Any:
+        _refuse_unless_room_is_plain(kwargs)
+        return self._guard.bounded_genai_request(operation, kwargs, **narrowing)
+
     def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **audio: Any) -> Dict[str, Any]:
-        tokens = _output_tokens(bounded)
-        if tokens is None or not 1 <= tokens <= TOKENS:
-            raise LimitRefused("call_limit")
+        _refuse_unless_room_is_plain(bounded)
         return super().counted_genai_admission(operation, bounded, count_tokens, **audio)
 
 
