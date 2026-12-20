@@ -165,9 +165,8 @@ def test_the_hash_is_of_the_whole_prompt_with_placeholders_and_the_settings_neve
     whole = feeling.build_prompt(["{post}"] * 3)
     config = json.dumps({**choice.CONFIG, "max_output_tokens": roles.TOKENS}, sort_keys=True)
     assert one.prompt_sha256 == other.prompt_sha256
-    retry = {**choice.CONFIG, "max_output_tokens": 2250}
-    both = f"{feeling.PROMPT_VERSION}\n{whole}\n{config}\n{json.dumps(retry, sort_keys=True)}\n{roles.TOKENS}\n2250"
-    assert one.prompt_sha256 == hashlib.sha256(both.encode()).hexdigest()
+    once = f"{feeling.PROMPT_VERSION}\n{whole}\n{config}\n{roles.TOKENS}"
+    assert one.prompt_sha256 == hashlib.sha256(once.encode()).hexdigest()
     assert feeling.read_feeling(Client(GOOD), POSTS, max_tokens=9).prompt_sha256 != one.prompt_sha256
     assert feeling.TEMPLATE in feeling.build_prompt(POSTS)
 
@@ -203,30 +202,16 @@ def test_no_posts_is_no_call():
     assert (result.feeling, result.reason, result.calls, client.calls) == (None, "no_posts", 0, 0)
 
 
-def test_a_cut_off_reply_is_asked_once_more():
+def test_a_cut_off_reply_is_not_asked_again():
     client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), GOOD)
-    assert (feeling.read_feeling(client, POSTS).reason, client.calls) == ("read", 2)
-
-
-def test_the_retry_after_a_cut_off_asks_with_one_and_a_half_times_the_room():
-    client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), GOOD)
-    feeling.read_feeling(client, POSTS)
-    assert [c["max_output_tokens"] for c in client.configs] == [1500, 2250]
-    client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), GOOD)
-    feeling.read_feeling(client, POSTS, max_tokens=401)
-    assert [c["max_output_tokens"] for c in client.configs] == [401, 601]
+    result = feeling.read_feeling(client, POSTS)
+    assert (result.feeling, result.reason, result.calls, client.calls) == (None, "feeling_unread_cut_off", 1, 1)
 
 
 def test_the_retry_after_a_malformed_reply_keeps_the_same_room():
     client = Client("words", GOOD)
     feeling.read_feeling(client, POSTS)
     assert [c["max_output_tokens"] for c in client.configs] == [1500, 1500]
-
-
-def test_a_cut_off_reply_twice_is_unread():
-    client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), reply("{", finish="MAX_TOKENS"))
-    result = feeling.read_feeling(client, POSTS)
-    assert (result.feeling, result.reason, result.calls) == (None, "feeling_unread_cut_off", 2)
 
 
 @pytest.mark.parametrize("payload,reason", [

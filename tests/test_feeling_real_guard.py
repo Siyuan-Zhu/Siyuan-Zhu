@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-import pytest
 from google.genai import types
 
 from src.sound import feeling, roles
@@ -16,9 +15,9 @@ GOOD = json.dumps({"version": 1, "weight": "light", "tension": "calm", "warmth":
 POSTS = ["A synthetic post about a quiet evening."]
 
 
-def reply(text, finish):
+def reply(text, finish, number=1):
     return types.GenerateContentResponse(
-        response_id="synthetic-feeling", model_version="gemini-3.8-flash",
+        response_id=f"synthetic-feeling-{number}", model_version="gemini-3.8-flash",
         candidates=[{"content": {"role": "model", "parts": [{"text": text}]}, "finish_reason": finish}],
         usage_metadata={"prompt_token_count": 900, "candidates_token_count": 100, "total_token_count": 1000})
 
@@ -45,10 +44,12 @@ def test_the_first_feeling_call_at_1500_tokens_is_admitted_by_the_real_guard_and
     assert calls[0]["config"]["response_mime_type"] == "application/json"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "the real guard refuses the retry at 2250 tokens: code 'output-token-bound' (SpendBlocked 'Requested output exceeds verified "
-    "monetary bound', src/zeitgeist/spend_guard.py:1091); Flash's output limit is pinned at 1500 (spend_guard.py:930-934)"))
-def test_the_retry_at_2250_tokens_is_admitted_by_the_real_guard_and_reaches_the_sdk():
-    result, calls = through_real_guard([reply('{"version": 1', "MAX_TOKENS"), reply(GOOD, "STOP")])
+def test_a_malformed_first_reply_and_its_retry_at_1500_are_both_admitted_by_the_real_guard():
+    result, calls = through_real_guard([reply("not json", "STOP"), reply(GOOD, "STOP", 2)])
     assert result.reason == "read", (result.reason, result.refused_detail)
-    assert [call["config"]["max_output_tokens"] for call in calls] == [1500, 2250]
+    assert result.calls == 2 and [call["config"]["max_output_tokens"] for call in calls] == [1500, 1500]
+
+
+def test_a_cut_off_reply_makes_exactly_one_call_through_the_real_guard():
+    result, calls = through_real_guard([reply('{"version": 1', "MAX_TOKENS"), reply(GOOD, "STOP")])
+    assert (result.reason, result.calls, len(calls)) == ("feeling_unread_cut_off", 1, 1)
