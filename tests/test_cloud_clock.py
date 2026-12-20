@@ -169,3 +169,17 @@ def test_both_schedulers_use_new_york():
     assert ALL_TF.count('time_zone = "America/New_York"') == 2
     assert '"5 2 * * *"' in ALL_TF and '"40 2 * * *"' in ALL_TF
     assert "ONLY_IF_NOT_STARTED" in ALL_TF
+
+
+def test_the_github_provider_keeps_its_four_attributes_and_condition_and_adds_the_environment_one():
+    text = (Path(__file__).resolve().parents[1] / "deploy/cloud-clock/terraform/main.tf").read_text("utf-8")
+    for line in ('"google.subject"', '"attribute.actor"', '"attribute.repository"', '"attribute.repository_owner"',
+                 "assertion.repository_owner == 'Siyuan-Zhu'", "https://token.actions.githubusercontent.com"):
+        assert line in text
+    assert "prevent_destroy = true" in text and "import {" in text
+
+
+def test_only_this_repository_in_environment_site_publish_may_act_as_the_publisher():
+    text = (Path(__file__).resolve().parents[1] / "deploy/cloud-clock/terraform/main.tf").read_text("utf-8")
+    assert "/attribute.repository_environment/${var.github_repo}@site-publish" in text
+    assert "attribute.environment/" not in text and "attribute.repository_owner/" not in text

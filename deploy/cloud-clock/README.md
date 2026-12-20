@@ -8,14 +8,16 @@ The Terraform here also defines the `git-readme-features-site-kept` bucket (priv
 
 ## Plan
 
-Build and push the image, then run a plan only:
+Build and push the image with Cloud Build, then run a plan only:
 
 ```
+gcloud builds submit deploy/cloud-clock --project git-readme-features \
+  --tag us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/zeitgeist-clock:1
 cd deploy/cloud-clock/terraform
-terraform init && terraform plan -var clock_image=IMAGE -var wif_pool_name=POOL -var wif_provider_name=PROVIDER
+terraform init && terraform plan -var clock_image=us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/zeitgeist-clock@DIGEST
 ```
 
-Before planning, check that the provider maps the attribute named in `wif_principal_attribute` and restricts tokens to the repository.
+The plan imports the existing GitHub provider. It should show one change to it: the added attribute `attribute.repository_environment`. Any other change to the provider means the file no longer matches it, so stop there.
 
 ## Apply
 

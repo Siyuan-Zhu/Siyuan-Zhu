@@ -167,11 +167,38 @@ resource "google_project_iam_member" "site_publish_datastore" {
   member  = "serviceAccount:${google_service_account.site_publish.email}"
 }
 
-# One principalSet matches one mapped attribute. Main must confirm that the
-# existing provider restricts tokens to var.github_repo (attribute condition)
-# and maps the attribute named in var.wif_principal_attribute.
+# The existing GitHub provider, brought under terraform with one attribute added. The four existing attributes and
+# the condition are kept exactly as they are, so the bindings that use them keep working. The new attribute joins the
+# repository and the GitHub environment: only a job of this repository running in environment site-publish matches it.
+import {
+  to = google_iam_workload_identity_pool_provider.github
+  id = "projects/${var.project}/locations/global/workloadIdentityPools/${var.wif_pool_name}/providers/${var.wif_provider_name}"
+}
+
+resource "google_iam_workload_identity_pool_provider" "github" {
+  project                            = var.project
+  workload_identity_pool_id          = var.wif_pool_name
+  workload_identity_pool_provider_id = var.wif_provider_name
+  display_name                       = "GitHub Actions OIDC Provider"
+  attribute_condition                = "assertion.repository_owner == 'Siyuan-Zhu'"
+  attribute_mapping = {
+    "google.subject"                   = "assertion.sub"
+    "attribute.actor"                  = "assertion.actor"
+    "attribute.repository"             = "assertion.repository"
+    "attribute.repository_owner"       = "assertion.repository_owner"
+    "attribute.repository_environment" = "assertion.repository + '@' + (has(assertion.environment) ? assertion.environment : '')"
+  }
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "google_service_account_iam_member" "site_publish_wif" {
   service_account_id = google_service_account.site_publish.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${var.wif_pool_name}/${var.wif_principal_attribute}"
+  member             = "principalSet://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${var.wif_pool_name}/attribute.repository_environment/${var.github_repo}@site-publish"
+  depends_on         = [google_iam_workload_identity_pool_provider.github]
 }

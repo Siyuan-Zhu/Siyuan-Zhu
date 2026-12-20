@@ -19,18 +19,16 @@ variable "clock_image" {
 }
 
 variable "wif_pool_name" {
-  description = "Short id of the existing workload identity pool."
+  description = "The existing workload identity pool of the GitHub runs."
   type        = string
+  default     = "github-pool"
 }
 
 variable "wif_provider_name" {
-  description = "Short id of the existing provider in that pool. Main checks its attribute mapping and condition before plan."
+  description = "The existing GitHub provider in that pool; terraform imports it and adds one attribute."
   type        = string
+  default     = "github-provider"
 }
 
 # Main checks the provider's attribute mapping before plan. The value must be
 # an attribute the provider maps, written as attribute.<name>/<value>.
-variable "wif_principal_attribute" {
-  type    = string
-  default = "attribute.environment/site-publish"
-}
