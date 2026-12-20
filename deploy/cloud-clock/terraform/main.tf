@@ -1,0 +1,177 @@
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 6.14.0"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project
+  region  = var.region
+}
+
+data "google_project" "this" {
+  project_id = var.project
+}
+
+# The token secret is created by hand. Terraform only reads it.
+data "google_secret_manager_secret" "dispatch_token" {
+  project   = var.project
+  secret_id = "github-dispatch-token"
+}
+
+resource "google_service_account" "clock" {
+  account_id   = "zeitgeist-clock"
+  display_name = "Zeitgeist clock job"
+}
+
+resource "google_secret_manager_secret_iam_member" "clock_reads_token" {
+  project   = var.project
+  secret_id = data.google_secret_manager_secret.dispatch_token.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.clock.email}"
+}
+
+resource "google_cloud_run_v2_job" "clock" {
+  name     = "zeitgeist-clock"
+  location = var.region
+
+  template {
+    template {
+      service_account = google_service_account.clock.email
+      max_retries     = 0
+      timeout         = "120s"
+
+      containers {
+        image = var.clock_image
+
+        env {
+          name  = "GITHUB_REPO"
+          value = var.github_repo
+        }
+        env {
+          name  = "GOOGLE_CLOUD_PROJECT"
+          value = var.project
+        }
+      }
+    }
+  }
+}
+
+resource "google_service_account" "scheduler" {
+  account_id   = "zeitgeist-clock-scheduler"
+  display_name = "Zeitgeist clock scheduler"
+}
+
+resource "google_cloud_run_v2_job_iam_member" "scheduler_invokes" {
+  project  = var.project
+  location = var.region
+  name     = google_cloud_run_v2_job.clock.name
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.scheduler.email}"
+}
+
+locals {
+  run_url = "https://run.googleapis.com/v2/projects/${var.project}/locations/${var.region}/jobs/${google_cloud_run_v2_job.clock.name}:run"
+}
+
+resource "google_cloud_scheduler_job" "clock_main" {
+  name      = "zeitgeist-clock-0205"
+  region    = var.region
+  schedule  = "5 2 * * *"
+  time_zone = "America/New_York"
+
+  retry_config {
+    retry_count = 0
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = local.run_url
+
+    oauth_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+# Second chance at 02:40. The job skips itself when a run already started.
+resource "google_cloud_scheduler_job" "clock_backup" {
+  name      = "zeitgeist-clock-0240"
+  region    = var.region
+  schedule  = "40 2 * * *"
+  time_zone = "America/New_York"
+
+  retry_config {
+    retry_count = 0
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = local.run_url
+    headers = {
+      "Content-Type" = "application/json"
+    }
+    body = base64encode(jsonencode({
+      overrides = {
+        containerOverrides = [{
+          env = [{ name = "ONLY_IF_NOT_STARTED", value = "1" }]
+        }]
+      }
+    }))
+
+    oauth_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+resource "google_storage_bucket" "site_kept" {
+  name                        = "git-readme-features-site-kept"
+  location                    = "us-east1"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  versioning {
+    enabled = true
+  }
+
+  lifecycle_rule {
+    condition {
+      days_since_noncurrent_time = 30
+    }
+    action {
+      type = "Delete"
+    }
+  }
+}
+
+resource "google_service_account" "site_publish" {
+  account_id   = "site-publish"
+  display_name = "Site publish (GitHub environment site-publish)"
+}
+
+resource "google_storage_bucket_iam_member" "site_publish_objects" {
+  bucket = google_storage_bucket.site_kept.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.site_publish.email}"
+}
+
+resource "google_project_iam_member" "site_publish_datastore" {
+  project = var.project
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.site_publish.email}"
+}
+
+# One principalSet matches one mapped attribute. Main must confirm that the
+# existing provider restricts tokens to var.github_repo (attribute condition)
+# and maps the attribute named in var.wif_principal_attribute.
+resource "google_service_account_iam_member" "site_publish_wif" {
+  service_account_id = google_service_account.site_publish.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${var.wif_pool_name}/${var.wif_principal_attribute}"
+}
