@@ -13,6 +13,7 @@ import pytest
 
 from scripts import photo_facts_trial as trial
 from src.zeitgeist import photo_facts as pf
+from src.state_store import FirestoreStateStore, InMemoryStateStore
 from src.zeitgeist.spend_guard import SpendBlocked
 
 UNSURE = {"focus": [0.5, 0.5], "keep": [], "sure": False}
@@ -119,7 +120,7 @@ class FakeModels:
         result = self.answer(len(self.calls))
         if isinstance(result, BaseException):
             raise result
-        return result if isinstance(result, Reply) else Reply(result)
+        return result if isinstance(result, (Reply, SimpleNamespace)) else Reply(result)
 
     def count_tokens(self, **kwargs):
         raise AssertionError("the fake guard never counts")
@@ -206,7 +207,10 @@ class Fetcher:
 
 @pytest.fixture
 def world(monkeypatch):
-    state = SimpleNamespace(fetch=Fetcher(), client=FakeClient(), guard=FakeGuard(), now=DAYTIME)
+    state = SimpleNamespace(fetch=Fetcher(), client=FakeClient(), guard=FakeGuard(), now=DAYTIME,
+                            store=InMemoryStateStore(), real_gate=trial._is_firestore)
+    monkeypatch.setattr(trial, "_store", lambda: state.store)
+    monkeypatch.setattr(trial, "_is_firestore", lambda store: True)
     monkeypatch.setattr(trial, "_fetch", lambda url: state.fetch(url))
     monkeypatch.setattr(trial, "_client_and_guard", lambda: (state.client, state.guard))
     state.clock = None
@@ -599,3 +603,312 @@ def test_a_fenced_reply_with_a_trailing_newline_still_parses():
     text = '```json\n{"keep": [{"box_2d": [100, 200, 300, 400], "what": "a face"}], "focus": [500, 500]}\n```\n'
     facts = pf.read_facts(text)
     assert facts["sure"] is True and facts["keep"] == [[0.2, 0.1, 0.4, 0.3]]
+
+
+# reasons
+
+def ended(text, finish="STOP", usage=None):
+    return SimpleNamespace(text=text, usage_metadata=usage, model_version="m-1",
+                           candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name=finish))])
+
+
+def test_a_good_reply_reads_as_ok_with_the_reply_kept_for_its_counts():
+    reply = ended(good())
+    reading = pf.read(FakeClient(lambda n: reply), "m", IMAGE, "image/png")
+    assert reading.reason == "ok" and reading.facts == pf.read_facts(good()) and reading.text == good()
+    assert reading.reply is reply
+
+
+def test_a_reply_that_cannot_be_read_is_malformed():
+    reading = pf.read(FakeClient(lambda n: "not json"), "m", IMAGE, "image/png")
+    assert reading.reason == "malformed" and reading.facts == UNSURE and reading.text == "not json"
+
+
+@pytest.mark.parametrize("text", [good(), good()[:-9], "", "not json"])
+def test_a_reply_that_stopped_at_the_limit_is_cut_off_whatever_its_text_says(text):
+    reading = pf.read(FakeClient(lambda n: ended(text, "MAX_TOKENS")), "m", IMAGE, "image/png")
+    assert reading.reason == "cut_off" and reading.facts == UNSURE
+
+
+def test_a_fault_or_a_reply_with_no_text_is_failed_and_costs_no_retry():
+    class Odd(Reply):
+        def __init__(self):
+            pass
+
+        @property
+        def text(self):
+            raise ValueError("blocked")
+
+    client = FakeClient(lambda n: RuntimeError("invented fault"))
+    reading = pf.read(client, "m", IMAGE, "image/png")
+    assert (reading.reason, reading.facts, reading.text, reading.reply) == ("failed", UNSURE, "", None)
+    assert len(client.models.calls) == 1
+    assert pf.read(FakeClient(lambda n: Odd()), "m", IMAGE, "image/png").reason == "failed"
+
+
+def test_the_reasons_and_the_ones_asked_again():
+    assert pf.REASONS == ("ok", "malformed", "cut_off", "failed")
+    assert pf.MEASURE_AGAIN == ("malformed", "cut_off", "failed")
+
+
+def test_ask_still_hides_the_reason_and_the_reply_limit_is_set():
+    assert pf.ask(FakeClient(lambda n: ended(good(), "MAX_TOKENS")), "m", IMAGE, "image/png") == (UNSURE, good())
+    assert pf.MAX_OUTPUT_TOKENS == 1500
+
+
+# the records
+
+DAY1, DAY2 = "2026-12-01", "2026-12-02"
+KIND = "photo_facts_trial"
+
+
+def record(world, day=DAY1):
+    return world.store.load_run_record(f"{KIND}:{day}")
+
+
+def stored(store, day, **fields):
+    store.save_run_record(f"{KIND}:{day}", {"kind": KIND, "date": day, "run_id": f"{KIND}:{day}",
+                                            "written_at": "2030-02-01T00:00:00+00:00", **fields})
+
+
+def test_a_night_is_stored_with_its_own_run_id_its_reason_and_numbers_only(world, capsys):
+    usage = SimpleNamespace(prompt_token_count=1000, total_token_count=1100, thoughts_token_count=40)
+    world.client = FakeClient(lambda n: Reply(good(), usage))
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 0
+    saved = record(world)
+    assert saved["run_id"] == f"{KIND}:{DAY1}" and saved["kind"] == KIND and saved["date"] == DAY1
+    assert saved["reason"] == "ok" and saved["facts"] == pf.read_facts(good()) and saved["by"] == pf.BY
+    assert saved["model"] == "gemini-3.8-flash" and len(saved["prompt_sha256"]) == 64
+    assert saved["reply_facts"]["output_tokens"] == 100 and saved["reply_facts"]["thinking_tokens"] == 40
+    assert Decimal(saved["charged_usd"]) == Decimal("0.0045") and saved["settled_from_usage"] is True
+    assert "lamp" not in json.dumps(saved) and "abcdef" not in json.dumps(saved)
+    assert list(output(capsys)) == ["by", "nights", "calls", "not_fetched", "stopped", "spent_usd", "unparsed"]
+
+
+def test_a_reply_without_usage_is_charged_its_reserve(world):
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert Decimal(record(world)["charged_usd"]) == Decimal("0.02") and record(world)["settled_from_usage"] is False
+
+
+@pytest.mark.parametrize("reply, reason", [("not json", "malformed"), (ended(good(), "MAX_TOKENS"), "cut_off")])
+def test_an_unsure_night_stores_the_reason_and_no_facts_worth_keeping(world, reply, reason):
+    world.client = FakeClient(lambda n: reply)
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world)["reason"] == reason and record(world)["facts"] == UNSURE
+
+
+@pytest.mark.parametrize("reply", ["not json", ended("", "MAX_TOKENS"), RuntimeError("invented fault")])
+def test_a_malformed_cut_off_or_failed_night_is_asked_again_on_the_next_start(world, capsys, reply):
+    world.client = FakeClient(lambda n: reply)
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    capsys.readouterr()
+    world.client = FakeClient()
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 0
+    assert len(world.client.models.calls) == 1 and record(world)["reason"] == "ok"
+    assert Decimal(record(world)["charged_usd"]) == Decimal("0.04")
+
+
+def test_a_night_with_its_facts_is_not_asked_or_fetched_again_and_its_facts_are_given(world, capsys):
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    capsys.readouterr()
+    world.client, world.fetch = FakeClient(), Fetcher()
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 0
+    assert world.client.models.calls == [] and world.fetch.urls == []
+    result = output(capsys)
+    assert result["calls"] == 0 and result["nights"] == {DAY1: pf.read_facts(good())} and result["unparsed"] == 0
+    assert Decimal(record(world)["charged_usd"]) == Decimal("0.02")
+
+
+def test_a_record_of_another_producer_is_asked_again_and_its_cost_stays_in_the_sum(world):
+    stored(world.store, DAY1, record_schema=1, cost_usd="0.1000", facts={"focus": [0.5, 0.5], "keep": [], "tones": []})
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world)["by"] == pf.BY and Decimal(record(world)["charged_usd"]) == Decimal("0.12")
+
+
+def test_a_charge_is_stored_before_the_reply_lands(world):
+    seen = []
+    world.client = FakeClient(lambda n: seen.append(record(world)) or good())
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert seen[0]["reason"] == "failed" and seen[0]["facts"] is None and Decimal(seen[0]["charged_usd"]) == Decimal("0.02")
+    assert seen[0]["run_id"] == f"{KIND}:{DAY1}" and record(world)["reason"] == "ok"
+
+
+def test_a_call_that_fails_after_dispatch_leaves_its_reserve_stored_and_counted(world):
+    world.client = FakeClient(lambda n: RuntimeError("invented fault"))
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 0
+    assert record(world)["reason"] == "failed" and Decimal(record(world)["charged_usd"]) == Decimal("0.02")
+    assert trial.room(world.store, Decimal("0.50")) == Decimal("0.48")
+
+
+class LateGuard(FakeGuard):
+    def call(self, provider, operation, maximum, fn, *, expected_reference=None):
+        fn()
+        raise SpendBlocked("invented late refusal")
+
+
+def test_a_block_after_the_call_was_dispatched_keeps_the_reserve(world, capsys):
+    world.guard = LateGuard()
+    run("--plan", plan("abcdef", "ghijkl"), "--max-usd", "0.4")
+    assert output(capsys)["stopped"] == "blocked"
+    assert record(world)["reason"] == "failed" and Decimal(record(world)["charged_usd"]) == Decimal("0.02")
+    assert record(world, DAY2) is None and trial.room(world.store, Decimal("0.50")) == Decimal("0.48")
+
+
+class EarlyGuard(FakeGuard):
+    def call(self, provider, operation, maximum, fn, *, expected_reference=None):
+        error = SpendBlocked("invented refusal")
+        error.refused_before_dispatch = True
+        raise error
+
+
+def test_a_refusal_before_dispatch_takes_the_placeholder_back_and_the_money_with_it(world, capsys):
+    world.guard = EarlyGuard()
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    result = output(capsys)
+    assert result["stopped"] == "blocked" and result["spent_usd"] == "0.0000" and record(world) is None
+    assert world.store.load_run_records(kind=KIND) == []
+
+
+def test_a_refusal_before_dispatch_puts_an_earlier_record_back_as_it_was(world):
+    world.client = FakeClient(lambda n: "not json")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    before = record(world)
+    world.guard = EarlyGuard()
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world) == before
+
+
+def test_a_charge_that_cannot_be_stored_stops_the_call_before_it_is_made(world, capsys):
+    class Down(InMemoryStateStore):
+        def save_run_record(self, run_id, document):
+            raise OSError("down")
+
+    world.store = Down()
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    result = output(capsys)
+    assert world.client.models.calls == [] and world.guard.dispatched == 0
+    assert result["stopped"] == "blocked" and result["spent_usd"] == "0.0000"
+
+
+def test_a_failed_final_write_leaves_the_reserve_stored_and_stops_with_its_own_word(world, capsys):
+    class FailsOnce(InMemoryStateStore):
+        writes = 0
+
+        def save_run_record(self, run_id, document):
+            self.writes += 1
+            if self.writes > 1:
+                raise OSError("down")
+            super().save_run_record(run_id, document)
+
+    world.store = FailsOnce()
+    assert run("--plan", plan("abcdef", "ghijkl"), "--max-usd", "0.4") == 3
+    assert output(capsys)["stopped"] == "unstored"
+    assert record(world)["reason"] == "failed" and trial.room(world.store, Decimal("0.50")) == Decimal("0.48")
+
+
+def test_no_charge_carries_over_from_an_earlier_night(world, monkeypatch):
+    usage = SimpleNamespace(prompt_token_count=1000, total_token_count=1100)
+    world.client = FakeClient(lambda n: Reply(good(), usage))
+    real, asked = pf.read, []
+
+    def second_never_reaches_the_model(client, model, image, mime):
+        asked.append(1)
+        if len(asked) == 2:
+            return pf.Reading(UNSURE, "failed", "", None)
+        return real(client, model, image, mime)
+
+    monkeypatch.setattr(pf, "read", second_never_reaches_the_model)
+    run("--plan", plan("abcdef", "ghijkl"), "--max-usd", "0.1")
+    assert Decimal(record(world)["charged_usd"]) == Decimal("0.0045")
+    second = record(world, DAY2)
+    assert second["settled_from_usage"] is False and Decimal(second["charged_usd"] or "0") == 0
+
+
+# the one cap across starts
+
+
+def test_the_room_is_the_cap_less_what_every_start_charged(world):
+    stored(world.store, "2030-01-01", charged_usd="0.2000")
+    stored(world.store, "2030-01-02", charged_usd="0.1500")
+    stored(world.store, "2030-01-03", charged_usd=None)
+    assert trial.room(world.store, Decimal("0.50")) == Decimal("0.15")
+    assert trial.room(world.store, Decimal("0.10")) == Decimal("0.10")
+
+
+def test_every_record_counts_past_the_first_fifty(world):
+    for number in range(60):
+        stored(world.store, f"2030-01-{number % 28 + 1:02d}-{number}", charged_usd="0.0050")
+    assert trial.room(world.store, Decimal("0.50")) == Decimal("0.20")
+
+
+def test_nothing_left_gives_no_room(world):
+    stored(world.store, "2030-01-01", charged_usd="0.5000")
+    assert trial.room(world.store, Decimal("0.50")) is None
+    stored(world.store, "2030-01-02", charged_usd="0.0100")
+    assert trial.room(world.store, Decimal("0.50")) is None
+
+
+def test_a_schema_one_record_counts_its_cost_usd_when_it_has_no_charged_usd(world):
+    stored(world.store, "2030-01-01", record_schema=1, cost_usd="0.2000")
+    stored(world.store, "2030-01-02", charged_usd="0.1000")
+    assert trial.room(world.store, Decimal("0.50")) == Decimal("0.20")
+
+
+@pytest.mark.parametrize("charge", ["lots", "-1", "NaN"])
+def test_a_charge_that_cannot_be_read_counts_as_the_whole_cap(world, charge):
+    stored(world.store, "2030-01-01", charged_usd=charge)
+    assert trial.room(world.store, Decimal("0.50")) is None
+
+
+def test_a_record_of_another_kind_is_not_counted(world):
+    world.store.save_run_record("other:1", {"kind": "other", "run_id": "other:1", "charged_usd": "0.4000",
+                                            "written_at": "2030-02-01T00:00:00+00:00"})
+    assert trial.room(world.store, Decimal("0.50")) == Decimal("0.50")
+
+
+def test_a_start_with_nothing_left_refuses_before_any_fetch_or_call(world, capsys):
+    stored(world.store, "2030-01-01", charged_usd="0.5000")
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 2
+    assert capsys.readouterr().out.strip() == "[photo_facts_trial] refused=%d" % trial.REFUSE_SPENT
+    assert world.fetch.urls == [] and world.client.models.calls == []
+
+
+def test_a_start_may_spend_only_what_earlier_starts_left(world, capsys):
+    stored(world.store, "2030-01-01", charged_usd="0.4700")
+    run("--plan", plan("abcdef", "ghijkl", "mnopqr"), "--max-usd", "0.50")
+    result = output(capsys)
+    assert result["stopped"] == "cap" and result["calls"] == 1 and Decimal(result["spent_usd"]) <= Decimal("0.03")
+
+
+# the real store
+
+
+def test_the_gate_wants_the_firestore_backend_and_a_firestore_store(world, monkeypatch):
+    gate = world.real_gate
+    firestore = object.__new__(FirestoreStateStore)
+    monkeypatch.setenv("STATE_STORE_BACKEND", "firestore")
+    assert gate(firestore) is True and gate(InMemoryStateStore()) is False
+    monkeypatch.setenv("STATE_STORE_BACKEND", "json")
+    assert gate(firestore) is False
+    monkeypatch.delenv("STATE_STORE_BACKEND")
+    assert gate(firestore) is False
+
+
+def test_any_other_store_is_refused_before_a_fetch_or_a_call(world, monkeypatch, capsys):
+    monkeypatch.setattr(trial, "_is_firestore", world.real_gate)
+    monkeypatch.setenv("STATE_STORE_BACKEND", "json")
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 2
+    monkeypatch.setenv("STATE_STORE_BACKEND", "firestore")
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 2
+    refused = "[photo_facts_trial] refused=%d" % trial.REFUSE_STORE
+    assert capsys.readouterr().out.strip().splitlines() == [refused, refused]
+    assert world.fetch.urls == [] and world.client.models.calls == [] and world.store.load_run_records() == []
+
+
+def test_a_firestore_store_passes_the_gate_and_the_client_check_comes_next(world, monkeypatch, capsys):
+    monkeypatch.setattr(trial, "_is_firestore", world.real_gate)
+    monkeypatch.setenv("STATE_STORE_BACKEND", "firestore")
+    monkeypatch.setattr(trial, "_store", lambda: object.__new__(FirestoreStateStore))
+    monkeypatch.setattr(trial, "_client_and_guard", lambda: (None, None))
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 2
+    assert capsys.readouterr().out.strip() == "[photo_facts_trial] refused=%d" % trial.REFUSE_CLIENT

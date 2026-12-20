@@ -9,7 +9,8 @@ name: Comparison Run
 # set, scripts/neon_listens.py then asks Gemini 4 Neon the listening questions stored by its load mode, up to that many
 # dollars (2 at most over all its starts), and stores one private record per call. With facts_max_usd set,
 # scripts/photo_facts_trial.py asks Gemini to mark what must stay whole in the photographs of the nights in facts_plan,
-# up to that many dollars (0.50 per run; the spend guard holds across runs), and prints numbers only. With lead_max_usd set,
+# up to that many dollars (0.50 in all starts together, counted from the stored records; it refuses unless the store is Firestore),
+# stores one private record per night, and prints numbers only. With lead_max_usd set,
 # scripts/compare_lead.py asks the Director and the photo judge about the past nights in lead_plan again, each with its
 # themes in the order the plan gives, up to that many dollars, and stores one private record per night and order. With reflect set to "true"
 # the reflector then runs on the newest record of the named arm and stores its numbers on that record. The log carries

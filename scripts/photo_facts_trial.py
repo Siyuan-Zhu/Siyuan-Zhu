@@ -5,7 +5,16 @@ run --plan PLAN --max-usd N runs in the owner-started workflow. PLAN is DATE=UNS
 at most 30. N is more than 0 and at most 0.50 dollars over this run. For each pair it fetches the photograph from
 unsplash.com, then asks src/zeitgeist/photo_facts.py about it once, through the spend guard. A photograph that cannot
 be fetched costs nothing. It stops before a call that could pass the cap, and makes no call between 03:00 and 05:00 in
-New York. It stores nothing and publishes nothing, and prints one JSON object of numbers and true or false only.
+New York.
+
+Each asked night leaves one private record, photo_facts_trial:DATE: the facts, why there are none when they are unsure
+(photo_facts.REASONS), the reply's finish reason and token counts, what the night was charged, the model. No reply text,
+photograph id or label is stored. Before each call a placeholder record (reason failed, the reserve as the charge) is
+stored, so a call that dies is still counted. N is a total for all starts together, 0.50 at most: a start may spend the
+smaller of N and 0.50 less what the stored records say earlier starts charged, and refuses when nothing is left. A night
+whose record is ok is not asked again; one that is malformed, cut_off or failed is asked again on the next start. The
+cap across starts needs the real store: the run refuses unless STATE_STORE_BACKEND is firestore and the store is
+Firestore. It publishes nothing, and prints one JSON object of numbers and true or false only.
 """
 from __future__ import annotations
 
@@ -13,6 +22,7 @@ import argparse
 import json
 import re
 import logging
+import os
 import sys
 import time
 import urllib.request
@@ -28,8 +38,8 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.compare_notice import Budget, CappedGuard, CapReached, _client_and_guard, _money
-from src.zeitgeist import photo_facts
+from scripts.compare_notice import Budget, CappedGuard, CapReached, _client_and_guard, _money, reply_facts
+from src.zeitgeist import photo_facts, run_record
 from src.zeitgeist.photo_facts import BY
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
 
@@ -49,7 +59,9 @@ NEW_YORK = ZoneInfo("America/New_York")
 QUIET_HOURS = range(3, 5)
 REFUSED_LINE = "[photo_facts_trial] refused=%d"
 FAILED_LINE = "[photo_facts_trial] failed=1"
-REFUSE_CAP, REFUSE_PLAN, REFUSE_CLIENT = 1, 2, 3
+REFUSE_CAP, REFUSE_PLAN, REFUSE_CLIENT, REFUSE_STORE, REFUSE_SPENT = 1, 2, 3, 4, 5
+KIND = "photo_facts_trial"
+RECORD_LIMIT = 5000
 
 
 class QuietHours(RuntimeError):
@@ -144,6 +156,9 @@ class Watched:
 
     def __init__(self, client: Any, budget: Budget, now: Callable[[], datetime]) -> None:
         self.refusal: Optional[BaseException] = None
+        self.settled = False
+        # Set by the run for each night: stores the night's charge once its call is admitted, before it is dispatched.
+        self.place: Callable[[], None] = lambda: None
         self.models = self
         self._client, self._budget, self._now = client, budget, now
 
@@ -152,9 +167,11 @@ class Watched:
         if quiet(self._now()):
             self._budget.release()
             raise QuietHours()
+        self.place()
 
     def generate_content(self, **kwargs: Any) -> Any:
         self._budget.last = None
+        self.settled = False
         self._budget.before_call = self._check_hours
         try:
             reply = self._client.models.generate_content(**kwargs)
@@ -164,12 +181,64 @@ class Watched:
             if self._budget.last is not None and refused_before_dispatch(error):
                 self._budget.release()
             raise
+        reserved = self._budget.last
         self._budget.settle(reply)
+        self.settled = reserved is not None and self._budget.last != reserved
         return reply
 
 
+def _decimal(value: Any) -> Optional[Decimal]:
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() and number >= 0 else None
+
+
+def _charged(record: Optional[Dict[str, Any]]) -> Decimal:
+    """What a stored record says its night was charged in all (a schema-1 record: its cost_usd); nothing when it says
+    nothing, the whole cap when it cannot be read."""
+    value = None if record is None else record.get("charged_usd", record.get("cost_usd"))
+    if value is None:
+        return Decimal("0")
+    number = _decimal(value)
+    return MAX_USD if number is None else number
+
+
+def room(store: Any, cap: Decimal) -> Optional[Decimal]:
+    """What a start may spend: the smaller of its cap and MAX_USD less what every earlier start charged, so that MAX_USD
+    holds in all. None when nothing is left."""
+    spent = sum((_charged(record) for record in store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
+                 if record.get("kind") == KIND), Decimal("0"))
+    left = min(cap, MAX_USD - spent)
+    return left if left > 0 else None
+
+
+def _is_firestore(store: Any) -> bool:
+    from src.state_store import FirestoreStateStore
+
+    return os.environ.get("STATE_STORE_BACKEND", "").strip().lower() == "firestore" and isinstance(store, FirestoreStateStore)
+
+
+def _store() -> Any:
+    from src.state_store import get_state_store
+
+    return get_state_store(repo_root=ROOT)
+
+
+def _restore(store: Any, record_id: str, earlier: Optional[Dict[str, Any]]) -> None:
+    """A call refused before dispatch cost nothing: put the night's record back as it was."""
+    try:
+        if earlier is None:
+            store.delete_run_record(record_id)
+        else:
+            run_record.write_run_record(store, record_id, earlier)
+    except Exception:
+        pass
+
+
 def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tuple[bytes, str]]], raw_client: Any,
-              guard: Any, *, max_usd: Decimal, now: Callable[[], datetime] = _now) -> Dict[str, Any]:
+              guard: Any, store: Any, *, max_usd: Decimal, now: Callable[[], datetime] = _now) -> Dict[str, Any]:
     budget = Budget(max_usd)
     watched = Watched(guard_genai_client(raw_client, CappedGuard(guard, budget)), budget, now)
     nights: Dict[str, Any] = {}
@@ -180,6 +249,14 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         if quiet(now()):
             stopped = "quiet_hours"
             break
+        # Nothing of an earlier night's call may reach this night's record.
+        budget.last = None
+        watched.settled = False
+        record_id = f"{KIND}:{day}"
+        earlier = store.load_run_record(record_id)
+        if earlier is not None and earlier.get("by") == BY and earlier.get("reason") not in photo_facts.MEASURE_AGAIN:
+            nights[day] = earlier["facts"]
+            continue
         try:
             photo = fetch(PHOTO_URL % photo_id)
         except Exception:
@@ -187,18 +264,40 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         if photo is None:
             not_fetched.append(day)
             continue
-        facts, _ = photo_facts.ask(watched, MODEL, photo[0], photo[1])
-        if isinstance(watched.refusal, QuietHours):
-            stopped = "quiet_hours"
+        # An earlier ask's charge stays in the sum, so the cap holds.
+        before = _charged(earlier)
+        placed: List[bool] = []
+
+        def place(day: str = day, record_id: str = record_id, before: Decimal = before) -> None:
+            placeholder = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": None,
+                           "reason": photo_facts.FAILED, "reply_facts": None, "model": MODEL,
+                           "written_at": datetime.now(timezone.utc).isoformat(),
+                           "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
+            if not run_record.write_run_record(store, record_id, placeholder):
+                error = SpendBlocked("the charge could not be stored")
+                error.refused_before_dispatch = True
+                raise error
+            placed.append(True)
+
+        watched.place = place
+        reading = photo_facts.read(watched, MODEL, photo[0], photo[1])
+        refusal = watched.refusal
+        if refusal is not None:
+            if budget.last is None and placed:
+                _restore(store, record_id, earlier)
+            stopped = ("quiet_hours" if isinstance(refusal, QuietHours) else "cap" if isinstance(refusal, CapReached)
+                       else "blocked")
             break
-        if isinstance(watched.refusal, CapReached):
-            stopped = "cap"
+        charged = before + (budget.last or Decimal("0"))
+        saved = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": reading.facts, "reason": reading.reason,
+                 "reply_facts": reply_facts(reading.reply), "model": MODEL,
+                 "written_at": datetime.now(timezone.utc).isoformat(), "charged_usd": str(charged),
+                 "settled_from_usage": watched.settled}
+        if not run_record.write_run_record(store, record_id, saved):
+            stopped = "unstored"
             break
-        if isinstance(watched.refusal, SpendBlocked):
-            stopped = "blocked"
-            break
-        nights[day] = facts
-        unparsed += not facts["sure"]
+        nights[day] = reading.facts
+        unparsed += not reading.facts["sure"]
     return {"by": BY, "nights": nights, "calls": budget.calls, "not_fetched": not_fetched, "stopped": stopped,
             "spent_usd": str(_money(budget.spent).quantize(Decimal("0.0001"))), "unparsed": unparsed}
 
@@ -210,14 +309,20 @@ def _run_main(plan: str, max_usd: str) -> Tuple[List[str], int]:
     pairs = parse_plan(plan)
     if pairs is None:
         return [REFUSED_LINE % REFUSE_PLAN], 2
+    store = _store()
+    if not _is_firestore(store):
+        return [REFUSED_LINE % REFUSE_STORE], 2
     client, guard = _client_and_guard()
     if client is None:
         return [REFUSED_LINE % REFUSE_CLIENT], 2
-    result = run_trial(pairs, _fetch, client, guard, max_usd=cap, now=_now)
+    left = room(store, cap)
+    if left is None:
+        return [REFUSED_LINE % REFUSE_SPENT], 2
+    result = run_trial(pairs, _fetch, client, guard, store, max_usd=left, now=_now)
     if result["not_fetched"] and len(result["not_fetched"]) == len(pairs):
         code = 4
     else:
-        code = 3 if result["stopped"] == "blocked" else 0
+        code = 3 if result["stopped"] in ("blocked", "unstored") else 0
     return [json.dumps(result)], code
 
 
