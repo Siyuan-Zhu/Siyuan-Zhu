@@ -250,6 +250,7 @@ def test_script_no_edition_prints_no_posts(wired, monkeypatch, capsys):
 def test_script_failure_prints_only_the_type(monkeypatch, capsys):
     def boom():
         raise KeyError("sk-secret-looking-value post text here")
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
     monkeypatch.setattr(seal_night, "build_store", boom)
     assert seal_night.main([DAY]) == 1
     seen = capsys.readouterr()
