@@ -2,6 +2,8 @@
    whatever fails after that, it gives the photograph page back, without a word. engraving.js draws; bar.js says how far the piece is. */
 (() => {
   const root = document.documentElement, state = root.dataset, ground = document.currentScript.dataset.ground, began = performance.now();
+  // The pace of the colour while the piece plays: press (today), even, answer or music. See "pace: begin" below.
+  const PACE = 'press', pace = document.currentScript.dataset.pace || PACE;
   const before = {space: 'whole', place: state.place, side: state.side, template: state.template, credits: state.credits};
   const bars = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, content: meta.content, play: meta.dataset.play}));
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
@@ -97,9 +99,36 @@
     note(foot, inside.map(([left, top, right, bottom]) => [left - sheet.left, top - sheet.top, right - sheet.left, bottom - sheet.top]));
   };
 
-  // The colour follows the furthest place that the reader reached (bar.js sends it). In the first 4 seconds more than a quarter of the sheet opens, so that the
-  // press is answered where the reader sees it; a smaller share stays in the thin strokes of one edge. The piece brings the rest.
+  // The colour follows the furthest place that the reader reached (bar.js sends it). How fast it comes is the pace that the switch names (PACE, or
+  // data-pace on this script); with reduced motion it is always the share of the time, in the 8 steps that bar.js gives.
+  // pace: begin
+  // How much of the sheet has its colour when the reader has reached this share of the piece. Each pace gives 0 at the start and 1 at the end, and
+  // never less for a later place. press (today): in the first 4 seconds more than a quarter of the sheet opens, so that the press is answered where
+  // the reader sees it; the piece brings the rest. even: the share of the time. answer: 5 % in the first 1.5 s, then the rest in even steps.
+  // music: the share of the loudness (data-shape on the bar) that has sounded; without a loudness it is even.
+  const PACES = ['press', 'even', 'answer', 'music'];
+  const share = (name, reach, seconds, shape) => {
+    if (reach >= 1) return 1;
+    if (name === 'even') return reach;
+    if (name === 'answer') {
+      const joint = 1.5 / seconds;
+      if (!(joint < 1)) return reach;
+      return reach < joint ? .05 * (1 - (1 - reach / joint) ** 2) : .05 + .95 * (reach - joint) / (1 - joint);
+    }
+    if (name === 'music') {
+      const sum = shape && shape.length && shape.every((value) => value >= 0) ? shape.reduce((all, value) => all + value, 0) : 0;
+      if (!(sum > 0)) return reach;
+      const place = reach * shape.length, whole = Math.floor(place);
+      let heard = (place - whole) * (shape[whole] || 0);
+      for (let i = 0; i < whole; i++) heard += shape[i];
+      return heard / sum;
+    }
+    return .28 * (1 - (1 - Math.min(1, reach * seconds / 4)) ** 2) + .72 * reach;
+  };
+  // pace: end
   const total = () => Number($('.bar').dataset.seconds);
+  let loudness;
+  const shape = () => loudness ??= ($('.bar').dataset.shape || '').split(' ').filter(Boolean).map(Number);
   let goal = 0, colour = 0, frame = 0, last = 0;
   const step = (now) => {
     const part = calm.matches ? 1 : 1 - Math.exp(-Math.min(100, now - last) / 110);
@@ -110,7 +139,7 @@
   };
   const follow = () => { if (engraving && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
   document.addEventListener('reach', ({detail: {reach}}) => {
-    goal = calm.matches || reach >= 1 ? reach : .28 * (1 - (1 - Math.min(1, reach * total() / 4)) ** 2) + .72 * reach;
+    goal = calm.matches ? reach : share(pace, reach, total(), shape());
     follow();
   });
 
