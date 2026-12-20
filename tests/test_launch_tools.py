@@ -505,10 +505,10 @@ def test_page_has_the_music_and_quiet_has_none(made):
     assert "jamendo" not in quiet.lower() and "<audio" not in quiet and "Lantern" in quiet
     assert (made / f"PAGE/{DAY}/index.html").read_bytes() == (made / "PAGE/index.html").read_bytes()
     here, there = ({path.relative_to(made / name).as_posix(): path.read_bytes() for path in (made / name).rglob("*") if path.is_file()} for name in ("PAGE", "QUIET"))
-    # The night's style may differ, and with it the mark in its name.
+    # The night's style may differ, and with it the mark in its name; so may the night's own cuts of the fonts, which follow the page's characters.
     def plain(names):
-        return {re.sub(r"^(.+/night)(?:\.[0-9a-f]{10})?\.css\Z", r"\1.css", name) for name in names}
-    assert plain(name for name in here if here[name] != there.get(name)) <= {"index.html", f"{DAY}/index.html", f"{DAY}/night.css", "LICENCES.txt", ".htaccess", "privacy/index.html"}
+        return {re.sub(r"^a/[\w-]+\.[0-9a-f]{10}\.woff2\Z", "a/cut.woff2", re.sub(r"^(.+/night)(?:\.[0-9a-f]{10})?\.css\Z", r"\1.css", name)) for name in names}
+    assert plain(name for name in here if here[name] != there.get(name)) <= {"index.html", f"{DAY}/index.html", f"{DAY}/night.css", "LICENCES.txt", ".htaccess", "privacy/index.html", "a/cut.woff2"}
     assert plain(there) <= plain(here)
 
 

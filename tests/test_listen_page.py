@@ -804,11 +804,10 @@ def test_the_run_record_has_the_template_the_reason_the_time_and_the_weight_and_
 
 
 def test_the_picture_follows_the_furthest_place_reached_and_takes_nothing_away():
-    assert "reach = Math.max(reach, part)" in SCRIPT and "root.style.setProperty('--reach'" in SCRIPT
+    assert "reach = Math.max(reach, part)" in SCRIPT and "--reach" not in SCRIPT
     assert "new CustomEvent('reach'" in SCRIPT and "follow(1)" in SCRIPT
     for name in ("visibilitychange", "resize", "orientationchange", "pageshow"):
         assert f"'{name}'" in SCRIPT
-    assert ":root{--reach:0;" in STYLE
 
 
 def test_with_reduced_motion_the_picture_moves_in_8_steps_and_nothing_grows_or_slides():

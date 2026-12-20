@@ -154,7 +154,8 @@ class _Addresses(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         kind = {"audio": "music", "img": "picture", "source": "picture"}.get(tag, "link")
-        named = [values.get("href"), values.get("src"), *(part.split()[0] for part in (values.get("srcset") or "").split(",") if part.strip())]
+        # The page's player names its recording in data-src (bar.js gives it the address after the picture).
+        named = [values.get("href"), values.get("src"), values.get("data-src"), *(part.split()[0] for part in (values.get("srcset") or "").split(",") if part.strip())]
         for address in filter(None, named):
             self.found.setdefault(address, kind)
 
