@@ -2,8 +2,8 @@
    whatever fails after that, it gives the photograph page back, without a word. engraving.js draws; bar.js says how far the piece is. */
 (() => {
   const root = document.documentElement, state = root.dataset, ground = document.currentScript.dataset.ground, began = performance.now();
-  // The pace of the colour while the piece plays: press (today), even, answer or music. See "pace: begin" below.
-  const PACE = 'prototype', pace = document.currentScript.dataset.pace || PACE;
+  // The pace of the colour while the piece plays: prototype (the default), press, even, answer or music. See "pace: begin" below.
+  const pace = document.currentScript.dataset.pace;
   const before = {space: 'whole', place: state.place, side: state.side, template: state.template, credits: state.credits};
   const bars = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, content: meta.content, play: meta.dataset.play}));
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
@@ -109,7 +109,9 @@
   // music: the share of the loudness (data-shape on the bar) that has sounded; without a loudness it is even. prototype: the rule of the approved
   // prototype pages (18-19 December): 5.5 % in the 4 s after the sound starts, then the rest at a rate that grows with the loudness and with how much a
   // passage stands out from the 7 s round it; nothing in silence; whole 1.2 s before the end. The loudness is from 0 to 1.
-  const PACES = ['press', 'even', 'answer', 'music', 'prototype'];
+  const PACES = ['press', 'even', 'answer', 'music', 'prototype'], PACE = 'prototype';
+  // A missing or unknown name gets the default.
+  const named = (name) => PACES.includes(name) ? name : PACE;
   const rates = new WeakMap();
   const heard = (shape, seconds) => {
     if (!shape || !shape.length || !shape.every((value) => value >= 0)) return null;
@@ -123,7 +125,8 @@
     if (made) rates.set(shape, made);
     return made;
   };
-  const share = (name, reach, seconds, shape) => {
+  const share = (asked, reach, seconds, shape) => {
+    const name = named(asked);
     if (reach >= 1) return 1;
     if (name === 'even') return reach;
     if (name === 'answer') {
@@ -155,9 +158,9 @@
     }
     return .28 * (1 - (1 - Math.min(1, reach * seconds / 4)) ** 2) + .72 * reach;
   };
-  // With reduced motion the colour does not move with the piece. Today's way: the share of the time, in the 8 steps of bar.js (the first after an
+  // With reduced motion the colour does not move with the piece. press, even, answer and music: the share of the time, in the 8 steps of bar.js (the first after an
   // eighth of the piece). The prototype's way: the whole colour at once, as soon as the piece has started.
-  const still = (name, reach, started) => name === 'prototype' ? (started || reach > 0 ? 1 : 0) : reach;
+  const still = (name, reach, started) => named(name) === 'prototype' ? (started || reach > 0 ? 1 : 0) : reach;
   // pace: end
   const total = () => Number($('.bar').dataset.seconds);
   let loudness;
