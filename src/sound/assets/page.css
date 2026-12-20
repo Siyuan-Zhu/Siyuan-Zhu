@@ -38,7 +38,7 @@ body{--u:calc(var(--plw)/var(--uw,1082));--phrase:clamp(17px,calc(var(--u)*var(-
 .phrase[data-italic]{font-style:italic}
 /* The figure keeps the photograph's shape before the photograph has come: an unloaded img has no height of its own, so the page would jump when it arrived. */
 figure{grid-area:photo;margin:0;width:100%;aspect-ratio:var(--ar)}
-figure img,figure .blank{display:block;width:100%;height:100%;object-fit:cover;background:color-mix(in srgb,var(--ink) 6%,var(--bg))}
+figure img,figure .blank{display:block;width:100%;height:100%;object-fit:cover;background:var(--bg)}
 .pdate,.pcredit{display:none;font:500 var(--small)/1 Darker,system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--quiet);text-decoration:none;text-box:trim-both cap alphabetic}
 .pdate{white-space:nowrap}
 /* A name of unusual length takes a second line. It never pushes the phrase, the bar or the page. */
@@ -84,6 +84,8 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .time{grid-area:time;display:grid;font:500 15px/1 Corm,Georgia,serif;font-variant-numeric:lining-nums tabular-nums;color:var(--quiet);white-space:nowrap;text-align:right}
 .time::after{content:attr(data-full);height:0;visibility:hidden}
 :focus{outline:none}:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+/* The place to press on the line is 44 px high; its frame is lower, so that it does not cross the title above it. */
+.track:focus-visible{outline:none}.track:focus-visible::after{content:"";position:absolute;inset:7px -5px;border-radius:4px;outline:2px solid var(--ink)}
 [data-bar="1"] .bar{grid-template:"mark title time" auto "track track track" auto/auto minmax(0,1fr) auto;column-gap:.5em;row-gap:max(.34em,30px)}
 [data-bar="1"] .title{text-align:left}
 [data-bar="1"] .time{transform:translateY(.1em)}
@@ -99,6 +101,8 @@ footer{display:flex;justify-content:space-between;align-items:end;align-items:la
 /* A maker's name stays in one piece where it fits, and breaks where the line is shorter than the name. */
 span.nb{display:inline-flex;max-width:100%;white-space:normal}
 dd{overflow-wrap:anywhere}
+/* The source and its licence go to the next line together. */
+.end{display:inline-block;max-width:100%}
 .fdate{display:block}
 /* The bar and the music credit come in only when the recording is there and can play (the script sets data-sound). Their places are kept,
    so that nothing moves when they come. Without the script, or without an answer, they are not seen, not read and not pressed. */
@@ -111,6 +115,8 @@ dt,dd{display:inline;margin:0}
 dt{margin-right:.4em}
 footer a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent);padding-block:4px}
 footer a:hover{color:var(--ink)}
+/* The privacy link is the quietest word in the footer (the owner, 19 Dec 2026): smaller, lighter and with a fainter rule, in the footer's own quiet colour. */
+footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent)}
 /* Credits on a centred page meet on the page's centre line. */
 [data-credits="centre"] footer{display:block;text-align:center}
 [data-credits="centre"] .cred,[data-credits="centre"] dl{justify-content:center}
@@ -119,8 +125,8 @@ footer a:hover{color:var(--ink)}
 [data-credits="centre"] .way{justify-content:center;margin-top:calc(var(--phrase)*.618)}
 /* The privacy page (its own layout, "note"): the common colours, one column of text. */
 [data-layout="note"] main{display:block;align-self:start;width:min(34em,100%);justify-self:center;margin-top:clamp(40px,12vh,120px)}
-[data-layout="note"] h1{margin:0 0 1em;font:500 20px/1.3 Darker,system-ui,sans-serif}
-[data-layout="note"] p{margin:0;font:500 16px/1.6 Darker,system-ui,sans-serif}
+[data-layout="note"] h1{margin:0 0 1em;font:400 16px/1.3 Darker,system-ui,sans-serif;letter-spacing:.07em;color:var(--quiet)}
+[data-layout="note"] p{margin:0;font:400 15px/1.65 Darker,system-ui,sans-serif;color:var(--quiet)}
 [data-layout="note"] footer{display:block;width:min(34em,100%);margin-top:clamp(28px,6vh,56px);justify-self:center;align-self:start}
 @media (max-width:760px){footer{display:grid;justify-content:start;row-gap:calc(var(--phrase)*.618)}}
 [data-credits="centre"][data-bar="1"] .bar{min-width:0}

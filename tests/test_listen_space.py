@@ -214,6 +214,14 @@ def test_paper_calm_and_no_script():
     assert "object-fit" not in paper and "position:absolute" not in paper
 
 
+def test_the_photograph_arrives_over_the_evenings_own_ground():
+    # The owner, 19 Dec 2026, 16:37: the page opens in the night's ground colour and the photograph fades in over it.
+    page = (ASSETS / "page.css").read_text("utf-8")
+    assert "figure img,figure .blank{display:block;width:100%;height:100%;object-fit:cover;background:var(--bg)}" in page
+    fades = re.findall(r"figure img\{animation:show ([\d.]+)s", block("screen and (prefers-reduced-motion:no-preference)"))
+    assert len(fades) >= 3 and all(1 <= float(seconds) <= 1.6 for seconds in fades)
+
+
 def test_the_style_and_the_rule_count_with_the_same_frames():
     places = {"edge": '[data-space="edge"]', "edge, on": '[data-space="edge"][data-place="on"]', "window": '[data-space="window"]'}
     assert set(places) == set(FRAMES)

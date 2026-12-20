@@ -275,6 +275,18 @@ def _no_edge(lettering: Lettering, look: _Look) -> Layout:
                   size=size, width=width, cap=cap, left=left, block=block)
 
 
+def _finished(found: Layout, lettering: Lettering, look: _Look) -> Layout:
+    """The layout with its numbers rounded and the measures of the first letter and of the line."""
+    font = _font(lettering.font, lettering.weight, 1000)
+    ascent, descent = font.getmetrics()
+    numbers = {name: round(float(value), 4) for name, value in asdict(found).items() if not isinstance(value, str)}
+    return replace(found, **numbers | {"bearing": font.getbbox(lettering.word[0], anchor="ls")[0] / 1000, "middle": (ascent - descent) / 2000}, ground=look.ground)
+
+
+def _stand_under(found: Layout) -> Layout:
+    return Layout("under", "letters not measured", size=found.size, width=found.width, cap=found.cap)
+
+
 def choose_layout(photograph: Image.Image, lettering: Lettering) -> Layout:
     """The layout for a photograph of the size of the sheet. A place in the picture is given only to letters that were measured
     with their kerning; without it the word stands under the picture."""
@@ -286,11 +298,31 @@ def choose_layout(photograph: Image.Image, lettering: Lettering) -> Layout:
         found = (_in_the_sky(lettering, look) if lettering.centred else None) or _left_free(lettering, look)
     found = found or _no_edge(lettering, look)
     if found.kind == "inside" and not can_shape():
-        found = Layout("under", "letters not measured", size=found.size, width=found.width, cap=found.cap)
-    font = _font(lettering.font, lettering.weight, 1000)
-    ascent, descent = font.getmetrics()
-    numbers = {name: round(float(value), 4) for name, value in asdict(found).items() if not isinstance(value, str)}
-    return replace(found, **numbers | {"bearing": font.getbbox(lettering.word[0], anchor="ls")[0] / 1000, "middle": (ascent - descent) / 2000}, ground=look.ground)
+        found = _stand_under(found)
+    return _finished(found, lettering, look)
+
+
+def ask_layout(photograph: Image.Image, lettering: Lettering, kind: str) -> Layout | None:
+    """One layout asked on its own: the layout of this kind when the photograph and the lettering allow it, else None. Where choose_layout
+    takes the first layout that fits, this asks each of the four rules alone. The same limits hold: a place in the picture needs the measure
+    of the letters, a sky a lettering on the middle line, a sky or a free place a dark ground. Under the picture is always possible."""
+    if kind not in {"in the sky", "left free", "inside", "under"}:
+        raise ValueError(f"no such layout: {kind}")
+    look = _Look(photograph)
+    if look.chroma < engrave.CHROMA_LEAST:
+        return None
+    in_the_dark = can_shape() and look.ground == "night"
+    if kind == "in the sky":
+        found = _in_the_sky(lettering, look) if in_the_dark and lettering.centred else None
+    elif kind == "left free":
+        found = _left_free(lettering, look) if in_the_dark else None
+    else:
+        edge = _no_edge(lettering, look)
+        if kind == "inside":
+            found = edge if edge.kind == "inside" and can_shape() else None
+        else:
+            found = edge if edge.kind == "under" else Layout("under", "asked for", size=edge.size, width=edge.width, cap=edge.cap)
+    return found and _finished(found, lettering, look)
 
 
 # The drawing for the layout
@@ -324,8 +356,9 @@ def set_round_the_word(raw: bytes, lettering: Lettering, layout: Layout) -> byte
     return raw[:8] + heads.tobytes() + raw[8 + 12 * n:8 + 12 * n + 5 * m] + np.round(tones * 255).astype("u1").tobytes()
 
 
-def draw_night(photograph: bytes, night: Night, folder: Path) -> Layout:
-    """Choose the layout and write the three files of the night into the folder, whole or not at all. A layout "photograph" leaves no file."""
+def draw_night(photograph: bytes, night: Night, folder: Path, layout: str | None = None) -> Layout:
+    """Choose the layout and write the three files of the night into the folder, whole or not at all. A layout "photograph" leaves no file.
+    With layout (one of the four kinds) that layout is drawn when it is possible for this photograph; else the night gets "photograph"."""
     name, lettering = str(night.date), Lettering.of(night)
     drawing_file, ink_file, layout_file = files = drawn_files(name, folder)
     try:
@@ -333,7 +366,11 @@ def draw_night(photograph: bytes, night: Night, folder: Path) -> Layout:
             path.unlink(missing_ok=True)
         if not can_shape():
             print(f"drawing {name}: raqm is missing on this machine, so the letters cannot be measured and the word gets no place in the picture", file=sys.stderr)
-        layout = choose_layout(engrave.sheet(engrave.decode(photograph)), lettering)
+        sheet = engrave.sheet(engrave.decode(photograph))
+        if asked := layout:
+            layout = ask_layout(sheet, lettering, asked) or Layout("photograph", f"{asked} is not possible here", _Look(sheet).ground)
+        else:
+            layout = choose_layout(sheet, lettering)
         if layout.kind == "photograph":
             return layout
         drawing = engrave.draw_photograph(photograph, own=night.colours["light" if layout.ground == "paper" else "dark"]["ink"])

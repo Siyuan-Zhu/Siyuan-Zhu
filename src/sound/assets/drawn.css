@@ -69,7 +69,7 @@
 
   /* Under: the whole drawing, which runs out into the page, and the words under it. */
   [data-layout="drawn"][data-drawing="under"] body{--s:min(calc(100vw/1350),calc((100svh - max(var(--u)*272,250px))/900));--fx:calc(50vw - var(--s)*675);--fy:calc(var(--u)*-30)}
-  [data-layout="drawn"][data-drawing="under"] .word{font-size:calc(var(--u)*var(--size));margin:0 0 calc(var(--u)*(34 + var(--drop)*.2*var(--size)))}
+  [data-layout="drawn"][data-drawing="under"] .word{font-size:calc(var(--u)*var(--size));margin-block:0 calc(var(--u)*(34 + var(--drop)*.2*var(--size)))}
 
   /* Left free: the picture is the window, cut equally at its two ends, and less at the one where a word would be cut. A plate that sets word and sentence
      at two sides keeps them there; the sentence leaves the bar its place. */

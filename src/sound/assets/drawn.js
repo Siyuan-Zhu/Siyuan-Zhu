@@ -97,7 +97,8 @@
     note(foot, inside.map(([left, top, right, bottom]) => [left - sheet.left, top - sheet.top, right - sheet.left, bottom - sheet.top]));
   };
 
-  // The colour follows the furthest place that the reader reached (bar.js sends it). In the first seconds it opens a little wider, so that the press is answered.
+  // The colour follows the furthest place that the reader reached (bar.js sends it). In the first 4 seconds more than a quarter of the sheet opens, so that the
+  // press is answered where the reader sees it; a smaller share stays in the thin strokes of one edge. The piece brings the rest.
   const total = () => Number($('.bar').dataset.seconds);
   let goal = 0, colour = 0, frame = 0, last = 0;
   const step = (now) => {
@@ -109,7 +110,7 @@
   };
   const follow = () => { if (engraving && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
   document.addEventListener('reach', ({detail: {reach}}) => {
-    goal = calm.matches || reach >= 1 ? reach : .055 * (1 - (1 - Math.min(1, reach * total() / 4)) ** 2) + .945 * reach;
+    goal = calm.matches || reach >= 1 ? reach : .28 * (1 - (1 - Math.min(1, reach * total() / 4)) ** 2) + .72 * reach;
     follow();
   });
 

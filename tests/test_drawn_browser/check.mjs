@@ -97,7 +97,8 @@ const visit = async (day, {width = 1440, height = 900, block, hold, before, medi
 };
 /* Runs before the page: notes when each part is first half visible, every move of the layout, and how long an old drawing takes to go. */
 const watch = `(() => { const seen = window.seen = {moved: 0}; new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (!entry.hadRecentInput) seen.moved += entry.value; }).observe({type: 'layout-shift', buffered: true});
-  const look = (now) => { for (const name of ['word', 'phrase', 'sound']) { const part = document.querySelector('.' + name); if (part && !(name in seen) && +getComputedStyle(part).opacity >= .5 && getComputedStyle(part).visibility === 'visible' && document.documentElement.dataset.in !== 'wait') seen[name] = now ?? 0; } requestAnimationFrame(look); };
+  // Once the bar has come it stays: every frame in which it is gone again is counted.
+  const look = (now) => { if ('sound' in seen && (+getComputedStyle(document.querySelector('.sound')).opacity < .5 || getComputedStyle(document.querySelector('.sound')).visibility !== 'visible')) seen.lost = (seen.lost || 0) + 1; for (const name of ['word', 'phrase', 'sound']) { const part = document.querySelector('.' + name); if (part && !(name in seen) && +getComputedStyle(part).opacity >= .5 && getComputedStyle(part).visibility === 'visible' && document.documentElement.dataset.in !== 'wait') seen[name] = now ?? 0; } requestAnimationFrame(look); };
   new MutationObserver((list) => { for (const {addedNodes} of list) for (const one of addedNodes) if (one.nodeName === 'CANVAS' && one.previousSibling?.nodeName === 'CANVAS') seen.going = one.getAnimations()[0]?.effect.getTiming().duration ?? 0; }).observe(document, {childList: true, subtree: true});
   addEventListener('DOMContentLoaded', () => requestAnimationFrame(look)); })();`;
 const done = 'document.documentElement.dataset.in === "done"';
@@ -154,6 +155,22 @@ for (const [night, twin] of Object.entries(silent).filter(([, twin]) => nights[t
   check(name + ': no word about music, no sound asked for, nothing said', said === '' && !page.said.length && !page.asked.some((url) => /sound|jamendo|bar\./.test(url)), [said, page.said, page.asked]);
 });
 const [day] = Object.keys(nights);
+// A press is answered: 4 s into the piece a part of the drawing has its colour, on the phone too. Counted are the pixels that have clearly changed, in 100.
+for (const [width, height] of [[1440, 900], [390, 844]]) await visit(day, {width, height}, async (page) => {
+  const sheet = 'document.querySelector("figure canvas").getContext("2d").getImageData(0, 0, document.querySelector("figure canvas").width, document.querySelector("figure canvas").height).data';
+  await page.until(done + ' && "sound" in window.seen && document.querySelectorAll("figure canvas").length === 1');
+  await page.ask('window.rest = ' + sheet + '; document.querySelector(".mark").click()');
+  await page.until('document.querySelector("audio").currentTime >= 4');
+  const changed = await page.ask('(() => { const a = window.rest, b = ' + sheet + '; let n = 0; for (let i = 0; i < a.length; i += 4) n += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90; return 400 * n / a.length; })()');
+  check('the drawing answers the press, at ' + width, changed > .5 && changed < 40, changed);
+});
+// The bar comes once. A second call to bring it in, 5 s after the first, must not take it away, at rest or while the piece plays.
+for (const press of [false, true]) await visit(day, {}, async (page) => {
+  const came = await page.until(done + ' && "sound" in window.seen');
+  if (press) await page.ask('document.querySelector(".mark").click()');
+  await wait(8000);
+  check('the bar has come and stays' + (press ? ', while the piece plays' : ', at rest'), came && await page.ask('window.seen.lost || 0') === 0, [came, await page.ask('window.seen')]);
+});
 await visit(day, {}, async (page) => {
   await page.until(done + ' && document.documentElement.dataset.sound === "here"');
   const rest = await page.ask(state), play = (part) => page.ask('(() => { const audio = document.querySelector("audio"); audio.currentTime = audio.duration * ' + part + '; return 1; })()');
