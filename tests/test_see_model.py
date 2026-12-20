@@ -35,6 +35,8 @@ class Fake:
         self.asked.append(kwargs)
         if self._error is not None:
             raise self._error
+        if hasattr(self._reply, "text"):
+            return self._reply
         text = self._reply if isinstance(self._reply, str) else json.dumps(self._reply)
         return SimpleNamespace(text=text)
 
@@ -117,7 +119,7 @@ def test_one_call_with_the_frozen_prompt_the_night_model_and_one_small_image():
     assert len(images) == 1 and images[0]["mime_type"] == "image/jpeg"
     with Image.open(io.BytesIO(images[0]["data"])) as sent:
         assert max(sent.size) <= 384 and abs(sent.width / sent.height - 1.6) < 0.02
-    assert asked["config"] == {"response_mime_type": "application/json"}
+    assert asked["config"] == {"response_mime_type": "application/json", "max_output_tokens": see.MAX_OUTPUT_TOKENS}
     assert set(asked) == {"model", "contents", "config"}
 
 
@@ -139,3 +141,65 @@ def test_the_prompt_is_frozen():
 def test_the_prompt_asks_for_what_is_read():
     for word in ("subject", "boxes", "confidence", "left", "top", "right", "bottom", "JSON"):
         assert word in see.FACTS_PROMPT
+
+
+# The output limit, and why a None happened
+
+
+def ended(text, finish="STOP", usage=None):
+    candidate = SimpleNamespace(finish_reason=SimpleNamespace(name=finish))
+    return SimpleNamespace(text=text, candidates=[candidate], usage_metadata=usage)
+
+
+def reading(reply, **keywords):
+    return see.read_by_model(photograph(**keywords), Fake(reply))
+
+
+def test_the_call_limits_the_output_to_room_for_thinking_and_the_short_reply_within_the_policy_and_about_a_cent_and_a_half_of_output():
+    from src.zeitgeist.spend_guard import NEON_OUTPUT_TOKENS
+
+    assert see.MAX_OUTPUT_TOKENS == 2000 and see.MAX_OUTPUT_TOKENS < min(NEON_OUTPUT_TOKENS)
+    # The output half of the reserve at Neon's 15 USD a million: 0.03 USD, with about 0.005 USD of input on top, near 0.035 USD a call.
+    assert see.MAX_OUTPUT_TOKENS * 15 / 1_000_000 == pytest.approx(0.03)
+
+
+def test_a_good_reply_has_the_reason_ok_and_the_facts():
+    found = reading(GOOD)
+    assert found.reason == "ok" and isinstance(found.facts, space.PhotoFacts) and found.reply is not None
+    assert see.facts_by_model(photograph(), Fake(GOOD)) == found.facts
+
+
+@pytest.mark.parametrize("reply, reason", [
+    ("not json", "malformed"), ("", "malformed"), ("[]", "malformed"), (json.dumps(GOOD)[:-5], "malformed"),
+    ({**GOOD, "extra": 1}, "malformed"), ({**GOOD, "confidence": "high"}, "malformed"), ({**GOOD, "confidence": 1.5}, "malformed"),
+    ({**GOOD, "subject": 7}, "malformed"), ({**GOOD, "boxes": [[0.1, 0.1, 0.2]]}, "malformed"),
+    ({**GOOD, "boxes": [[0.5, 0.1, 0.4, 0.5]]}, "malformed"), ({**GOOD, "boxes": [[0.1, 0.1, 0.2, 0.2]] * 7}, "malformed"),
+    ({**GOOD, "boxes": []}, "empty"),
+    ({**GOOD, "confidence": 0.3}, "low_confidence"),
+    ({"subject": "", "boxes": [], "confidence": 0}, "no_subject"),
+    ({**GOOD, "subject": "  "}, "no_subject"),
+])
+def test_a_none_says_why(reply, reason):
+    found = reading(reply)
+    assert found.facts is None and found.reason == reason
+
+
+@pytest.mark.parametrize("text", [json.dumps(GOOD)[:-12], "", None, '{"subject": "a stage with a singer", "boxes": [[0.3, 0.2'])
+def test_a_reply_cut_off_at_the_limit_is_cut_off_never_malformed_or_not_sure(text):
+    found = see.read_by_model(photograph(), Fake(ended(text, "MAX_TOKENS")))
+    assert found.facts is None and found.reason == "cut_off"
+
+
+def test_cut_off_wins_even_when_the_cut_text_happens_to_read():
+    assert see.read_by_model(photograph(), Fake(ended(json.dumps(GOOD), "MAX_TOKENS"))).reason == "cut_off"
+
+
+def test_a_reply_that_ended_by_itself_is_read_by_its_text():
+    assert see.read_by_model(photograph(), Fake(ended(json.dumps(GOOD)))).reason == "ok"
+    assert see.read_by_model(photograph(), Fake(ended("{"))).reason == "malformed"
+
+
+def test_a_picture_that_cannot_be_read_has_its_own_reason_and_no_reply():
+    client = Fake(GOOD)
+    found = see.read_by_model(b"not a picture", client)
+    assert found.facts is None and found.reason == "unreadable" and found.reply is None and client.asked == []

@@ -5,6 +5,7 @@ import json
 import re
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 from PIL import Image
 import pytest
@@ -29,6 +30,8 @@ class Fake:
         if self._error is not None:
             raise self._error
         reply = self._replies.pop(0) if self._replies else GOOD
+        if hasattr(reply, "text"):
+            return reply
         return type("Reply", (), {"text": reply if isinstance(reply, str) else json.dumps(reply)})()
 
 
@@ -102,6 +105,180 @@ def test_the_cap_stops_the_run_before_the_next_call(checkout):
 
     _, counts = run(checkout, Capped())
     assert counts["stored"] == 1 and counts["stopped"] == measure.STOP_CAP
+
+
+def ended(text, finish="STOP", prompt=None, total=None, thoughts=None):
+    usage = None if prompt is None else SimpleNamespace(prompt_token_count=prompt, total_token_count=total, thoughts_token_count=thoughts)
+    return SimpleNamespace(text=text if isinstance(text, str) else json.dumps(text), usage_metadata=usage,
+                           candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name=finish))], model_version="m-1")
+
+
+def record_of(store, date=DATES[0]):
+    return store.load_run_record(f"photo_facts_trial:{date}")
+
+
+@pytest.mark.parametrize("reply, reason, none", [
+    (GOOD, "ok", False), ({**GOOD, "confidence": 0.1}, "low_confidence", True), ({**GOOD, "boxes": []}, "empty", True),
+    ({"subject": "", "boxes": [], "confidence": 0}, "no_subject", True), ("garbage", "malformed", True),
+    (ended(json.dumps(GOOD)[:-9], "MAX_TOKENS"), "cut_off", True),
+])
+def test_every_record_says_why_and_holds_the_counts_of_the_reply_and_no_text(checkout, reply, reason, none):
+    store, _ = run(checkout, Fake([reply]), dates=DATES[:1])
+    record = record_of(store)
+    assert record["reason"] == reason and (record["facts"] is None) == none
+    assert set(record["reply_facts"]) == {"model_version", "finish_reason", "thinking_tokens", "output_tokens"}
+    assert "subject" not in json.dumps(record) and "a stage" not in json.dumps(record)
+
+
+def test_the_counts_of_a_reply_are_stored(checkout):
+    store, _ = run(checkout, Fake([ended(json.dumps(GOOD)[:-9], "MAX_TOKENS", prompt=1600, total=3600, thoughts=1900)]), dates=DATES[:1])
+    assert record_of(store)["reply_facts"] == {"model_version": "m-1", "finish_reason": "MAX_TOKENS", "thinking_tokens": 1900, "output_tokens": 2000}
+
+
+@pytest.mark.parametrize("reason_reply", [ended("garbage"), ended("", "MAX_TOKENS")])
+def test_a_cut_off_or_malformed_night_is_asked_again_on_the_next_start(checkout, reason_reply):
+    store, _ = run(checkout, Fake([reason_reply]), dates=DATES[:1])
+    assert record_of(store)["reason"] in ("cut_off", "malformed")
+    client = Fake([GOOD])
+    _, counts = run(checkout, client, dates=DATES[:1], store=store)
+    assert client.calls == 1 and counts["stored"] == 1 and counts["kept"] == 0
+    assert record_of(store)["reason"] == "ok"
+
+
+@pytest.mark.parametrize("reply", [GOOD, {**GOOD, "confidence": 0.1}, {**GOOD, "boxes": []}, {"subject": "", "boxes": [], "confidence": 0}])
+def test_ok_empty_low_confidence_and_no_subject_nights_are_kept(checkout, reply):
+    store, _ = run(checkout, Fake([reply]), dates=DATES[:1])
+    client = Fake()
+    _, counts = run(checkout, client, dates=DATES[:1], store=store)
+    assert client.calls == 0 and counts["kept"] == 1
+
+
+def test_asking_again_keeps_what_the_earlier_ask_charged(checkout):
+    store, _, _, _ = money_run(checkout, lambda b: Guarded(b, [ended("garbage")]), dates=DATES[:1])
+    assert Decimal(record_of(store)["charged_usd"]) == RESERVE
+    money_run(checkout, lambda b: Guarded(b, [ended(GOOD)]), dates=DATES[:1], store=store)
+    record = record_of(store)
+    assert record["reason"] == "ok" and Decimal(record["charged_usd"]) == RESERVE * 2
+
+
+# The money path, against a real Budget and a fake guard
+
+RESERVE = Decimal("0.0348")
+
+
+class FakeGuard:
+    """Admits one call at a reserve, as the spend guard does before a call."""
+
+    def counted_genai_admission(self, operation, bounded, count_tokens):
+        return {"maximum": str(RESERVE), "input_token_usd_per_million": "3.00", "output_token_usd_per_million": "15.00"}
+
+
+class Guarded:
+    """The client the spend guard wraps: admit first (the cap may refuse), then call."""
+
+    def __init__(self, budget, replies=None, error=None):
+        self._capped, self._replies, self._error = measure.CappedGuard(FakeGuard(), budget), list(replies or []), error
+        self.dispatched = 0
+        self.models = self
+
+    def generate_content(self, **kwargs):
+        self._capped.counted_genai_admission("generate_content:gemini-4-neon", kwargs, None)
+        if self._error is not None:
+            raise self._error
+        self.dispatched += 1
+        return self._replies.pop(0) if self._replies else ended(GOOD)
+
+
+def money_run(checkout, client_of, dates=DATES, cap=Decimal("0.50"), store=None):
+    store = InMemoryStateStore() if store is None else store
+    budget = measure.Budget(cap)
+    client = client_of(budget)
+    return store, budget, client, measure.run(store, checkout, client, dates, budget)
+
+
+def test_a_reply_without_usage_keeps_the_reserve(checkout):
+    store, budget, _, counts = money_run(checkout, lambda b: Guarded(b, [ended(GOOD)]), dates=DATES[:1])
+    assert budget.spent == RESERVE and counts["calls"] == 1
+    record = record_of(store)
+    assert Decimal(record["charged_usd"]) == RESERVE and record["settled_from_usage"] is False and "cost_usd" not in record
+
+
+def test_a_reply_with_usage_settles_to_the_real_cost(checkout):
+    reply = ended(GOOD, prompt=1600, total=1900, thoughts=250)
+    store, budget, _, _ = money_run(checkout, lambda b: Guarded(b, [reply]), dates=DATES[:1])
+    real = Decimal("0.0093")
+    assert budget.spent == real
+    record = record_of(store)
+    assert Decimal(record["charged_usd"]) == real and record["settled_from_usage"] is True
+
+
+def test_a_refusal_before_dispatch_gives_the_reserve_back_and_stores_nothing(checkout):
+    error = SpendBlocked("no room")
+    error.refused_before_dispatch = True
+    store, budget, client, counts = money_run(checkout, lambda b: Guarded(b, error=error))
+    assert budget.spent == 0 and budget.calls == 0 and counts["stopped"] == measure.STOP_BLOCKED and counts["calls"] == 0
+    assert store.load_run_records(kind="photo_facts_trial") == []
+
+
+def test_a_refusal_after_dispatch_keeps_the_reserve(checkout):
+    _, budget, _, counts = money_run(checkout, lambda b: Guarded(b, error=SpendBlocked("late")))
+    assert budget.spent == RESERVE and counts["calls"] == 1
+
+
+def test_the_cap_refuses_the_nth_call(checkout):
+    store, budget, client, counts = money_run(checkout, lambda b: Guarded(b), cap=RESERVE * 2 + Decimal("0.001"),
+                                              dates=DATES + ("2030-02-05",))
+    assert client.dispatched == 2 and counts["stored"] == 2 and counts["stopped"] == measure.STOP_CAP
+    assert budget.spent == RESERVE * 2 <= budget.cap
+
+
+# The cap holds across starts
+
+
+def stored(store, date, charged):
+    store.save_run_record(f"photo_facts_trial:{date}", {"kind": "photo_facts_trial", "date": date, "run_id": f"photo_facts_trial:{date}",
+                                                          "written_at": "2030-02-01T00:00:00+00:00", "charged_usd": charged})
+
+
+def test_the_room_is_the_cap_less_what_every_start_charged():
+    store = InMemoryStateStore()
+    stored(store, "2030-01-01", "0.2000")
+    stored(store, "2030-01-02", "0.1500")
+    stored(store, "2030-01-03", None)
+    assert measure.room(store, Decimal("0.50")) == Decimal("0.15")
+    assert measure.room(store, Decimal("0.10")) == Decimal("0.10")
+
+
+def test_nothing_left_gives_no_room():
+    store = InMemoryStateStore()
+    stored(store, "2030-01-01", "0.5000")
+    assert measure.room(store, Decimal("0.50")) is None
+    stored(store, "2030-01-02", "0.0100")
+    assert measure.room(store, Decimal("0.50")) is None
+
+
+def test_a_charge_that_cannot_be_read_counts_as_the_whole_cap():
+    store = InMemoryStateStore()
+    stored(store, "2030-01-01", "lots")
+    assert measure.room(store, Decimal("0.50")) is None
+
+
+def test_a_start_with_room_for_no_call_refuses_before_the_first_call(checkout, capsys, monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(measure, "ROOT", checkout)
+    store = InMemoryStateStore()
+    stored(store, "2030-01-01", "0.5000")
+    monkeypatch.setattr(measure, "_fake_store", lambda: store)
+    assert measure.main(["--max-usd", "0.50", "--local-fake", *DATES]) == 2
+    assert capsys.readouterr().out.strip() == "[measure_photo_facts] refused=%d" % measure.REFUSE_SPENT
+    assert record_of(store) is None
+
+
+def test_the_budget_of_a_start_is_what_is_left(checkout):
+    store = InMemoryStateStore()
+    stored(store, "2030-01-01", "0.4800")
+    lines, code = measure.start(store, lambda budget: Guarded(budget), Decimal("0.50"), list(DATES), root=checkout)
+    assert code == 0 and "calls=0" in lines[0] and "stopped=%d" % measure.STOP_CAP in lines[0]
 
 
 # The command
