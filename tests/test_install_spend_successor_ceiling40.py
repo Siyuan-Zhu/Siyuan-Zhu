@@ -120,12 +120,14 @@ def test_a_changed_or_frozen_ledger_blocks_the_plan(monkeypatch, change):
     wire.docs[ledger['month']].update(change)
     with pytest.raises(RuntimeError, match='replanned'):
         plan(wire, old_sha)
+    with pytest.raises(RuntimeError, match='replanned'):
+        plan(wire, old_sha, apply=True, expected_new_sha='0' * 64)
     assert wire.posts == []
 
 
 def test_a_policy_document_that_is_not_the_reviewed_one_blocks_the_plan(monkeypatch):
     wire, old_sha, ledger, policy = setup(monkeypatch)
-    wire.docs['policy_' + old_sha]['valid_until'] = '2027-06-30T23:59:59Z'
+    wire.docs['policy_' + old_sha]['approval_reference'] = 'changed'
     with pytest.raises(SpendBlocked, match='digest mismatch'):
         plan(wire, old_sha)
     assert wire.posts == []
