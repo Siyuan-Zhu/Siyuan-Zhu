@@ -15,11 +15,11 @@ from scripts import refresh_studio_footer as footer
 from src.zeitgeist.plate import edition_look as L
 from src.zeitgeist.publication import write_publication_manifest
 from src.zeitgeist.visual_router import encode_plate
+from tests.shaping import SHAPED
 
 ROOT = Path(__file__).resolve().parents[1]
 WORD, GLOSS, DATE = 'Narthex', 'A quiet vestibule of expectant arrival.', '2026-11-29'
 CREDIT = 'Photograph by Fixture'
-needs_shaping = pytest.mark.skipif(not L.shaping_available(), reason='raqm not installed here')
 
 
 def hero():
@@ -104,7 +104,7 @@ def _gloss_top(lettering, **kwargs):
     return int((first[6] - st.baseline_in_line()) * L.SCALE)
 
 
-@needs_shaping
+@SHAPED
 def test_only_the_gloss_is_redrawn_and_the_photograph_keeps_its_published_pixels(accepted):
     root, manifest, _ = accepted
     archive = (root / f'assets/pulse/{DATE}.webp').read_bytes()
@@ -128,7 +128,7 @@ def test_only_the_gloss_is_redrawn_and_the_photograph_keeps_its_published_pixels
     assert 'typography' in footer.COMMIT_MESSAGES['S1_PLATE'] and '[skip ci]' in footer.COMMIT_MESSAGES['S1_PLATE']
 
 
-@needs_shaping
+@SHAPED
 def test_a_plate_whose_word_row_differs_is_refused(accepted):
     root, manifest, old_plates = accepted
     for theme, old in zip(('light', 'dark'), old_plates):
@@ -165,7 +165,7 @@ def test_on_photo_editions_are_not_correctable(archetype):
     assert archetype not in footer.CORRECTABLE
 
 
-@needs_shaping
+@SHAPED
 def test_a_night_with_the_colour_rule_keeps_its_rule(tmp_path, monkeypatch):
     root, manifest, _ = publish(tmp_path, monkeypatch, **RULE)
     old_plates = [Image.open(root / f'assets/daily_pulse_{t}.webp').convert('RGB') for t in ('light', 'dark')]
@@ -181,17 +181,16 @@ def test_a_night_with_the_colour_rule_keeps_its_rule(tmp_path, monkeypatch):
         assert max(ImageStat.Stat(above).mean) < 1.0
 
 
-@needs_shaping
+@SHAPED
 def test_a_gloss_already_in_the_current_typography_is_left_alone(tmp_path, monkeypatch):
     root, manifest, _ = publish(tmp_path, monkeypatch, heavier=False)
     with pytest.raises(ValueError, match='already'):
         footer.correct_assets(root, manifest['publication_id'])
 
 
+@SHAPED
 def test_a_plate_reduced_by_the_byte_budget_is_refused(accepted):
     root, manifest, old_plates = accepted
-    if not L.shaping_available():
-        pytest.skip('raqm not installed here')
     for theme, old in zip(('light', 'dark'), old_plates):
         old.resize((1800, round(old.height * 0.75))).save(root / f'assets/daily_pulse_{theme}.webp', format='WEBP')
     manifest = write_publication_manifest(root, date=DATE, word=WORD, gloss=GLOSS,
