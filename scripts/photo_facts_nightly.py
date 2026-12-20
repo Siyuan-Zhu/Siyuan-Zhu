@@ -10,10 +10,12 @@ Tonight's photograph is the one in data/zeitgeist_state.json (media_provenance.a
 edition date is today in New York. Any other state, a bad id or an id that is not from unsplash is refused with a fixed
 code and no call. It is safe to start many times a night: a night whose record has facts or a reason of its own is
 skipped, and a night that gave no facts is asked at most twice. Each try is first claimed with a record of its own, so
-two starts at once make one call, and a start that finds a try still in flight (written less than 15 minutes ago)
-refuses with the word claimed. A second try that never finished is closed once as given_up, with no call. The record
-keeps the state's publication id: another publication on the same night is asked again from the first try, inside the
-same caps, which count every charge of the night.
+two starts at once make one call, and a start that finds a placeholder or a claim still in flight (written less than 15
+minutes ago, or at a time it cannot read) refuses with the word claimed; a claim older than that, with no placeholder
+behind it, is dead and the next try is taken. A second try that never finished is closed once as given_up, with no
+call. The record keeps photo_key, a short hash of the photograph's id: a record with facts for the same photograph is
+never asked again or overwritten, and another photograph on the same night is asked again from the first try, inside
+the same caps, which count every charge of the night.
 
 Caps: a night is charged at most 0.02 dollars in all and a New York month at most 0.50, from the stored charges of the
 photo_facts records of that month; a record whose charge cannot be read counts as the whole night cap. A call whose
@@ -56,7 +58,8 @@ REFUSE_REPO, REFUSE_QUIET, REFUSE_STORE, REFUSE_STATE, REFUSE_CLIENT, REFUSE_CAP
 WHY = {REFUSE_REPO: "repository", REFUSE_QUIET: "quiet_hours", REFUSE_STORE: "store", REFUSE_STATE: "state",
        REFUSE_CLIENT: "client", REFUSE_CAP: "cap", REFUSE_CLAIMED: "claimed"}
 CLAIM_KIND = "photo_facts_claim"
-# A placeholder written less than this long ago belongs to a start that may still be running (the job stops at 10 minutes).
+# A placeholder or a claim written less than this long ago belongs to a start that may still be running. It is longer
+# than the job's timeout (10 minutes), which a test pins.
 IN_FLIGHT = timedelta(minutes=15)
 _now = trial._now
 
@@ -121,28 +124,45 @@ def tonights_photograph(state: Any, today: str) -> Optional[str]:
         return None
 
 
-def publication_of(state: Any) -> Optional[str]:
-    """The state's publication id, which says which edition the photograph belongs to; None when it has none."""
-    try:
-        value = state["publication_id"]
-    except Exception:
-        return None
-    return value if type(value) is str and value else None
+def photo_key(photo_id: str) -> str:
+    """The first 16 hex characters of the id's sha256: it says which photograph a record is about and is never printed."""
+    return hashlib.sha256(photo_id.encode("utf-8")).hexdigest()[:16]
 
 
-def claim_id(day: str, publication: Optional[str], tries: int) -> str:
+def claim_id(day: str, key: str, tries: int) -> str:
     """The id that one try of one night's photograph claims, so that two starts cannot both pay for it."""
-    return f"{KIND}:{day}:{hashlib.sha256(str(publication).encode('utf-8')).hexdigest()[:8]}:try{tries}"
+    return f"{KIND}:{day}:{key}:try{tries}"
 
 
-def _claimer(store: Any, publication: Optional[str], now: Any) -> Tuple[Any, Any]:
-    def claim(day: str, tries: int) -> Optional[bool]:
-        return run_record.create_run_record(store, claim_id(day, publication, tries), {
-            "kind": CLAIM_KIND, "date": day, "tries": tries, "written_at": now().isoformat()})
+def _lately(written_at: Any, now: datetime) -> bool:
+    """True when the time is less than IN_FLIGHT ago, or cannot be read: it fails closed, as if its start still runs."""
+    try:
+        return now - datetime.fromisoformat(written_at) < IN_FLIGHT
+    except Exception:
+        return True
+
+
+def _claimer(store: Any, key: str, now: Any) -> Tuple[Any, Any]:
+    def claim(day: str, tries: int) -> Any:
+        """The try this start holds: the one asked for, or the next after a claim that died (older than IN_FLIGHT with
+        no placeholder behind it). False when a live claim holds it, None when a claim cannot be stored."""
+        while tries <= trial.MAX_TRIES:
+            made = run_record.create_run_record(store, claim_id(day, key, tries), {
+                "kind": CLAIM_KIND, "date": day, "tries": tries, "written_at": now().isoformat()})
+            if made is None or made:
+                return made and tries
+            try:
+                held = store.load_run_record(claim_id(day, key, tries))
+                if _lately(held.get("written_at"), now()):
+                    return False
+            except Exception:
+                return False
+            tries += 1
+        return False
 
     def unclaim(day: str, tries: int) -> None:
         try:
-            store.delete_run_record(claim_id(day, publication, tries))
+            store.delete_run_record(claim_id(day, key, tries))
         except Exception:
             pass
 
@@ -164,12 +184,7 @@ def _final(record: Dict[str, Any]) -> bool:
 
 def _in_flight(record: Dict[str, Any], now: datetime) -> bool:
     """A placeholder written lately, or one whose time cannot be read: its start may still be running."""
-    if _final(record):
-        return False
-    try:
-        return now - datetime.fromisoformat(record["written_at"]) < IN_FLIGHT
-    except Exception:
-        return True
+    return not _final(record) and _lately(record.get("written_at"), now)
 
 
 def _finished(record: Optional[Dict[str, Any]]) -> bool:
@@ -197,18 +212,17 @@ def _run() -> Tuple[Dict[str, Any], int]:
         return _refused(REFUSE_STORE)
     today = _new_york(now).date().isoformat()
     try:
-        state = _load_state()
-        photo_id = tonights_photograph(state, today)
+        photo_id = tonights_photograph(_load_state(), today)
     except Exception:
-        state, photo_id = None, None
+        photo_id = None
     if photo_id is None:
         return _refused(REFUSE_STATE)
-    publication = publication_of(state)
+    key = photo_key(photo_id)
     record_id = f"{KIND}:{today}"
     earlier = store.load_run_record(record_id)
-    if earlier is not None and earlier.get("publication_id") == publication:
-        if _in_flight(earlier, now):
-            return _refused(REFUSE_CLAIMED)
+    if earlier is not None and _in_flight(earlier, now):
+        return _refused(REFUSE_CLAIMED)
+    if earlier is not None and earlier.get("photo_key") == key:
         if _finished(earlier):
             return _line(date=today, skipped=True, calls=0, reason=_reason(earlier), stopped=None, final=_final(earlier)), 0
         if not _final(earlier) and trial._count(earlier, "tries") >= trial.MAX_TRIES:
@@ -223,10 +237,10 @@ def _run() -> Tuple[Dict[str, Any], int]:
     left = room(store, today)
     if left is None:
         return _refused(REFUSE_CAP)
-    claim, unclaim = _claimer(store, publication, lambda: _now())
+    claim, unclaim = _claimer(store, key, lambda: _now())
     result = trial.run_trial([(today, photo_id)], lambda url: _fetch(url), client, guard, store, max_usd=left,
                              now=lambda: _now(), kind=KIND, quiet_now=quiet_now, mark_final=True,
-                             extra={"publication_id": publication}, claim=claim, unclaim=unclaim)
+                             extra={"photo_key": key}, claim=claim, unclaim=unclaim)
     stopped = result["stopped"]
     if stopped == "quiet_hours":
         return _refused(REFUSE_QUIET)

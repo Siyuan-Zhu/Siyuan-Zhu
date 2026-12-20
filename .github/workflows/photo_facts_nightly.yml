@@ -65,9 +65,6 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
         if: steps.hours.outputs.quiet != 'true'
-      - name: Refuse outside the public repository
-        if: steps.hours.outputs.quiet != 'true' && github.repository != 'Siyuan-Zhu/Siyuan-Zhu'
-        run: echo "[photo_facts_nightly] refused, only the public repository may spend" && exit 1
       - name: Refresh the spend ledger
         if: steps.hours.outputs.quiet != 'true'
         env:

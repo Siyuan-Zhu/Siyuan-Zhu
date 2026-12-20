@@ -288,13 +288,14 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
               guard: Any, store: Any, *, max_usd: Decimal, now: Callable[[], datetime] = _now, kind: str = KIND,
               quiet_now: Optional[Callable[[datetime], bool]] = None, mark_final: bool = False,
               extra: Optional[Dict[str, Any]] = None,
-              claim: Optional[Callable[[str, int], Optional[bool]]] = None,
+              claim: Optional[Callable[[str, int], Any]] = None,
               unclaim: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
     """The nightly step runs this for one night with its own record kind, quiet hours and the final flag: a placeholder
     says "final": false and the finished record says "final": true. extra is kept in every record, and an earlier record
     that differs in one of its keys is another ask: its tries start again but its charge stays in the sum. claim(day,
-    try) is made before each call (True: made, False: taken, None: not stored) and unclaim gives it back when the call
-    was never dispatched. The trial sets none of these."""
+    try) is made before each call: None when it could not be stored, False when another start holds the try, or the try
+    number it took (which is later than the one asked for when an earlier claim was dead, and is the number the record
+    then carries); unclaim gives it back when the call was never dispatched. The trial sets none of these."""
     extra = dict(extra or {})
     hours = quiet_now or quiet
     flag = (lambda final: {"final": final}) if mark_final else (lambda final: {})
@@ -331,18 +332,21 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         tries = (0 if other else _count(earlier, "tries")) + 1
         placed: List[bool] = []
         claimed: List[bool] = []
+        tried = [tries]
 
-        def place(day: str = day, record_id: str = record_id, before: Decimal = before, tries: int = tries) -> None:
+        def place(day: str = day, record_id: str = record_id, before: Decimal = before) -> None:
             if claim is not None:
-                taken = claim(day, tries)
+                taken = claim(day, tried[0])
                 if taken is None:
                     raise RecordNotStored("claim not stored")
-                if not taken:
+                if taken is False or taken == 0:
                     raise AlreadyClaimed("try already claimed")
+                if taken is not True:
+                    tried[0] = taken
                 claimed.append(True)
             placeholder = {"record_schema": 2, "kind": kind, "date": day, **flag(False), "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": None,
                            "reason": photo_facts.FAILED, "reply_facts": None, "model": MODEL,
-                           "tries": tries, "written_at": now().isoformat(), **extra,
+                           "tries": tried[0], "written_at": now().isoformat(), **extra,
                            "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
             if not run_record.write_run_record(store, record_id, placeholder):
                 raise RecordNotStored("charge not stored")
@@ -351,6 +355,7 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         watched.place = place
         reading = photo_facts.read(watched, MODEL, photo[0], photo[1])
         refusal = watched.refusal
+        tries = tried[0]
         if refusal is not None:
             if budget.last is None and (placed or isinstance(refusal, RecordNotStored)):
                 _restore(store, record_id, earlier)

@@ -81,12 +81,21 @@ def test_permissions_concurrency_condition_and_setup_match_the_comparison_run():
         assert banned not in text, banned
 
 
-def test_a_step_fails_unless_the_repository_is_the_public_one_and_it_comes_before_the_run_step():
+def test_no_step_checks_the_repository_because_the_job_condition_admits_only_the_public_one():
     text = _text()
-    guard = text.index("github.repository != '" + PUBLIC + "'")
-    step = text[text.rindex("\n      - ", 0, guard):text.index("\n      - ", guard)]
-    assert "exit 1" in step and "run:" in step
-    assert text.index("      - run: pip install -r requirements.txt") < guard < text.index("run: python scripts/photo_facts_nightly.py")
+    assert "Refuse outside" not in text and "github.repository !=" not in text and "exit 1" not in text
+    header = text.split("    runs-on:", 1)[0]
+    assert "github.repository == '" + PUBLIC + "'" in header and "github.repository ==" not in header.replace(
+        "github.repository == '" + PUBLIC + "'", "")
+
+
+def test_the_window_in_which_a_start_counts_as_running_is_longer_than_the_job_timeout():
+    from datetime import timedelta
+
+    from scripts import photo_facts_nightly as nightly
+
+    (minutes,) = re.findall(r"^    timeout-minutes: (\d+)$", _text(), re.M)
+    assert nightly.IN_FLIGHT > timedelta(minutes=int(minutes))
 
 
 def test_it_runs_the_script_with_the_firestore_store_and_nothing_from_the_dispatcher():
@@ -130,8 +139,7 @@ def test_the_ledger_is_refreshed_before_the_run_step_with_the_music_run_s_enviro
     command = "run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json"
     assert text.count(command) == 1 and command in music
     refresh = text.index(command)
-    assert (text.index("      - run: pip install -r requirements.txt") < text.index("github.repository != '" + PUBLIC + "'")
-            < refresh < text.index("run: python scripts/photo_facts_nightly.py"))
+    assert text.index("      - run: pip install -r requirements.txt") < refresh < text.index("run: python scripts/photo_facts_nightly.py")
     step = text[text.rindex("\n      - ", 0, refresh):text.index("\n      - ", refresh)]
     theirs = music[music.index("      - name: Refresh the spend ledger"):]
     theirs = theirs[:theirs.index("\n      - name: Choose music")]

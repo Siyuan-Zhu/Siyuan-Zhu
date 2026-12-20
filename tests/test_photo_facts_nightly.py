@@ -27,7 +27,9 @@ def at(hour, minute=0, day=17):
     return datetime(2026, 12, day, hour + 5, minute, tzinfo=timezone.utc)
 
 
-PUBLICATION = "pub-1"
+PUBLICATION = "pub-1"  # in the state, and ignored: it changes with a footer refresh though the photograph does not
+KEY = nightly.photo_key(PHOTO_ID)
+OLD = "2026-12-17T09:00:00+00:00"  # eight hours before NOON
 
 
 def state(day=TODAY, asset=PHOTO_ID, provider="unsplash", publication=PUBLICATION):
@@ -64,7 +66,7 @@ def record(world, day=TODAY):
 
 def seed(store, day, charge, **fields):
     base_fields = {"kind": KIND, "date": day, "by": base.pf.BY, "run_id": f"{KIND}:{day}",
-                   "written_at": f"{day}T09:00:00+00:00", "charged_usd": str(charge), "publication_id": PUBLICATION}
+                   "written_at": f"{day}T09:00:00+00:00", "charged_usd": str(charge), "photo_key": KEY}
     store.save_run_record(f"{KIND}:{day}", {**base_fields, **fields})
 
 
@@ -108,7 +110,7 @@ def test_the_whole_step_goes_through_the_real_guard_and_the_room_falls_by_exactl
         assert max(picture.size) <= 384 and picture.format == "JPEG"
     (placeholder,) = seen
     assert placeholder["kind"] == KIND and placeholder["final"] is False and placeholder["reason"] == "failed"
-    assert placeholder["tries"] == 1 and placeholder["facts"] is None and placeholder["publication_id"] == PUBLICATION
+    assert placeholder["tries"] == 1 and placeholder["facts"] is None and placeholder["photo_key"] == KEY
     reserve = Decimal(placeholder["charged_usd"])
     final = record(world)
     assert final["final"] is True and final["reason"] == "ok" and final["settled_from_usage"] is True
@@ -527,11 +529,11 @@ def test_a_start_that_began_before_the_first_one_wrote_anything_is_stopped_by_th
 
 def test_each_try_is_claimed_once_by_the_night_the_photograph_and_the_try(world, capsys):
     assert go() == 0
-    claimed = world.store.load_run_record(nightly.claim_id(TODAY, PUBLICATION, 1))
+    claimed = world.store.load_run_record(nightly.claim_id(TODAY, KEY, 1))
     assert claimed is not None and claimed["kind"] == "photo_facts_claim" and claimed["tries"] == 1
-    assert world.store.load_run_record(nightly.claim_id(TODAY, PUBLICATION, 2)) is None
-    assert nightly.claim_id(TODAY, PUBLICATION, 1) != nightly.claim_id(TODAY, "pub-2", 1)
-    assert nightly.claim_id(TODAY, PUBLICATION, 1).startswith(f"{KIND}:{TODAY}:") and nightly.claim_id(TODAY, PUBLICATION, 1).endswith(":try1")
+    assert world.store.load_run_record(nightly.claim_id(TODAY, KEY, 2)) is None
+    assert nightly.claim_id(TODAY, KEY, 1) != nightly.claim_id(TODAY, nightly.photo_key("ghijkl"), 1)
+    assert nightly.claim_id(TODAY, KEY, 1).startswith(f"{KIND}:{TODAY}:") and nightly.claim_id(TODAY, KEY, 1).endswith(":try1")
     assert world.store.load_run_records(kind=KIND) and all(r["kind"] == KIND for r in world.store.load_run_records(kind=KIND))
 
 
@@ -548,16 +550,16 @@ def test_a_claim_that_cannot_be_stored_makes_no_call(world, capsys):
 def test_a_call_the_guard_refused_before_dispatch_gives_its_claim_back(world, capsys):
     world.guard = base.FakeGuard(block_after=0)
     assert go() == 3 and printed(capsys)["stopped"] == "blocked"
-    assert record(world) is None and world.store.load_run_record(nightly.claim_id(TODAY, PUBLICATION, 1)) is None
+    assert record(world) is None and world.store.load_run_record(nightly.claim_id(TODAY, KEY, 1)) is None
     world.guard = base.FakeGuard(cost="0.01")
     assert go() == 0 and printed(capsys)["calls"] == 1
 
 
 def test_a_try_that_died_long_ago_is_asked_again_under_the_next_claim(world, capsys):
     seed(world.store, TODAY, "0.01", tries=1, final=False, facts=None, reason="failed")
-    world.store.create_run_record(nightly.claim_id(TODAY, PUBLICATION, 1), {"kind": "photo_facts_claim"})
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim", "written_at": OLD})
     assert go() == 0 and printed(capsys)["calls"] == 1
-    assert record(world)["tries"] == 2 and world.store.load_run_record(nightly.claim_id(TODAY, PUBLICATION, 2)) is not None
+    assert record(world)["tries"] == 2 and world.store.load_run_record(nightly.claim_id(TODAY, KEY, 2)) is not None
 
 
 def test_a_try_written_a_minute_ago_is_still_in_flight(world, capsys):
@@ -616,55 +618,133 @@ def test_a_placeholder_that_fails_to_store_puts_the_earlier_record_back(world, c
     stored = record(world)
     assert stored["reason"] == "malformed" and stored["tries"] == 1 and stored["final"] is True
     assert Decimal(stored["charged_usd"]) == Decimal("0.005")
-    assert world.store.load_run_record(nightly.claim_id(TODAY, PUBLICATION, 2)) is None
+    assert world.store.load_run_record(nightly.claim_id(TODAY, KEY, 2)) is None
 
 
-# a new publication of the same night
+# the night is keyed on the photograph
 
 
-def test_the_record_keeps_the_publication_it_was_asked_about(world):
+def test_the_record_keeps_a_short_key_of_the_photograph_and_never_its_id_or_the_publication(world):
+    import hashlib
+
     assert go() == 0
-    assert record(world)["publication_id"] == PUBLICATION
+    stored = record(world)
+    assert stored["photo_key"] == hashlib.sha256(PHOTO_ID.encode("utf-8")).hexdigest()[:16] and len(stored["photo_key"]) == 16
+    assert PHOTO_ID not in json.dumps(stored) and "publication_id" not in stored
 
 
-def test_a_new_publication_of_the_night_is_asked_again_from_the_first_try_and_adds_its_charge(world, capsys):
+def test_a_new_publication_of_the_same_photograph_is_skipped_and_the_record_is_not_overwritten(world, capsys):
+    assert go() == 0 and printed(capsys)["calls"] == 1
+    before = record(world)
+    world.state = state(publication="pub-2")
+    for _ in range(2):
+        assert go() == 0
+        assert printed(capsys)["skipped"] is True
+    assert record(world) == before and len(world.client.models.calls) == 1
+
+
+def test_another_photograph_on_the_same_night_is_asked_again_from_the_first_try_and_adds_its_charge(world, capsys):
     seed(world.store, TODAY, "0.005", tries=1, final=True, facts=None, reason="no_subject")
-    world.state = state(publication="pub-2", asset="ghijkl")
+    world.state = state(asset="ghijkl")
     assert go() == 0
     out = printed(capsys)
     assert out["calls"] == 1 and out["skipped"] is False and out["tries"] == 1
     stored = record(world)
-    assert stored["publication_id"] == "pub-2" and stored["tries"] == 1 and stored["final"] is True
+    assert stored["photo_key"] == nightly.photo_key("ghijkl") and stored["tries"] == 1 and stored["final"] is True
     assert Decimal(stored["charged_usd"]) == Decimal("0.015")
     assert "ghijkl" in world.fetch.urls[0]
 
 
-def test_a_new_publication_stays_inside_the_night_cap_that_counts_every_charge_of_the_night(world, capsys):
+def test_another_photograph_stays_inside_the_night_cap_that_counts_every_charge_of_the_night(world, capsys):
     seed(world.store, TODAY, "0.015", tries=1, final=True, facts=None, reason="no_subject")
-    world.state = state(publication="pub-2")
+    world.state = state(asset="ghijkl")
     assert go() == 2
     assert printed(capsys)["refused"] == nightly.REFUSE_CAP and world.client.models.calls == []
-    assert record(world)["publication_id"] == PUBLICATION and Decimal(record(world)["charged_usd"]) == Decimal("0.015")
+    assert record(world)["photo_key"] == KEY and Decimal(record(world)["charged_usd"]) == Decimal("0.015")
 
 
-def test_a_new_publication_stays_inside_the_month_cap(world, capsys):
+def test_another_photograph_stays_inside_the_month_cap(world, capsys):
     seed(world.store, TODAY, "0.005", tries=1, final=True, facts=None, reason="no_subject")
     seed(world.store, "2026-12-01", "0.495")
-    world.state = state(publication="pub-2")
+    world.state = state(asset="ghijkl")
     assert go() == 2 and printed(capsys)["refused"] == nightly.REFUSE_CAP
 
 
-def test_the_same_publication_is_skipped_and_a_new_one_has_its_own_claims(world, capsys):
+def test_the_night_cap_holds_through_a_run_of_photographs(world, capsys):
     assert go() == 0 and printed(capsys)["calls"] == 1
-    assert go() == 0 and printed(capsys)["skipped"] is True
-    world.state = state(publication="pub-2")
-    assert go() == 0 and printed(capsys)["calls"] == 1 and len(world.client.models.calls) == 2
-
-
-def test_the_night_cap_holds_through_a_run_of_new_publications(world, capsys):
+    world.state = state(asset="ghijkl")
     assert go() == 0 and printed(capsys)["calls"] == 1
-    world.state = state(publication="pub-2")
-    assert go() == 0 and printed(capsys)["calls"] == 1
-    world.state = state(publication="pub-3")
+    world.state = state(asset="mnopqr")
     assert go() == 2 and printed(capsys)["refused"] == nightly.REFUSE_CAP
     assert len(world.client.models.calls) == 2
+
+
+# a start still in flight
+
+
+def test_a_placeholder_younger_than_the_window_refuses_whatever_its_photograph(world, capsys):
+    seed(world.store, TODAY, "0.01", tries=1, final=False, facts=None, reason="failed", written_at=NOON.isoformat(),
+         photo_key=nightly.photo_key("zzzzzz"))
+    out = refused(world, capsys)
+    assert out["refused"] == nightly.REFUSE_CLAIMED
+
+
+def test_a_placeholder_of_another_photograph_older_than_the_window_is_a_new_ask(world, capsys):
+    seed(world.store, TODAY, "0.005", tries=1, final=False, facts=None, reason="failed", written_at=OLD,
+         photo_key=nightly.photo_key("zzzzzz"))
+    assert go() == 0 and printed(capsys)["calls"] == 1 and record(world)["tries"] == 1
+
+
+# claims that died
+
+
+def test_a_claim_older_than_the_window_with_no_placeholder_is_dead_and_the_next_try_is_taken(world, capsys):
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim", "written_at": OLD})
+    assert go() == 0 and printed(capsys)["calls"] == 1
+    assert record(world)["tries"] == 2
+    assert world.store.load_run_record(nightly.claim_id(TODAY, KEY, 2)) is not None
+
+
+def test_a_claim_written_a_minute_ago_holds_its_try(world, capsys):
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim", "written_at": NOON.isoformat()})
+    out = refused(world, capsys, fetched=True)
+    assert out["refused"] == nightly.REFUSE_CLAIMED and record(world) is None
+
+
+@pytest.mark.parametrize("written", [None, "", "junk", 5, "2026-12-17"])
+def test_a_claim_whose_time_cannot_be_read_counts_as_in_flight(world, capsys, written):
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim", "written_at": written})
+    out = refused(world, capsys, fetched=True)
+    assert out["refused"] == nightly.REFUSE_CLAIMED and record(world) is None
+
+
+def test_a_claim_with_no_time_at_all_counts_as_in_flight(world, capsys):
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim"})
+    out = refused(world, capsys, fetched=True)
+    assert out["refused"] == nightly.REFUSE_CLAIMED
+
+
+def test_a_placeholder_whose_time_cannot_be_read_counts_as_in_flight(world, capsys):
+    seed(world.store, TODAY, "0.01", tries=1, final=False, facts=None, reason="failed", written_at="junk")
+    out = refused(world, capsys)
+    assert out["refused"] == nightly.REFUSE_CLAIMED
+
+
+def test_dead_claims_on_every_try_leave_the_night_unasked(world, capsys):
+    for number in (1, 2):
+        world.store.create_run_record(nightly.claim_id(TODAY, KEY, number), {"kind": "photo_facts_claim", "written_at": OLD})
+    out = refused(world, capsys, fetched=True)
+    assert out["refused"] == nightly.REFUSE_CLAIMED and record(world) is None
+
+
+def test_a_refused_claim_gives_back_its_admission(world):
+    from scripts import photo_facts_trial as trial
+
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim", "written_at": NOON.isoformat()})
+    claim, unclaim = nightly._claimer(world.store, KEY, lambda: NOON)
+    result = trial.run_trial([(TODAY, PHOTO_ID)], lambda url: (base.PHOTO, "image/png"), world.client, world.guard,
+                             world.store, max_usd=Decimal("0.01"), now=lambda: NOON, kind=KIND, quiet_now=nightly.quiet_now,
+                             mark_final=True, extra={"photo_key": KEY}, claim=claim, unclaim=unclaim)
+    # The room before the ask was 0.01, the whole reserve; the refusal leaves all of it, and nothing was dispatched.
+    assert result["stopped"] == "claimed" and result["calls"] == 0 and Decimal(result["spent_usd"]) == 0
+    assert world.guard.dispatched == 0 and world.client.models.calls == [] and record(world) is None
