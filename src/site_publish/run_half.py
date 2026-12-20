@@ -40,19 +40,42 @@ def same_plates(day: str, photo: Path) -> bool:
     wanted = [manifest["files"][path] for path, _ in handover.PLATES]
     for path, checksum in zip((path for path, _ in handover.PLATES), wanted):
         print(f"main {path}: {'as the manifest says' if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == checksum else 'DIFFERS FROM THE MANIFEST'}")
-    hero, tried, nearest = Image.open(photo).convert("RGB"), set(), 0
-    for plan in plans(look, manifest["archetype"], day, hero, word, gloss, credit):
-        if str(plan) in tried:
-            continue
-        tried.add(str(plan))
-        pair = look.render_edition_pair(hero, word=word, gloss=gloss, date_iso=day, credit=credit, plan=plan)
-        drawn = [hashlib.sha256(encode_plate(plate)).hexdigest() for plate in pair]
-        nearest = max(nearest, sum(a == b for a, b in zip(drawn, wanted)))
-        if drawn == wanted:
-            print(f"checksums: both plates equal main's, {plan.lettering} {plan.voice} {plan.gloss_face} {plan.setting}")
-            return True
-    print(f"checksums: none of {len(tried)} plans gives both plates (most equal: {nearest} of 2)")
-    return False
+    hero = Image.open(photo).convert("RGB")
+
+    def attempt() -> bool:
+        tried, nearest = set(), 0
+        for plan in plans(look, manifest["archetype"], day, hero, word, gloss, credit):
+            if str(plan) in tried:
+                continue
+            tried.add(str(plan))
+            pair = look.render_edition_pair(hero, word=word, gloss=gloss, date_iso=day, credit=credit, plan=plan)
+            drawn = [hashlib.sha256(encode_plate(plate)).hexdigest() for plate in pair]
+            nearest = max(nearest, sum(a == b for a, b in zip(drawn, wanted)))
+            if drawn == wanted:
+                print(f"checksums: both plates equal main's, {plan.lettering} {plan.voice} {plan.gloss_face} {plan.setting}")
+                return True
+        print(f"checksums: none of {len(tried)} plans gives both plates (most equal: {nearest} of 2)")
+        return False
+
+    return both_ways(look, attempt)
+
+
+def both_ways(look, attempt) -> bool:
+    """This runner has the shaping libraries (raqm) for Sound's drawing; the edition's runner may not, and then it drew
+    the plates without shaping. So when no plan matches with shaping, try once more with it off, as that runner draws."""
+    on = look.shaping_available()
+    print(f"shaping on this runner: {'on' if on else 'off'}", flush=True)
+    if attempt():
+        return True
+    if not on:
+        return False
+    real = look.shaping_available
+    look.shaping_available = lambda: False
+    try:
+        print("trying again with shaping off, as a runner without raqm draws", flush=True)
+        return attempt()
+    finally:
+        look.shaping_available = real
 
 
 def main(day: str, out: Path, given: Path | None = None) -> int:

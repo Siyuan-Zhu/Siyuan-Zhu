@@ -245,13 +245,8 @@ class RunnerWorld:
         words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
                  "--half", half, "--out", out, "--no-music", "--hidden-path", hidden]
         if self.photograph:
-            if switch("SITE_COMPOSE"):   # the builder measures the photograph's facts itself; a facts file is only an override
-                words += ["--photographs", self.photograph]
-                facts = self.photograph.with_name("photo-facts.json")
-                if facts.exists():
-                    words += ["--photo-facts", facts]
-            else:
-                words += ["--photograph", self.photograph]
+            # make_first takes one photograph; named subject boxes (keep, heart) reach the build in Sound's code, not here
+            words += ["--photograph", self.photograph]
         private = {"PRIVATE_WORDS_FILE": str(self.private_words()), "SITE_HIDDEN_PATH": hidden}
         doctor = run(PY, LAUNCH / "make_first.py", "doctor", "--public", cwd=LAUNCH, env=private, timeout=300)
         if doctor.returncode:

@@ -1,7 +1,7 @@
 name: Site publish
 run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && (inputs.rollback != '' && 'rollback' || (inputs.rehearse && 'rehearsal' || 'by hand')) || 'after the edition' }}
 
-# The night's page goes up by itself after the edition: canary on the hidden address, the front only when SITE_FRONT is on.
+# The night's page goes up by itself after the edition: first a canary of the night's own folder, the front only when SITE_FRONT is on.
 # Nothing is uploaded unless SITE_PUBLISH is on. The kept nights are in a private bucket; nothing goes into an artifact.
 
 on:
@@ -77,7 +77,6 @@ jobs:
         env:
           SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
           SITE_FRONT: ${{ vars.SITE_FRONT }}
-          SITE_COMPOSE: ${{ vars.SITE_COMPOSE }}
           SITE_STORE_PHOTO_ADDRESS: ${{ vars.SITE_STORE_PHOTO_ADDRESS }}
           SITE_KEPT_BUCKET: ${{ vars.SITE_KEPT_BUCKET }}
           SITE_HIDDEN_PATH: ${{ secrets.SITE_HIDDEN_PATH }}

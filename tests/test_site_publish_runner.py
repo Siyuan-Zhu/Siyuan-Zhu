@@ -377,3 +377,79 @@ def test_the_job_starts_only_when_switched_on_and_checks_its_tools_before_anythi
 
 def test_no_public_artifact_is_uploaded():
     assert "upload-artifact" not in TEXT and "cache@" not in TEXT
+
+
+# The build flags that tools/launch/make_first.py build accepts (#183, its argparse). It takes ONE photograph (--photograph FILE);
+# --photo-facts FILE counts only with --layout, and no nightly job makes either yet, so the job passes neither.
+MAKE_FIRST_BUILD_FLAGS = {"--branch", "--out", "--track", "--facts", "--no-music", "--record", "--half", "--photograph", "--drawings",
+                          "--photo-facts", "--layout", "--live", "--hidden-track", "--keep-hidden", "--hidden-path", "--main", "--repo"}
+
+
+@pytest.mark.parametrize("compose", ["", "on"])
+def test_the_build_gets_only_flags_make_first_knows_and_one_photograph(tmp_path, monkeypatch, compose):
+    calls = []
+
+    def fake_run(*words, cwd=None, env=None, timeout=900):
+        words = [str(w) for w in words]
+        calls.append(words)
+        if words[2:3] == ["build"]:
+            out = Path(words[words.index("--out") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "SEALS.json").write_text(json.dumps({"seals": {"QUIET": "seal"}}))
+        return runner.subprocess.CompletedProcess(words, 0, "", "")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
+    monkeypatch.setenv("PRIVATE_WORDS", "a private word")
+    monkeypatch.setenv("SITE_COMPOSE", compose)
+    world = runner.RunnerWorld()
+    photograph = tmp_path / "photograph.jpg"
+    photograph.write_bytes(b"jpg")
+    (tmp_path / "photo-facts.json").write_text("{}")   # even a file beside it is not passed: its shape is not make_first's
+    world.photograph = photograph
+    try:
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out")
+    finally:
+        world.close()
+    build = next(words for words in calls if words[2:3] == ["build"])
+    flags = {w for w in build if w.startswith("--")}
+    assert flags <= MAKE_FIRST_BUILD_FLAGS, flags - MAKE_FIRST_BUILD_FLAGS
+    assert build[build.index("--photograph") + 1] == str(photograph)
+    assert "--photographs" not in build and "--photo-facts" not in build
+
+
+class FakeLook:
+    """Stands in for edition_look: the published plates were drawn with shaping as `drew_shaped` says."""
+
+    def __init__(self, here: bool):
+        self.here = here
+
+    def shaping_available(self):
+        return self.here
+
+
+def counted(look, drew_shaped):
+    calls = []
+
+    def attempt():
+        calls.append(look.shaping_available())
+        return look.shaping_available() == drew_shaped
+    return attempt, calls
+
+
+def test_plates_drawn_without_shaping_still_match_on_a_runner_with_it():
+    from src.site_publish import run_half
+    look = FakeLook(here=True)
+    attempt, calls = counted(look, drew_shaped=False)
+    assert run_half.both_ways(look, attempt) is True
+    assert calls == [True, False]
+    assert look.shaping_available() is True   # put back for the build that follows
+
+
+@pytest.mark.parametrize("here, drew, matched, tries", [(True, True, True, 1), (False, False, True, 1), (False, True, False, 1)])
+def test_shaping_is_tried_off_only_when_it_was_on(here, drew, matched, tries):
+    from src.site_publish import run_half
+    look = FakeLook(here=here)
+    attempt, calls = counted(look, drew_shaped=drew)
+    assert run_half.both_ways(look, attempt) is matched
+    assert len(calls) == tries
