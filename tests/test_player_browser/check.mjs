@@ -200,5 +200,56 @@ await test('a pause from outside after the line broke', 'cut', async (page) => {
   check('a pause from outside after the line broke: the pause holds, with no reload and no timer', played && broke && now.paused && now.loads.length === 0 && now.intervals === 0 && await page.ask(play), now);
 });
 
+await test('a press during the retry, then a media key', 'cut', async (page) => {
+  await page.until(here, 10000);
+  await page.press();
+  const played = await page.until(moved, 8000);
+  line.cut();
+  const broke = await page.until('document.querySelector("audio").error', 8000);
+  // Within the 800 ms before the page tries again the mark says Play, and the reader presses it.
+  await page.press();
+  // A media key plays and then pauses the audio without the mark.
+  await page.ask('document.querySelector("audio").play().catch(() => {}), 0', true);
+  await wait(300);
+  await page.ask('document.querySelector("audio").pause()');
+  const loads = (await page.ask(state)).loads.length;
+  await wait(14000);
+  const now = await page.ask(state);
+  check('a press during the retry, then a media key: the pause holds, with no reload after it and no timer', played && broke && now.paused && now.loads.length === loads && loads <= 1 && now.intervals === 0 && await page.ask(play), [loads, now]);
+});
+
+await test('a pause from outside after a jump to a part that never comes', 'cut', async (page) => {
+  await page.until(here, 10000);
+  await page.press();
+  const played = await page.until(moved, 8000);
+  await page.press();
+  // PageUp on the slider, while paused, to a part the line has not brought.
+  await page.ask('(() => { const track = document.querySelector(".track"); for (let i = 0; i < 2; i++) track.dispatchEvent(new KeyboardEvent("keydown", {key: "PageUp", bubbles: true})); })()');
+  await wait(500);
+  line.cut();
+  const broke = await page.until('document.querySelector("audio").error', 8000);
+  await page.press();
+  await wait(1000);
+  await page.ask('document.querySelector("audio").pause()');
+  await wait(14000);
+  const now = await page.ask(state);
+  check('a pause from outside after a jump to a part that never comes: the pause holds, with no reload and no timer', played && broke && now.paused && now.loads.length === 0 && now.intervals === 0 && await page.ask(play), now);
+});
+
+await test('a retry that works, then a pause from outside', 'cut', async (page) => {
+  await page.until(here, 10000);
+  await page.press();
+  const played = await page.until(moved, 8000);
+  line.cut();
+  const broke = await page.until('document.querySelector("audio").error', 8000);
+  // The line comes back before the page tries again.
+  line.mode = 'normal';
+  const resumed = await page.until('window.seen.loads.length === 1 && document.querySelector("audio").currentTime > window.seen.loads[0] + .5', 10000);
+  await page.ask('document.querySelector("audio").pause()');
+  await wait(14000);
+  const now = await page.ask(state);
+  check('a retry that works, then a pause from outside: one reload, the piece plays on from there, and the pause holds', played && broke && resumed && now.paused && now.loads.length === 1 && now.intervals === 0 && await page.ask(play), now);
+});
+
 console.log(failed ? 'FAILED ' + failed : 'ALL OK');
 finish(failed ? 1 : 0);

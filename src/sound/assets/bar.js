@@ -11,7 +11,7 @@
   const MOVING = 450, GIVE_UP = 12000;
   const now = () => performance.now();
   let stale = false, wanted = false, started = false, state = 'ready', stillSince = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
-  let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, arrived = false, broken = false;
+  let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, reloading = false, arrived = false, broken = false;
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
@@ -82,14 +82,14 @@
     clearInterval(watchdog);
     watchdog = setInterval(check, 200);
     loading = true;
-    audio.play().catch((error) => { if (error.name === 'NotAllowedError') { stop(); started = audio.currentTime > 0; show(); } }).finally(() => { loading = false; });
+    audio.play().catch((error) => { if (error.name === 'NotAllowedError') { stop(); started = audio.currentTime > 0; show(); } }).finally(() => { loading = reloading = false; });
   };
   const stop = () => { wanted = false; broken = false; clearInterval(watchdog); clearTimeout(again); };
   const reload = () => {
     const at = resumeAt;
     stale = false;
     broken = false;
-    loading = true;
+    loading = reloading = true;
     audio.load();
     audio.currentTime = at;
     lastTime = at;
@@ -114,7 +114,8 @@
     clearTimeout(again);
     // The mark says what a press does: while it shows Pause, a press stops the sound, even if the page was busy a moment ago and the time has not been seen to move.
     // While the first press still loads the mark says Play, and a press on Play does not start the download again; only a sound that has gone stale (12 s) is loaded anew.
-    if (state === 'plays') { stop(); audio.pause(); } else if (stale) { tries = 0; reload(); } else if (!wanted) start();
+    // A press while the line is broken is the one try again, at once: it counts as the retry, so a second break ends in Play.
+    if (state === 'plays') { stop(); audio.pause(); } else if (stale) { tries = 0; reload(); } else if (broken) { tries = 1; reload(); } else if (!wanted) start();
     show();
   };
   const seek = (value) => {
@@ -168,8 +169,9 @@
   for (const [target, name] of [[document, 'visibilitychange'], [window, 'resize'], [window, 'orientationchange'], [window, 'pageshow'], [calm, 'change']]) target.addEventListener(name, () => { shown = -1; follow(); });
   // A play that someone else asked for (a media key): the page follows it. The event comes a moment after the call, so a pause in between has already been seen.
   audio.addEventListener('play', () => { if (!wanted && !audio.paused) { start(); show(); } });
-  // Chrome pauses the audio after an error that comes while the sound is wanted; that pause is not the reader's, and the try again below goes on.
-  audio.addEventListener('pause', () => { if (wanted && !audio.ended && !loading && !broken) { stop(); show(); } });
+  // Chrome pauses the audio after an error that comes while the sound is wanted, and load() pauses it in a try again; neither pause is the reader's.
+  // A play that never settles (a part that never comes) does not hide a pause from a media key or the lock screen.
+  audio.addEventListener('pause', () => { if (wanted && !audio.ended && !reloading && !broken) { stop(); show(); } });
   audio.addEventListener('seeked', show);
   audio.addEventListener('ended', () => { follow(1); stop(); started = false; audio.currentTime = 0; lastTime = resumeAt = 0; show(); });
   // The browser gives a lost connection and a missing recording the same error: either way the page tries again, a little later.
