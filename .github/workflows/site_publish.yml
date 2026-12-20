@@ -53,9 +53,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q apache2 brotli libraqm0 libfribidi0 libharfbuzz0b
           sudo systemctl stop apache2 || true
-      - name: Python packages, pinned where the drawing needs it
-        run: |
-          if [ -f constraints.txt ]; then pip install -r requirements.txt -c constraints.txt; else pip install -r requirements.txt; fi
+      - name: Python packages (requirements.txt pins the drawing through its lock)
+        run: pip install -r requirements.txt
       - name: The launch tools check this runner first
         run: python tools/launch/make_first.py doctor
       - name: Host tool, pinned by its checksum
