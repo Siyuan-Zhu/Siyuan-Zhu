@@ -1569,8 +1569,6 @@ def test_listen_without_the_music_record_waits(world, tmp_path, monkeypatch, cap
     ({"date": DAY, "reason": "chosen", "track_id": "1000001", "seconds": 300.0}, "quiet: no track"),
     ({"date": DAY, "reason": "Somebody is still awake and hopes for a knock.", "seconds": 300.0}, "quiet: other"),
     ({"date": DAY, "reason": "source_withdrawn"}, "quiet: source_withdrawn"),
-    ({"date": DAY, "reason": "no_new_edition"}, "quiet: no_new_edition"),
-    ({"date": DAY, "reason": "archive_missing"}, "quiet: archive_missing"),
 ])
 def test_listen_without_a_chosen_piece_is_quiet(world, tmp_path, monkeypatch, capsys, record, said):
     """A record that ended without a piece is exit 0 and a last line that starts with quiet; no text of the store is printed."""
@@ -1583,10 +1581,12 @@ def test_listen_without_a_chosen_piece_is_quiet(world, tmp_path, monkeypatch, ca
     {key: value for key, value in CHOSEN.items() if key != "seconds"},
     {"date": DAY, "reason": "none_fits"},
     {"date": DAY, "reason": "chosen", "seconds": None, "track_id": "1000001", "title": "The Door Left Open"},
+    {"date": DAY, "reason": "no_new_edition"},
+    {"date": DAY, "reason": "archive_missing"},
 ])
 def test_listen_waits_while_the_music_record_is_not_final(world, tmp_path, monkeypatch, capsys, record):
     """The record is saved many times while the choice goes on, "chosen" before the last save: only the last save writes "seconds",
-    and only an early stop ends without it. Anything else is exit 3 "waiting: music not final"; nothing is asked or written."""
+    and only a withdrawn source ends without it (a night that holds nothing may run again under the same key). Anything else is exit 3 "waiting: music not final"; nothing is asked or written."""
     code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
     assert (code, lines[-1]) == (3, "waiting: music not final") and not out.exists() and not asked, lines
 
