@@ -45,7 +45,7 @@ from PIL import Image, ImageOps
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.compare_notice import Budget, CappedGuard, CapReached, _client_and_guard, _money, reply_facts
+from scripts.compare_notice import Budget, CappedGuard, CapReached, RecordNotStored, _client_and_guard, _money, reply_facts
 from src.zeitgeist import photo_facts, run_record
 from src.zeitgeist.photo_facts import BY
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
@@ -203,9 +203,10 @@ class Watched:
         try:
             reply = self._client.models.generate_content(**kwargs)
         except BaseException as error:
-            if isinstance(error, (CapReached, SpendBlocked, QuietHours)):
+            if isinstance(error, (CapReached, SpendBlocked, QuietHours, RecordNotStored)):
                 self.refusal = error
-            if self._budget.last is not None and refused_before_dispatch(error):
+            # RecordNotStored comes from the hook that runs before dispatch, so its admission is given back.
+            if self._budget.last is not None and (refused_before_dispatch(error) or isinstance(error, RecordNotStored)):
                 self._budget.release()
             raise
         self._budget.settle(reply)
@@ -316,9 +317,7 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
                            "tries": tries, "written_at": now().isoformat(),
                            "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
             if not run_record.write_run_record(store, record_id, placeholder):
-                error = SpendBlocked("the charge could not be stored")
-                error.refused_before_dispatch = True
-                raise error
+                raise RecordNotStored("charge not stored")
             placed.append(True)
 
         watched.place = place
@@ -328,7 +327,7 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
             if budget.last is None and placed:
                 _restore(store, record_id, earlier)
             stopped = ("quiet_hours" if isinstance(refusal, QuietHours) else "cap" if isinstance(refusal, CapReached)
-                       else "blocked")
+                       else "unstored" if isinstance(refusal, RecordNotStored) else "blocked")
             break
         charged = before + (budget.last or Decimal("0"))
         # A night that gives no facts on its second try is not asked a third time: the next reply would be paid for too.

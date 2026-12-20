@@ -938,7 +938,18 @@ def test_a_charge_that_cannot_be_stored_stops_the_call_before_it_is_made(world, 
     run("--plan", plan("abcdef"), "--max-usd", "0.1")
     result = output(capsys)
     assert world.client.models.calls == [] and world.guard.dispatched == 0
-    assert result["stopped"] == "blocked" and result["spent_usd"] == "0.0000"
+    assert result["stopped"] == "unstored" and result["spent_usd"] == "0.0000" and result["calls"] == 0
+    assert result["nights"] == {} and world.store.load_run_records() == []
+
+
+def test_the_script_raises_no_spend_refusal_of_its_own_with_a_reason_the_guard_does_not_know():
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(trial.__file__).read_text(encoding="utf-8"))
+    literal = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "SpendBlocked"
+               and node.args and isinstance(node.args[0], ast.Constant)]
+    assert literal == []
 
 
 def test_a_failed_final_write_leaves_the_reserve_stored_and_stops_with_its_own_word(world, capsys):
