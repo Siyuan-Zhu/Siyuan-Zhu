@@ -314,6 +314,27 @@ def test_a_refusal_with_a_count_prints_the_count(monkeypatch):
     assert code == 2 and out.strip() == "[arm_title_filter] refused=missing count=2"
 
 
+def _two_stored_picks_differ(monkeypatch):
+    w = world()
+    for day in (DAYS[2], DAYS[0]):
+        record = w.store.load_run_record(f"soundtrack_measured_practice:{day}")
+        record["title"], record["track_id"] = "Paper Boats", "999"
+        w.store.save_run_record(record["run_id"], record)
+    monkeypatch.setattr(atf, "fake_world", lambda: w)
+
+
+def test_a_faithful_refusal_names_the_evenings_that_differ_sorted(monkeypatch):
+    _two_stored_picks_differ(monkeypatch)
+    code, out = command(monkeypatch, ["--local-fake"], ARM_T_DATES=",".join(DAYS))
+    assert code == 2
+    assert out.strip() == f"[arm_title_filter] refused=faithful count=2 days={DAYS[0]},{DAYS[2]}"
+
+
+def test_a_refusal_of_another_kind_has_no_days_part(monkeypatch):
+    code, out = command(monkeypatch, ["--local-fake"], ARM_T_DATES="2026-01-01-g1,2026-01-02-g1")
+    assert "days=" not in out
+
+
 # the workflow
 
 

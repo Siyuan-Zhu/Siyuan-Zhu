@@ -531,6 +531,18 @@ def fake_env(**more):
     return {"EVO_MEMBER": "m11", "EVO_GENOME": json.dumps(evo.M11), "EVO_DATES": ",".join(DAYS), **more}
 
 
+def test_a_faithful_refusal_names_the_evenings_that_differ_sorted(monkeypatch):
+    w = world()
+    for day in (DAYS[2], DAYS[0]):
+        record = w.store.load_run_record(f"soundtrack_measured_practice:{day}")
+        record["title"], record["track_id"] = "Paper Boats", "999"
+        w.store.save_run_record(record["run_id"], record)
+    monkeypatch.setattr(atf, "fake_world", lambda: w)
+    code, out = command(monkeypatch, ["--local-fake"], **fake_env(EVO_MEMBER="t", EVO_GENOME=json.dumps(m11(echo="p75"))))
+    assert code == 2
+    assert out.strip() == f"[evolve_member] refused=faithful count=2 days={DAYS[0]},{DAYS[2]}"
+
+
 def test_outside_github_actions_it_refuses_unless_it_is_the_local_fake(monkeypatch):
     code, out = command(monkeypatch, [], **fake_env())
     assert code == 2 and out.strip() == "[evolve_member] refused=actions"

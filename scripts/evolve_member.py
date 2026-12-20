@@ -365,6 +365,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         lines = run(store, made, reader, days, member=member, genome=genome, commit=commit, cap=cap, plays=plays)
     except Refused as refused:
         print(LINE + f"refused={refused.code}" + (f" count={refused.count}" if refused.count is not None else "")
+              + (f" days={','.join(refused.days)}" if refused.days else "")
               + (f" run={refused.run}" if getattr(refused, "run", None) else ""))
         return 2
     except Exception as error:  # nothing of the error but its class goes to the log
