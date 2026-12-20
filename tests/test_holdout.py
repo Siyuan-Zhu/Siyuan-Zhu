@@ -262,3 +262,50 @@ def test_the_script_refuses_without_the_private_store(monkeypatch, capsys):
     out = capsys.readouterr()
     assert out.out == ""
     assert "StoreNotConfigured" in out.err
+
+
+# fix 1: a night whose intake rows are missing is not sealed, and says so
+
+
+def missing(found):
+    return choose_music.Edition("Kiln", "A small light kept going", POSTS[:found], "daily_run:2026-12-19",
+                                ("h1", "h2", "h3")[:found], expected=3)
+
+
+@pytest.mark.parametrize("found", [0, 2])
+def test_missing_intake_rows_are_not_sealed_and_leave_a_counts_only_record(found):
+    store = InMemoryStateStore()
+    assert seal(store, edition=missing(found)) == "intake_missing"
+    assert store.load_run_records(kind=holdout.KIND) == []
+    assert store.load_run_record("holdout_seal:" + DAY) is None
+    record = store.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)
+    assert record == {"kind": holdout.INTAKE_MISSING_KIND, "status": "intake_missing", "date": DAY, "expected": 3,
+                      "found": found, "edition_run_id": "daily_run:2026-12-19", "run_id": holdout.INTAKE_MISSING_ID + ":" + DAY}
+    text = json.dumps(record)
+    assert not any(s in text for s in [*POSTS, "h1", "Kiln"])
+    assert holdout.sealed_dates(store) == []
+
+
+def test_a_complete_intake_still_seals():
+    store = InMemoryStateStore()
+    full = choose_music.Edition("Kiln", "p", POSTS, "r", ("h1", "h2", "h3"), expected=3)
+    assert seal(store, edition=full) == "sealed"
+    assert store.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY) is None
+
+
+def test_script_missing_intake_prints_the_reason_and_exits_with_its_own_code(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+    assert seal_night.main([DAY]) == seal_night.EXIT_INTAKE_MISSING == 3
+    assert capsys.readouterr().out == "[seal_night] intake_missing expected=3 found=2\n"
+    assert wired.load_run_records(kind=holdout.KIND) == []
+
+
+def test_script_no_new_edition_stays_a_quiet_no_posts_with_no_intake_record(wired, monkeypatch, capsys):
+    def stop(store, day):
+        raise choice.Stop("no_new_edition")
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", stop)
+    assert seal_night.main([DAY]) == 0
+    assert capsys.readouterr().out == "no_posts\n"
+    assert wired.load_run_records() == []
+
+

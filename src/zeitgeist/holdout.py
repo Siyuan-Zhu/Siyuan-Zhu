@@ -21,6 +21,8 @@ from . import run_record
 SCHEMA_VERSION = 1
 KIND = "holdout_seal"
 OPEN_KIND = "holdout_open"
+INTAKE_MISSING_KIND = "holdout_intake_missing"
+INTAKE_MISSING_ID = INTAKE_MISSING_KIND  # never the seal id: this record must not be read as a seal
 # The files that make the choice by measure: a changed hash says the method changed since the night was sealed.
 METHOD_FILES = ("src/sound/roles.py", "src/sound/measured_night.py", "src/sound/measured.py", "src/sound/choice.py")
 RECORD_LIMIT = 100000
@@ -63,8 +65,19 @@ def method_sha256(root: Path) -> str:
 
 def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, method_sha256: str,
                now: Callable[[], datetime]) -> str:
-    """Seal the night once: "sealed", "exists" (the first seal stays), or "no_posts" (nothing is written)."""
-    if edition is None or not edition.posts:
+    """Seal the night once: "sealed", "exists" (the first seal stays), "no_posts" (nothing is written), or "intake_missing"
+    (the group names more posts than the intake rows gave: nothing is sealed, a counts-only record says so)."""
+    if edition is None:
+        return "no_posts"
+    if edition.expected is not None and len(edition.posts) != edition.expected:
+        record_id = f"{INTAKE_MISSING_ID}:{day}"
+        written = run_record.write_run_record(store, record_id, {
+            "kind": INTAKE_MISSING_KIND, "status": "intake_missing", "date": day, "expected": edition.expected,
+            "found": len(edition.posts), "edition_run_id": edition.run_id})
+        if not written:
+            raise NotStored("intake_missing_not_stored")
+        return "intake_missing"
+    if not edition.posts:
         return "no_posts"
     ids = [str(post_id) for post_id in edition.post_ids]
     if len(ids) != len(edition.posts):

@@ -3,6 +3,8 @@
 
 Run after the edition is on main, from the repo root, with the store env. It writes one write-once seal in the private
 store (src/zeitgeist/holdout.py) and prints one word: sealed, exists or no_posts. It exits 0 for each of them.
+When the group names more posts than the intake rows gave, nothing is sealed: it writes a counts-only record, prints
+"[seal_night] intake_missing expected=N found=M" and exits 3.
 It prints numbers only: on any error it prints "failed " and the error's class to stderr and exits 1, never a text from the store.
 Only "no new edition" counts as no_posts: an archive that cannot be read fails, so a passing fault never drops the night.
 --commit gives the commit that published the edition; without it, the newest commit that touched the feed is used.
@@ -27,6 +29,9 @@ sys.path.insert(0, str(ROOT))
 from scripts import choose_music
 from src.sound import choice
 from src.zeitgeist import holdout
+
+
+EXIT_INTAKE_MISSING = 3
 
 
 class StoreNotConfigured(RuntimeError):
@@ -59,8 +64,11 @@ def seal(day: str, commit: Optional[str] = None) -> str:
     made_by = commit or git_commit(ROOT)
     if made_by == "none":
         raise LookupError("no edition commit")
-    return holdout.seal_night(store, day, edition=edition, edition_commit=made_by,
+    word = holdout.seal_night(store, day, edition=edition, edition_commit=made_by,
                               method_sha256=holdout.method_sha256_at(ROOT, made_by), now=lambda: datetime.now(timezone.utc))
+    if word == "intake_missing":
+        return f"intake_missing expected={edition.expected} found={len(edition.posts)}"
+    return word
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -84,6 +92,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
     finally:
         logging.disable(logging.NOTSET)
+    if word.startswith("intake_missing"):
+        print("[seal_night] " + word)
+        return EXIT_INTAKE_MISSING
     print(word)
     return 0
 
