@@ -1530,7 +1530,7 @@ class Records:
 
 
 CHOSEN = {"run_id": f"soundtrack_measured_replay:{DAY}", "kind": "soundtrack_measured_replay", "date": DAY, "reason": "chosen",
-          "title": "The Door Left Open", "track_id": "1000001", "maker_id": "77", "search_lines": {"1": "Somebody is still awake and hopes for a knock."}}
+          "title": "The Door Left Open", "track_id": "1000001", "maker_id": "77", "seconds": 412.5, "search_lines": {"1": "Somebody is still awake and hopes for a knock."}}
 AGAIN_ROW = {**CHOSEN, "run_id": f"soundtrack_measured_replay:again1:{DAY}", "again": 1, "track_id": "2000002", "title": "Another Door"}
 JURY_YES = {"date": DAY, "track_id": "1000001", "verdict": "yes", "yes": 4, "of": 5}
 
@@ -1564,15 +1564,31 @@ def test_listen_without_the_music_record_waits(world, tmp_path, monkeypatch, cap
 
 
 @pytest.mark.parametrize("record, said", [
-    ({"date": DAY, "reason": "none_fits"}, "quiet: none_fits"),
-    ({"date": DAY, "reason": "chosen", "title": "The Door Left Open"}, "quiet: no track"),
-    ({"date": DAY, "reason": "chosen", "track_id": "1000001"}, "quiet: no track"),
-    ({"date": DAY, "reason": "Somebody is still awake and hopes for a knock."}, "quiet: other"),
+    ({"date": DAY, "reason": "none_fits", "seconds": 300.0}, "quiet: none_fits"),
+    ({"date": DAY, "reason": "chosen", "title": "The Door Left Open", "seconds": 300.0}, "quiet: no track"),
+    ({"date": DAY, "reason": "chosen", "track_id": "1000001", "seconds": 300.0}, "quiet: no track"),
+    ({"date": DAY, "reason": "Somebody is still awake and hopes for a knock.", "seconds": 300.0}, "quiet: other"),
+    ({"date": DAY, "reason": "source_withdrawn"}, "quiet: source_withdrawn"),
+    ({"date": DAY, "reason": "no_new_edition"}, "quiet: no_new_edition"),
+    ({"date": DAY, "reason": "archive_missing"}, "quiet: archive_missing"),
 ])
 def test_listen_without_a_chosen_piece_is_quiet(world, tmp_path, monkeypatch, capsys, record, said):
     """A record that ended without a piece is exit 0 and a last line that starts with quiet; no text of the store is printed."""
     code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
     assert code == 0 and lines[-1].startswith("quiet") and lines[-1] == said and not out.exists() and not asked, lines
+
+
+@pytest.mark.parametrize("record", [
+    {"date": DAY, "reason": "started", "held_usd": []},
+    {key: value for key, value in CHOSEN.items() if key != "seconds"},
+    {"date": DAY, "reason": "none_fits"},
+    {"date": DAY, "reason": "chosen", "seconds": None, "track_id": "1000001", "title": "The Door Left Open"},
+])
+def test_listen_waits_while_the_music_record_is_not_final(world, tmp_path, monkeypatch, capsys, record):
+    """The record is saved many times while the choice goes on, "chosen" before the last save: only the last save writes "seconds",
+    and only an early stop ends without it. Anything else is exit 3 "waiting: music not final"; nothing is asked or written."""
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
+    assert (code, lines[-1]) == (3, "waiting: music not final") and not out.exists() and not asked, lines
 
 
 def test_listen_without_the_jury_waits(world, tmp_path, monkeypatch, capsys):
