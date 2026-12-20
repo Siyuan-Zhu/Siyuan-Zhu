@@ -240,7 +240,7 @@ def test_the_text_of_a_track_is_its_title_with_its_own_moods_genres_and_instrume
     two = build([tagged("Cafe Rain", id="1", moods=["warm", "calm"], genres=["jazz"], instruments=["piano"]),
                  tagged("cafe rain", id="2", moods=["sad"]), tagged("Bare Title", id="3")])
     ranked(NIGHT, plain(index_text="title+tags"), two, spy)
-    assert sorted(spy.texts[1:]) == sorted([
+    assert sorted(text for text in spy.texts if not text.startswith(catalogue.QUERY_PREFIX)) == sorted([
         "Bare Title", "Cafe Rain; moods: calm, warm; genres: jazz; instruments: piano", "Cafe Rain; moods: sad"])
 
 
@@ -394,7 +394,7 @@ def test_hubness_reports_the_top_one_percent_with_a_floor_of_one_track_ties_by_i
     nights = [NightTexts(unsaid="harbour", phrase="")] * 4
     seen = retrieval.hubness(nights, plain(), MADE, fake_embed, top=3)
     assert len(seen.hubs) == 1 and seen.hubs[0][1] == 4
-    big = build([tagged(f"Harbour {n:04d}", id=str(n)) for n in range(250)])
+    big = build([tagged(f"Harbour {chr(97 + n // 26)}{chr(97 + n % 26)}", id=str(n)) for n in range(250)])
     wide = retrieval.hubness(nights, plain(), big, fake_embed, top=5)
     assert len(wide.hubs) == math.ceil(250 * 0.01) == 3
     assert [track for track, _ in wide.hubs] == sorted(wide.counts, key=lambda track: (-wide.counts[track], track))[:3]
