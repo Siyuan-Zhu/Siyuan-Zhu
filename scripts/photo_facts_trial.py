@@ -181,7 +181,9 @@ def _fetch(url: str) -> Optional[Tuple[bytes, str]]:
 class Watched:
     """The guarded client, remembering a refusal the one-call reader would hide and settling each reply's cost."""
 
-    def __init__(self, client: Any, budget: Budget, now: Callable[[], datetime]) -> None:
+    def __init__(self, client: Any, budget: Budget, now: Callable[[], datetime],
+                 quiet_now: Optional[Callable[[datetime], bool]] = None) -> None:
+        self._quiet = quiet_now or quiet
         self.refusal: Optional[BaseException] = None
         self.settled = False
         # Set by the run for each night: stores the night's charge once its call is admitted, before it is dispatched.
@@ -191,7 +193,7 @@ class Watched:
 
     def _check_hours(self) -> None:
         # Runs once a call is admitted and before it is made, so a clock that passed 03:00 since the loop began is seen.
-        if quiet(self._now()):
+        if self._quiet(self._now()):
             self._budget.release()
             raise QuietHours()
         self.place()
@@ -278,21 +280,26 @@ def printed(facts: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 
 def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tuple[bytes, str]]], raw_client: Any,
-              guard: Any, store: Any, *, max_usd: Decimal, now: Callable[[], datetime] = _now) -> Dict[str, Any]:
+              guard: Any, store: Any, *, max_usd: Decimal, now: Callable[[], datetime] = _now, kind: str = KIND,
+              quiet_now: Optional[Callable[[datetime], bool]] = None, mark_final: bool = False) -> Dict[str, Any]:
+    """The nightly step runs this for one night with its own record kind, quiet hours and the final flag: a placeholder
+    says "final": false and the finished record says "final": true. The trial sets none of the three."""
+    hours = quiet_now or quiet
+    flag = (lambda final: {"final": final}) if mark_final else (lambda final: {})
     budget = Budget(max_usd)
-    watched = Watched(guard_genai_client(raw_client, CappedGuard(guard, budget)), budget, now)
+    watched = Watched(guard_genai_client(raw_client, CappedGuard(guard, budget)), budget, now, hours)
     nights: Dict[str, Any] = {}
     not_fetched: List[str] = []
     stopped: Optional[str] = None
     unparsed = 0
     for day, photo_id in pairs:
-        if quiet(now()):
+        if hours(now()):
             stopped = "quiet_hours"
             break
         # Nothing of an earlier night's call may reach this night's record.
         budget.last = None
         watched.settled = False
-        record_id = f"{KIND}:{day}"
+        record_id = f"{kind}:{day}"
         earlier = store.load_run_record(record_id)
         if earlier is not None and earlier.get("by") == BY and (
                 earlier.get("reason") not in photo_facts.MEASURE_AGAIN or _count(earlier, "tries") >= MAX_TRIES):
@@ -312,7 +319,7 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         placed: List[bool] = []
 
         def place(day: str = day, record_id: str = record_id, before: Decimal = before) -> None:
-            placeholder = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": None,
+            placeholder = {"record_schema": 2, "kind": kind, "date": day, **flag(False), "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": None,
                            "reason": photo_facts.FAILED, "reply_facts": None, "model": MODEL,
                            "tries": tries, "written_at": now().isoformat(),
                            "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
@@ -332,7 +339,7 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         charged = before + (budget.last or Decimal("0"))
         # A night that gives no facts on its second try is not asked a third time: the next reply would be paid for too.
         reason = photo_facts.GIVEN_UP if reading.reason in photo_facts.MEASURE_AGAIN and tries >= MAX_TRIES else reading.reason
-        saved = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": reading.facts, "reason": reason,
+        saved = {"record_schema": 2, "kind": kind, "date": day, **flag(True), "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": reading.facts, "reason": reason,
                  "reply_facts": reply_facts(reading.reply), "model": MODEL, "tries": tries,
                  "written_at": now().isoformat(), "charged_usd": str(charged),
                  "settled_from_usage": watched.settled}

@@ -1,7 +1,8 @@
 """What must stay whole in a night's photograph, marked by Gemini in a call of its own.
 
-The call is made after the edition is final and never inside the photo critic's call. For now only the owner's trial
-on past nights uses it (scripts/photo_facts_trial.py); nothing in the nightly run imports this module.
+The call is made after the edition is final and never inside the photo critic's call. The owner's trial on past nights
+(scripts/photo_facts_trial.py) and the nightly step (scripts/photo_facts_nightly.py) use it; nothing in the daily
+edition run imports this module.
 """
 from __future__ import annotations
 
