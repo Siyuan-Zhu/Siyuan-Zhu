@@ -308,6 +308,7 @@ def test_a_broken_photograph_stops_the_build_with_one_last_line_that_says_why(sa
     lines, stops = stop_lines(capsys)
     assert len(stops) == 1 and lines[-1] == stops[0]
     assert STOPPED.fullmatch(stops[0]) and STOPPED.fullmatch(stops[0])[1] == says
+    assert "the photograph file is broken" in stops[0]  # a broken photograph says so; an unnamed fault does not
 
 
 @SHAPED
