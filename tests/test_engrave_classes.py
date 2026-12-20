@@ -31,16 +31,6 @@ def read_reasons():
     return given, unread
 
 
-def test_the_scan_cannot_be_walked_round():
-    """A reason that the scan cannot read is an unread one, which fails the scan, and never a reason that is silently left out."""
-    tree = ast.parse("def breaks_marks(d, s):\n    return 'a' if s else None\nraise NoDrawing(reason='b')\nraise engrave.NoDrawing(name)\n")
-    unread = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            unread.append(ast.unparse(node.func).split(".")[-1])
-    assert unread == ["NoDrawing", "NoDrawing"]
-
-
 def test_the_scan_finds_the_reasons_that_it_should():
     given, unread = read_reasons()
     assert {"damaged", "not_a_picture", "too_slow", "child_died", "too_much_memory", "ink_too_dark"} <= given

@@ -356,6 +356,37 @@ def test_a_site_that_cannot_be_written_ends_with_one_line_that_says_why(site, mo
     assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "site_unwritable"
 
 
+def test_a_crash_in_the_composition_ends_with_one_line_that_says_where(site, monkeypatch, capsys):
+    def crash(*arguments, **keywords):
+        raise KeyError("night")
+
+    monkeypatch.setattr(compose, "compose_nights", crash)
+    assert site[2]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "internal_keyerror"
+    assert "Traceback" not in "\n".join(lines)
+
+
+def test_a_crash_in_the_build_ends_with_one_line_that_says_where(site, monkeypatch, capsys):
+    def crash(*arguments, **keywords):
+        raise RuntimeError("the plate is gone")
+
+    monkeypatch.setattr(listen_page, "build_site", crash)
+    assert site[1]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "internal_runtimeerror" and "the plate is gone" in stops[0]
+
+
+def test_a_crash_that_writes_the_choices_ends_with_one_line_that_says_where(site, monkeypatch, capsys):
+    def crash(*arguments, **keywords):
+        raise TypeError("not JSON")
+
+    monkeypatch.setattr(compose, "write_choices", crash)
+    assert site[2]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "internal_typeerror"
+
+
 def test_a_stop_with_no_words_still_says_why():
     assert listen_page.stopped_line("pick_unknown", "  ") == "stopped: pick_unknown pick_unknown"
 
