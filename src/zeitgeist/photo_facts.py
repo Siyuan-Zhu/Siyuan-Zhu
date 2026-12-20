@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-BY = "gemini-boxes@c2"
+BY = "gemini-boxes@c3"
 MAX_BOXES = 8
 # The most the spend guard allows a gemini-3.8-flash call; thinking counts against it.
 MAX_OUTPUT_TOKENS = 1500

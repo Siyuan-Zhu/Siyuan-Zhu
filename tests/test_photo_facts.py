@@ -235,7 +235,7 @@ def test_the_prompt_asks_for_each_field_once_in_the_models_own_box_format():
     for part in ("ymin", "xmin", "ymax", "xmax", "thousandths", "JSON", "face", "person", "thing", "toward", "away", "middling",
                  "120"):
         assert part in text
-    assert pf.BY == "gemini-boxes@c2" and len(pf.PROMPT_SHA256) == 64
+    assert pf.BY == "gemini-boxes@c3" and len(pf.PROMPT_SHA256) == 64
 
 
 def test_the_prompt_asks_for_a_tight_heart_because_words_may_sit_anywhere_else():
@@ -424,7 +424,7 @@ def test_a_run_fetches_each_photograph_asks_once_and_prints_one_json_object_of_n
     result = output(capsys)
     assert list(result) == ["by", "nights", "calls", "not_fetched", "stopped", "spent_usd", "unparsed"]
     assert result["unparsed"] == 0
-    assert result["by"] == "gemini-boxes@c2" and result["calls"] == 2
+    assert result["by"] == "gemini-boxes@c3" and result["calls"] == 2
     assert result["not_fetched"] == [] and result["stopped"] is None and result["spent_usd"] == "0.0400"
     assert result["nights"] == {"2026-12-01": shown(GOOD_FACTS), "2026-12-02": shown(GOOD_FACTS)}
     assert "resonance" not in json.dumps(result) and "lamp" not in json.dumps(result) and "quiet" not in json.dumps(result)
