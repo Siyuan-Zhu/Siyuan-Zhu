@@ -247,8 +247,8 @@ def test_compose_builds_a_page_and_says_what_it_chose(world, tmp_path):
 
 
 def test_compose_without_music_reads_the_facts_of_the_photograph(world, tmp_path):
-    """Facts reach compose: the same photograph is shown from edge to edge, or whole, as what must be seen allows."""
-    photo = a_photograph(tmp_path / "photo.webp")
+    """Facts reach compose: the same photograph, one that gives no drawing, is shown from edge to edge, or whole, as what must be seen allows."""
+    photo = a_photograph(tmp_path / "photo.webp", flat=True)
     kept = {"none": None, "small": [[0.4, 0.4, 0.6, 0.6]], "all": [[0.0, 0.0, 1.0, 1.0]]}
     picked = {}
     for label, keep in kept.items():
