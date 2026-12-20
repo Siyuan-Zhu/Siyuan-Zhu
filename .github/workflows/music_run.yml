@@ -88,6 +88,7 @@ jobs:
           MUSIC_PRACTICE: ${{ inputs.practice }}
           MUSIC_MAX_USD: ${{ inputs.max_usd }}
           MUSIC_INVENTED: ${{ inputs.invented }}
+          MUSIC_NIGHTS: ${{ inputs.nights }}
         # It shares the edition's queue and may take 90 minutes, so it starts only from 05:00 to 21:59 in New York, and
         # only when today's edition is on main: the newest date in the public feed (data/pulse_feed.json, entries, date) is
         # today's in New York. A feed that cannot be read refuses too. The checkout is the commit of the dispatch, so a run
@@ -102,8 +103,9 @@ jobs:
           if os.environ.get("MUSIC_REVOTE_MODEL", "") not in ("", "gemini-4-hydrogen", "gemini-4-neon"):
               sys.exit("refused: the revote model must be gemini-4-hydrogen, gemini-4-neon or empty")
           if os.environ.get("MUSIC_REVOTE_MODEL") and (os.environ.get("MUSIC_PRACTICE") != "true" or not os.environ.get("MUSIC_MAX_USD", "").strip()
-                                                       or os.environ.get("MUSIC_INVENTED") == "true"):
-              sys.exit("refused: a revote needs practice true, a total in dollars and no invented days")
+                                                       or not os.environ.get("MUSIC_NIGHTS", "").strip()
+                                                       or os.environ.get("MUSIC_INVENTED", "") not in ("", "false")):
+              sys.exit("refused: a revote needs practice true, nights, a total in dollars and invented false or empty")
           now = datetime.datetime.now(ZoneInfo("America/New_York"))
           if not 5 <= now.hour <= 21:
               sys.exit("refused: it is not 05:00 to 21:59 in New York")

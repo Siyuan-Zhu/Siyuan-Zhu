@@ -309,23 +309,23 @@ def test_the_gate_before_any_install_or_call_refuses_a_model_that_may_not_revote
         assert _run(_step("Refuse at night"), monkeypatch, GATE)[0] == 0
 
 
-GATE = {"MUSIC_PRACTICE": "true", "MUSIC_MAX_USD": "1.00", "MUSIC_INVENTED": ""}
+GATE = {"MUSIC_PRACTICE": "true", "MUSIC_MAX_USD": "1.00", "MUSIC_INVENTED": "", "MUSIC_NIGHTS": "2026-11-24-g1"}
 
 
 @pytest.mark.parametrize("env", [{"MUSIC_PRACTICE": "false"}, {"MUSIC_PRACTICE": ""}, {"MUSIC_PRACTICE": "True"}, {"MUSIC_MAX_USD": ""}, {"MUSIC_MAX_USD": "  "},
-                                 {"MUSIC_INVENTED": "true"}])
+                                 {"MUSIC_INVENTED": "true"}, {"MUSIC_INVENTED": "True"}, {"MUSIC_INVENTED": "yes"}, {"MUSIC_NIGHTS": ""}, {"MUSIC_NIGHTS": " "}])
 def test_the_gate_refuses_a_revote_that_is_not_for_practice_with_a_total_and_without_the_invented_days(monkeypatch, tmp_path, env):
     _feed(tmp_path, "2026-12-19")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MUSIC_REVOTE_MODEL", "gemini-4-neon")
-    assert _run(_step("Refuse at night"), monkeypatch, {**GATE, **env})[0] == "refused: a revote needs practice true, a total in dollars and no invented days"
+    assert _run(_step("Refuse at night"), monkeypatch, {**GATE, **env})[0] == "refused: a revote needs practice true, nights, a total in dollars and invented false or empty"
     monkeypatch.setenv("MUSIC_REVOTE_MODEL", "")
     assert _run(_step("Refuse at night"), monkeypatch, {**GATE, **env})[0] == 0
 
 
 def test_the_gate_takes_the_three_values_from_the_dispatch_through_its_environment():
     part = _step("Refuse at night")
-    for name, value in (("MUSIC_PRACTICE", "practice"), ("MUSIC_MAX_USD", "max_usd"), ("MUSIC_INVENTED", "invented"), ("MUSIC_REVOTE_MODEL", "revote_model")):
+    for name, value in (("MUSIC_PRACTICE", "practice"), ("MUSIC_MAX_USD", "max_usd"), ("MUSIC_INVENTED", "invented"), ("MUSIC_NIGHTS", "nights"), ("MUSIC_REVOTE_MODEL", "revote_model")):
         assert f"{name}: " + chr(36) + "{{ inputs." + value + " }}" in part
 
 

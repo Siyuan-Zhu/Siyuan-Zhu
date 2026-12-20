@@ -71,7 +71,7 @@ def readers(word="Kiln", adds=(), belongs=(), count=12):
     return Model(readers=[reads(word, adds, belongs)] * count)
 
 
-def stored(store, day, named, second=0, beside=None, refusals=(), won=None, reason="chosen", scores=None, **more):
+def stored(store, day, named, second=0, beside=None, refusals=(), won=None, reason="chosen", scores=None, again_roles="answered", **more):
     """What the practice path stores of an evening, as far as the revote reads it. won is the title that was taken."""
     first = len(named) - second
     ranking = [{"n": n, "score": (scores or {}).get(n - 1, 0.5), "parts": {"named_place": n, **({"look": 2} if n > first else {})}}
@@ -80,6 +80,7 @@ def stored(store, day, named, second=0, beside=None, refusals=(), won=None, reas
     place = next((n for n, title in enumerate(named, 1) if title == won), len(named) + 1)
     store.save_run_record(rm.replay_id(day, 0, True), {
         "kind": rm.PRACTICE_KIND, "run_id": rm.replay_id(day, 0, True), "date": day, "reason": reason, "titles_named": list(named),
+        "written_at": "2026-12-01T10:00:00+00:00", "roles": {name: again_roles for name in roles.AGAIN_READERS} if second else {},
         "looks": 2 if second else 1, "ranking": ranking, "place": place, "held_usd": ["0.02"] * 7,
         "nights_beside": [other for other in EVENINGS if other != day] if beside is None else list(beside),
         "refusals": [{"title": title, "why": "no_stream"} for title in refusals], "passed_over": {"no_stream": len(refusals)} if refusals else {},
@@ -166,7 +167,7 @@ def test_an_evening_that_sent_nothing_and_held_nothing_may_be_asked_again_and_th
     model = readers(adds=TITLES[:1])
     assert revote(store, deps_of(model)) == {"evenings": 1, "calls": 3, "stopped": 0}
     assert kept(store)["reason"] == "revoted" and len(model.calls) == 3
-    tried = store.load_run_record(rv.revote_id(HYDROGEN, P1) + ":tried:1")
+    tried = store.load_run_record(f"{rv.KIND}:{HYDROGEN}:tried1:{P1}")
     assert tried["reason"] == "spend_refused" and tried["roles"] == {"reader_1": "spend_refused"}
     assert rv.counted(store) == Decimal("0.06") and rv.export_rows(store, HYDROGEN).keys() == {P1}
 
@@ -252,7 +253,8 @@ def test_when_no_reader_answered_there_is_no_choice_that_the_model_made():
     store = ready()
     revote(store, deps_of(Model(readers=[down] * 3)))
     record = kept(store)
-    assert record["choice"] == "none" and record["reason"] == "no_votes" and set(record["roles"].values()) == {"call_failed"}
+    assert record["choice"] == "none" and record["reason"] == "short_of_readers" and set(record["roles"].values()) == {"call_failed"}
+    assert record["order"] == [] and rv.export_rows(store, HYDROGEN) == {}
 
 
 @pytest.mark.parametrize("change", [
@@ -522,8 +524,17 @@ def test_a_lock_stops_a_second_start_and_goes_with_its_own_run(command):
 
 def test_unlock_deletes_the_lock_alone_and_never_in_actions(command, monkeypatch):
     command("run", "--max-usd", "1", "--model", HYDROGEN, P1)
-    run_record.write_run_record(command.store, rv.LOCK_ID, {"kind": rv.LOCK_ID, "token": "dead"})
+    def lock(minutes):
+        moment = (NOON - datetime.timedelta(minutes=minutes)).isoformat()
+        command.store.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "run_id": rv.LOCK_ID, "token": "dead", "written_at": moment})
+
     run_record.write_run_record(command.store, rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "other"})
+    for minutes in (1, 99):  # a run that may still be spending: its limit and a margin have not passed
+        lock(minutes)
+        assert command("unlock") == (2, f"[revote_music] refused={rv.REFUSE_FRESH_LOCK}\n") and command.store.load_run_record(rv.LOCK_ID)
+    command.store.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "run_id": rv.LOCK_ID, "token": "dead"})  # a lock with no time is not old either
+    assert command("unlock")[0] == 2
+    lock(101)
     assert command("unlock") == (0, "[revote_music] unlocked=1\n") and command("unlock") == (0, "[revote_music] unlocked=0\n")
     assert command.store.load_run_record(rm.LOCK_ID) and kept(command.store) is not None
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
@@ -536,7 +547,7 @@ def test_the_export_gives_each_evening_its_model_choice_order_counts_readers_and
     out = tmp_path / "revote.json"
     assert command("export", "--model", HYDROGEN, str(out)) == (0, "[revote_music] evenings=2\n")
     rows = json.loads(out.read_text())
-    assert set(rows) == {P1, P2} and set(rows[P1]) == {"model", "choice", "order", "counts", "readers_heard", "choice_checked"} and rows[P1]["model"] == HYDROGEN
+    assert set(rows) == {P1, P2} and set(rows[P1]) == {"model", "choice", "order", "counts", "readers_heard", "choice_checked", "thinking_level"} and rows[P1]["model"] == HYDROGEN
     assert rows[P1]["choice"] == TITLES[0] and rows[P1]["order"][:2] == TITLES[:2] and rows[P1]["counts"][0]["title"] == TITLES[0]
     assert rows[P1]["readers_heard"] == {"first": 3, "second": 0} and rows[P1]["choice_checked"] is False
     assert out.stat().st_mode & 0o077 == 0
@@ -545,16 +556,23 @@ def test_the_export_gives_each_evening_its_model_choice_order_counts_readers_and
     assert set(json.loads(other.read_text())) == {P1} and json.loads(other.read_text())[P1]["model"] == NEON
 
 
-def test_the_export_turns_places_into_the_titles_of_the_scrubbed_record_and_drops_an_evening_whose_titles_changed():
+def test_the_export_turns_places_into_titles_and_drops_an_evening_whose_practice_record_is_not_the_one_that_was_revoted():
     store = ready()
     revote(store, deps_of(readers(adds=TITLES[:2])))
     assert rv.export_rows(store, HYDROGEN)[P1]["order"][0] == TITLES[0]
-    record = store.load_run_record(rm.replay_id(P1, 0, True))
-    store.save_run_record(rm.replay_id(P1, 0, True), {**record, "titles_named": ["Other One", *record["titles_named"][1:]]})
-    assert rv.export_rows(store, HYDROGEN)[P1]["order"][0] == "Other One" and rv.export_rows(store, HYDROGEN)[P1]["choice"] == "Other One"
-    store.save_run_record(rm.replay_id(P1, 0, True), {**record, "titles_named": record["titles_named"][:4]})
+    key = rm.replay_id(P1, 0, True)
+    record = store.load_run_record(key)
+    text = json.dumps(kept(store))
+    assert all(title not in text for title in TITLES) and set(kept(store)["practice"]) == {"run_id", "written_at", "list_sha256"}
+    store.save_run_record(key, {**record, "titles_named": ["Other One", *record["titles_named"][1:]]})  # a title swapped, the same length
     assert rv.export_rows(store, HYDROGEN) == {}
-    store.delete_run_record(rm.replay_id(P1, 0, True))
+    store.save_run_record(key, {**record, "titles_named": record["titles_named"][:4]})
+    assert rv.export_rows(store, HYDROGEN) == {}
+    store.save_run_record(key, {**record, "written_at": "2026-12-05T10:00:00+00:00"})  # forgotten and run again with the same titles
+    assert rv.export_rows(store, HYDROGEN) == {}
+    store.save_run_record(key, record)
+    assert rv.export_rows(store, HYDROGEN)[P1]["choice"] == TITLES[0]
+    store.delete_run_record(key)
     assert rv.export_rows(store, HYDROGEN) == {}
 
 
@@ -577,3 +595,97 @@ def test_the_revote_changes_nothing_of_the_practice_records_or_the_night_by_meas
     revote(store, deps_of(readers(adds=TITLES[:1])))
     assert store.load_run_record(rm.replay_id(P1, 0, True)) == before and store.load_run_records(kind=rm.PRACTICE_KIND, limit=10) == [before]
     assert roles.MODEL == FLASH and roles.Asked(None)._voter == FLASH and roles.Asked(None)._voter_tokens == roles.TOKENS
+
+
+# readers that failed, the second look that the night never asked, and the lock
+
+
+@pytest.mark.parametrize("trouble", [RuntimeError("down"), "cut", "left_out"])
+def test_an_evening_with_one_reader_that_failed_is_short_of_readers_and_stops_the_run_and_is_not_exported(trouble):
+    from tests.test_sound_choice import reply
+
+    bad = {"cut": reply("{", finish="MAX_TOKENS"), "left_out": {"1": {"night": "none"}}}.get(trouble, trouble)
+    store = practised(InMemoryStateStore())
+    for day in (P1, P2):
+        stored(store, day, TITLES[:5])
+    model = Model(readers=[reads("Kiln", adds=TITLES[:2])] * 2 + [bad])
+    assert revote(store, deps_of(model), [P1, P2]) == {"evenings": 1, "calls": 3, "stopped": old.STOP_FAILED}
+    record = kept(store)
+    assert record["reason"] == "short_of_readers" and record["choice"] == "none" and record["order"] == [] and kept(store, P2) is None
+    assert rv.export_rows(store, HYDROGEN) == {}
+
+
+def test_a_call_that_could_not_be_marked_as_sent_stops_the_run_as_not_stored(monkeypatch):
+    real = run_record.write_run_record
+    monkeypatch.setattr(rv.run_record, "write_run_record", lambda store, key, record: False if record.get("sent") else real(store, key, record))
+    store = ready()
+    model = readers()
+    assert revote(store, deps_of(model))["stopped"] == old.STOP_UNSTORED and model.calls == []
+
+
+@pytest.mark.parametrize("said, asked", [("no_time", False), ("error", False), ("call_limit", False), ("answered", True), ("call_failed", True)])
+def test_the_second_look_is_voted_only_if_the_night_sent_its_calls(said, asked):
+    again = stored(practised(InMemoryStateStore()), P1, TITLES[:7], second=2, again_roles=said)
+    model = readers(adds=TITLES[:1])
+    revote(again, deps_of(model))
+    record = kept(again)
+    assert len(model.calls) == (6 if asked else 3) and record["looks_asked"] == (2 if asked else 1)
+    assert set(record["roles"]) == set(roles.READERS) | (set(roles.AGAIN_READERS) if asked else set()) and record["named_count"] == 7
+    if not asked:
+        assert sorted(record["order"]) == list(range(7)) and record["reason"] == "revoted"
+
+
+def test_a_practice_record_without_the_roles_of_its_calls_is_not_asked():
+    store = ready()
+    key = rm.replay_id(P1, 0, True)
+    store.save_run_record(key, {name: value for name, value in store.load_run_record(key).items() if name != "roles"})
+    assert revote(store, deps_of(readers()))["calls"] == 0 and kept(store)["reason"] == "practice_unfinished"
+
+
+def test_the_lock_is_written_again_before_each_evening(monkeypatch):
+    store = practised(InMemoryStateStore())
+    for day in (P1, P2):
+        stored(store, day, TITLES[:5])
+    writes = []
+    real = run_record.write_run_record
+    monkeypatch.setattr(rv.run_record, "write_run_record", lambda s, key, record: writes.append(key) or real(s, key, record))
+    revote(store, deps_of(readers(count=30)), [P1, P2])
+    assert writes.count(rv.LOCK_ID) == 2
+
+
+def test_an_evening_is_moved_aside_only_when_the_new_reason_differs_from_the_stored_one():
+    store = practised(InMemoryStateStore())
+    for _ in range(2):
+        revote(store, deps_of(readers()), [P1])
+    assert kept(store)["reason"] == "no_practice_record" and store.load_run_record(f"{rv.KIND}:{HYDROGEN}:tried1:{P1}") is None
+    stored(store, P1, TITLES[:5])
+    revote(store, deps_of(readers()), [P1])
+    assert kept(store)["reason"] == "revoted" and store.load_run_record(f"{rv.KIND}:{HYDROGEN}:tried1:{P1}")["reason"] == "no_practice_record"
+
+
+def test_the_record_says_the_floor_and_the_thinking_level_and_the_export_drops_an_evening_whose_floor_changed(monkeypatch):
+    guard = Policy()
+    guard.ledger.document["providers"]["gemini"]["request_limits"] = {f"generate_content:{HYDROGEN}": {"thinking_level": "medium"}}
+    store = ready()
+    revote(store, deps_of(readers(adds=TITLES[:1]), guard))
+    assert kept(store)["floor"] is None and kept(store)["thinking_level"] == "medium"
+    assert rv.export_rows(store, HYDROGEN)[P1]["thinking_level"] == "medium"
+    monkeypatch.setattr(measured, "FLOOR", 0.3)
+    assert rv.export_rows(store, HYDROGEN) == {}
+
+
+def test_a_policy_that_cannot_be_read_gives_no_thinking_level():
+    store = ready()
+    revote(store, deps_of(readers()))
+    assert kept(store)["thinking_level"] is None
+
+
+def test_the_dry_run_looks_at_the_withdrawals_first(command):
+    command.store.save_run_record("withdrawn:all-jamendo", {"kind": "all_jamendo_withdrawn", "run_id": "withdrawn:all-jamendo"})
+    assert command("dry", "--model", HYDROGEN, P1)[1] == f"[revote_music] dry stopped={rv.STOP_WITHDRAWN}\n"
+
+
+def test_a_run_that_stopped_names_why_in_plain_words(command, monkeypatch):
+    monkeypatch.setattr(old, "month_ceiling", lambda now: Decimal("1.1"))
+    code, out = command("run", "--max-usd", "1", "--model", HYDROGEN, P1)
+    assert code == 1 and out.splitlines()[0] == f"[revote_music] evenings=0 calls=0 stopped={old.STOP_MONTH}" and "[revote_music] stopped_because=month_ceiling" in out
