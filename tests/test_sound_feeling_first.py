@@ -86,7 +86,8 @@ def test_the_order_of_the_moods_changes_the_text(ff):
 
 @pytest.mark.parametrize("bad", [
     {"weight": "huge"}, {"pace": 3}, {"moods": ["tender", "zzq1", "calm"]}, {"moods": ["calm", "calm", "tender"]}, {"moods": []},
-    {"moods": ["calm", "tender", "lonely", "dark"]}, {"moods": "calm"}, {"warmth": None}])
+    {"moods": ["calm", "tender", "lonely", "dark"]}, {"moods": "calm"}, {"warmth": None},
+    {"moods": [["calm"], "tender"]}, {"moods": [{}, "tender"]}, {"moods": [{"a": 1}, {"a": 1}]}, {"moods": [None, None]}, {"moods": [1, 2]}])
 def test_a_value_outside_the_closed_lists_is_refused(ff, bad):
     with pytest.raises(ValueError):
         ff.feeling_text({**GOOD, **bad})
@@ -256,6 +257,19 @@ def test_the_module_holds_no_mood_to_tag_table_and_no_mood_or_field_word_of_its_
 
 
 # the guard of its own
+
+
+def test_a_caller_s_own_request_is_checked_before_the_guard_under_it_sees_it(ff):
+    guard = guard_over(ff, FakeGuard("0.01"))
+    good = {"model": "m", "contents": "x", "config": {"max_output_tokens": 1500}}
+    assert guard.bounded_genai_request("op", good) == good
+    for tokens in (1501, 3000, None, "1500", 1500.0, True, False, 0, -1):
+        with pytest.raises(LimitRefused) as stopped:
+            guard.bounded_genai_request("op", {"model": "m", "contents": "x", "config": {"max_output_tokens": tokens}})
+        assert stopped.value.reason == "call_limit"
+    for request_ in ({"model": "m"}, {"config": {}}, {"config": None}):
+        with pytest.raises(LimitRefused):
+            guard.bounded_genai_request("op", request_)
 
 
 def test_the_guard_has_two_slots_of_the_roles_call_size_and_a_night_limit_of_its_own(ff):

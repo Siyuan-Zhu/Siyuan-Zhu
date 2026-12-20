@@ -13,6 +13,7 @@ import pytest
 from google.genai import types
 
 from src.sound import feeling, limits, roles
+from src.sound.limits import LimitRefused
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client
 from tests.test_hydrogen_admission_allowance import successor_guard
 
@@ -74,3 +75,18 @@ def test_its_holds_settle_cleanly_in_the_ledger_after_the_calls():
     run = own_guard(reply(GOOD))
     feeling.read_feeling(run.client, POSTS)
     assert limits.holds_clean(run.base, run.watched.digests) is True
+
+
+def test_the_raw_request_is_refused_when_it_is_missing_a_plain_count_of_output_tokens_or_is_over_1500():
+    run = own_guard(reply(GOOD))
+    for tokens in ("1500", 1500.0, True, 1501, 4500, "missing"):
+        config = {"response_mime_type": "application/json"}
+        if tokens != "missing":
+            config["max_output_tokens"] = tokens
+        with pytest.raises(LimitRefused) as stopped:
+            run.client.models.generate_content(model=roles.MODEL, contents="x", config=config)
+        assert stopped.value.reason == "call_limit", tokens
+    assert run.sent == [] and run.watched.held == [] and run.saved == []
+    ok = {"response_mime_type": "application/json", "max_output_tokens": 1500}
+    run.client.models.generate_content(model=roles.MODEL, contents="x", config=ok)
+    assert len(run.sent) == 1 and len(run.watched.held) == 1
