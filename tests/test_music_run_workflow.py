@@ -164,7 +164,8 @@ def test_another_value_for_invented_is_refused_before_anything_is_paid(monkeypat
 
 @pytest.mark.parametrize("way, script, extra", [
     ("", "replay_music_choice", []), ("questions", "replay_music_choice", []),
-    ("measured", "replay_by_measure", []), ("measured_again", "replay_by_measure", ["--again"])])
+    ("measured", "replay_by_measure", []), ("measured_again", "replay_by_measure", ["--again"]),
+    ("measured_rerun", "replay_by_measure", ["--rerun"])])
 def test_the_way_names_the_replay_that_is_started(monkeypatch, way, script, extra):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way})
     assert code == 0 and calls == [[sys.executable, f"scripts/{script}.py", "run", "--max-usd", "1", *extra]]
@@ -178,7 +179,7 @@ def test_practice_adds_its_flag_for_the_ways_by_measure(monkeypatch, way, extra)
     assert code == 0 and calls == [[sys.executable, "scripts/replay_by_measure.py", "run", "--max-usd", "1", *extra]]
 
 
-@pytest.mark.parametrize("way, practice", [("questions", "true"), ("", "true"), ("measured", "True"), ("measured", "yes")])
+@pytest.mark.parametrize("way, practice", [("questions", "true"), ("", "true"), ("measured", "True"), ("measured", "yes"), ("measured_rerun", "true")])
 def test_practice_with_the_questions_or_in_another_form_is_refused_before_anything_is_paid(monkeypatch, way, practice):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch,
                        {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way, "MUSIC_PRACTICE": practice})
@@ -189,6 +190,12 @@ def test_practice_with_the_questions_or_in_another_form_is_refused_before_anythi
 def test_another_way_or_the_invented_days_by_measure_are_refused_before_anything_is_paid(monkeypatch, way, invented):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": invented, "MUSIC_WAY": way})
     assert code and calls == []
+
+
+def test_measured_rerun_passes_rerun_to_the_replay_by_measure(monkeypatch):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": "measured_rerun"})
+    assert code == 0 and calls == [[sys.executable, "scripts/replay_by_measure.py", "run", "--max-usd", "1", "--rerun"]]
+    assert "measured_rerun" in _text().split("      way:", 1)[1].split("      invented:", 1)[0]
 
 
 def test_a_failed_replay_fails_the_job(monkeypatch):

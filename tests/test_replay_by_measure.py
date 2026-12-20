@@ -216,6 +216,156 @@ def test_a_take_down_reaches_these_records_and_their_parts():
         assert track not in [row["track"] for row in candidates.load(deps.candidate_store, key)["rows"]]
 
 
+# a rerun of a night whose run was killed
+
+
+def killed(store, day=D2, key=None):
+    """A night as a killed run leaves it: started, three calls held, no seconds."""
+    record = {"kind": rm.KIND, "date": day, "reason": "started", "held_usd": ["0.02"] * 3}
+    run_record.write_run_record(store, key or rm.replay_id(day), record)
+    return store.load_run_record(key or rm.replay_id(day))
+
+
+def unfinished(store, key):
+    """The same record as if its run had been killed before its end."""
+    left = store.load_run_record(key)
+    store.save_run_record(key, {name: value for name, value in left.items() if name != "seconds"})
+
+
+@pytest.mark.parametrize("left", [
+    {"reason": "chosen", "track_id": "1", "seconds": 40.0}, {"reason": "no_titles", "seconds": 12.0}, {"reason": "source_withdrawn"}])
+def test_rerun_refuses_a_final_night(left):
+    store = filled()
+    run_record.write_run_record(store, rm.replay_id(D2), {"kind": rm.KIND, "date": D2, "held_usd": [], **left})
+    before, said = store.load_run_record(rm.replay_id(D2)), []
+    assert replay(store, fakes(), [D2], rerun=True, log=said.append)["nights"] == 0
+    assert store.load_run_record(rm.replay_id(D2, rerun=1)) is None and store.load_run_record(rm.replay_id(D2)) == before
+    assert said == [f"[replay_by_measure] rerun_refused={D2}"]
+
+
+def test_rerun_refuses_a_night_that_never_ran():
+    store, said = filled(), []
+    assert replay(store, fakes(), [D2], rerun=True, log=said.append)["nights"] == 0 and rm.export_rows(store) == []
+
+
+def test_rerun_writes_its_own_key_and_keeps_the_first_and_its_holds_in_the_total():
+    store = filled()
+    first, said = killed(store), []
+    assert replay(store, fakes(), [D2], rerun=True, log=said.append) == {"nights": 1, "calls": 7, "stopped": 0}
+    kept = store.load_run_record(rm.replay_id(D2, rerun=1))
+    assert rm.replay_id(D2, rerun=1) == f"soundtrack_measured_replay:rerun1:{D2}"
+    assert kept["rerun"] == 1 and kept["supersedes"] == rm.replay_id(D2) and kept["reason"] == "chosen" and "seconds" in kept
+    assert store.load_run_record(rm.replay_id(D2)) == first
+    assert rm._counted_by_all(store) == Decimal("0.06") + Decimal("0.14")
+    assert said == [f"[replay_by_measure] rerun=1 supersedes={rm.replay_id(D2)}"]
+
+
+def test_rerun_at_most_twice_and_only_while_the_last_is_waiting():
+    store = filled()
+    killed(store)
+    replay(store, fakes(), [D2], rerun=True)
+    assert replay(store, fakes(), [D2], rerun=True)["nights"] == 0 and store.load_run_record(rm.replay_id(D2, rerun=2)) is None
+    unfinished(store, rm.replay_id(D2, rerun=1))
+    assert replay(store, fakes(), [D2], rerun=True)["nights"] == 1
+    assert store.load_run_record(rm.replay_id(D2, rerun=2))["supersedes"] == rm.replay_id(D2, rerun=1)
+    unfinished(store, rm.replay_id(D2, rerun=2))
+    assert replay(store, fakes(), [D2], rerun=True)["nights"] == 0 and store.load_run_record(rm.replay_id(D2, rerun=3)) is None
+
+
+def test_rerun_chosen_counts_in_used_lately():
+    store = filled()
+    killed(store, D1)
+    replay(store, fakes(), [D1], rerun=True)
+    rerun = store.load_run_record(rm.replay_id(D1, rerun=1))
+    replay(store, fakes(), [D2])
+    second = store.load_run_record(rm.replay_id(D2))
+    assert second["tracks_used_lately"] == 1 and second["track_id"] != rerun["track_id"]
+
+
+@pytest.mark.parametrize("minutes, runs", [(96, 1), (94, 0)])
+def test_rerun_takes_only_a_lock_older_than_the_job(minutes, runs):
+    store = filled()
+    killed(store)
+    written = (NOON - datetime.timedelta(minutes=minutes)).astimezone(datetime.timezone.utc).isoformat()
+    run_record.write_run_record(store, rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "dead", "written_at": written})
+    assert replay(store, fakes(), [D2])["stopped"] == old.STOP_LOCKED
+    said = []
+    ended = replay(store, fakes(), [D2], rerun=True, log=said.append)
+    assert ended["nights"] == runs and ended["stopped"] == (0 if runs else old.STOP_LOCKED)
+    assert said[:1] == (["[replay_by_measure] took_a_lock_older_than_the_job=1"] if runs else [])
+    assert (store.load_run_record(rm.LOCK_ID) is None) == bool(runs)
+
+
+def test_again_after_a_rerun_compares_with_the_rerun():
+    store = filled()
+    killed(store)
+    replay(store, fakes(), [D2], rerun=True)
+    replay(store, fakes(), [D2], again=True)
+    assert "[replay_by_measure] again=1 same_piece=1" in rm.report_lines(store, [D2])
+
+
+def test_a_plain_run_does_not_pick_again_a_night_that_a_rerun_picked():
+    store = filled()
+    killed(store)
+    store.save_run_record(rm.replay_id(D2), {**store.load_run_record(rm.replay_id(D2)), "held_usd": []})
+    first = store.load_run_record(rm.replay_id(D2))
+    assert replay(store, fakes(), [D2], rerun=True)["nights"] == 1
+    rerun = store.load_run_record(rm.replay_id(D2, rerun=1))
+    assert replay(store, fakes(), [D2]) == {"nights": 0, "calls": 0, "stopped": 0}
+    assert store.load_run_record(rm.replay_id(D2)) == first and store.load_run_record(rm.replay_id(D2, rerun=1)) == rerun
+    assert rm.night_record(store, D2) == rerun
+
+
+@pytest.mark.parametrize("places", [None, 1])
+def test_a_waiting_night_and_its_rerun_take_one_place_in_history_and_again_records_none(monkeypatch, places):
+    store = filled()
+    killed(store, D1)
+    replay(store, fakes(), [D1], rerun=True)
+    picked = store.load_run_record(rm.replay_id(D1, rerun=1))["track_id"]
+    run_record.write_run_record(store, rm.replay_id(D1, 1), {"kind": rm.KIND, "date": D1, "again": 1, "reason": "chosen",
+                                                             "track_id": "another", "seconds": 30.0, "held_usd": []})
+    if places:
+        monkeypatch.setattr(measured_night, "EDITIONS", places)
+    replay(store, fakes(), [D2])
+    second = store.load_run_record(rm.replay_id(D2))
+    assert second["tracks_used_lately"] == 1 and second["track_id"] != picked
+
+
+def test_rerun_is_refused_when_the_plain_night_became_final_while_a_rerun_waits():
+    store = filled()
+    killed(store)
+    killed(store, key=rm.replay_id(D2, rerun=1))
+    run_record.write_run_record(store, rm.replay_id(D2), {"kind": rm.KIND, "date": D2, "reason": "source_withdrawn", "held_usd": []})
+    assert replay(store, fakes(), [D2], rerun=True)["nights"] == 0 and store.load_run_record(rm.replay_id(D2, rerun=2)) is None
+
+
+def test_the_command_warns_when_every_night_of_a_rerun_was_refused(command):
+    code, out = command("run", "--max-usd", "1", "--rerun", D1)
+    assert code == 0 and f"[replay_by_measure] rerun_refused={D1}" in out
+    assert "::warning::" in out.splitlines()[-1]
+
+
+def test_night_record_gives_a_final_night_else_its_newest_final_rerun_else_the_waiting_night():
+    store = InMemoryStateStore()
+    assert rm.night_record(store, D2) is None
+    waiting = {"kind": rm.KIND, "date": D2, "reason": "started", "held_usd": []}
+    final = {**waiting, "reason": "chosen", "track_id": "1", "seconds": 30.0}
+
+    def put(n, record):
+        run_record.write_run_record(store, rm.replay_id(D2, rerun=n), {**record, **({"rerun": n} if n else {})})
+        return store.load_run_record(rm.replay_id(D2, rerun=n))
+
+    plain = put(0, waiting)
+    assert rm.night_record(store, D2) == plain
+    first = put(1, final)
+    put(2, waiting)
+    assert rm.night_record(store, D2) == first
+    second = put(2, final)
+    assert rm.night_record(store, D2) == second
+    plain = put(0, {**waiting, "reason": "source_withdrawn"})
+    assert rm.night_record(store, D2) == plain
+
+
 # the command
 
 
@@ -270,11 +420,26 @@ def test_the_nights_come_from_the_environment_as_the_workflow_gives_them(command
     assert "nights=2" in command("run", "--max-usd", "1")[1]
 
 
+def test_the_command_reruns_a_killed_night_in_actions_and_takes_its_dead_lock(command, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    store = old._store()
+    first = killed(store)
+    written = (NOON - datetime.timedelta(minutes=96)).astimezone(datetime.timezone.utc).isoformat()
+    run_record.write_run_record(store, rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "dead", "written_at": written})
+    code, out = command("run", "--max-usd", "1", "--rerun", D2)
+    assert code == 0 and out.splitlines()[:3] == ["[replay_by_measure] nights=1 calls=7 stopped=0",
+                                                    "[replay_by_measure] took_a_lock_older_than_the_job=1",
+                                                    f"[replay_by_measure] rerun=1 supersedes={rm.replay_id(D2)}"]
+    assert store.load_run_record(rm.LOCK_ID) is None and store.load_run_record(rm.replay_id(D2)) == first
+    assert store.load_run_record(rm.replay_id(D2, rerun=1))["reason"] == "chosen"
+
+
 @pytest.mark.parametrize("argv, refused", [
     (("run", "--max-usd", "5.01", D1), old.REFUSE_CAP), (("run", "--max-usd", "0", D1), old.REFUSE_CAP),
     (("run", "--max-usd", "x", D1), old.REFUSE_CAP), (("run", "--max-usd", "nan", D1), old.REFUSE_CAP),
     (("run", "--max-usd", "1"), old.REFUSE_DATES), (("run", "--max-usd", "1", "yesterday"), old.REFUSE_DATES),
-    (("run", "--max-usd", "1", *(f"2026-11-{n:02d}" for n in range(1, 16))), old.REFUSE_DATES)])
+    (("run", "--max-usd", "1", *(f"2026-11-{n:02d}" for n in range(1, 16))), old.REFUSE_DATES),
+    (("run", "--max-usd", "1", "--rerun", "--again", D1), old.REFUSE_DATES), (("run", "--max-usd", "1", "--rerun", "--practice", "2026-11-24-g1"), old.REFUSE_DATES)])
 def test_a_wrong_limit_and_wrong_nights_are_refused(command, argv, refused):
     assert command(*argv) == (2, f"[replay_by_measure] refused={refused}\n")
 

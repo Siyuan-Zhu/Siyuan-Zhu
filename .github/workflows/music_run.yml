@@ -29,7 +29,7 @@ on:
         required: false
         default: ""
       way:
-        description: "How to choose: questions, measured, or measured_again (each night once more, three times at most)"
+        description: "How to choose: questions, measured, measured_again (each night once more, three times at most), or measured_rerun (a night whose run was killed, twice at most)"
         type: string
         required: false
         default: "questions"
@@ -142,19 +142,21 @@ jobs:
           if os.environ["MUSIC_INVENTED"] == "true":
               command.append("--invented")
           way = os.environ["MUSIC_WAY"]
-          if way not in ("questions", "measured", "measured_again", ""):
-              sys.exit("way must be questions, measured, measured_again or empty")
+          if way not in ("questions", "measured", "measured_again", "measured_rerun", ""):
+              sys.exit("way must be questions, measured, measured_again, measured_rerun or empty")
           if way.startswith("measured"):
               if os.environ["MUSIC_INVENTED"] == "true":
                   sys.exit("the invented days are only for the way with questions")
               command[1] = "scripts/replay_by_measure.py"
               if way == "measured_again":
                   command.append("--again")
+              if way == "measured_rerun":
+                  command.append("--rerun")
           if os.environ["MUSIC_PRACTICE"] not in ("true", "false", ""):
               sys.exit("practice must be true, false or empty")
           if os.environ["MUSIC_PRACTICE"] == "true":
-              if not way.startswith("measured"):
-                  sys.exit("practice evenings are only for the way by measure")
+              if not way.startswith("measured") or way == "measured_rerun":
+                  sys.exit("practice evenings are only for the ways by measure, and never for a rerun")
               command.append("--practice")
           sys.exit(subprocess.run(command).returncode)
       - name: Store the photographs' addresses
