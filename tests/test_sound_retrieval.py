@@ -57,15 +57,16 @@ def ids(genes, night=NIGHT, made=MADE, embed=fake_embed, **more):
 
 
 def plain(**changes):
-    return Genes(**{"query_sources": ("unsaid",), "index_text": "title", "tags_fusion": False, "mmr": "off", **changes})
+    return Genes(**{"query_sources": ("unsaid",), "index_text": "title", "tags_fusion": False, "mmr": "off", "merge": "rrf", **changes})
 
 
 # the genes
 
 
-def test_genes_default_to_the_two_queries_title_only_no_fusion_no_mmr():
+def test_genes_default_to_the_two_queries_title_only_no_fusion_no_mmr_and_the_old_quota_merge():
     genes = Genes()
-    assert (genes.query_sources, genes.index_text, genes.tags_fusion, genes.mmr) == (("unsaid", "phrase"), "title", False, "off")
+    assert (genes.query_sources, genes.index_text, genes.tags_fusion, genes.mmr, genes.merge) == (
+        ("unsaid", "phrase"), "title", False, "off", "quota")
 
 
 def test_sources_are_kept_in_one_fixed_order_whatever_order_they_are_given_in():
@@ -74,16 +75,17 @@ def test_sources_are_kept_in_one_fixed_order_whatever_order_they_are_given_in():
 
 
 def test_a_config_round_trips_and_is_read_whole():
-    config = {"query_sources": ["unsaid", "feeling"], "index_text": "title+tags", "tags_fusion": True, "mmr": 0.7}
+    config = {"query_sources": ["unsaid", "feeling"], "index_text": "title+tags", "tags_fusion": True, "mmr": 0.7, "merge": "rrf"}
     genes = Genes.from_config(config)
-    assert genes == Genes(query_sources=("unsaid", "feeling"), index_text="title+tags", tags_fusion=True, mmr=0.7)
+    assert genes == Genes(query_sources=("unsaid", "feeling"), index_text="title+tags", tags_fusion=True, mmr=0.7, merge="rrf")
     assert genes.config() == config
     assert Genes.from_config({**config, "mmr": "off"}).config()["mmr"] == "off"
 
 
 @pytest.mark.parametrize("config", [
-    {"query_sources": ["unsaid"], "index_text": "title", "tags_fusion": False},
-    {"query_sources": ["unsaid"], "index_text": "title", "tags_fusion": False, "mmr": "off", "extra": 1},
+    {"query_sources": ["unsaid"], "index_text": "title", "tags_fusion": False, "mmr": "off"},
+    {"query_sources": ["unsaid"], "index_text": "title", "tags_fusion": False, "merge": "quota"},
+    {"query_sources": ["unsaid"], "index_text": "title", "tags_fusion": False, "mmr": "off", "merge": "quota", "extra": 1},
 ])
 def test_a_config_with_a_missing_or_unknown_key_is_refused(config):
     with pytest.raises(RetrievalError):
@@ -107,6 +109,10 @@ def test_a_config_with_a_missing_or_unknown_key_is_refused(config):
     {"mmr": 1},
     {"mmr": None},
     {"mmr": "on"},
+    {"merge": "RRF"},
+    {"merge": "concat"},
+    {"merge": None},
+    {"merge": True},
 ])
 def test_an_unknown_value_is_refused(changes):
     with pytest.raises(RetrievalError):
@@ -116,6 +122,11 @@ def test_an_unknown_value_is_refused(changes):
 @pytest.mark.parametrize("value", ["off", 0.5, 0.7, 0.9])
 def test_every_named_mmr_value_is_taken(value):
     assert Genes(mmr=value).mmr == value
+
+
+@pytest.mark.parametrize("value", ["quota", "rrf"])
+def test_both_merge_values_are_taken(value):
+    assert Genes(merge=value).merge == value and Genes(merge=value).config()["merge"] == value
 
 
 def test_genes_are_frozen():
@@ -224,7 +235,7 @@ def test_equal_scores_are_ordered_by_title_key_then_track_id():
     quiet = NightTexts(unsaid="calm", phrase="calm")
     assert ids(plain(), night=quiet) == [row["tracks"][0]["id"] for row in MADE.rows]  # the rows are in title-key order
     twin = build([tagged("Harbour Rain", id="20"), tagged("Harbour Rain", id="10"), tagged("Forest Rain", id="30")])
-    assert ranked(NightTexts(unsaid="harbour", phrase=""), plain(), twin, fake_embed) == ["10", "20", "30"]
+    assert ranked(NightTexts(unsaid="harbour", phrase=""), plain(), twin, fake_embed) == ["20", "10", "30"]  # a row keeps its tracks in order
 
 
 def test_tracks_of_one_title_share_the_title_vector_and_follow_each_other():
@@ -375,6 +386,100 @@ def test_fusion_and_several_sources_and_mmr_work_together():
     genes = Genes(query_sources=("unsaid", "phrase", "feeling"), index_text="title+tags", tags_fusion=True, mmr=0.7)
     found = ids(genes, top=5)
     assert len(found) == 5 and len(set(found)) == 5 and set(found) <= {str(n) for n in range(1, 9)}
+
+
+# the quota merge: the old list of nearest_titles, exactly
+
+def baseline():
+    return Genes(query_sources=("unsaid", "phrase"), index_text="title", tags_fusion=False, mmr="off", merge="quota")
+
+
+def old_list(night, made=MADE, first=250, later=50):
+    entries = catalogue.nearest_titles(made, fake_embed, night.unsaid, night.phrase, near_unsaid=first, near_phrase=later)
+    return [item["id"] for entry in entries for item in entry["tracks"]]
+
+
+def sized(monkeypatch, first, later):
+    monkeypatch.setattr(retrieval, "NEAR_FIRST", first)
+    monkeypatch.setattr(retrieval, "NEAR_LATER", later)
+
+
+def test_the_quota_sizes_are_those_of_the_old_search():
+    assert (retrieval.NEAR_FIRST, retrieval.NEAR_LATER, retrieval.LATER_POOL) == (
+        catalogue.NEAR_UNSAID, catalogue.NEAR_PHRASE, catalogue.PHRASE_POOL) == (250, 50, 400)
+
+
+def test_the_baseline_genes_are_the_defaults_and_give_the_list_of_nearest_titles_in_order():
+    assert baseline() == Genes()
+    for night in (NIGHT, NightTexts(unsaid="harbour", phrase="market"), NightTexts(unsaid="calm", phrase="calm")):
+        assert ids(baseline(), night=night) == old_list(night)
+
+
+@pytest.mark.parametrize("first,later", [(3, 2), (1, 1), (4, 0), (2, 5), (8, 8)])
+def test_the_baseline_equals_nearest_titles_with_small_quotas(monkeypatch, first, later):
+    sized(monkeypatch, first, later)
+    for night in (NightTexts(unsaid="harbour", phrase="market"), NightTexts(unsaid="harbour rain", phrase="rain forest"),
+                  NightTexts(unsaid="market", phrase="harbour")):
+        assert ids(baseline(), night=night) == old_list(night, first=first, later=later)
+
+
+def test_the_phrase_adds_only_titles_the_unsaid_list_did_not_take(monkeypatch):
+    sized(monkeypatch, 3, 2)
+    night = NightTexts(unsaid="harbour", phrase="harbour market")
+    found = ids(baseline(), night=night)
+    assert len(found) == len(set(found)) == 5 and found == old_list(night, first=3, later=2)
+
+
+def test_the_phrase_list_is_cut_from_its_first_400_titles_as_in_the_old_search(monkeypatch):
+    sized(monkeypatch, 2, 2)
+    monkeypatch.setattr(retrieval, "LATER_POOL", 3)
+    monkeypatch.setattr(catalogue, "PHRASE_POOL", 3)
+    night = NightTexts(unsaid="harbour", phrase="harbour")
+    assert ids(baseline(), night=night) == old_list(night, first=2, later=2)
+
+
+def test_the_quota_counts_titles_and_gives_all_the_tracks_of_a_title_in_the_order_of_the_row(monkeypatch):
+    sized(monkeypatch, 2, 1)
+    many = build([tagged("Harbour Rain", id="30"), tagged("Harbour Rain", id="20"), tagged("Harbour Lantern", id="10"),
+                  tagged("Forest Rain", id="40"), tagged("Forest Rain", id="50"), tagged("Market Day", id="60"), tagged("Market Day", id="5")])
+    for night in (NightTexts(unsaid="harbour", phrase="market"), NightTexts(unsaid="rain", phrase="forest"), NightTexts(unsaid="market", phrase="rain")):
+        assert ids(baseline(), night=night, made=many) == old_list(night, many, first=2, later=1)
+
+
+def test_with_one_source_the_quota_is_that_sources_first_titles(monkeypatch):
+    sized(monkeypatch, 3, 2)
+    assert ids(Genes(query_sources=("unsaid",)), night=NIGHT) == old_list(NightTexts(unsaid="harbour rain", phrase=""), first=3, later=0)
+
+
+def test_the_list_is_cut_at_top_after_the_quota_merge(monkeypatch):
+    sized(monkeypatch, 3, 2)
+    night = NightTexts(unsaid="harbour", phrase="market")
+    assert ids(baseline(), night=night, top=4) == old_list(night, first=3, later=2)[:4]
+
+
+def test_a_third_source_adds_its_own_new_titles_after_the_phrase(monkeypatch):
+    sized(monkeypatch, 2, 1)
+    night = NightTexts(unsaid="harbour", phrase="market", feeling="engine")
+    found = ids(Genes(query_sources=("unsaid", "phrase", "feeling")), night=night)
+    assert found[:3] == old_list(night, first=2, later=1)[:3] and len(found) == 4 and found[3] == "8"
+
+
+def test_quota_applies_among_the_sources_and_keyword_fusion_is_rrf_inside_each_source(monkeypatch):
+    sized(monkeypatch, 3, 1)
+    night = NightTexts(unsaid="harbour melancholy", phrase="market")
+    off = ids(baseline(), night=night)
+    on = ids(Genes(query_sources=("unsaid", "phrase"), tags_fusion=True), night=night)
+    assert "6" not in off and "7" in off
+    assert on[0] == "6" and len(on) == 4 and "7" in on and on[:3] != off[:3]
+
+
+def test_mmr_after_the_quota_merge_reorders_the_same_tracks():
+    night = NightTexts(unsaid="harbour rain", phrase="forest")
+    assert set(ids(Genes(mmr=0.5), night=night, top=6)) == set(ids(Genes(), night=night, top=6))
+
+
+def test_quota_gives_the_same_list_whatever_the_order_the_sources_are_named_in():
+    assert ids(Genes(query_sources=("phrase", "unsaid"))) == ids(Genes(query_sources=("unsaid", "phrase")))
 
 
 # hubness
