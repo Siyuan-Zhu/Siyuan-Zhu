@@ -22,6 +22,8 @@ WINDOWS = ((1440, 900), (1280, 720), (1024, 768), (390, 844))
 WORD_LH, PHRASE_LH, PHONE = 1.04, 1.28, 700
 # A line that comes within this many px of its measure counts as broken: a browser's rounding never puts a line more on the page than fold.py counts.
 SLACK = 0.5
+# Chrome's last baseline can lie 0.1 px below fold.py's: a baseline this close to the bottom of the window counts as below it.
+MARGIN = 1.0
 
 
 def clamp(low: float, value: float, high: float) -> float:
@@ -121,6 +123,26 @@ def _sound_width(night: Night, p: Page) -> float:
     return max(min(15 * p.t, p.col), line)
 
 
+def _phrase_measure(night: Night, p: Page, phone: bool) -> float:
+    """The width of the sentence's column on a page that sets it under the photograph."""
+    side = page_side(night)
+    if phone or side == "centre":
+        return p.col - 2 * p.m if phone and side == "centre" else p.block
+    if side == "left":
+        return p.block - 2 * p.phrase - _sound_width(night, p)
+    word = night.word_line
+    return p.block - 2 * p.phrase - width(_shown(word), word.font, word.weight, p.word_px, word.tracking)
+
+
+def _cramped(night: Night, vw: float, vh: float) -> bool:
+    """Whether the sentence's column is narrower than its longest word, which a browser breaks inside and fold.py does not count."""
+    if page_place(night) == "on" and vw > PHONE:
+        return False
+    p, font = page(night, vw, vh), _phrase_font(night.phrase_lines[0])
+    longest = max(width(word, font, 400, p.phrase) for line in night.phrase_lines for word in line.text.split())
+    return _phrase_measure(night, p, vw <= PHONE) < longest
+
+
 def bottom(night: Night, vw: float, vh: float) -> float:
     """The lowest baseline of the word and the sentence on the whole-photograph page, in px from the top of the window.
 
@@ -144,14 +166,7 @@ def bottom(night: Night, vw: float, vh: float) -> float:
             size = max(15, size)
         return max(baseline(night.word_line, u * night.word_line.size, 1, 0),
                    baseline(first, size, len(night.phrase_lines), first.line_height / first.size))
-    if phone or side == "centre":
-        measure = p.col - 2 * p.m if phone and side == "centre" else p.block
-    elif side == "left":
-        measure = p.block - 2 * p.phrase - _sound_width(night, p)
-    else:
-        word_line = night.word_line
-        measure = p.block - 2 * p.phrase - width(_shown(word_line), word_line.font, word_line.weight, p.word_px, word_line.tracking)
-    phrase = _phrase_height(night, p.phrase, measure)
+    phrase = _phrase_height(night, p.phrase, _phrase_measure(night, p, phone))
     if place == "above":
         return top + word + 0.95 * p.phrase + H + p.phrase + phrase
     word_base = top + H + 1.2 * p.phrase + word
@@ -160,6 +175,11 @@ def bottom(night: Night, vw: float, vh: float) -> float:
     return word_base + 1.07 * p.phrase + phrase
 
 
+def below_at(night: Night, vw: float, vh: float) -> bool:
+    """Whether the word or the sentence stands below the first screen of this window, or where a browser's count of lines may differ."""
+    return bottom(night, vw, vh) > vh - MARGIN or _cramped(night, vw, vh)
+
+
 def below(night: Night) -> list[str]:
     """The windows of WINDOWS in which the word or the sentence of the whole-photograph page stands below the first screen."""
-    return [f"{vw}x{vh}" for vw, vh in WINDOWS if bottom(night, vw, vh) > vh]
+    return [f"{vw}x{vh}" for vw, vh in WINDOWS if below_at(night, vw, vh)]
