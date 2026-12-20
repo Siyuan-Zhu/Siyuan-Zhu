@@ -253,7 +253,7 @@ APIFY_POST_RATE = 'event_price_usd:post:FREE'
 TOLERATED_MONTHLY_INCREASE_USD = money('5')
 # David, 2026-11-22 and 2026-11-28: the policy's cash ceiling, and with bounded reload on, it EQUALS the monthly
 # auto-charge limit attested for the Gemini prepay account. Reload amount and trigger stay 5 and 5. This is the
-# ceiling the installed policy carries; the ceiling a policy may carry at most is APPROVED_CASH_CEILING_USD.
+# ceiling and attested limit before the 20 Dec decision; the most a policy may carry now is APPROVED_CASH_CEILING_USD.
 CASH_CEILING_USD = money('30')
 # The owner's spending decision of 20 Dec: no policy may carry a ceiling above this.
 APPROVED_CASH_CEILING_USD = money('40')

@@ -1,5 +1,6 @@
-"""The ceiling successor: one policy field, cash_ceiling_usd, goes from 30.00 to 40.00 by the owner's spending
-decision of 20 Dec. The policy, the month ledger and a receipt change in one commit; it reads back.
+"""The ceiling successor: cash_ceiling_usd goes from 30.00 to 40.00 by the owner's spending decision of 20 Dec, with
+the reload attestation that must equal it. The policy, the month ledger and a receipt change in one commit; it reads
+back.
 
 The Firestore wire is the offline fake. Nothing is fetched.
 """
@@ -18,6 +19,7 @@ from src.zeitgeist.spend_successor import build_ceiling_successor, successor_led
 from tests.test_automatic_spend import NOW
 from tests.test_automatic_spend_runtime import PrivateWire
 from tests.test_install_spend_successor_2027 import base as earlier_base
+from scripts import settle_unanswered_holds as settle
 from tests.test_spend_successor import hold
 from tests.test_spend_successor_chain import Client
 
@@ -116,7 +118,7 @@ def test_a_policy_without_a_reload_attestation_is_refused():
 
 # Plan
 
-def test_plan_is_read_only_and_shows_one_line(monkeypatch):
+def test_plan_is_read_only_and_shows_the_five_changed_fields(monkeypatch):
     wire, old_sha, ledger, policy = setup(monkeypatch)
     report = plan(wire, old_sha)
     new = build_ceiling_successor(policy, **INPUTS)
@@ -140,9 +142,9 @@ def test_plan_digest_is_the_same_on_every_run(monkeypatch):
 
 
 def test_old_open_holds_do_not_block_and_stay_as_they_are(monkeypatch):
-    old = {'old-1': hold(NOW - timedelta(days=3)), 'old-2': hold(NOW - timedelta(days=2), submitted_at=(NOW - timedelta(days=2)).isoformat())}
+    old = {'old-1': hold(NOW - timedelta(days=3)), 'old-2': hold(NOW - timedelta(days=2))}
     wire, old_sha, new_sha, ledger, report = applied(monkeypatch, open_holds=old)
-    assert report['mode'] == 'applied' and report['open_reservation_count'] == 2
+    assert report['mode'] == 'applied' and report['open_reservation_count'] == 2 and report['blocking_hold_count'] == 0
     assert report['reservations_unchanged'] is True
     assert wire.docs[ledger['month']]['reservations'] == ledger['reservations']
 
@@ -378,3 +380,83 @@ def test_the_receipt_extends_the_policy_chain():
 
 def test_the_store_reads_the_new_receipt_id():
     runtime.PrivateFirestoreStore(Client()).read('spend_successor_20261220_ceiling')
+
+
+# Open holds: only holds that are already final at their full amount are carried over
+
+SUBMITTED = (NOW - timedelta(days=2)).isoformat()
+BLOCKING = {'submitted': dict(hold(NOW - timedelta(days=2)), submitted_at=SUBMITTED),
+            'has-run': dict(hold(NOW - timedelta(days=2)), provider_request_id='run-1'),
+            'young': hold(NOW - timedelta(hours=23))}
+
+
+@pytest.mark.parametrize('name', sorted(BLOCKING))
+def test_a_hold_that_could_still_get_a_usage_receipt_is_counted_in_the_plan_and_refuses_apply(monkeypatch, name):
+    wire, old_sha, ledger, policy = setup(monkeypatch, open_holds={'old-final': hold(NOW - timedelta(days=3)),
+                                                                    name: BLOCKING[name]})
+    report = plan(wire, old_sha)
+    assert report['mode'] == 'plan' and report['open_reservation_count'] == 2 and report['blocking_hold_count'] == 1
+    with pytest.raises(RuntimeError, match='could still get a usage receipt'):
+        plan(wire, old_sha, apply=True, expected_new_sha=report['new_policy_sha256'])
+    assert wire.posts == [] and wire.docs[ledger['month']] == ledger
+
+
+def test_main_refuses_to_apply_over_such_a_hold(monkeypatch, capsys):
+    wire, old_sha, ledger, policy = setup(monkeypatch, open_holds={'submitted': BLOCKING['submitted']})
+    new_sha = plan(wire, old_sha)['new_policy_sha256']
+    code, out = _main(monkeypatch, capsys, wire, old_sha, old_sha, ['--apply', '--expected-new-sha', new_sha] + FLAGS)
+    assert code == 1 and 'usage receipt' in out['error'] and wire.posts == []
+
+
+LATER = datetime(2026, 10, 31, 20, tzinfo=timezone.utc)
+
+
+def test_a_hold_made_before_the_new_approval_can_afterwards_only_stay_booked_at_full(monkeypatch):
+    """It was made after the installed approval and before the observation, so admit_usage_receipt no longer takes a
+    receipt for it, while settle_unanswered_holds still books it at its full amount."""
+    between = hold(datetime(2026, 10, 30, 18, tzinfo=timezone.utc))
+    wire, old_sha, ledger, policy = setup(monkeypatch, open_holds={'between': between})
+    first = module.install(wire.store, old_sha=old_sha, now=LATER, **INPUTS)
+    assert first['blocking_hold_count'] == 0
+    module.install(wire.store, old_sha=old_sha, now=LATER, apply=True, expected_new_sha=first['new_policy_sha256'],
+                   **INPUTS)
+    new_sha = first['new_policy_sha256']
+    receipt = {'schema_version': 1, 'accounting_policy': 'provider_usage_v1', 'reservation_id': 'between'}
+    with pytest.raises(SpendBlocked, match='expired or future dated'):
+        auto.admit_usage_receipt(wire.docs[ledger['month']], wire.docs['policy_' + new_sha], receipt,
+                                 expected_policy_sha=new_sha, now=LATER)
+    with pytest.raises(SpendBlocked) as before:
+        auto.admit_usage_receipt(ledger, wire.docs['policy_' + old_sha], receipt, expected_policy_sha=old_sha,
+                                 now=LATER)
+    assert 'future dated' not in str(before.value)
+    booked = settle.settle(wire.store, new_sha, now=LATER)
+    assert booked['booked_count'] == 1 and booked['open_holds_after'] == 0
+    done = settle.settle(wire.store, new_sha, now=LATER, apply=True, expected_plan_sha=booked['plan_sha256'])
+    assert done['mode'] == 'applied'
+    assert wire.docs[ledger['month']]['reservations']['between']['actual_gross_usd'] == between['max_gross_usd']
+
+
+# An observation from the future would install a policy every paid call refuses
+
+FUTURE = dict(INPUTS, observed_at=(NOW + timedelta(minutes=1)).strftime('%Y-%m-%dT%H:%M:%SZ'))
+
+
+def test_a_future_observation_is_refused_by_plan_and_by_apply_and_nothing_is_written(monkeypatch):
+    wire, old_sha, ledger, policy = setup(monkeypatch)
+    before = copy.deepcopy(wire.docs)
+    with pytest.raises(SpendBlocked, match='expired or future dated'):
+        module.install(wire.store, old_sha=old_sha, now=NOW, **FUTURE)
+    for expected in (None, '0' * 64):
+        with pytest.raises(SpendBlocked, match='expired or future dated'):
+            module.install(wire.store, old_sha=old_sha, now=NOW, apply=True, expected_new_sha=expected, **FUTURE)
+    assert wire.posts == [] and wire.docs == before
+
+
+@pytest.mark.parametrize('extra', [[], ['--apply', '--expected-new-sha', '0' * 64]])
+def test_main_refuses_a_future_observation_and_writes_nothing(monkeypatch, capsys, extra):
+    wire, old_sha, ledger, policy = setup(monkeypatch)
+    before = copy.deepcopy(wire.docs)
+    flags = ['--observed-limit', FUTURE['observed_limit_usd'], '--observed-at', FUTURE['observed_at'],
+             '--reference', FUTURE['reference']]
+    code, out = _main(monkeypatch, capsys, wire, old_sha, old_sha, extra + flags)
+    assert code == 1 and 'future dated' in out['error'] and wire.posts == [] and wire.docs == before

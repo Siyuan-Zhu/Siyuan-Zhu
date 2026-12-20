@@ -78,7 +78,7 @@ def test_the_successor_changes_exactly_the_reviewed_fields():
 
 
 def test_this_release_refuses_the_replaced_policy_whose_ceiling_differs_from_its_attestation():
-    """Why the install and the pins move in one sitting: after the merge the old pin is refused."""
+    """The ten dollar policy's ceiling (10) differs from the attestation set here (30), so it is refused."""
     _, old = installed()
     old['providers']['gemini']['bounded_auto_reload_attestation']['monthly_auto_charge_limit_usd'] = '30'
     with pytest.raises(SpendBlocked, match='bounded Gemini reload'):

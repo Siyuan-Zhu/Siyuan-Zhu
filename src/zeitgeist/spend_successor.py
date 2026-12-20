@@ -12,9 +12,9 @@ from decimal import Decimal
 from typing import Any
 
 from .automatic_spend import APPROVED_CASH_CEILING_USD, CASH_CEILING_USD, _time
-from .spend_guard import (money, EMBEDDING_2_DIMENSIONS, EMBEDDING_2_OPERATION, GEMINI_4, GEMINI_38_2026_TARIFF,
+from .spend_guard import (EMBEDDING_2_DIMENSIONS, EMBEDDING_2_OPERATION, GEMINI_4, GEMINI_38_2026_TARIFF,
                           GEMINI_38_2027_TARIFF, GEMINI_38_TARIFFS, HYDROGEN_MODEL, HYDROGEN_OPERATION,
-                          HYDROGEN_OUTPUT_TOKENS, NEON_MODEL, NEON_OPERATION, NEON_OUTPUT_TOKENS)
+                          HYDROGEN_OUTPUT_TOKENS, NEON_MODEL, NEON_OPERATION, NEON_OUTPUT_TOKENS, money)
 
 INSTALLED_POLICY_SHA256 = "e664ccce9873b17fedaa7eda48e7c928be7540fd3db6c7d99168a125045a661f"
 # The Hydrogen successor installed on 22 Nov: the base the Neon successor adds to.

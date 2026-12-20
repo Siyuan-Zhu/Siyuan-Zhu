@@ -6,8 +6,14 @@ limit, so the owner gives his observation of that limit: --observed-limit 40.00,
 like 2026-12-20T14:30:00Z> and --reference <his text>. The policy changes in the ceiling, approved_at (set to
 --observed-at) and the attestation's limit, observed_at and reference; every other date, price, cap, limit and pin
 stays byte-identical. The new digest depends on the three values. The install moves the month ledger's policy
-pointer and its cash_ceiling_usd, and records a durable receipt, in ONE commit. Holds stay as they are. A repeated or
-uncertain dispatch reconciles by reading back, never by replaying.
+pointer and its cash_ceiling_usd, and records a durable receipt, in ONE commit. The holds are not touched, but moving
+approved_at forward has a cost: admit_usage_receipt validates the policy at a hold's created_at, so a usage receipt
+(apify_hold_reconcile settles through it) is refused for any hold made before the new approval, and such a hold can
+afterwards only stay booked at its full amount (settle_unanswered_holds), never be settled lower. So the install
+stops while any open hold could still get a usage receipt: every open hold must be final at its full amount, by the
+rule settle_unanswered_holds uses (no submission or provider record, at least 24 hours old, MIN_AGE there; 24 hours is
+also the receipt freshness bound in admit_usage_receipt). --plan prints how many open holds there are and how many block.
+A repeated or uncertain dispatch reconciles by reading back, never by replaying.
 
 The release that runs this must already validate a 40.00 ceiling (automatic_spend.APPROVED_CASH_CEILING_USD).
 """
@@ -22,19 +28,26 @@ from scripts.install_spend_successor_2027 import _SHA, _commit, _open_count, _re
 from src.zeitgeist.automatic_spend import digest, money, validate_policy
 from src.zeitgeist.automatic_spend_runtime import CEILING_SUCCESSOR_RECEIPT_ID, PrivateFirestoreStore
 from src.zeitgeist.spend_guard import SpendBlocked
+from scripts.settle_unanswered_holds import _reason as unfinished_reason
 from src.zeitgeist.spend_successor import (
-    CEILING_SUCCESSOR_FROM_USD, CEILING_SUCCESSOR_TO_USD, assert_no_hold_in_flight, build_ceiling_successor,
-    ceiling_ledger, field_diff)
+    CEILING_SUCCESSOR_FROM_USD, CEILING_SUCCESSOR_TO_USD, build_ceiling_successor, ceiling_ledger, field_diff)
 
 # The installed policy: the one the workflows name today.
 BASE_POLICY_SHA256 = '81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622'
 CHANGE = f'cash_ceiling_usd {CEILING_SUCCESSOR_FROM_USD} to {CEILING_SUCCESSOR_TO_USD}'
 
 
-def _report(mode, old_sha, new_sha, policy_diff, ledger_diff, ledger, reservations_unchanged):
+def _blocking_holds(ledger, now):
+    """Open holds that could still get a usage receipt: all but those already final at their full amount."""
+    return sum(1 for record in (ledger.get('reservations') or {}).values()
+               if record.get('status') != 'settled' and unfinished_reason(record, now) is not None)
+
+
+def _report(mode, old_sha, new_sha, policy_diff, ledger_diff, ledger, reservations_unchanged, now):
     return {'mode': mode, 'old_policy_sha256': old_sha, 'new_policy_sha256': new_sha,
             'receipt_id': CEILING_SUCCESSOR_RECEIPT_ID, 'policy_diff': policy_diff, 'ledger_diff': ledger_diff,
-            'open_reservation_count': _open_count(ledger), 'reservations_unchanged': reservations_unchanged}
+            'open_reservation_count': _open_count(ledger), 'blocking_hold_count': _blocking_holds(ledger, now),
+            'reservations_unchanged': reservations_unchanged}
 
 
 def install(store, *, old_sha, observed_limit_usd, observed_at, reference, apply=False, expected_new_sha=None, now=None):
@@ -61,7 +74,7 @@ def install(store, *, old_sha, observed_limit_usd, observed_at, reference, apply
             raise RuntimeError('Install receipt requires reconciliation')
         return _report('already_applied', old_sha, new_sha, policy_diff,
                        field_diff(ceiling_ledger(current, old, old_sha), current), current,
-                       digest(current) == receipt.get('after_sha256'))
+                       digest(current) == receipt.get('after_sha256'), now)
 
     ledger_snapshot, ledger = _ready_ledger(store, month, old_sha, old, now, 'install')
     if money(ledger.get('cash_ceiling_usd')) != money(old['cash_ceiling_usd']):
@@ -72,11 +85,14 @@ def install(store, *, old_sha, observed_limit_usd, observed_at, reference, apply
     unchanged = digest(after['reservations']) == digest(ledger['reservations'])
     ledger_diff = field_diff(ledger, after)
     if not apply:
-        return _report('plan', old_sha, new_sha, policy_diff, ledger_diff, ledger, unchanged)
+        return _report('plan', old_sha, new_sha, policy_diff, ledger_diff, ledger, unchanged, now)
     if expected_new_sha != new_sha:
         raise RuntimeError('Apply requires the planned new policy digest')
+    if _blocking_holds(ledger, now):
+        raise RuntimeError('An open hold could still get a usage receipt; every open hold must be final at its full '
+                           'amount before the install')
     receipt = {'schema_version': 1, 'old_policy_sha256': old_sha, 'new_policy_sha256': new_sha, 'month': month,
-               'observed_at': now.isoformat(), 'before_sha256': digest(ledger), 'after_sha256': digest(after),
+               'installed_at': now.isoformat(), 'before_sha256': digest(ledger), 'after_sha256': digest(after),
                'change': CHANGE}
     _commit(store, [('policy_' + new_sha, new, store.read('policy_' + new_sha)),
                     (month, after, ledger_snapshot),
@@ -86,7 +102,7 @@ def install(store, *, old_sha, observed_limit_usd, observed_at, reference, apply
             or store.read('policy_' + new_sha).to_dict() != new):
         raise RuntimeError('Install outcome unresolved; read before any further action')
     return _report('applied', old_sha, new_sha, policy_diff, ledger_diff, final,
-                   digest(final['reservations']) == digest(ledger['reservations']))
+                   digest(final['reservations']) == digest(ledger['reservations']), now)
 
 
 def readback(store, *, now=None):
