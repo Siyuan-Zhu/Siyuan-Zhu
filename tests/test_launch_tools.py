@@ -240,10 +240,8 @@ def test_compose_builds_a_page_and_says_what_it_chose(world, tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr[-600:]
     chosen = lines_of(done, COMPOSED)
     assert set(chosen) == {"PAGE", "QUIET"} and not lines_of(done, FELL_BACK) and "gives no drawing" not in done.stdout
-    # without music the fixed rule never takes a drawing
-    assert chosen["QUIET"][2].startswith("space: ")
-    # with music the fixed rule takes the drawing that puts the word in the picture, for this photograph too
-    assert chosen["PAGE"][2].startswith("drawn: "), done.stdout
+    # both pages take the drawing that puts the word in the picture, for this photograph too
+    assert chosen["QUIET"][2].startswith("drawn: ") and chosen["PAGE"][2].startswith("drawn: "), done.stdout
     assert seals(out)["picture"]["template"] != "photograph"
     assert (out / "PAGE" / DAY / "index.html").is_file() and (out / "QUIET" / DAY / "index.html").is_file()
 
@@ -288,6 +286,15 @@ def test_a_photograph_that_gives_no_drawing_gives_the_photograph_page(world, tmp
     # a night without music has one page and says so once
     done, out = build_quiet(world, tmp_path / "q", ["--photograph", str(flat)])
     assert done.returncode == 0 and set(lines_of(done, FELL_BACK)) == {"QUIET"}, done.stdout
+
+
+def test_compose_without_music_takes_a_drawing_when_one_is_made(world, tmp_path):
+    photo = a_photograph(tmp_path / "photo.webp")
+    done, out = build_quiet(world, tmp_path / "q", ["--compose", str(photo)])
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    chosen = lines_of(done, COMPOSED)
+    assert set(chosen) == {"QUIET"} and chosen["QUIET"][2].startswith("drawn: "), done.stdout
+    assert seals(out)["picture"]["template"] != "photograph"
 
 
 def test_compose_of_a_photograph_that_gives_no_drawing_takes_a_space(world, tmp_path):
