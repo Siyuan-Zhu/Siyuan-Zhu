@@ -489,7 +489,8 @@ def test_a_model_outside_the_two_is_refused_before_any_call(command, model):
 @pytest.mark.parametrize("argv, refused", [
     (("run", "--max-usd", "2.01", "--model", HYDROGEN, P1), old.REFUSE_CAP), (("run", "--max-usd", "0", "--model", HYDROGEN, P1), old.REFUSE_CAP),
     (("run", "--max-usd", "nan", "--model", HYDROGEN, P1), old.REFUSE_CAP), (("run", "--max-usd", "1", "--model", HYDROGEN), old.REFUSE_DATES),
-    (("run", "--max-usd", "1", "--model", HYDROGEN, "2026-11-24-g10"), old.REFUSE_DATES)])
+    (("run", "--max-usd", "1", "--model", HYDROGEN, "2026-11-24-g100"), old.REFUSE_DATES),
+    (("run", "--max-usd", "1", "--model", HYDROGEN, "2026-11-24-g0"), old.REFUSE_DATES)])
 def test_a_wrong_total_and_wrong_evenings_are_refused(command, argv, refused):
     assert command(*argv) == (2, f"[revote_music] refused={refused}\n") and command.deps.raw_client.calls == []
 
