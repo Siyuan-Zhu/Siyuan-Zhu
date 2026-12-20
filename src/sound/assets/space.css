@@ -38,20 +38,24 @@
 @media print{[data-space] .plate-in{padding-top:0}[data-space] figure{width:min(100%,150mm)}[data-space] .plate-in,[data-space] footer{width:100%}}
 
 @media screen and (min-width:701px){
-  /* Whole: the photograph comes first, and the bar may stand just below the first window. In a low window the photograph is still
-     1.25 times as wide as in the README, which shows the 1200 units of a plate 846 px wide; it is never taller than the window. */
-  [data-space="whole"] body{--below:calc(var(--phrase)*(var(--wr,2)*.95 + 1.9));--floor:min(calc(var(--pw)*.882px),calc(100svh*var(--ar)))}
+  /* Whole: the photograph comes first, whole; the word and the sentence stand under it inside the first window, and only the bar may
+     stand just below it. The photograph takes the height that the gaps, the word's capitals and the sentence's lines leave. */
+  [data-space="whole"] body{--below:calc(var(--phrase)*2.27 + var(--face)*.72 + var(--lines) + var(--m)*.25)}
   /* the bar stands at the right, its foot on the foot of the phrase */
   [data-space][data-side="left"] .plate-in{grid-template:"photo photo" var(--row,auto) "word word" auto "phrase sound" auto/minmax(0,1fr) auto;column-gap:calc(var(--phrase)*2)}
   [data-space][data-side="left"][data-place="above"] .plate-in{grid-template:"word word" auto "photo photo" var(--row,auto) "phrase sound" auto/minmax(0,1fr) auto}
   [data-space][data-side="left"] .sound{justify-self:end;align-self:end;margin-top:calc(var(--phrase)*1.07)}
+  /* the phrase keeps its own height: a bar taller than it lengthens the row, not the phrase */
+  [data-space][data-side="left"] .phrase{align-self:start}
   /* the word at the left and the phrase at the right, on one baseline */
   [data-space][data-side="apart"] .plate-in{grid-template:"photo photo" var(--row,auto) "word phrase" auto "sound sound" auto/auto minmax(0,1fr);column-gap:calc(var(--phrase)*2)}
   [data-space][data-side="apart"] .phrase{align-self:end;justify-self:end;text-align:right;margin-top:0}
   [data-space][data-side="apart"] .sound{margin-top:var(--rise)}
   /* whole, letters on the photograph: each line where the edition measured it (night.css), as shares of the photograph */
   [data-space="whole"][data-side="apart"] .plate-in{padding-top:0}
-  [data-space="whole"][data-place="on"] body{--below:calc(var(--t)*3 + var(--m)*1.5);--block:var(--W);--u:calc(var(--W)/1200)}
+  /* The letters are on the photograph and grow with it: it is still 1.25 times as wide as in the README (a plate 846 px wide shows its
+     1200 units), but never taller than the first window under the top margin. Only the bar may stand below it. */
+  [data-space="whole"][data-place="on"] body{--below:calc(var(--t)*3 + var(--m)*1.5);--floor:min(calc(var(--pw)*.882px),calc((100svh - var(--m))*var(--ar)));--block:var(--W);--u:calc(var(--W)/1200)}
   [data-space="whole"][data-place="on"] .plate-in{position:relative;grid-template:"photo" auto "sound" auto/minmax(0,1fr)}
   [data-space="whole"][data-place="on"] :is(.word,.phrase){grid-area:photo;position:absolute;z-index:1;margin-block:0;max-width:none;white-space:nowrap}
   [data-space="whole"][data-place="on"] .sound{margin-top:calc(var(--phrase)*1.1)}
