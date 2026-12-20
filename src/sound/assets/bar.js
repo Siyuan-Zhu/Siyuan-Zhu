@@ -66,8 +66,7 @@
     }
     // Pressed, and the time has not moved yet: the mark waits, without a word.
     bar.toggleAttribute('data-wait', wanted && !moved);
-    mark.toggleAttribute('aria-busy', wanted && !moved);
-    if (mark.hasAttribute('aria-busy')) mark.setAttribute('aria-busy', 'true');
+    if (wanted && !moved) mark.setAttribute('aria-busy', 'true'); else mark.removeAttribute('aria-busy');
     const label = (state === 'plays' ? 'Pause ' : 'Play ') + mark.dataset.name;
     if (mark.getAttribute('aria-label') !== label) mark.setAttribute('aria-label', label);
     cancelAnimationFrame(frame);
