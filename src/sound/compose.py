@@ -26,7 +26,7 @@ from src.sound.space import PhotoFacts, allowed
 
 # The drawn layouts as drawn.py names them, in the order of the fixed rule, with the folder that each one is made in.
 DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": "under"}
-# The ones that put the word in the picture: the fixed rule takes the first of these that was made.
+# The ones that put the word in the picture: with music the fixed rule takes the first of these that was made, else the drawing under it.
 IN_THE_PICTURE = ("drawn: in the sky", "drawn: left free", "drawn: inside")
 NOT_POSSIBLE = "is not possible here"
 # What the picture itself says against a drawing (engrave.NoDrawing and breaks_marks): the night is whole and keeps its photograph spaces.
@@ -66,11 +66,13 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
 
 
 def fixed_choice(found: list[Candidate], music: bool) -> Candidate:
-    """The rule until the art director is proven. With music: the drawing that puts the word in the picture (in the sky, then left free,
-    then inside). Else, or when there is none: the photograph from edge to edge when it is allowed, else the whole photograph.
-    A drawing under the picture and the whole window are made and kept, but this rule never takes them."""
+    """The rule until the art director is proven, which never takes the whole window.
+    With music: the drawing that puts the word in the picture (in the sky, then left free, then inside), else the drawing under the picture,
+    else the photograph from edge to edge when it is allowed, else the whole photograph.
+    Without music: the photograph from edge to edge when it is allowed, else the whole photograph; a drawing under the picture is made
+    and kept, but never taken."""
     by_name = {each.name: each for each in found}
-    order = (*IN_THE_PICTURE, "space: edge", "space: whole") if music else ("space: edge", "space: whole")
+    order = (*IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole") if music else ("space: edge", "space: whole")
     for name in order:
         if name in by_name:
             return by_name[name]
