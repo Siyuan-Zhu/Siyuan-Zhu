@@ -5,6 +5,7 @@ Run after the edition is on main, from the repo root, with the store env. It wri
 store (src/zeitgeist/holdout.py) and prints one word: sealed, exists or no_posts. It exits 0 for each of them.
 When the group names more posts than the intake rows gave, nothing is sealed: it writes a counts-only record, prints
 "[seal_night] intake_missing expected=N found=M" and exits 3.
+When a seal exists whose posts_sha256 or edition_run_id differ from tonight's, it keeps the seal, prints "exists_differs" and exits 4.
 It prints numbers only: on any error it prints "failed " and the error's class to stderr and exits 1, never a text from the store.
 Only "no new edition" counts as no_posts: an archive that cannot be read fails, so a passing fault never drops the night.
 --commit gives the commit that published the edition; without it, the newest commit that touched the feed is used,
@@ -34,6 +35,7 @@ from src.zeitgeist import holdout
 
 
 EXIT_INTAKE_MISSING = 3
+EXIT_EXISTS_DIFFERS = 4
 
 
 class StoreNotConfigured(RuntimeError):
@@ -106,7 +108,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("[seal_night] " + word)
         return EXIT_INTAKE_MISSING
     print(word)
-    return 0
+    return EXIT_EXISTS_DIFFERS if word == "exists_differs" else 0
 
 
 if __name__ == "__main__":

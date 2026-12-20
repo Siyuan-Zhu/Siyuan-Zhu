@@ -330,3 +330,29 @@ def test_script_past_date_with_a_commit_names_that_commit(wired, monkeypatch):
     assert wired.load_run_record("holdout_seal:" + DAY)["edition_commit"] == "e" * 40
 
 
+# fix 3: an existing seal that differs from tonight's is reported
+
+
+def test_a_seal_that_exists_with_other_posts_is_exists_differs_and_stays():
+    store = InMemoryStateStore()
+    assert seal(store) == "sealed"
+    first = store.load_run_record("holdout_seal:" + DAY)
+    changed = choose_music.Edition("Kiln", "p", POSTS[:2] + ["changed"], "daily_run:2026-12-19", ("h1", "h2", "h3"))
+    assert seal(store, edition=changed) == "exists_differs"
+    assert store.load_run_record("holdout_seal:" + DAY) == first
+
+
+def test_a_seal_that_exists_from_another_edition_run_is_exists_differs():
+    store = InMemoryStateStore()
+    seal(store)
+    other = choose_music.Edition("Kiln", "p", POSTS, "daily_run:2026-12-19:attempt2", ("h1", "h2", "h3"))
+    assert seal(store, edition=other) == "exists_differs"
+
+
+def test_script_exists_differs_prints_the_words_and_exits_with_its_own_code(wired, monkeypatch, capsys):
+    assert seal_night.main([DAY]) == 0
+    capsys.readouterr()
+    other = choose_music.Edition("Kiln", "p", POSTS[:2] + ["changed"], "daily_run:2026-12-19", ("h1", "h2", "h3"))
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: other)
+    assert seal_night.main([DAY]) == seal_night.EXIT_EXISTS_DIFFERS == 4
+    assert capsys.readouterr().out == "exists_differs\n"

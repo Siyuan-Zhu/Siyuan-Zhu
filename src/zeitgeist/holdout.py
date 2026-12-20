@@ -65,7 +65,8 @@ def method_sha256(root: Path) -> str:
 
 def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, method_sha256: str,
                now: Callable[[], datetime]) -> str:
-    """Seal the night once: "sealed", "exists" (the first seal stays), "no_posts" (nothing is written), or "intake_missing"
+    """Seal the night once: "sealed", "exists" (the first seal stays, and tonight's posts and edition run are the same), "exists_differs" (the first seal stays, and
+    they are not), "no_posts" (nothing is written), or "intake_missing"
     (the group names more posts than the intake rows gave: nothing is sealed, a counts-only record says so)."""
     if edition is None:
         return "no_posts"
@@ -94,7 +95,11 @@ def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, metho
     made = run_record.create_run_record(store, seal_id(day), document)
     if made is None:
         raise NotStored("seal_not_stored")
-    return "sealed" if made else "exists"
+    if made:
+        return "sealed"
+    first = store.load_run_record(seal_id(day)) or {}
+    same = (first.get("posts_sha256") == document["posts_sha256"] and first.get("edition_run_id") == document["edition_run_id"])
+    return "exists" if same else "exists_differs"
 
 
 def open_sealed(store: Any, day: str, *, why: str, who: str, now: Callable[[], datetime]) -> Dict[str, Any]:
