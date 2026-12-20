@@ -23,7 +23,9 @@ reserve does not fit the room left is refused before it is made. It makes no cal
 runs only in the public repository (GITHUB_REPOSITORY) and only when the store is Firestore.
 
 It prints one JSON line of numbers, dates, true or false and fixed words: no photograph id and no words the model wrote.
-Exit 0 for a night asked or skipped, 2 for a refusal (the line says which), 3 for a failure, a store that would not
+A night whose state has no photograph of Unsplash (none, an empty id or another provider) prints {"skipped":
+"no_photograph"} and exits 0. When every try left has a dead claim it refuses with code 7 and the word claims_dead, with no
+fetch and no call. Exit 0 for a night asked or skipped, 2 for a refusal (the line says which), 3 for a failure, a store that would not
 keep a record or a guard that blocked, 4 when the photograph could not be fetched.
 """
 from __future__ import annotations
@@ -110,18 +112,27 @@ def room(store: Any, day: str) -> Optional[Decimal]:
     return left if left > 0 else None
 
 
-def tonights_photograph(state: Any, today: str) -> Optional[str]:
-    """The Unsplash id of the state's photograph when the state's edition date is today and the id is valid."""
+NO_PHOTOGRAPH = "no_photograph"
+
+
+def tonights_photograph(state: Any, today: str) -> Tuple[Optional[str], Optional[str]]:
+    """(the Unsplash id, None) when the state's edition date is today and its photograph is a valid id of Unsplash;
+    (None, "no_photograph") when the state has no photograph of Unsplash (none, an empty id or another provider), which
+    is a normal night; (None, "state") for any fault: another date, a state that cannot be read or an id that is not valid."""
     try:
         if state["date_iso"] != today:
-            return None
-        provenance = state["media_provenance"]
-        photo_id = provenance["asset_id"]
-        if provenance["provider"] != "unsplash" or type(photo_id) is not str or not trial.ID_RE.fullmatch(photo_id):
-            return None
-        return photo_id
+            return None, "state"
+        provenance = state.get("media_provenance")
+        if provenance is None:
+            return None, NO_PHOTOGRAPH
+        photo_id = provenance.get("asset_id")
+        if photo_id is None or photo_id == "" or provenance.get("provider") != "unsplash":
+            return None, NO_PHOTOGRAPH
+        if type(photo_id) is not str or not trial.ID_RE.fullmatch(photo_id):
+            return None, "state"
+        return photo_id, None
     except Exception:
-        return None
+        return None, "state"
 
 
 def photo_key(photo_id: str) -> str:
@@ -173,8 +184,20 @@ def _line(**fields: Any) -> Dict[str, Any]:
     return {"by": BY, **fields}
 
 
-def _refused(code: int) -> Tuple[Dict[str, Any], int]:
-    return _line(refused=code, why=WHY[code]), 2
+def _refused(code: int, why: Optional[str] = None) -> Tuple[Dict[str, Any], int]:
+    return _line(refused=code, why=why or WHY[code]), 2
+
+
+def _claims_dead(store: Any, key: str, day: str, first: int, now: datetime) -> bool:
+    """True when every try left, from first up to the last, has a claim and all of them are dead: the night can never
+    be asked, and no start is still running."""
+    if first > trial.MAX_TRIES:
+        return False
+    for tries in range(first, trial.MAX_TRIES + 1):
+        held = store.load_run_record(claim_id(day, key, tries))
+        if held is None or _lately(held.get("written_at"), now):
+            return False
+    return True
 
 
 def _final(record: Dict[str, Any]) -> bool:
@@ -212,9 +235,11 @@ def _run() -> Tuple[Dict[str, Any], int]:
         return _refused(REFUSE_STORE)
     today = _new_york(now).date().isoformat()
     try:
-        photo_id = tonights_photograph(_load_state(), today)
+        photo_id, fault = tonights_photograph(_load_state(), today)
     except Exception:
-        photo_id = None
+        photo_id, fault = None, "state"
+    if fault == NO_PHOTOGRAPH:
+        return _line(skipped=NO_PHOTOGRAPH), 0
     if photo_id is None:
         return _refused(REFUSE_STATE)
     key = photo_key(photo_id)
@@ -231,6 +256,9 @@ def _run() -> Tuple[Dict[str, Any], int]:
             if not run_record.write_run_record(store, record_id, closed):
                 return _line(date=today, skipped=False, calls=0, reason=None, stopped="unstored", final=False), 3
             return _line(date=today, skipped=False, calls=0, reason=photo_facts.GIVEN_UP, stopped=None, final=True), 0
+    first = (trial._count(earlier, "tries") if earlier is not None and earlier.get("photo_key") == key else 0) + 1
+    if _claims_dead(store, key, today, first, now):
+        return _refused(REFUSE_CLAIMED, "claims_dead")
     client, guard = _client_and_guard()
     if client is None:
         return _refused(REFUSE_CLIENT)

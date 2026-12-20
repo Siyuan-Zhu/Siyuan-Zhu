@@ -277,14 +277,16 @@ def test_records_of_the_trial_are_not_counted(world, capsys):
 # quiet hours
 
 
-@pytest.mark.parametrize("when", [at(2, 45), at(3, 0), at(4, 59)])
+@pytest.mark.parametrize("when", [at(2, 45), at(3, 0), at(4, 59), datetime(2026, 12, 17, 9, 59, 59, tzinfo=timezone.utc),
+                                  datetime(2026, 12, 17, 7, 45, 0, tzinfo=timezone.utc)])
 def test_no_call_is_made_between_02_45_and_05_00_in_new_york(world, capsys, when):
     world.now = when
     out = refused(world, capsys)
     assert out["refused"] == nightly.REFUSE_QUIET and record(world) is None
 
 
-@pytest.mark.parametrize("when", [at(2, 44), at(5, 0), at(5, 20), at(12)])
+@pytest.mark.parametrize("when", [at(2, 44), at(5, 0), at(5, 20), at(12), datetime(2026, 12, 17, 10, 0, 0, tzinfo=timezone.utc),
+                                  datetime(2026, 12, 17, 7, 44, 59, tzinfo=timezone.utc)])
 def test_a_call_is_allowed_before_02_45_and_from_05_00(world, capsys, when):
     world.now = when
     assert go() == 0 and printed(capsys)["calls"] == 1
@@ -344,18 +346,26 @@ def test_today_is_the_date_in_new_york_not_in_utc(world, capsys):
     assert go() == 0 and printed(capsys)["date"] == TODAY
 
 
-@pytest.mark.parametrize("shape", [None, {}, {"date_iso": TODAY}, {"date_iso": TODAY, "media_provenance": None},
-                                   {"date_iso": TODAY, "media_provenance": {"provider": "unsplash"}},
-                                   {"date_iso": TODAY, "media_provenance": {"provider": "unsplash", "asset_id": None}},
-                                   {"date_iso": TODAY, "media_provenance": {"provider": "other", "asset_id": PHOTO_ID}},
-                                   {"date_iso": "junk", "media_provenance": {"provider": "unsplash", "asset_id": PHOTO_ID}}])
-def test_a_state_without_a_usable_photograph_is_refused(world, capsys, shape):
+@pytest.mark.parametrize("shape", [None, {}, [], "text", {"date_iso": "junk", "media_provenance": {"provider": "unsplash", "asset_id": PHOTO_ID}},
+                                   {"date_iso": "2026-12-16", "media_provenance": {"provider": "unsplash", "asset_id": PHOTO_ID}}])
+def test_a_state_that_is_broken_or_of_another_date_is_refused(world, capsys, shape):
     world.state = shape
     out = refused(world, capsys)
     assert out["refused"] == nightly.REFUSE_STATE
 
 
-@pytest.mark.parametrize("asset", ["abc", "a" * 21, "ab/cdefg", "abc def", "", "abcdef?x=1", "../abcdef", 12345678, ["abcdef"]])
+@pytest.mark.parametrize("provenance", [
+    "missing", None, {}, {"provider": "unsplash"}, {"provider": "unsplash", "asset_id": None}, {"provider": "unsplash", "asset_id": ""},
+    {"provider": "other", "asset_id": PHOTO_ID}, {"asset_id": PHOTO_ID}, {"provider": None, "asset_id": PHOTO_ID}])
+def test_a_night_with_no_photograph_of_unsplash_is_skipped_green_with_no_fetch_and_no_call(world, capsys, provenance):
+    world.state = {"date_iso": TODAY} if provenance == "missing" else {"date_iso": TODAY, "media_provenance": provenance}
+    assert go() == 0
+    out = printed(capsys)
+    assert out["skipped"] == "no_photograph" and "refused" not in out and "calls" not in out
+    assert world.client.models.calls == [] and world.fetch.urls == [] and world.store.load_run_records() == []
+
+
+@pytest.mark.parametrize("asset", ["abc", "a" * 21, "ab/cdefg", "abc def", "abcdef?x=1", "../abcdef", 12345678, ["abcdef"]])
 def test_a_bad_photograph_id_is_refused_before_any_fetch_or_call(world, capsys, asset):
     world.state = state(asset=asset)
     out = refused(world, capsys)
@@ -730,11 +740,30 @@ def test_a_placeholder_whose_time_cannot_be_read_counts_as_in_flight(world, caps
     assert out["refused"] == nightly.REFUSE_CLAIMED
 
 
-def test_dead_claims_on_every_try_leave_the_night_unasked(world, capsys):
+def test_dead_claims_on_every_try_say_so_and_make_no_fetch_and_no_call(world, capsys):
     for number in (1, 2):
         world.store.create_run_record(nightly.claim_id(TODAY, KEY, number), {"kind": "photo_facts_claim", "written_at": OLD})
+    out = refused(world, capsys)
+    assert out["refused"] == nightly.REFUSE_CLAIMED == 7 and out["why"] == "claims_dead" and record(world) is None
+
+
+def test_a_dead_claim_on_the_only_try_left_says_so_too(world, capsys):
+    seed(world.store, TODAY, "0.01", tries=1, final=False, facts=None, reason="failed")
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 2), {"kind": "photo_facts_claim", "written_at": OLD})
+    out = refused(world, capsys)
+    assert out["refused"] == nightly.REFUSE_CLAIMED and out["why"] == "claims_dead"
+
+
+def test_one_dead_claim_and_one_live_one_is_a_start_still_running(world, capsys):
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim", "written_at": OLD})
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 2), {"kind": "photo_facts_claim", "written_at": NOON.isoformat()})
     out = refused(world, capsys, fetched=True)
-    assert out["refused"] == nightly.REFUSE_CLAIMED and record(world) is None
+    assert out["refused"] == nightly.REFUSE_CLAIMED and out["why"] == "claimed"
+
+
+def test_a_missing_claim_among_the_tries_left_is_not_dead_claims(world, capsys):
+    world.store.create_run_record(nightly.claim_id(TODAY, KEY, 1), {"kind": "photo_facts_claim", "written_at": OLD})
+    assert go() == 0 and printed(capsys)["calls"] == 1
 
 
 def test_a_refused_claim_gives_back_its_admission(world):

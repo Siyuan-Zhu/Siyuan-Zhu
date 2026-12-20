@@ -41,7 +41,7 @@ def _steps(text):
 
 def test_it_runs_on_a_backstop_schedule_and_on_dispatch_with_no_inputs():
     on = _top_level(_text(), "on")
-    assert re.findall(r"- cron: \"([^\"]+)\"", on) == ["20 10 * * *", "20 11 * * *", "40 12 * * *"]
+    assert re.findall(r"- cron: \"([^\"]+)\"", on) == ["0 10 * * *", "20 11 * * *", "40 12 * * *"]
     assert "workflow_dispatch:" in on and "inputs" not in on
     for trigger in ("push", "pull_request", "workflow_run", "repository_dispatch"):
         assert trigger not in on, trigger
@@ -223,7 +223,8 @@ def _utc(*parts):
 
 @pytest.mark.parametrize("instant, quiet", [
     (_utc(2026, 12, 17, 5, 0), False), (_utc(2026, 12, 17, 7, 44), False), (_utc(2026, 12, 17, 7, 45), True),
-    (_utc(2026, 12, 17, 8, 0), True), (_utc(2026, 12, 17, 9, 59), True), (_utc(2026, 12, 17, 10, 0), False),
+    (_utc(2026, 12, 17, 8, 0), True), (_utc(2026, 12, 17, 9, 59), True), (_utc(2026, 12, 17, 10, 0), False), (_utc(2026, 12, 17, 9, 59, 59), True), (_utc(2026, 12, 17, 10, 0, 0), False),
+    (_utc(2026, 12, 17, 7, 44, 59), False),
     (_utc(2026, 12, 17, 10, 20), False),
     (_utc(2026, 7, 15, 6, 44), False), (_utc(2026, 7, 15, 6, 45), True), (_utc(2026, 7, 15, 8, 59), True),
     (_utc(2026, 7, 15, 9, 0), False),
