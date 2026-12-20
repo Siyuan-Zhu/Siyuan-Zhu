@@ -406,9 +406,9 @@ def _sound_html(night: Night, bar: int) -> str:
         f'aria-valuemax="{night.seconds}" aria-valuenow="0" aria-valuetext="0 seconds of {_spoken(night.seconds)}">'
         '<i class="line"></i><i class="dot"></i></div>'
         f'<span class="time" aria-hidden="true" data-full="{length}">{length}</span></div>'
-        # The page's own player, without controls and never seen: the bar drives it. It asks for the beginning of the recording only,
-        # and the bar comes in when the browser has it.
-        f'<audio class="plain" preload="metadata" src="{escape(night.audio)}"></audio></section>'
+        # The page's own player, without controls and never seen: the bar drives it. bar.js gives it its address after the picture (data-src),
+        # and then it asks for the beginning of the recording only.
+        f'<audio class="plain" preload="metadata" data-src="{escape(night.audio)}"></audio></section>'
     )
 
 
@@ -720,8 +720,8 @@ class _Addresses(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         kind = "music" if tag == "audio" else "style" if tag == "link" and "stylesheet" in (values.get("rel") or "").split() else "other"
-        # data-file and data-ink are the two files of a template that draws its own picture.
-        for name in ("href", "src", "data-file", "data-ink"):
+        # data-file and data-ink are the two files of a template that draws its own picture; data-src is the recording, which bar.js asks for.
+        for name in ("href", "src", "data-src", "data-file", "data-ink"):
             if values.get(name) and not values[name].startswith("#"):
                 self.found.append((values[name], kind))
         if values.get("srcset"):

@@ -1,4 +1,4 @@
-/* The bar drives the page's own audio element, which is hidden. The bar is in the page only when the recording is there and can play. */
+/* The bar drives the page's own audio element, which is hidden. The bar comes in from the length of the piece; the recording is asked for after the picture. */
 (() => {
   const root = document.documentElement, $ = (selector) => document.querySelector(selector);
   const sound = $('.sound'), bar = $('.bar'), audio = $('.plain'), mark = $('.mark'), track = $('.track'), time = $('.time'), title = $('.title');
@@ -12,6 +12,9 @@
   const now = () => performance.now();
   let stale = false, wanted = false, started = false, state = 'ready', stillSince = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
   let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, reloading = false, arrived = false, broken = false;
+  // The recording is asked for once the drawing's first strokes are painted, or the page has loaded and is at rest, or 4 s have passed: before that it
+  // would take the line from the drawing and the fonts. A press asks at once. preload="metadata" then brings the start only, as the privacy page says.
+  const prepare = () => { if (!audio.src) audio.src = audio.dataset.src; };
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
@@ -41,7 +44,6 @@
     const next = calm.matches && reach < 1 ? Math.floor(reach * 8) / 8 : reach;
     if (next === shown) return;
     shown = next;
-    root.style.setProperty('--reach', next.toFixed(4));
     document.dispatchEvent(new CustomEvent('reach', {detail: {reach: next}}));
   };
   const paint = () => {
@@ -64,6 +66,8 @@
       lastSecond = -1;
       setValue();
     }
+    // Pressed, and the time has not moved yet: the mark waits, without a word.
+    bar.toggleAttribute('data-wait', wanted && !moved);
     const label = (state === 'plays' ? 'Pause ' : 'Play ') + mark.dataset.name;
     if (mark.getAttribute('aria-label') !== label) mark.setAttribute('aria-label', label);
     cancelAnimationFrame(frame);
@@ -82,6 +86,7 @@
     clearInterval(watchdog);
     watchdog = setInterval(check, 200);
     loading = true;
+    prepare();
     audio.play().catch((error) => { if (error.name === 'NotAllowedError') { stop(); started = audio.currentTime > 0; show(); } }).finally(() => { loading = reloading = false; });
   };
   const stop = () => { wanted = false; broken = false; clearInterval(watchdog); clearTimeout(again); };
@@ -214,30 +219,18 @@
   // The ground may now change colour in a slow step (page.css, html.ready).
   requestAnimationFrame(() => root.classList.add('ready'));
 
-  // The bar comes in last, and only when the recording is there and can play. An answer counts when the browser has the recording's metadata or
-  // its first bytes: the events loadedmetadata, loadeddata, canplay and durationchange, or a readyState above 0 when this script runs.
-  // No answer, an error or a recording of the wrong type: no bar, and nothing else is said. Safari on an iPhone may send none of these
-  // events before a press, and then the page keeps no bar.
-  // A recording that does not come: when the answer is an error, or 5 s have passed, the credit row for the music goes (the page's own end moves up).
-  const gone = () => { if (!arrived) root.dataset.music = 'gone'; };
+  // The bar comes in last, from data-seconds alone: when the page has loaded (the picture is in or given up), or after 5 s.
+  // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
+  const open = () => requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; });
+  if (document.readyState === 'complete') open(); else { addEventListener('load', open, {once: true}); setTimeout(open, 5000); }
+  // A recording that answers with an error before it has come or been pressed takes the bar and the credit row for the music away, without a word.
+  const gone = () => { if (arrived || started) return; delete root.dataset.sound; root.dataset.music = 'gone'; };
+  for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, () => { arrived = true; });
   audio.addEventListener('error', gone);
-  setTimeout(gone, 5000);
-  if (audio.error) gone();
-  const solid = () => !audio.error && audio.readyState >= 1;
-  const arrive = () => {
-    if (arrived || !solid()) return;
-    arrived = true;
-    delete root.dataset.music;
-    // After the picture has come (or has been given up), so that the bar is the last part of the arrival.
-    // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
-    const open = () => requestAnimationFrame(() => { if (root.dataset.sound === 'here') return; delete root.dataset.music; root.dataset.sound = 'here'; });
-    if (document.readyState === 'complete') open(); else { addEventListener('load', open, {once: true}); setTimeout(open, 5000); }
-  };
-  for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, arrive);
-  arrive();
-  // A browser that offers nothing before a press (Safari on an iPhone, in low power mode) gets one audio.load() after the page has loaded.
-  // If the metadata still does not come, there is no bar. Nothing is fetched by range and nothing is guessed. No real iPhone was tried.
-  let asked = false;
-  const ask = () => { if (asked || arrived || audio.error || audio.readyState >= 1) return; asked = true; audio.load(); };
-  if (document.readyState === 'complete') setTimeout(ask, 1500); else addEventListener('load', () => setTimeout(ask, 1500), {once: true});
+
+  const strokes = new MutationObserver(() => { if (root.dataset.in !== 'wait') { strokes.disconnect(); requestAnimationFrame(() => requestAnimationFrame(prepare)); } });
+  if (root.dataset.in === 'wait') strokes.observe(root, {attributeFilter: ['data-in']});
+  const rest = () => window.requestIdleCallback ? requestIdleCallback(prepare, {timeout: 1000}) : setTimeout(prepare, 200);
+  if (document.readyState === 'complete') rest(); else addEventListener('load', rest, {once: true});
+  setTimeout(prepare, Math.max(0, 4000 - now()));
 })();
