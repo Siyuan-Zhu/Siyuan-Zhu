@@ -1,0 +1,77 @@
+name: Photo Facts Trial
+
+# Owner-dispatched. The paid trial of the model's facts for a night's photograph: for each date it reads assets/pulse/DATE.webp from the
+# checkout of the ref, asks the night's model once (through the spend guard), and stores one private record per night in the private
+# database (photo_facts_trial:DATE: the model's facts only, the hash of the frozen prompt, the model). max_usd is a hard total for the
+# start (the script refuses more than 0.50). Publishes nothing: no commit, no push, no README, no artifact. The log carries numbers only.
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: "Nights to ask about, as 2026-11-24, separated by commas, 14 at most"
+        type: string
+        required: true
+      max_usd:
+        description: "Spend at most this many dollars (0.50 at most)"
+        type: string
+        required: true
+        default: "0.50"
+
+concurrency:
+  group: readme-state-writer
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  photo-facts-trial:
+    if: >-
+      github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
+      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
+      STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+      FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+      FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+      GCP_PROJECT_ID: git-readme-features
+      GOOGLE_CLOUD_PROJECT: git-readme-features
+      FIRESTORE_PROJECT_ID: git-readme-features
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Refuse at night
+        # It shares the edition's queue, so it starts only from 05:00 to 21:59 in New York.
+        shell: python
+        run: |
+          import datetime
+          import sys
+          from zoneinfo import ZoneInfo
+          now = datetime.datetime.now(ZoneInfo("America/New_York"))
+          if not 5 <= now.hour <= 21:
+              sys.exit("refused: it is not 05:00 to 21:59 in New York")
+      - run: pip install -r requirements.txt
+      - name: Refresh the spend ledger
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
+          ZEITGEIST_LIVE_LLM: "1"
+          TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+        run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
+      - name: Ask the model about each photograph
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ZEITGEIST_LIVE_LLM: "1"
+          PHOTO_FACTS_DATES: ${{ inputs.dates }}
+          PHOTO_FACTS_MAX_USD: ${{ inputs.max_usd }}
+        run: python scripts/measure_photo_facts.py --max-usd "$PHOTO_FACTS_MAX_USD"
