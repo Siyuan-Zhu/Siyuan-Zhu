@@ -1,10 +1,12 @@
-#!/usr/bin/env python3
 """One-time install of the successor spend policy that raises cash_ceiling_usd from 30.00 to 40.00 (plan by default;
 --apply, --readback).
 
-Changes exactly one field of the installed policy, by the owner's spending decision of 20 Dec. Every date, price, cap,
-limit, pin and the reload attestation stay byte-identical. The install moves the month ledger's policy pointer and its
-cash_ceiling_usd, and records a durable receipt, in ONE conditional commit. Holds stay as they are. A repeated or
+By the owner's spending decision of 20 Dec. With bounded reload the ceiling equals the attested monthly auto-charge
+limit, so the owner gives his observation of that limit: --observed-limit 40.00, --observed-at <UTC time he saw it,
+like 2026-12-20T14:30:00Z> and --reference <his text>. The policy changes in the ceiling, approved_at (set to
+--observed-at) and the attestation's limit, observed_at and reference; every other date, price, cap, limit and pin
+stays byte-identical. The new digest depends on the three values. The install moves the month ledger's policy
+pointer and its cash_ceiling_usd, and records a durable receipt, in ONE commit. Holds stay as they are. A repeated or
 uncertain dispatch reconciles by reading back, never by replaying.
 
 The release that runs this must already validate a 40.00 ceiling (automatic_spend.APPROVED_CASH_CEILING_USD).
@@ -35,12 +37,13 @@ def _report(mode, old_sha, new_sha, policy_diff, ledger_diff, ledger, reservatio
             'open_reservation_count': _open_count(ledger), 'reservations_unchanged': reservations_unchanged}
 
 
-def install(store, *, old_sha, apply=False, expected_new_sha=None, now=None):
+def install(store, *, old_sha, observed_limit_usd, observed_at, reference, apply=False, expected_new_sha=None, now=None):
     now = now or datetime.now(timezone.utc)
     month = now.strftime('%Y-%m')
     old = store.read('policy_' + old_sha).to_dict()
     validate_policy(old, old_sha, now)
-    new = build_ceiling_successor(old)
+    new = build_ceiling_successor(old, observed_limit_usd=observed_limit_usd, observed_at=observed_at,
+                                  reference=reference)
     new_sha = digest(new)
     validate_policy(new, new_sha, now)
     policy_diff = field_diff(old, new)
@@ -111,9 +114,11 @@ def readback(store, *, now=None):
     pointer_ok = ledger.get('automatic_policy_sha256') == new_sha
     ceiling_ok = policy_ok and money(ledger.get('cash_ceiling_usd')) == money(policy['cash_ceiling_usd'])
     policy_ceiling = policy.get('cash_ceiling_usd') if policy_ok else None
+    attested = policy['providers']['gemini']['bounded_auto_reload_attestation'].get(
+        'monthly_auto_charge_limit_usd') if policy_ok else None
     return {'mode': 'readback', 'policy_sha256': new_sha, 'receipt_month': receipt.get('month'),
             'policy_document_matches': policy_ok, 'policy_validates': validates,
-            'policy_ceiling_usd': policy_ceiling, 'ledger_pointer_matches': pointer_ok,
+            'policy_ceiling_usd': policy_ceiling, 'attested_limit_usd': attested, 'ledger_pointer_matches': pointer_ok,
             'ledger_ceiling_matches': ceiling_ok,
             'active': (policy_ok and validates and policy_ceiling == CEILING_SUCCESSOR_TO_USD and pointer_ok
                        and ceiling_ok)}
@@ -133,6 +138,9 @@ def main(argv=None):
     mode.add_argument('--readback', action='store_true', help='read-only check that the successor is active')
     parser.add_argument('--apply', action='store_true', help='write the install')
     parser.add_argument('--expected-new-sha', help='the new_policy_sha256 the install plan printed')
+    parser.add_argument('--observed-limit', help='the monthly auto-charge limit Google shows, 40.00')
+    parser.add_argument('--observed-at', help='UTC time the owner saw it, like 2026-12-20T14:30:00Z')
+    parser.add_argument('--reference', help="the owner's own reference text for what he saw")
     args = parser.parse_args(argv)
     try:
         if args.apply and (args.plan or args.readback):
@@ -147,9 +155,12 @@ def main(argv=None):
             # Once applied, the run may name the successor; the install then only reads back its receipt.
             if env_sha != BASE_POLICY_SHA256 and not _installed_successor(store, env_sha):
                 raise RuntimeError('SPEND_POLICY_SHA256 is not the reviewed installed policy')
+            if None in (args.observed_limit, args.observed_at, args.reference):
+                raise RuntimeError('Needs --observed-limit, --observed-at and --reference')
             if args.apply and args.expected_new_sha is None:
                 raise RuntimeError('Apply requires --expected-new-sha')
-            result = install(store, old_sha=BASE_POLICY_SHA256, apply=args.apply,
+            result = install(store, old_sha=BASE_POLICY_SHA256, observed_limit_usd=args.observed_limit,
+                             observed_at=args.observed_at, reference=args.reference, apply=args.apply,
                              expected_new_sha=args.expected_new_sha)
     except RuntimeError as exc:
         print(json.dumps({'error': str(exc)}, sort_keys=True))

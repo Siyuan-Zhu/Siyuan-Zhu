@@ -77,9 +77,10 @@ def test_the_successor_changes_exactly_the_reviewed_fields():
     assert auto.validate_policy(new, auto.digest(new), NOW) == new
 
 
-def test_this_release_refuses_the_replaced_ten_dollar_policy():
+def test_this_release_refuses_the_replaced_policy_whose_ceiling_differs_from_its_attestation():
     """Why the install and the pins move in one sitting: after the merge the old pin is refused."""
     _, old = installed()
+    old['providers']['gemini']['bounded_auto_reload_attestation']['monthly_auto_charge_limit_usd'] = '30'
     with pytest.raises(SpendBlocked, match='bounded Gemini reload'):
         auto.validate_policy(old, auto.digest(old), NOW)
 

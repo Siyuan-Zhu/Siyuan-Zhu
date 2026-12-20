@@ -22,6 +22,13 @@ from tests.test_spend_successor import hold
 from tests.test_spend_successor_chain import Client
 
 LEDGER_CEILING_AND_POINTER = ['automatic_policy_sha256', 'cash_ceiling_usd']
+# What the owner gives at run time: the limit Google shows, when he saw it, and his own reference text.
+INPUTS = dict(observed_limit_usd='40.00', observed_at='2026-10-31T09:00:00Z', reference='placeholder reference text')
+FLAGS = ['--observed-limit', INPUTS['observed_limit_usd'], '--observed-at', INPUTS['observed_at'],
+         '--reference', INPUTS['reference']]
+POLICY_DIFF_PATHS = ['approved_at', 'cash_ceiling_usd', 'providers.gemini.bounded_auto_reload_attestation.observed_at',
+                     'providers.gemini.bounded_auto_reload_attestation.monthly_auto_charge_limit_usd',
+                     'providers.gemini.bounded_auto_reload_attestation.reference']
 
 
 def paths(diff):
@@ -44,7 +51,7 @@ def setup(monkeypatch, open_holds=None):
 
 
 def plan(wire, old_sha, **kw):
-    return module.install(wire.store, old_sha=old_sha, now=NOW, **kw)
+    return module.install(wire.store, old_sha=old_sha, now=NOW, **INPUTS, **kw)
 
 
 def applied(monkeypatch, **kw):
@@ -56,19 +63,28 @@ def applied(monkeypatch, **kw):
 
 # The builder
 
-def test_the_builder_changes_only_the_ceiling():
+def test_the_builder_changes_the_ceiling_and_the_attestation_that_must_equal_it():
     _, policy = base()
-    new = build_ceiling_successor(policy)
+    new = build_ceiling_successor(policy, **INPUTS)
     assert new['cash_ceiling_usd'] == '40.00' and policy['cash_ceiling_usd'] == '30.00'
-    assert {key: value for key, value in new.items() if key != 'cash_ceiling_usd'} == {
-        key: value for key, value in policy.items() if key != 'cash_ceiling_usd'}
-    assert auto.validate_policy(new, auto.digest(new), NOW) == new
+    assert new['approved_at'] == INPUTS['observed_at']
+    reload = new['providers']['gemini']['bounded_auto_reload_attestation']
+    old_reload = policy['providers']['gemini']['bounded_auto_reload_attestation']
+    assert reload == dict(old_reload, monthly_auto_charge_limit_usd='40', observed_at=INPUTS['observed_at'],
+                          reference=INPUTS['reference'])
+    new['cash_ceiling_usd'], new['approved_at'] = policy['cash_ceiling_usd'], policy['approved_at']
+    new['providers']['gemini']['bounded_auto_reload_attestation'] = old_reload
+    assert new == policy
+    assert auto.validate_policy(build_ceiling_successor(policy, **INPUTS),
+                                auto.digest(build_ceiling_successor(policy, **INPUTS)), NOW)
 
 
-def test_the_new_digest_is_stable():
+def test_the_new_digest_is_stable_and_follows_each_input():
     _, policy = base()
-    first, second = build_ceiling_successor(policy), build_ceiling_successor(copy.deepcopy(policy))
-    assert auto.digest(first) == auto.digest(second) != auto.digest(policy)
+    digests = {auto.digest(build_ceiling_successor(copy.deepcopy(policy), **INPUTS)) for _ in range(2)}
+    assert len(digests) == 1 and auto.digest(policy) not in digests
+    for key, other in (('observed_at', '2026-10-31T09:01:00Z'), ('reference', 'another reference')):
+        assert auto.digest(build_ceiling_successor(policy, **dict(INPUTS, **{key: other}))) not in digests
 
 
 @pytest.mark.parametrize('ceiling', ['40.00', '35.00', '20.00'])
@@ -76,7 +92,26 @@ def test_a_policy_not_at_thirty_is_refused(ceiling):
     _, policy = base()
     policy['cash_ceiling_usd'] = ceiling
     with pytest.raises(RuntimeError, match='30.00'):
-        build_ceiling_successor(policy)
+        build_ceiling_successor(policy, **INPUTS)
+
+
+@pytest.mark.parametrize('change, match', [
+    ({'observed_limit_usd': '30.00'}, 'must be 40.00'), ({'observed_limit_usd': '41'}, 'must be 40.00'),
+    ({'observed_limit_usd': 'x'}, 'monetary'),
+    ({'observed_at': '2026-10-31 09:00'}, 'observed_at'), ({'observed_at': '2026-10-31T09:00:00+00:00'}, 'observed_at'),
+    ({'observed_at': '2026-10-30T16:00:00Z'}, 'follow'), ({'reference': ''}, 'reference'),
+    ({'reference': 'x' * 201}, 'reference'), ({'reference': 'line\nbreak'}, 'reference')])
+def test_inputs_that_cannot_stand_for_the_owners_observation_are_refused(change, match):
+    _, policy = base()
+    with pytest.raises(RuntimeError, match=match):
+        build_ceiling_successor(policy, **dict(INPUTS, **change))
+
+
+def test_a_policy_without_a_reload_attestation_is_refused():
+    _, policy = base()
+    del policy['providers']['gemini']['bounded_auto_reload_attestation']
+    with pytest.raises(RuntimeError, match='attestation'):
+        build_ceiling_successor(policy, **INPUTS)
 
 
 # Plan
@@ -84,12 +119,19 @@ def test_a_policy_not_at_thirty_is_refused(ceiling):
 def test_plan_is_read_only_and_shows_one_line(monkeypatch):
     wire, old_sha, ledger, policy = setup(monkeypatch)
     report = plan(wire, old_sha)
-    new = build_ceiling_successor(policy)
+    new = build_ceiling_successor(policy, **INPUTS)
     assert report['mode'] == 'plan' and wire.posts == [] and wire.docs[ledger['month']] == ledger
     assert report['old_policy_sha256'] == old_sha and report['new_policy_sha256'] == auto.digest(new)
-    assert report['policy_diff'] == ['~ cash_ceiling_usd: "30.00" -> "40.00"']
+    assert paths(report['policy_diff']) == sorted(POLICY_DIFF_PATHS)
+    assert '~ cash_ceiling_usd: "30.00" -> "40.00"' in report['policy_diff']
     assert paths(report['ledger_diff']) == LEDGER_CEILING_AND_POINTER
     assert report['reservations_unchanged'] is True
+
+
+def test_plan_digest_follows_the_owners_observation(monkeypatch):
+    wire, old_sha, ledger, policy = setup(monkeypatch)
+    other = module.install(wire.store, old_sha=old_sha, now=NOW, **dict(INPUTS, observed_at='2026-10-31T09:01:00Z'))
+    assert other['new_policy_sha256'] != plan(wire, old_sha)['new_policy_sha256']
 
 
 def test_plan_digest_is_the_same_on_every_run(monkeypatch):
@@ -136,7 +178,7 @@ def test_a_policy_document_that_is_not_the_reviewed_one_blocks_the_plan(monkeypa
 def test_a_write_too_close_to_the_month_end_is_refused(monkeypatch):
     wire, old_sha, ledger, policy = setup(monkeypatch)
     with pytest.raises(RuntimeError, match='cannot install after it'):
-        module.install(wire.store, old_sha=old_sha, now=datetime(2026, 10, 31, 23, 58, tzinfo=timezone.utc))
+        module.install(wire.store, old_sha=old_sha, now=datetime(2026, 10, 31, 23, 58, tzinfo=timezone.utc), **INPUTS)
     assert wire.posts == []
 
 
@@ -160,7 +202,7 @@ def test_apply_writes_policy_ledger_and_receipt_in_one_commit(monkeypatch):
     assert 'updateTime' in post['writes'][1]['currentDocument']
     assert post['writes'][2]['currentDocument'] == {'exists': False}
     new = wire.docs['policy_' + new_sha]
-    assert auto.digest(new) == new_sha and new == build_ceiling_successor(wire.docs['policy_' + old_sha])
+    assert auto.digest(new) == new_sha and new == build_ceiling_successor(wire.docs['policy_' + old_sha], **INPUTS)
     final = wire.docs[ledger['month']]
     assert final['cash_ceiling_usd'] == '40.00' == new['cash_ceiling_usd']
     assert final == dict(ledger, cash_ceiling_usd='40.00', automatic_policy_sha256=new_sha)
@@ -239,6 +281,7 @@ def test_readback_shows_the_successor_active(monkeypatch):
     back = module.readback(wire.store, now=NOW)
     assert back == {'mode': 'readback', 'policy_sha256': new_sha, 'receipt_month': '2026-10',
                     'policy_document_matches': True, 'policy_validates': True, 'policy_ceiling_usd': '40.00',
+                    'attested_limit_usd': '40',
                     'ledger_pointer_matches': True, 'ledger_ceiling_matches': True, 'active': True}
     assert len(wire.posts) == 1
 
@@ -286,21 +329,21 @@ def _main(monkeypatch, capsys, wire, old_sha, env, argv):
 
 def test_main_plans_by_default_applies_and_reads_back(monkeypatch, capsys):
     wire, old_sha, ledger, policy = setup(monkeypatch)
-    code, planned = _main(monkeypatch, capsys, wire, old_sha, old_sha, [])
+    code, planned = _main(monkeypatch, capsys, wire, old_sha, old_sha, FLAGS)
     assert code == 0 and planned['mode'] == 'plan' and wire.posts == []
-    assert _main(monkeypatch, capsys, wire, old_sha, old_sha, ['--plan'])[1] == planned
+    assert _main(monkeypatch, capsys, wire, old_sha, old_sha, ['--plan'] + FLAGS)[1] == planned
     new_sha = planned['new_policy_sha256']
-    code, done = _main(monkeypatch, capsys, wire, old_sha, old_sha, ['--apply', '--expected-new-sha', new_sha])
+    code, done = _main(monkeypatch, capsys, wire, old_sha, old_sha, ['--apply', '--expected-new-sha', new_sha] + FLAGS)
     assert code == 0 and done['mode'] == 'applied' and done['new_policy_sha256'] == new_sha
-    code, again = _main(monkeypatch, capsys, wire, old_sha, new_sha, ['--apply', '--expected-new-sha', new_sha])
+    code, again = _main(monkeypatch, capsys, wire, old_sha, new_sha, ['--apply', '--expected-new-sha', new_sha] + FLAGS)
     assert code == 0 and again['mode'] == 'already_applied' and len(wire.posts) == 1
     code, back = _main(monkeypatch, capsys, wire, old_sha, new_sha, ['--readback'])
     assert code == 0 and back['active'] is True
 
 
-@pytest.mark.parametrize('argv', [['--apply'], ['--readback', '--apply'],
-                                  ['--plan', '--apply', '--expected-new-sha', '0' * 64],
-                                  ['--apply', '--expected-new-sha', '0' * 64]])
+@pytest.mark.parametrize('argv', [['--apply'] + FLAGS, ['--readback', '--apply'] + FLAGS,
+                                  ['--plan', '--apply', '--expected-new-sha', '0' * 64] + FLAGS,
+                                  ['--apply', '--expected-new-sha', '0' * 64] + FLAGS])
 def test_main_refuses_an_unconfirmed_wrong_or_mixed_write(monkeypatch, capsys, argv):
     wire, old_sha, ledger, policy = setup(monkeypatch)
     code, out = _main(monkeypatch, capsys, wire, old_sha, old_sha, argv)
@@ -311,8 +354,15 @@ def test_main_refuses_an_unconfirmed_wrong_or_mixed_write(monkeypatch, capsys, a
 def test_main_refuses_a_live_policy_other_than_the_reviewed_one(monkeypatch, capsys, env):
     wire, old_sha, ledger, policy = setup(monkeypatch)
     new_sha = plan(wire, old_sha)['new_policy_sha256']
-    code, out = _main(monkeypatch, capsys, wire, old_sha, env, ['--apply', '--expected-new-sha', new_sha])
+    code, out = _main(monkeypatch, capsys, wire, old_sha, env, ['--apply', '--expected-new-sha', new_sha] + FLAGS)
     assert code == 1 and 'reviewed installed policy' in out['error'] and wire.posts == []
+
+
+@pytest.mark.parametrize('flags', [[], FLAGS[:4], FLAGS[2:], ['--observed-limit', '41', *FLAGS[2:]]])
+def test_main_needs_all_three_observations_and_the_right_limit(monkeypatch, capsys, flags):
+    wire, old_sha, ledger, policy = setup(monkeypatch)
+    code, out = _main(monkeypatch, capsys, wire, old_sha, old_sha, flags)
+    assert code == 1 and 'error' in out and wire.posts == []
 
 
 def test_the_reviewed_policy_is_the_one_the_workflows_name_today():
