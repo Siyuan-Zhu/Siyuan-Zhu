@@ -784,3 +784,20 @@ def test_unlock_deletes_only_a_lock_that_it_found(command, monkeypatch):
     assert command("unlock") == (0, "[revote_music] unlocked=0\n") and deleted == []
     command.store.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "run_id": rv.LOCK_ID, "token": "dead", "written_at": (NOON - datetime.timedelta(minutes=101)).isoformat()})
     assert command("unlock") == (0, "[revote_music] unlocked=1\n") and deleted == [rv.LOCK_ID]
+
+
+@pytest.mark.parametrize("figure, ceiling", [(None, Decimal("27")), (Decimal("1"), None)])
+def test_a_month_figure_or_ceiling_that_cannot_be_read_stops_the_run_before_any_call(monkeypatch, figure, ceiling):
+    monkeypatch.setattr(old, "month_figure", lambda guard, today: figure)
+    monkeypatch.setattr(old, "month_ceiling", lambda now: ceiling)
+    model = readers()
+    assert revote(ready(), deps_of(model)) == {"evenings": 0, "calls": 0, "stopped": old.STOP_MONTH} and model.calls == []
+
+
+@pytest.mark.parametrize("seconds, runs", [(0, True), (60 * 85 - 1, True), (60 * 85, False)])
+def test_the_time_limit_of_the_run_is_checked_against_the_clock_it_was_given(seconds, runs):
+    ticks = iter([0, seconds])  # the start of the run, then the start of the evening
+    model = readers(adds=TITLES[:1])
+    counts = revote(ready(), deps_of(model), max_minutes=Decimal("85"), clock=lambda: next(ticks))
+    assert counts == ({"evenings": 1, "calls": 3, "stopped": 0} if runs else {"evenings": 0, "calls": 0, "stopped": old.STOP_TIME})
+    assert len(model.calls) == (3 if runs else 0)
