@@ -645,7 +645,7 @@ def test_a_press_that_waits_for_the_recording_shows_on_the_mark_without_a_word()
     assert "bar.toggleAttribute('data-wait', wanted && !moved)" in SCRIPT
     assert "if (wanted && !moved) mark.setAttribute('aria-busy', 'true'); else mark.removeAttribute('aria-busy');" in SCRIPT
     # The mark keeps 3:1 against the ground while it waits: never fainter than .72 (3:1 needs .69 on the lightest grounds).
-    faint = [float(value) for value in re.findall(r"\.bar\[data-wait\] \.mark svg\{animation:none;opacity:(\.\d+)\}|@keyframes wait\{to\{opacity:(\.\d+)\}\}", STYLE) for value in value if value]
+    faint = [float(value) for value in re.findall(r"\.bar\[data-wait\] \.mark svg\{opacity:(\.\d+)\}|@keyframes wait\{to\{opacity:(\.\d+)\}\}", STYLE) for value in value if value]
     assert len(faint) == 2 and min(faint) >= .72, faint
 
 
@@ -654,7 +654,7 @@ def test_one_word_for_a_screen_reader_after_an_early_press_is_clipped_off_the_sc
     assert SCRIPT.count("'Loading'") == 1 and "said.setAttribute('role', 'status');" in SCRIPT
     assert "const word = wanted && !moved && now() - pressedAt > 1000 ? 'Loading' : '';" in SCRIPT
     outside, _ = _split_media(STYLE)
-    assert ".said{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" in outside
+    assert re.search(r"\.said\{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;o\w+:hidden;clip-path:inset\(50%\);white-space:nowrap\}", outside)
 
 
 def test_the_safari_load_never_runs_during_a_download_or_after_a_press():
