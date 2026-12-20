@@ -252,8 +252,10 @@ def test_the_command_prints_numbers_and_codes_and_no_text(command):
         assert private not in out
 
 
-def test_a_cap_up_to_the_raised_total_of_ten_dollars_is_taken():
-    assert rm._cap("10.00") == Decimal("10.00") and rm._cap("5.01") == Decimal("5.01")
+def test_a_cap_of_exactly_ten_dollars_is_taken_and_one_cent_more_is_refused():
+    assert rm._cap("10.00") == Decimal("10.00")
+    with pytest.raises(old.Refused):
+        rm._cap("10.01")
 
 
 def test_the_nights_come_from_the_environment_as_the_workflow_gives_them(command, monkeypatch):
@@ -298,7 +300,7 @@ def test_forget_refuses_while_a_lock_exists_and_unlock_takes_the_lock_alone(comm
 
 
 def test_the_most_that_the_command_takes_is_10_dollars_and_that_pays_for_the_27_nights_of_the_exam():
-    # The owner raised the total of the measured runs from 5.00 to 10.00 on 19 Dec 2026 ("add another $5 limit").
+    # Raised from 5.00 to 10.00 on 19 Dec 2026.
     assert rm.MAX_USD == Decimal("10.00") >= 26 * Decimal("0.18") + roles.NIGHT_USD and rm.KIND in parts.KINDS and measured_night.MEASURED == "measured"
 
 
