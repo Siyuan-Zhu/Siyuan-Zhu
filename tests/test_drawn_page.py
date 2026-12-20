@@ -298,5 +298,7 @@ def test_under_the_drawing_the_word_keeps_a_readable_size_when_the_page_is_zoome
     assert word_place(drawn_css(record, numbers), "under", _axis(record, numbers), 195, 422)[0] >= 24
     css = re.sub(r"/\*.*?\*/", "", (ASSETS / "drawn.css").read_text("utf-8"), flags=re.S)
     narrow = css.split("@media print,(max-width:959.98px),(max-aspect-ratio:13/10){", 1)[1].split("\n}", 1)[0]
-    rule = re.search(r'\[data-layout="drawn"\]\[data-drawing="under"\] \.word\{([^{}]*)\}', narrow)[1]
-    assert "white-space:normal" in rule and "overflow-wrap:anywhere" in rule
+    rules = re.findall(r'(@media \(max-width:([\d.]+)px\)\{)?\[data-layout="drawn"\]\[data-drawing="under"\] \.word\{([^{}]*)\}', narrow)
+    wrapping = [(query, float(width or 0)) for query, width, rule in rules if "white-space:normal" in rule and "-wrap:anywhere" in rule]
+    assert wrapping and all(query and width < 300 for query, width in wrapping), rules  # one line on every phone, also in the fallback font
+    assert not any("nowrap" in rule for query, width, rule in rules if query)
