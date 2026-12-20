@@ -314,6 +314,17 @@ def test_a_rarer_tag_word_counts_for_more_than_a_common_one():
     assert retrieval.keyword_ranked(index, "the nothing") == []
 
 
+def test_the_bm25_average_length_is_taken_over_the_tracks_that_have_tags():
+    five = build([tagged("Aa One", id="1", moods=["calm"]), tagged("Bb Two", id="2", moods=["calm", "warm", "soft"]),
+                  tagged("Cc Three", id="3"), tagged("Dd Four", id="4")])
+    index = retrieval.build_index(five, fake_embed, "title")
+    idf = math.log(1 + (4 - 2 + 0.5) / (2 + 0.5))
+    average = (1 + 3) / 2
+    expected = [idf * (retrieval.BM25_K1 + 1) / (1 + retrieval.BM25_K1 * (1 - retrieval.BM25_B + retrieval.BM25_B * n / average)) for n in (1, 3)]
+    assert retrieval._keyword_scores(index, "calm").tolist() == pytest.approx(expected + [0.0, 0.0], abs=1e-9)
+    assert retrieval.keyword_ranked(index, "calm") == ["1", "2"]
+
+
 def test_fusion_changes_nothing_for_a_night_whose_words_are_in_no_tag():
     night = NightTexts(unsaid="harbour rain", phrase="")
     bare = build([tagged(row_title, id=str(n)) for n, row_title in enumerate(["Harbour Rain", "Rain Harbour Lantern", "Forest Rain", "Market Day"])])
