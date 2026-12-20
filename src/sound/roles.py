@@ -344,11 +344,12 @@ def _kept(answer: Mapping[str, Any], vote: Vote, night: Night, nights: Sequence[
 class Asked:
     """The calls of one night: what came of each (said, by the name of the call), what each used (by its number), and the readers'
     answers by the name of the call, for the private record. Each call goes out once. The readers are asked with the voter model,
-    which is MODEL unless a caller names another one; the searcher keeps MODEL."""
+    which is MODEL unless a caller names another one, and with voter_tokens as their output limit; the searcher keeps MODEL and TOKENS."""
 
-    def __init__(self, client: Any, *, voter: str = MODEL) -> None:
+    def __init__(self, client: Any, *, voter: str = MODEL, voter_tokens: int = TOKENS) -> None:
         self._client = client
         self._voter = voter
+        self._voter_tokens = voter_tokens
         self.said: Dict[str, str] = {}
         self.used: Dict[str, Dict[str, Any]] = {"output_tokens": {}, "thinking_tokens": {}, "finish_reasons": {}}
         self.answers: Dict[str, List[Dict[str, Any]]] = {}
@@ -360,9 +361,10 @@ class Asked:
     def _ask(self, role: str, prompt: str, read: Callable[[Any], Any]) -> Any:
         """The reply of one call as read() gives it, or None after any trouble, which said then names."""
         number = str(CALLS.index(role) + 1)
-        model = self._voter if role in (*READERS, *AGAIN_READERS) else MODEL
+        reader = role in (*READERS, *AGAIN_READERS)
+        model, tokens = (self._voter, self._voter_tokens) if reader else (MODEL, TOKENS)
         try:
-            reply = self._client.models.generate_content(model=model, contents=prompt, config={**choice.CONFIG, "max_output_tokens": TOKENS})
+            reply = self._client.models.generate_content(model=model, contents=prompt, config={**choice.CONFIG, "max_output_tokens": tokens})
             thought = getattr(getattr(reply, "usage_metadata", None), "thoughts_token_count", None)
             self.used["output_tokens"][number] = choice._output_tokens(reply)
             self.used["thinking_tokens"][number] = thought if type(thought) is int else None

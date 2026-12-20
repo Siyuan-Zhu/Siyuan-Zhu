@@ -218,6 +218,18 @@ def test_a_voter_model_is_used_by_the_three_readers_and_the_three_of_the_second_
     assert searchers == [model_choice.FLASH] * 4 and readers == [model_choice.HYDROGEN] * 6
 
 
+def test_the_readers_may_be_given_more_room_for_their_reply_than_the_searcher_and_by_default_they_have_the_same():
+    model = Model(readers=[says(lambda title: None)] * 6)
+    asked = roles.Asked(model, voter=model_choice.HYDROGEN, voter_tokens=4000)
+    asked.first(TONIGHT)
+    asked.votes(TONIGHT, [RIVER], ["One", "Two"])
+    by_kind = {("reader" if "You help to place music" in prompt else "searcher"): config["max_output_tokens"] for prompt, config in zip(model.prompts, model.configs)}
+    assert by_kind == {"searcher": 1500, "reader": 4000}
+    plain = Model(readers=[says(lambda title: None)] * 6)
+    roles.Asked(plain).votes(TONIGHT, [RIVER], ["One", "Two"])
+    assert {config["max_output_tokens"] for config in plain.configs} == {1500}
+
+
 def test_a_cut_reply_is_not_asked_again():
     model = Model(first=reply("{", finish="MAX_TOKENS"))
     asked = roles.Asked(model)

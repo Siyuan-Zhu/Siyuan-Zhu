@@ -7,15 +7,23 @@ No searcher is asked: the titles are those that the stored record names (titles_
 when the stored evening had one.
 
 run --max-usd N --model M ID... reads the practice record of each evening (soundtrack_measured_practice, as replay_by_measure.py stores it),
-asks its readers, decides with the night's own arithmetic and stores one private record per evening under music_revote:MODEL:ID. A stored
-evening is never asked again. N is a hard total in dollars over all starts of this command and all models: an evening is started only when
-the full hold of every call it may make fits in what is left, and each call's hold is saved before the call goes out. The choice of an
-evening is the first title of the decided order that its stored record did not list as refused by the checks of its tracks, or "none". A
-call that the spend policy does not allow for the model is refused before it goes out and is never asked of another model; the run stops
-at the first evening where that happened. Prints numbers and codes only.
+asks its readers, decides with the night's own arithmetic and stores one private record per evening under music_revote:MODEL:ID. The record
+holds places (numbers from 0 into the practice record's titles_named), counts and a vote code for each reader and place: no title, no
+quote, no reader text, so that a take-down of the practice record reaches all that there is of a title. An evening is not asked again
+once a call was sent, a hold was written or its holds did not settle; an evening that stopped before that is moved to a key of its own
+(:tried:N) and may be asked afresh. N is a hard total in dollars over all starts of this command and all models, and a sum of it is
+kept apart from the records: an evening is started only when the full hold of every call it may make fits in what is left, and each
+call's hold is saved before the call goes out. A call that the spend policy or our own limits refuse is never asked of another model;
+the run stops at the first evening where that happened. Prints numbers and codes only.
 
-export OUT_FILE --model M writes {evening: {model, choice, order, counts}} for the revoted evenings of one model. It writes a file that
-only the owner can read, only outside a git checkout, and refuses in GitHub Actions.
+A title of the stored evening is taken (the title the practice walk chose), refused (its tracks failed a check in the walk, or its
+score is under the floor) or unchecked (the walk never reached it). The choice of an evening is the first title of the decided order that
+is taken or not refused, or "none"; choice_checked says whether it is the taken one, the only one whose tracks are known to pass.
+
+dry --model M ID... counts the tokens of the reader prompts that run would send, with the model's own count function, and sends no
+generate call. export OUT_FILE --model M writes {evening: {model, choice, order, counts, readers_heard, choice_checked}} with the titles
+read from the current practice record. unlock deletes this script's lock record alone. export, dry and unlock refuse in GitHub Actions;
+export writes a file that only the owner can read, only outside a git checkout.
 """
 from __future__ import annotations
 
@@ -34,7 +42,7 @@ from datetime import datetime, timezone
 from decimal import ROUND_UP, Decimal
 from io import StringIO
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,7 +50,7 @@ sys.path.insert(0, str(ROOT))
 from scripts import choose_music as night
 from scripts import replay_by_measure as rm
 from scripts import replay_music_choice as old
-from src.sound import choice, limits, measured, roles
+from src.sound import choice, limits, measured, measured_night, roles
 from src.sound.measured import Night
 from src.zeitgeist import run_record
 from src.zeitgeist.model_choice import HYDROGEN, NEON
@@ -51,6 +59,9 @@ from src.zeitgeist.spend_guard import guard_genai_client
 
 KIND = "music_revote"
 LOCK_ID = f"{KIND}_lock"
+# The sum of the total, kept apart: the records of the evenings may be pruned, the total may not start again.
+KEPT_ID = f"{KIND}:total"
+TRIED = ":tried:"
 LINE = "[revote_music] "
 # The two models that may vote. A Flash vote would be the night's own and would spoil the comparison.
 MODELS = (HYDROGEN, NEON)
@@ -58,8 +69,16 @@ MODELS = (HYDROGEN, NEON)
 MAX_USD = Decimal("2.00")
 # The refusal code for a model outside MODELS (the codes of old.REFUSE_* end at 10).
 REFUSE_VOTER = 11
+# Why a run stopped, after the codes of old.STOP_*: all of Jamendo is withdrawn.
+STOP_WITHDRAWN = 10
+# A Gemini 4 model counts its thinking inside the output limit, and its policy starts at 4,000 tokens: the readers get all of it.
+VOTER_TOKENS = 4000
 # What a reader's prompt may count at most, in tokens, for the limit of one call (a full night of three evenings counts about 6,000).
 READER_TOKENS = 8000
+# What a call that was refused before it went out may say: the guard's refusal, our own limits, and a fault around the votes.
+REFUSALS = ("spend_refused", "month_limit", "call_limit", "error", "record_unreadable")
+# What the practice record says before its walk was done.
+UNFINISHED = ("started", "error")
 
 
 def revote_id(model: str, day: str) -> str:
@@ -67,13 +86,17 @@ def revote_id(model: str, day: str) -> str:
     return f"{KIND}:{model}:{day}"
 
 
+def _hold(model: str, tokens: int) -> Decimal:
+    """What the guard holds for one reader call that counts this many input tokens: the count and its allowance, and all the output."""
+    terms = TERMS[model]
+    return ((tokens + terms.prompt_allowance_tokens) * Decimal(terms.input_usd_per_million)
+            + VOTER_TOKENS * Decimal(terms.output_usd_per_million)) / 1000000
+
+
 def call_limit(model: str) -> Decimal:
     """What one reader call may hold at most with this model: the guard's own arithmetic for a prompt of READER_TOKENS and the
     whole output, at the model's own rates, plus the 10% that the guard may add to a price."""
-    terms = TERMS[model]
-    hold = ((READER_TOKENS + terms.prompt_allowance_tokens) * Decimal(terms.input_usd_per_million)
-            + roles.TOKENS * Decimal(terms.output_usd_per_million)) / 1000000
-    return (hold * Decimal("1.1")).quantize(Decimal("0.0001"), rounding=ROUND_UP)
+    return (_hold(model, READER_TOKENS) * Decimal("1.1")).quantize(Decimal("0.0001"), rounding=ROUND_UP)
 
 
 # what is read of the stored evening
@@ -81,13 +104,15 @@ def call_limit(model: str) -> Decimal:
 
 @dataclass(frozen=True)
 class Source:
-    """What an evening is asked on: tonight, the evenings beside it, the titles of each look, and the titles its tracks refused."""
+    """What an evening is asked on: tonight, the evenings beside it, the titles of each look, the place of the title that was taken
+    and the places of those that were refused."""
 
     night: Night
     beside: List[Night]
     first: List[str]
     second: List[str]
-    refused: Set[str]
+    taken: Optional[int]
+    refused: FrozenSet[int]
 
 
 def _looks(named: List[str], ranking: Any, looks: Any) -> int:
@@ -106,23 +131,39 @@ def _looks(named: List[str], ranking: Any, looks: Any) -> int:
     return first
 
 
-def _taken(record: Mapping[str, Any], named: Sequence[str]) -> Optional[str]:
-    """The title that the stored evening took, found by its place in the ranking; None when it took none of the named titles."""
+def _taken(record: Mapping[str, Any], size: int) -> Optional[int]:
+    """The place (from 0) of the title that the stored evening took, found by its place in the ranking; None when it took none of
+    the named titles."""
     if record.get("reason") != "chosen":
         return None
     for item in record.get("ranking") or ():
         if isinstance(item, dict) and item.get("n") == record.get("place"):
             place = (item.get("parts") or {}).get("named_place")
-            return named[place - 1] if type(place) is int and 1 <= place <= len(named) else None
+            return place - 1 if type(place) is int and 1 <= place <= size else None
     return None
+
+
+def _refused(record: Mapping[str, Any], named: Sequence[str]) -> set:
+    """The places of the titles whose tracks failed a check in the walk, and of those whose score is under the floor, which the walk
+    would have refused had it come to them."""
+    found = {named.index(row["title"]) for row in record["refusals"] if isinstance(row, dict) and row.get("title") in named}
+    if measured.FLOOR is not None:
+        for item in record.get("ranking") or ():
+            place = (item.get("parts") or {}).get("named_place") if isinstance(item, dict) else None
+            if type(place) is int and 1 <= place <= len(named) and item.get("score") is not None and item["score"] < measured.FLOOR:
+                found.add(place - 1)
+    return found
 
 
 def read_source(store: Any, day: str, evenings: Mapping[str, Night]) -> Source:
     """The evening as its practice record tells it, with the same nights that the practice path used. Raises Stop with the code of
-    what is missing; nothing is asked then."""
+    what is missing or cannot be trusted; nothing is asked then."""
     record = store.load_run_record(rm.replay_id(day, 0, True))
     if not isinstance(record, dict):
         raise choice.Stop("no_practice_record")
+    if (record.get("reason") in (None, *UNFINISHED) or not isinstance(record.get("refusals"), list)
+            or not isinstance(record.get("passed_over"), dict)):
+        raise choice.Stop("practice_unfinished")
     named = record.get("titles_named")
     if not isinstance(named, list) or not all(isinstance(title, str) for title in named):
         raise choice.Stop("record_changed")
@@ -137,33 +178,92 @@ def read_source(store: Any, day: str, evenings: Mapping[str, Night]) -> Source:
         raise choice.Stop("no_evening")
     if len(beside) > roles.RIVALS:
         raise choice.Stop("record_changed")
+    # The walk keeps only so many refusals: a list that is full, or that holds fewer than the walk counted, is cut.
+    if len(record["refusals"]) >= measured_night.KEEP or sum(n for n in record["passed_over"].values() if type(n) is int) > len(record["refusals"]):
+        raise choice.Stop("refusals_cut")
     first = _looks(named, record.get("ranking"), record.get("looks"))
-    refused = {row["title"] for row in record.get("refusals") or () if isinstance(row, dict) and isinstance(row.get("title"), str) and row["title"]}
-    return Source(evenings[day], [evenings[one] for one in beside], named[:first], named[first:], refused - {_taken(record, named)})
+    taken = _taken(record, len(named))
+    return Source(evenings[day], [evenings[one] for one in beside], named[:first], named[first:], taken,
+                  frozenset(_refused(record, named) - {taken}))
+
+
+def reader_prompts(source: Source) -> List[str]:
+    """The prompt of each reader call that an evening would send, as votes() sends it."""
+    found: List[str] = []
+    for titles, names in ((source.first, roles.READERS), (source.second, roles.AGAIN_READERS)):
+        for role in names if titles else ():
+            nights, places = roles.sheet(source.night, source.beside, titles, role)
+            found.append(roles.reader_prompt(nights, [titles[n] for n in places]))
+    return found
 
 
 # the money
 
 
 def _stored(store: Any) -> List[Dict[str, Any]]:
-    return [record for record in store.load_run_records(kind=KIND, limit=old.RECORD_LIMIT) if record.get("run_id") != LOCK_ID]
+    """The records of the evenings: not the lock, the kept sum, or an evening that was moved aside."""
+    return [record for record in store.load_run_records(kind=KIND, limit=old.RECORD_LIMIT)
+            if record.get("run_id") not in (LOCK_ID, KEPT_ID) and TRIED not in str(record.get("run_id"))]
+
+
+def _by_evening(store: Any) -> Dict[str, Decimal]:
+    """What each evening counts, every hold in full: the larger of its stored record and what the kept sum has of it."""
+    kept = (store.load_run_record(KEPT_ID) or {}).get("parts")
+    found = {str(key): Decimal(str(value)) for key, value in kept.items()} if isinstance(kept, dict) else {}
+    for record in _stored(store):
+        found[record["run_id"]] = max(old._held(record), found.get(record["run_id"], Decimal("0")))
+    return found
 
 
 def counted(store: Any) -> Decimal:
-    """What the stored evenings count: every hold in full, over all models."""
-    return sum((old._held(record) for record in _stored(store)), Decimal("0"))
+    """What the evenings count over all models, an evening that was pruned from the store still with the sum that was kept of it."""
+    return sum(_by_evening(store).values(), Decimal("0"))
+
+
+def _keep_total(store: Any) -> None:
+    """Store the sum of each evening, with a time of today. Raises OSError when it cannot be stored."""
+    parts = _by_evening(store)
+    if not run_record.write_run_record(store, KEPT_ID, {"record_schema": 1, "kind": KIND, "date": "total", "reason": "total",
+                                                         "held_usd": [str(sum(parts.values(), Decimal("0")))],
+                                                         "parts": {key: str(value) for key, value in parts.items()},
+                                                         "written_at": datetime.now(timezone.utc).isoformat()}):
+        raise OSError("the sum was not stored")
 
 
 # one evening
 
 
-def _write(store: Any, model: str, day: str, fields: Mapping[str, Any]) -> Dict[str, Any]:
+def _blocks(record: Mapping[str, Any]) -> bool:
+    """Whether a stored evening is not asked again: a call was sent, a hold was written, or the holds did not settle."""
+    return bool(record.get("sent") or record.get("held_usd") or record.get("clean") is False)
+
+
+def _start_over(store: Any, model: str, day: str, before: Optional[Mapping[str, Any]]) -> None:
+    """Move an evening that sent nothing and held nothing to a key of its own, so that it is asked afresh. Raises OSError."""
+    if before is None:
+        return
+    key, number = revote_id(model, day), 1
+    while store.load_run_record(f"{key}{TRIED}{number}") is not None:
+        number += 1
+    if not run_record.write_run_record(store, f"{key}{TRIED}{number}", dict(before)):
+        raise OSError("record not stored")
+
+
+def _write(store: Any, model: str, day: str, fields: Mapping[str, Any]) -> None:
     """A record of an evening that was not asked, with the reason. Raises OSError when it cannot be stored."""
     record = {"record_schema": 1, "kind": KIND, "model": model, "date": day, "held_usd": [], **fields,
               "written_at": datetime.now(timezone.utc).isoformat()}
     if not run_record.write_run_record(store, revote_id(model, day), record):
         raise OSError("record not stored")
-    return record
+
+
+def _code(row: Mapping[str, Any]) -> str:
+    return "unanswered" if row.get("night") == "unanswered" else "unfit" if row.get("unfit") else row.get("counts") or "none"
+
+
+def _votes_kept(answers: Mapping[str, Sequence[Mapping[str, Any]]]) -> Dict[str, List[Dict[str, Any]]]:
+    """What each reader said, as a code for each place: never a quote or any text of the reader."""
+    return {role: [{"place": row["title_number"] - 1, "vote": _code(row)} for row in rows] for role, rows in answers.items()}
 
 
 def _decided(source: Source, asked: roles.Asked, votes: Mapping[str, Any], again: Mapping[str, Any], reader: Any):
@@ -176,11 +276,15 @@ def _decided(source: Source, asked: roles.Asked, votes: Mapping[str, Any], again
     return order, refused, counts, bool(cast or asked.vetoed)
 
 
+def _refusal(said: Mapping[str, str], names: Sequence[str]) -> Optional[str]:
+    return next((said[name] for name in names if said.get(name) in REFUSALS), None)
+
+
 def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, room: Decimal) -> Dict[str, Any]:
     """One evening: its readers asked with this model, its record stored as it goes. Returns the record.
 
     room is the money left of the total. Raises OSError when the record cannot be stored."""
-    every = source.first + source.second
+    size = len(source.first) + len(source.second)
     record: Dict[str, Any] = {"record_schema": 1, "kind": KIND, "model": model, "date": day, "reason": "started", "held_usd": []}
     one = threading.RLock()  # the readers are asked side by side, and each call is noted
 
@@ -195,27 +299,31 @@ def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, 
         with one:
             save({"sent": record.get("sent", 0) + 1})
 
-    calls = len(roles.READERS) * (2 if source.second else 1)
+    looks = (roles.READERS, roles.AGAIN_READERS) if source.second else (roles.READERS,)
     limit = call_limit(model)
-    save({"first_look": len(source.first), "second_look": len(source.second)})
+    calls = len(roles.READERS) * len(looks)
+    save({"named_count": size, "first_look": len(source.first), "second_look": len(source.second)})
     guard = limits.NightGuard(deps.base_guard, lambda holds: save({"held_usd": holds}), room, call_usd=(limit,) * calls, night_usd=limit * calls)
     client = guard_genai_client(old._Marking(deps.raw_client, mark_sent), guard, request_timeout_seconds=night.REQUEST_SECONDS)
-    asked = roles.Asked(client, voter=model)
+    asked = roles.Asked(client, voter=model, voter_tokens=VOTER_TOKENS)
     votes: Dict[str, Any] = {}
     again: Dict[str, Any] = {}
     try:
         votes = asked.votes(source.night, source.beside, source.first)
-        if source.second:
+        if source.second and _refusal(asked.said, roles.READERS):  # a refused first look would give a second look of other votes
+            asked.said.update({name: "after_refusal" for name in roles.AGAIN_READERS})
+        elif source.second:
             again = asked.votes(source.night, source.beside, source.second, again=True, first=len(source.first) + 1)
     except Exception:  # a fault around the votes leaves what was answered
-        asked.said.update({name: "error" for name in (*roles.READERS, *roles.AGAIN_READERS) if name not in asked.said})
+        asked.said.update({name: "error" for name in (name for names in looks for name in names) if name not in asked.said})
     order, refused, counts, heard = _decided(source, asked, votes, again, deps.reader)
-    reason = "spend_refused" if "spend_refused" in asked.said.values() else "revoted" if heard else "no_votes"
-    placed = [every[n] for n in order] if reason == "revoted" else []
-    save({"reason": reason, "choice": next((title for title in placed if title not in source.refused), "none"), "order": placed,
-          "refused_by_readers": [every[n] for n in refused] if placed else [],
-          "counts": [{"title": title, **count} for title, count in zip(every, counts)] if placed else [],
-          "reader_answers": asked.answers, "roles": dict(asked.said), **{name: dict(used) for name, used in asked.used.items()},
+    reason = _refusal(asked.said, (*roles.READERS, *roles.AGAIN_READERS)) or ("revoted" if heard else "no_votes")
+    placed = order if reason == "revoted" else []
+    choosen = next((n for n in placed if n == source.taken or n not in source.refused), "none")
+    save({"reason": reason, "choice": choosen, "choice_checked": choosen != "none" and choosen == source.taken, "order": placed,
+          "refused_by_readers": refused if placed else [], "counts": [{"place": n, **count} for n, count in enumerate(counts)] if placed else [],
+          "readers_heard": {"first": len(votes), "second": len(again)}, "votes": _votes_kept(asked.answers), "roles": dict(asked.said),
+          **{name: dict(used) for name, used in asked.used.items()},
           **({"refused_calls": dict(asked.refused)} if asked.refused else {}),
           "cost_usd": [str(cost) for cost in guard.costs()], "clean": guard.clean()})
     return record
@@ -225,12 +333,12 @@ def revote_evening(store: Any, deps: Any, model: str, day: str, source: Source, 
 
 
 def _stop_after(record: Mapping[str, Any]) -> Optional[int]:
-    """Why the run should not go on after this evening, or None. One call that the guard refused is enough: the evening is stored
-    and never asked again, so more of them would spoil the comparison."""
+    """Why the run should not go on after this evening, or None. One call that was refused is enough: the evening would be
+    short of votes, and more of them would spoil the comparison."""
     said = list((record.get("roles") or {}).values())
     if record.get("clean") is False:
         return old.STOP_HOLD
-    if "spend_refused" in said:
+    if record.get("reason") in REFUSALS or any(one in REFUSALS for one in said):
         return old.STOP_REFUSED
     return old.STOP_CUT if said.count("reply_cut") >= rm.CUT_REPLIES else None
 
@@ -256,7 +364,10 @@ def run_revote(store: Any, deps: Any, model: str, days: Sequence[str], *, max_us
         return (store.load_run_record(LOCK_ID) or {}).get("token") == token
 
     try:
-        _revote_evenings(store, deps, model, sorted(days), max_usd, now, max_minutes, clock, counts, ours)
+        if "jamendo" in night.withdrawn.checked(store, count_needed=False).sources:
+            counts["stopped"] = STOP_WITHDRAWN
+        else:
+            _revote_evenings(store, deps, model, sorted(days), max_usd, now, max_minutes, clock, counts, ours)
     finally:
         if ours():
             store.delete_run_record(LOCK_ID)
@@ -266,13 +377,20 @@ def run_revote(store: Any, deps: Any, model: str, days: Sequence[str], *, max_us
 def _revote_evenings(store: Any, deps: Any, model: str, days: Sequence[str], max_usd: Decimal, now: Callable[[], datetime],
                      max_minutes: Decimal, clock: Callable[[], float], counts: Dict[str, int], ours: Callable[[], bool]) -> None:
     began, today, failed, evenings = clock(), now().astimezone(night.NEW_YORK).date(), 0, rm.practice_evenings(store)
+    try:
+        _keep_total(store)
+    except OSError:
+        counts["stopped"] = old.STOP_UNSTORED
+        return
     for day in days:
-        if store.load_run_record(revote_id(model, day)) is not None:
+        before = store.load_run_record(revote_id(model, day))
+        if before is not None and _blocks(before):
             continue
         try:
             source = read_source(store, day, evenings)
         except choice.Stop as stop:
             try:
+                _start_over(store, model, day, before)
                 _write(store, model, day, {"reason": stop.reason})
             except OSError:
                 counts["stopped"] = old.STOP_UNSTORED
@@ -288,7 +406,9 @@ def _revote_evenings(store: Any, deps: Any, model: str, days: Sequence[str], max
                 old.STOP_CAP if room < needed else None)
         if stop is None:
             try:
+                _start_over(store, model, day, before)
                 record = revote_evening(store, deps, model, day, source, room)
+                _keep_total(store)
             except OSError:
                 stop = old.STOP_UNSTORED
             else:
@@ -299,6 +419,31 @@ def _revote_evenings(store: Any, deps: Any, model: str, days: Sequence[str], max
         if stop:
             counts["stopped"] = stop
             return
+
+
+def dry_lines(store: Any, deps: Any, model: str, days: Sequence[str], count: Callable[[str], int]) -> List[str]:
+    """The sizes of the calls that run would make, counted by count(prompt) in tokens: no generate call, nothing stored."""
+    evenings, limit = rm.practice_evenings(store), call_limit(model)
+    asked = unreadable = kept = over = 0
+    sizes: List[int] = []
+    hold = Decimal("0")
+    for day in sorted(days):
+        before = store.load_run_record(revote_id(model, day))
+        if before is not None and _blocks(before):
+            kept += 1
+            continue
+        try:
+            prompts = reader_prompts(read_source(store, day, evenings))
+        except choice.Stop:
+            unreadable += 1
+            continue
+        asked += 1
+        for prompt in prompts:
+            sizes.append(count(prompt))
+            hold += _hold(model, sizes[-1])
+            over += _hold(model, sizes[-1]) * Decimal("1.1") > limit
+    return [f"{LINE}dry evenings={asked} unreadable={unreadable} stored={kept} calls={len(sizes)} largest_tokens={max(sizes, default=0)} over_limit={over}",
+            f"{LINE}dry hold_total={hold.quantize(Decimal('0.0001'))} limit_total={(limit * len(sizes)).quantize(Decimal('0.0001'))}"]
 
 
 def report_lines(store: Any, days: Sequence[str], model: str) -> List[str]:
@@ -313,18 +458,27 @@ def report_lines(store: Any, days: Sequence[str], model: str) -> List[str]:
         return f"{LINE}{name} " + (" ".join(f"{one}={said[one]}" for one in sorted(said)) or "none")
 
     tokens = max((count for record in records for count in (record.get("output_tokens") or {}).values() if type(count) is int), default=0)
-    chose = sum(record.get("choice") not in (None, "none") for record in records)
     return [told("ended", [record.get("reason") for record in records]),
             told("calls_said", [said for record in records for said in (record.get("roles") or {}).values()]),
-            f"{LINE}chose={chose} none={sum(record.get('choice') == 'none' for record in records)}",
+            f"{LINE}chose={sum(type(record.get('choice')) is int for record in records)} none={sum(record.get('choice') == 'none' for record in records)}",
             f"{LINE}largest_reply_tokens readers={tokens}"]
 
 
 def export_rows(store: Any, model: str) -> Dict[str, Dict[str, Any]]:
-    """The revoted evenings of one model, by evening: what a local scorer needs to deal reader sheets."""
-    return {record["date"]: {name: record.get(name) for name in ("model", "choice", "order", "counts")}
-            for record in sorted(_stored(store), key=lambda record: str(record.get("date")))
-            if record.get("model") == model and record.get("reason") == "revoted"}
+    """The revoted evenings of one model, by evening, with the titles read from the practice record as it stands now: what a local
+    scorer needs to deal reader sheets. An evening whose practice record is gone, or has other titles in number than at the revote, is left out."""
+    rows: Dict[str, Dict[str, Any]] = {}
+    for record in sorted(_stored(store), key=lambda record: str(record.get("date"))):
+        if record.get("model") != model or record.get("reason") != "revoted":
+            continue
+        named = (store.load_run_record(rm.replay_id(record["date"], 0, True)) or {}).get("titles_named")
+        places = [*record["order"], *([record["choice"]] if type(record["choice"]) is int else []), *(row["place"] for row in record["counts"])]
+        if not isinstance(named, list) or len(named) != record.get("named_count") or not all(type(n) is int and 0 <= n < len(named) for n in places):
+            continue
+        rows[record["date"]] = {"model": model, "choice": named[record["choice"]] if type(record["choice"]) is int else "none",
+                                "order": [named[n] for n in record["order"]], "counts": [{**row, "title": named[row["place"]]} for row in record["counts"]],
+                                "readers_heard": record.get("readers_heard"), "choice_checked": record.get("choice_checked")}
+    return rows
 
 
 # the command
@@ -349,17 +503,26 @@ def _cap(text: str) -> Decimal:
 def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
     if args.mode != "run" and os.environ.get("GITHUB_ACTIONS"):
         raise old.Refused(old.REFUSE_ACTIONS)
+    if args.mode == "unlock":
+        store = old._store()
+        found = store.load_run_record(LOCK_ID) is not None
+        store.delete_run_record(LOCK_ID)
+        return [f"{LINE}unlocked={int(found)}"], 0
     model = _model(args.model)
     if args.mode == "export":
         out = rm._out(args.out_file)
         rows = export_rows(rm._firestore(), model)
         old._write_private(out, json.dumps(rows, indent=2, sort_keys=True) + "\n")
         return [f"{LINE}evenings={len(rows)}"], 0
-    cap, days = _cap(args.max_usd), rm._evenings(args.dates)
+    cap = _cap(args.max_usd) if args.mode == "run" else None
+    days = rm._evenings(args.dates)
     store = rm._firestore()
     deps = rm._deps(store)
     if deps.raw_client is None or deps.base_guard is None:
         raise old.Refused(old.REFUSE_CLIENT)
+    if args.mode == "dry":
+        count = lambda prompt: deps.raw_client.models.count_tokens(model=model, contents=prompt).total_tokens  # noqa: E731
+        return dry_lines(store, deps, model, days, count), 0
     counts = run_revote(store, deps, model, days, max_usd=cap, now=lambda: datetime.now(night.NEW_YORK))
     stopped = counts["stopped"]
     code = 3 if stopped in (old.STOP_UNSTORED, old.STOP_HOLD, old.STOP_LOCKED) else 1 if stopped else 0
@@ -373,9 +536,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     runner.add_argument("--max-usd", required=True)
     runner.add_argument("--model", required=True)
     runner.add_argument("dates", nargs="*")
+    sizes = modes.add_parser("dry")
+    sizes.add_argument("--model", required=True)
+    sizes.add_argument("dates", nargs="*")
     export = modes.add_parser("export")
     export.add_argument("--model", required=True)
     export.add_argument("out_file")
+    modes.add_parser("unlock")
     args = parser.parse_args(argv)
     # Library prints and log records can carry private text; none of it leaves this process.
     logging.disable(logging.CRITICAL)

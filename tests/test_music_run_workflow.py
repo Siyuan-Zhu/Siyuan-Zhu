@@ -303,10 +303,30 @@ def test_the_gate_before_any_install_or_call_refuses_a_model_that_may_not_revote
     _feed(tmp_path, "2026-12-19")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MUSIC_REVOTE_MODEL", model)
-    assert _run(_step("Refuse at night"), monkeypatch)[0] == "refused: the revote model must be gemini-4-hydrogen, gemini-4-neon or empty"
+    assert _run(_step("Refuse at night"), monkeypatch, GATE)[0] == "refused: the revote model must be gemini-4-hydrogen, gemini-4-neon or empty"
     for ok in ("", "gemini-4-hydrogen", "gemini-4-neon"):
         monkeypatch.setenv("MUSIC_REVOTE_MODEL", ok)
-        assert _run(_step("Refuse at night"), monkeypatch)[0] == 0
+        assert _run(_step("Refuse at night"), monkeypatch, GATE)[0] == 0
+
+
+GATE = {"MUSIC_PRACTICE": "true", "MUSIC_MAX_USD": "1.00", "MUSIC_INVENTED": ""}
+
+
+@pytest.mark.parametrize("env", [{"MUSIC_PRACTICE": "false"}, {"MUSIC_PRACTICE": ""}, {"MUSIC_PRACTICE": "True"}, {"MUSIC_MAX_USD": ""}, {"MUSIC_MAX_USD": "  "},
+                                 {"MUSIC_INVENTED": "true"}])
+def test_the_gate_refuses_a_revote_that_is_not_for_practice_with_a_total_and_without_the_invented_days(monkeypatch, tmp_path, env):
+    _feed(tmp_path, "2026-12-19")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MUSIC_REVOTE_MODEL", "gemini-4-neon")
+    assert _run(_step("Refuse at night"), monkeypatch, {**GATE, **env})[0] == "refused: a revote needs practice true, a total in dollars and no invented days"
+    monkeypatch.setenv("MUSIC_REVOTE_MODEL", "")
+    assert _run(_step("Refuse at night"), monkeypatch, {**GATE, **env})[0] == 0
+
+
+def test_the_gate_takes_the_three_values_from_the_dispatch_through_its_environment():
+    part = _step("Refuse at night")
+    for name, value in (("MUSIC_PRACTICE", "practice"), ("MUSIC_MAX_USD", "max_usd"), ("MUSIC_INVENTED", "invented"), ("MUSIC_REVOTE_MODEL", "revote_model")):
+        assert f"{name}: " + chr(36) + "{{ inputs." + value + " }}" in part
 
 
 def test_the_revote_total_the_script_takes_is_two_dollars_at_most_and_the_description_says_so():
