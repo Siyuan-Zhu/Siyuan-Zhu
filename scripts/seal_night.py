@@ -50,8 +50,8 @@ def build_store() -> Any:
     return get_state_store(repo_root=ROOT)
 
 
-def today_new_york() -> str:
-    return datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+def today_new_york(now: Optional[datetime] = None) -> str:
+    return (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York")).date().isoformat()
 
 
 def git_commit(root: Path) -> str:

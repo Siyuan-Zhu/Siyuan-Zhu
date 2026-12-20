@@ -363,6 +363,12 @@ def test_script_through_the_real_read_edition_ends_in_intake_missing(monkeypatch
     assert store.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)["found"] == 2
 
 
+def test_today_in_new_york_follows_the_zone_not_utc():
+    from datetime import datetime, timezone
+    assert seal_night.today_new_york(datetime(2026, 12, 20, 1, 0, tzinfo=timezone.utc)) == "2026-12-19"
+    assert seal_night.today_new_york(datetime(2026, 12, 20, 5, 0, tzinfo=timezone.utc)) == "2026-12-20"
+
+
 # fix 2: a past night is never sealed with a later commit
 
 
