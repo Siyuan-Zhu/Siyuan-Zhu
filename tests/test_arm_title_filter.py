@@ -80,9 +80,17 @@ def test_dates_are_a_comma_list_of_practice_ids_sorted_and_once(text, days):
     assert atf.parse_dates(text) == days
 
 
+def test_the_whole_arena_of_thirty_three_evenings_fits_one_run_and_forty_one_do_not():
+    arena = [f"2026-11-24-g{n}" for n in range(1, 34)]
+    assert len(atf.parse_dates(",".join(arena))) == 33
+    with pytest.raises(atf.Refused) as stopped:
+        atf.parse_dates(",".join(f"2026-11-24-g{n}" for n in range(1, 42)))
+    assert stopped.value.code == "dates"
+
+
 @pytest.mark.parametrize("text", ["", " , ", "2026-11-20", "2026-11-20-g0", "2026-11-20-g100", "2026-13-01-g1", "2026-02-30-g1", "2026-11-20-g1;rm",
                                   "2026-11-20-G1", "2026-11-20-g1 2026-11-21-g1", "x" * 500, "2026-11-20-g٣",
-                                  ",".join(f"2026-10-{n:02d}-g1" for n in range(1, 29)) + ",2026-11-01-g1,2026-11-02-g1,2026-11-03-g1"])
+                                  ",".join(f"2026-10-{n:02d}-g1" for n in range(1, 32)) + "," + ",".join(f"2026-11-{n:02d}-g1" for n in range(1, 11))])
 def test_anything_but_practice_ids_is_refused(text):
     with pytest.raises(atf.Refused) as stopped:
         atf.parse_dates(text)

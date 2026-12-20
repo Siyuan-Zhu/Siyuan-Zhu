@@ -1344,7 +1344,7 @@ def test_the_hosts_own_certificate_folder_is_never_touched_and_every_other_unkno
 
 def test_a_second_press_while_the_first_still_loads_does_not_start_the_download_again():
     toggle = SCRIPT.split("const toggle = () => {")[1].split("};")[0]
-    assert "else if (stale) { tries = 0; reload(); } else if (!wanted) start();" in toggle
+    assert "else if (stale) { tries = 0; reload(); } else if (broken) { tries = 1; reload(); } else if (!wanted) start();" in toggle
 
 
 def test_the_credit_row_of_a_recording_that_does_not_come_goes_when_the_answer_is_an_error_or_5_s_have_passed():
