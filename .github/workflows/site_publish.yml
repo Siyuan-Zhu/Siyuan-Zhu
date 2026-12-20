@@ -59,12 +59,13 @@ jobs:
       - name: The launch tools check this runner first
         run: python tools/launch/make_first.py doctor
       - name: Host tool, pinned by its checksum
+        working-directory: ${{ runner.temp }}
         run: |
-          cd "$RUNNER_TEMP"
           curl -fsSLO https://github.com/hostinger/api-cli/releases/download/v10.0.0/hostinger-10.0.0-linux-amd64.tar.gz
           echo "c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc  hostinger-10.0.0-linux-amd64.tar.gz" | sha256sum -c -
           mkdir -p hostinger-cli && tar -xzf hostinger-10.0.0-linux-amd64.tar.gz -C hostinger-cli
-          echo "$RUNNER_TEMP/hostinger-cli" >> "$GITHUB_PATH"
+          sudo find hostinger-cli -type f -name hostinger -exec install -m 0755 {} /usr/local/bin/hostinger ';'
+          hostinger --version
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
@@ -92,15 +93,7 @@ jobs:
           WANT_DATE: ${{ inputs.date }}
           WANT_REHEARSE: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearse && inputs.rollback == '' }}
           WANT_ROLLBACK: ${{ inputs.rollback }}
-        run: |
-          case "$WANT_DATE" in ""|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) echo "red: the date is not YYYY-MM-DD"; exit 2;; esac
-          case "$WANT_ROLLBACK" in ""|rollback|rollback-force) ;; *) echo "red: rollback is empty, rollback or rollback-force"; exit 2;; esac
-          set --
-          if [ -n "$WANT_DATE" ]; then set -- "$WANT_DATE"; fi
-          if [ "$WANT_ROLLBACK" = "rollback" ]; then set -- --rollback "$@"
-          elif [ "$WANT_ROLLBACK" = "rollback-force" ]; then set -- --rollback --force "$@"
-          elif [ "$WANT_REHEARSE" = "true" ]; then set -- --rehearse "$@"; fi
-          python scripts/site_publish.py "$@"
+        run: python scripts/site_publish.py --inputs
       - name: After a stop, put the night that was up back
         if: cancelled() || failure()
         timeout-minutes: 25
@@ -117,8 +110,4 @@ jobs:
           FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
           FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
           WANT_DATE: ${{ inputs.date }}
-        run: |
-          case "$WANT_DATE" in ""|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) exit 2;; esac
-          set --
-          if [ -n "$WANT_DATE" ]; then set -- "$WANT_DATE"; fi
-          python scripts/site_publish.py --after-stop "$@"
+        run: python scripts/site_publish.py --inputs --after-stop

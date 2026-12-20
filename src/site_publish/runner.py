@@ -57,7 +57,7 @@ def said_no(text: str, tool: str) -> bool:
     return any(line.startswith(("refused", "NOT READY")) for line in text.splitlines())
 
 
-MARKED = __import__("re").compile(r"^a/.+\.[0-9a-f]{10}\.[a-z0-9]+$")   # a content-marked file: its name changes with its bytes
+MARKED = __import__("re").compile(r"a/.+\.[0-9a-f]{10}\.[a-z0-9]+\Z")   # a content-marked file: its name changes with its bytes
 
 
 def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, nap) -> bool:
@@ -92,7 +92,7 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, na
             nap(5)
 
 
-COMPOSED = __import__("re").compile(r"^[a-z][a-z :_-]{0,40}( \([a-z0-9 ,:_-]{0,80}\))?$")   # "space: edge (fits the focus)"
+COMPOSED = __import__("re").compile(r"[a-z][a-z :_-]{0,40}( \([a-z0-9 ,:_-]{0,80}\))?\Z")   # "space: edge (fits the focus)"
 
 
 def switch(name: str) -> bool:

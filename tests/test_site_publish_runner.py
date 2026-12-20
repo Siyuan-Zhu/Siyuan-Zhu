@@ -199,6 +199,38 @@ def test_a_rollback_never_replaces_the_nights_record_and_already_done_saves_noth
     assert len(wired.saved) == count
 
 
+@pytest.mark.parametrize("env, words", [
+    ({}, []),
+    ({"WANT_DATE": "2026-12-19", "WANT_REHEARSE": "true"}, ["--rehearse", "2026-12-19"]),
+    ({"WANT_ROLLBACK": "rollback"}, ["--rollback"]),
+    ({"WANT_ROLLBACK": "rollback-force", "WANT_DATE": "2026-12-18", "WANT_REHEARSE": "true"}, ["--rollback", "--force", "2026-12-18"]),
+    ({"WANT_REHEARSE": "false"}, []),
+    ({"WANT_DATE": "2026-12-19; rm -rf /"}, None),
+    ({"WANT_DATE": "19-12-2026"}, None),
+    ({"WANT_ROLLBACK": "force"}, None),
+])
+def test_the_workflow_inputs_become_the_scripts_own_words_or_nothing(env, words):
+    assert site_publish.words_from_inputs(env) == words
+
+
+def test_after_a_stop_the_inputs_give_only_the_date():
+    assert site_publish.words_from_inputs({"WANT_DATE": "2026-12-19", "WANT_ROLLBACK": "rollback"}, after_stop=True) == ["--after-stop", "2026-12-19"]
+
+
+def test_a_wrong_input_stops_with_two_and_runs_nothing(wired, monkeypatch):
+    monkeypatch.setenv("WANT_DATE", "x")
+    monkeypatch.setattr(site_publish, "nightly_night", lambda *a, **k: pytest.fail("nothing runs on a wrong input"))
+    assert site_publish.main(["--inputs"]) == 2 and wired.pulls == 0
+    assert site_publish.main(["--inputs", "--rehearse"]) == 2
+
+
+def test_no_input_reaches_a_shell_and_the_workflow_holds_no_shell_text():
+    plain = re.sub(re.escape(chr(36)) + r"\{\{[^}]+\}\}", "", TEXT)
+    assert chr(36) not in plain
+    assert block("Publish the night").rstrip().endswith("run: python scripts/site_publish.py --inputs")
+    assert block("After a stop").rstrip().endswith("run: python scripts/site_publish.py --inputs --after-stop")
+
+
 def test_a_composed_line_of_an_unknown_shape_is_not_printed():
     assert runner.COMPOSED.match("space: edge (fits the focus)") and runner.COMPOSED.match("drawn: ink")
     assert not runner.COMPOSED.match("space: edge (https://images.unsplash.com/photo-1)")
