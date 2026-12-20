@@ -38,8 +38,7 @@ SURE = ("low", "mid", "high")
 CHOICES = {"weight": WEIGHT, "tension": TENSION, "warmth": WARMTH, "pace": PACE, "sure": SURE}
 FIELDS = frozenset({"version", "moods", "rests_on", *CHOICES})
 RESTS_MOST = 3
-TRIES = 2
-CALLS_NEEDED = TRIES
+CALLS_NEEDED = 2
 # Stand-ins for posts in the hashed prompt, so that the hash covers the template, the numbering and the closing and no real text.
 _PLACEHOLDERS = ["{post}"] * 3
 _CLOSE = "</posts>"
@@ -140,8 +139,8 @@ def parse(text: str, n_posts: int) -> Union[Dict[str, Any], Malformed]:
         return Malformed("extra_field")
     moods, rests = data["moods"], data["rests_on"]
     if (data["version"] != PROMPT_VERSION or not _is_int(data["version"])
-            or any(not isinstance(data[key], str) or data[key] not in allowed for key, allowed in CHOICES.items())
-            or not isinstance(moods, list) or len(moods) != 3 or any(not isinstance(mood, str) or mood not in MOODS for mood in moods)
+            or any(data[key] not in allowed for key, allowed in CHOICES.items())
+            or not isinstance(moods, list) or len(moods) != 3 or any(mood not in MOODS for mood in moods)
             or not isinstance(rests, list) or not 1 <= len(rests) <= RESTS_MOST or any(not _is_int(post) for post in rests)
             or len(set(rests)) != len(rests)):
         return Malformed("bad_value")
@@ -156,7 +155,7 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
     """Ask for the feeling of these posts: once, and once more when the reply is malformed (not when it is cut off). No retry after a refusal of
     the spend guard (its code is the reason) or any other failure (call_failed). No posts: reason no_posts, no call."""
     prompt, sha = build_prompt(posts), _sha(max_tokens)
-    reason, calls = "not_json", 0
+    calls = 0
 
     def done(found: Optional[Dict[str, Any]], why: str, detail: Optional[Dict[str, Any]] = None) -> FeelingResult:
         return FeelingResult(found, why, calls, sha, model, detail)
@@ -164,7 +163,7 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
     if not posts:
         return done(None, "no_posts")
 
-    while calls < TRIES:
+    while calls < CALLS_NEEDED:
         calls += 1
         try:
             answer = client.models.generate_content(model=model, contents=prompt, config=_config(max_tokens))
@@ -176,7 +175,7 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
             return done(None, "spend_refused", dict(error.public_diagnostics))
         except Exception:
             return done(None, "call_failed")
-        found = Malformed("cut_off") if cut else Malformed("not_json") if not isinstance(text, str) else parse(text, len(posts))
+        found = Malformed("cut_off") if cut else parse(text, len(posts))
         if not isinstance(found, Malformed):
             return done(found, "read")
         reason = found.reason

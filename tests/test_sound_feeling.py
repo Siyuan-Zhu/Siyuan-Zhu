@@ -88,7 +88,7 @@ def test_an_extra_field():
     {"warmth": "hot"}, {"pace": "fast"}, {"sure": "certain"}, {"sure": 3}, {"moods": "calm"}, {"moods": ["calm", "tender"]},
     {"moods": ["calm", "tender", "lonely", "sad"]}, {"moods": ["calm", "tender", "angry!"]}, {"moods": ["calm", "tender", 3]},
     {"rests_on": []}, {"rests_on": [1, 2, 3, 1]}, {"rests_on": "1"}, {"rests_on": [1.5]}, {"rests_on": [True]}, {"rests_on": ["1"]},
-    {"rests_on": [2, 2]}])
+    {"rests_on": [2, 2]}, {"moods": 3}, {"moods": {"calm": 1, "tender": 2, "lonely": 3}}, {"rests_on": 5}])
 def test_a_bad_value(changes):
     assert feeling.parse(json.dumps(changed(**changes)), 3) == feeling.Malformed("bad_value")
 
@@ -200,6 +200,20 @@ def test_no_posts_is_no_call():
     client = Client(GOOD)
     result = feeling.read_feeling(client, [])
     assert (result.feeling, result.reason, result.calls, client.calls) == (None, "no_posts", 0, 0)
+
+
+def test_a_malformed_reply_then_a_cut_off_one_is_unread_as_cut_off_after_two_calls():
+    client = Client("words", reply(json.dumps(GOOD), finish="MAX_TOKENS"))
+    result = feeling.read_feeling(client, POSTS)
+    assert (result.feeling, result.reason, result.calls, client.calls) == (None, "feeling_unread_cut_off", 2, 2)
+
+
+@pytest.mark.parametrize("changes", [{"moods": 3}, {"moods": {"calm": 1, "tender": 2, "lonely": 3}}, {"rests_on": 5}])
+def test_a_wrong_shape_is_a_malformed_reply_through_read_feeling_not_a_raise(changes):
+    client = Client(changed(**changes), GOOD)
+    result = feeling.read_feeling(client, POSTS)
+    assert (result.reason, result.calls) == ("read", 2)
+    assert feeling.read_feeling(Client(changed(**changes), changed(**changes)), POSTS).reason == "feeling_unread_bad_value"
 
 
 def test_a_cut_off_reply_is_not_asked_again():
