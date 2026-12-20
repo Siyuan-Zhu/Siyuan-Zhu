@@ -221,7 +221,9 @@ def _small_jpeg(picture: Image.Image) -> bytes:
 OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE = (
     "ok", "malformed", "empty", "low_confidence", "cut_off", "no_subject", "unreadable")
 REASONS = (OK, MALFORMED, EMPTY, LOW_CONFIDENCE, CUT_OFF, NO_SUBJECT, UNREADABLE)
-MEASURE_AGAIN = (CUT_OFF, MALFORMED)
+# A night whose call was dispatched but left no reading (its record holds only the reserve): not a reading reason, so not in REASONS.
+FAILED = "failed"
+MEASURE_AGAIN = (CUT_OFF, MALFORMED, FAILED)
 # The reply limit of the one call: thinking plus the short JSON reply (about 100 tokens). The guard reserves the whole limit at Neon's
 # 15 USD a million (0.03 USD) and about 0.005 USD of input (a 384 px picture at 1091 tokens, the prompt and the guard's allowance):
 # about 0.035 USD a call, so 14 nights fit in the 0.50 USD cap. It is under the least output the Neon policy allows (4000).

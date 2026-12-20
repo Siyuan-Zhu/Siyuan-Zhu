@@ -6,10 +6,13 @@
 For each date it reads the night's photograph from this checkout (assets/pulse/DATE.webp), asks see.facts_by_model through the guarded
 client, and stores photo_facts_trial:DATE with the model's facts only (or None), why there are none (see.REASONS), the finish reason and token
 counts of the reply, what the night was charged, the hash of the frozen prompt and the model. No label and no reply text is stored. N is a
-hard total in dollars, 0.50 at most, for all starts together: a start may spend N less what the stored records say earlier starts charged,
-and refuses to start when nothing is left. A call counts with its full reserved cost until its reply says what it used, and a call that
-could pass the cap is not made. A night that has its record is not asked again, except one whose reason is cut_off or malformed: that is
-not a measurement of the model, so the next start asks again. It runs only in GitHub Actions; --local-fake runs the same code on a fake client and an in-memory store (for tests), and
+hard total in dollars, 0.50 at most, for all starts together: a start may spend the smaller of N and 0.50 less what the stored records say
+earlier starts charged, and refuses to start when nothing is left. A call counts with its full reserved cost until its reply says what it
+used, and a call that could pass the cap is not made. Before a call is dispatched its night gets a placeholder record (reason failed, the
+reserve as charge), so a call that fails after dispatch still counts in the room of the next start. A night that has its record is not
+asked again, except one whose reason is cut_off, malformed or failed: that is not a measurement of the model, so the next start asks again.
+The cap across starts needs the real store: a start in Actions refuses (code 7) unless STATE_STORE_BACKEND is firestore and the store is
+Firestore, not the JSON fallback. It runs only in GitHub Actions; --local-fake runs the same code on a fake client and an in-memory store (for tests), and
 is refused in Actions. The log has numbers and fixed codes only.
 """
 from __future__ import annotations
@@ -33,7 +36,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.compare_notice import Budget, CapReached, CappedGuard, reply_facts
 from src.sound import see
 from src.zeitgeist import run_record
-from src.zeitgeist.spend_guard import guard_genai_client, refused_before_dispatch
+from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
 
 KIND = "photo_facts_trial"
 MAX_USD = Decimal("0.50")
@@ -43,7 +46,7 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 REFUSED_LINE = "[measure_photo_facts] refused=%d"
 FAILED_LINE = "[measure_photo_facts] failed=1"
 COUNTS_LINE = "[measure_photo_facts] nights=%d calls=%d stored=%d kept=%d none=%d missing=%d stopped=%d spent_usd=%s"
-REFUSE_CAP, REFUSE_OUTSIDE, REFUSE_FAKE_IN_ACTIONS, REFUSE_DATES, REFUSE_CLIENT, REFUSE_SPENT = 1, 2, 3, 4, 5, 6
+REFUSE_CAP, REFUSE_OUTSIDE, REFUSE_FAKE_IN_ACTIONS, REFUSE_DATES, REFUSE_CLIENT, REFUSE_SPENT, REFUSE_STORE = 1, 2, 3, 4, 5, 6, 7
 RECORD_LIMIT = 5000
 # Why a start stopped early: the cap, the spend guard, a call that failed, or a record that could not be stored.
 STOP_CAP, STOP_BLOCKED, STOP_FAILED, STOP_UNSTORED = 1, 2, 3, 4
@@ -101,7 +104,7 @@ def _decimal(value: Any) -> Optional[Decimal]:
 
 def _charged(record: Optional[Dict[str, Any]]) -> Decimal:
     """What a stored record says its night was charged in all; nothing when it says nothing, the whole cap when it cannot be read."""
-    value = None if record is None else record.get("charged_usd")
+    value = None if record is None else record.get("charged_usd", record.get("cost_usd"))
     if value is None:
         return Decimal("0")
     number = _decimal(value)
@@ -109,7 +112,10 @@ def _charged(record: Optional[Dict[str, Any]]) -> Decimal:
 
 
 def room(store: Any, cap: Decimal) -> Optional[Decimal]:
-    """What this start may spend: its cap, less what every earlier start charged, so that MAX_USD holds in all. None when nothing is left."""
+    """What this start may spend: the smaller of its cap and MAX_USD less what every earlier start charged, so that MAX_USD holds in all.
+
+    A record counts its charged_usd, or its cost_usd when it is a schema-1 record without one. None when nothing is left.
+    """
     spent = sum((_charged(record) for record in store.load_run_records(kind=KIND, limit=RECORD_LIMIT) if record.get("kind") == KIND), Decimal("0"))
     left = min(cap, MAX_USD - spent)
     return left if left > 0 else None
@@ -121,6 +127,9 @@ def run(store: Any, root: Path, client: Any, dates: Sequence[str], budget: Budge
     settling = _Settling(client, budget, counts)
     for day in sorted(set(dates)):
         counts["nights"] += 1
+        # Nothing of an earlier night's call may reach this night's record.
+        budget.last = None
+        budget.settled = False
         record_id = f"{KIND}:{day}"
         earlier = store.load_run_record(record_id)
         if earlier is not None and earlier.get("reason") not in see.MEASURE_AGAIN:
@@ -131,19 +140,32 @@ def run(store: Any, root: Path, client: Any, dates: Sequence[str], budget: Budge
         except OSError:
             counts["missing"] += 1
             continue
+        # An earlier ask's charge stays in the sum, so the cap holds.
+        before = _charged(earlier) if earlier is not None else Decimal("0")
+        placed = []
+
+        def place() -> None:
+            """Runs once the call is admitted and before it is dispatched: store its reserve as this night's charge."""
+            placeholder = {"record_schema": 2, "kind": KIND, "date": day, "facts": None, "reason": see.FAILED, "reply_facts": None,
+                           "prompt_sha256": see.FACTS_PROMPT_SHA256, "model": see.MODEL, "written_at": datetime.now(timezone.utc).isoformat(),
+                           "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
+            if not run_record.write_run_record(store, record_id, placeholder):
+                error = SpendBlocked("the charge could not be stored")
+                error.refused_before_dispatch = True
+                raise error
+            placed.append(True)
+
+        budget.before_call = place
         try:
             reading = see.read_by_model(photograph, settling)
-        except CapReached:
-            counts["stopped"] = STOP_CAP
+        except BaseException as error:
+            if budget.last is None and (placed or isinstance(error, see.SpendRefused)):
+                _restore(store, record_id, earlier)
+            if not isinstance(error, Exception):
+                raise
+            counts["stopped"] = STOP_CAP if isinstance(error, CapReached) else STOP_BLOCKED if isinstance(error, see.SpendRefused) else STOP_FAILED
             break
-        except see.SpendRefused:
-            counts["stopped"] = STOP_BLOCKED
-            break
-        except Exception:
-            counts["stopped"] = STOP_FAILED
-            break
-        # charged_usd is what the night has cost in all starts: an earlier cut_off or malformed ask stays in the sum, so the cap holds.
-        charged = _charged(earlier) + (budget.last or Decimal("0")) if earlier is not None or budget.last is not None else None
+        charged = before + (budget.last or Decimal("0")) if earlier is not None or budget.last is not None else None
         record = {"record_schema": 2, "kind": KIND, "date": day, "facts": _facts_record(reading.facts), "reason": reading.reason,
                   "reply_facts": reply_facts(reading.reply), "prompt_sha256": see.FACTS_PROMPT_SHA256, "model": see.MODEL,
                   "written_at": datetime.now(timezone.utc).isoformat(), "charged_usd": None if charged is None else str(charged),
@@ -154,6 +176,17 @@ def run(store: Any, root: Path, client: Any, dates: Sequence[str], budget: Budge
         counts["stored"] += 1
         counts["none"] += reading.facts is None
     return counts
+
+
+def _restore(store: Any, record_id: str, earlier: Optional[Dict[str, Any]]) -> None:
+    """A call refused before dispatch cost nothing: put the night's record back as it was."""
+    try:
+        if earlier is None:
+            store.delete_run_record(record_id)
+        else:
+            store.save_run_record(record_id, earlier)
+    except Exception:
+        pass
 
 
 def _line(counts: Dict[str, int], budget: Budget) -> str:
@@ -197,6 +230,11 @@ def start(store: Any, make_client: Callable[[Budget], Any], cap: Decimal, days: 
 
 
 def _live(cap: Decimal, days: List[str]) -> Tuple[List[str], int]:
+    from src.state_store import FirestoreStateStore
+
+    store = _store()
+    if os.environ.get("STATE_STORE_BACKEND", "").strip().lower() != "firestore" or not isinstance(store, FirestoreStateStore):
+        return [REFUSED_LINE % REFUSE_STORE], 2
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key or os.environ.get("ZEITGEIST_LIVE_LLM") != "1":
         return [REFUSED_LINE % REFUSE_CLIENT], 2
@@ -205,7 +243,7 @@ def _live(cap: Decimal, days: List[str]) -> Tuple[List[str], int]:
     from src.zeitgeist.spend_guard import get_spend_guard
 
     guard = get_spend_guard(credential_keys={"gemini": key})
-    return start(_store(), lambda budget: guard_genai_client(genai.Client(api_key=key), CappedGuard(guard, budget)), cap, days)
+    return start(store, lambda budget: guard_genai_client(genai.Client(api_key=key), CappedGuard(guard, budget)), cap, days)
 
 
 def _fake_store() -> Any:
