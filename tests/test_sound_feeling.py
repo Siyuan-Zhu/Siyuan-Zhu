@@ -102,6 +102,11 @@ def test_a_post_out_of_range(rests):
     assert feeling.parse(json.dumps(changed(rests_on=rests)), 3) == feeling.Malformed("post_out_of_range")
 
 
+def test_four_posts_named_is_one_too_many_even_when_all_exist():
+    assert feeling.parse(json.dumps(changed(rests_on=[1, 2, 3, 4])), 5) == feeling.Malformed("bad_value")
+    assert feeling.parse(json.dumps(changed(rests_on=[1, 2, 3])), 5)["rests_on"] == [1, 2, 3]
+
+
 def test_the_range_is_the_number_of_posts():
     assert feeling.parse(json.dumps(changed(rests_on=[3])), 2) == feeling.Malformed("post_out_of_range")
     assert feeling.parse(json.dumps(changed(rests_on=[3])), 3)["rests_on"] == [3]
@@ -160,7 +165,9 @@ def test_the_hash_is_of_the_whole_prompt_with_placeholders_and_the_settings_neve
     whole = feeling.build_prompt(["{post}"] * 3)
     config = json.dumps({**choice.CONFIG, "max_output_tokens": roles.TOKENS}, sort_keys=True)
     assert one.prompt_sha256 == other.prompt_sha256
-    assert one.prompt_sha256 == hashlib.sha256(f"{feeling.PROMPT_VERSION}\n{whole}\n{config}\n{roles.TOKENS}".encode()).hexdigest()
+    retry = {**choice.CONFIG, "max_output_tokens": 2250}
+    both = f"{feeling.PROMPT_VERSION}\n{whole}\n{config}\n{json.dumps(retry, sort_keys=True)}\n{roles.TOKENS}\n2250"
+    assert one.prompt_sha256 == hashlib.sha256(both.encode()).hexdigest()
     assert feeling.read_feeling(Client(GOOD), POSTS, max_tokens=9).prompt_sha256 != one.prompt_sha256
     assert feeling.TEMPLATE in feeling.build_prompt(POSTS)
 
@@ -199,6 +206,21 @@ def test_no_posts_is_no_call():
 def test_a_cut_off_reply_is_asked_once_more():
     client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), GOOD)
     assert (feeling.read_feeling(client, POSTS).reason, client.calls) == ("read", 2)
+
+
+def test_the_retry_after_a_cut_off_asks_with_one_and_a_half_times_the_room():
+    client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), GOOD)
+    feeling.read_feeling(client, POSTS)
+    assert [c["max_output_tokens"] for c in client.configs] == [1500, 2250]
+    client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), GOOD)
+    feeling.read_feeling(client, POSTS, max_tokens=401)
+    assert [c["max_output_tokens"] for c in client.configs] == [401, 601]
+
+
+def test_the_retry_after_a_malformed_reply_keeps_the_same_room():
+    client = Client("words", GOOD)
+    feeling.read_feeling(client, POSTS)
+    assert [c["max_output_tokens"] for c in client.configs] == [1500, 1500]
 
 
 def test_a_cut_off_reply_twice_is_unread():
@@ -242,28 +264,28 @@ def test_a_refusal_keeps_the_guards_public_diagnostics():
     assert feeling.read_feeling(Client(GOOD), POSTS).refused_detail is None
 
 
-def guarded(held, room="4.65", price="0.01"):
-    """The reader behind the real NightGuard (the roles' limits) and the real guard wrapper, with the roles' calls already held."""
-    sdk, inner = FakeSdk(), None
-    script = [reply(GOOD), reply(GOOD)]
+def own_guard(*replies, price="0.01"):
+    """The reader's own NightGuard of CALLS_NEEDED slots, apart from the roles' guard, in front of the real guard wrapper."""
+    sdk = FakeSdk()
+    script = list(replies)
     sdk.generate_content = lambda **kw: (setattr(sdk, "calls", sdk.calls + 1), script.pop(0))[1]
-    inner = limits.NightGuard(FakeGuard(price, price), lambda h: None, Decimal(room), call_usd=roles.CALL_USD, night_usd=roles.NIGHT_USD)
-    inner.held = [Decimal("0.01")] * held
+    inner = limits.NightGuard(FakeGuard(*[price] * 5), lambda h: None, Decimal("4.65"),
+                              call_usd=(Decimal("0.025"),) * feeling.CALLS_NEEDED, night_usd=roles.NIGHT_USD)
     return guard_genai_client(sdk, inner), sdk, inner
 
 
-def test_it_needs_two_calls_on_top_of_the_roles_calls_through_the_night_guard():
-    assert feeling.CALLS_NEEDED == 2 and len(roles.CALLS) + feeling.CALLS_NEEDED <= len(roles.CALL_USD) + 2
-    client, sdk, watched = guarded(held=len(roles.CALL_USD) - feeling.CALLS_NEEDED)
+def test_it_has_a_guard_of_its_own_with_two_slots():
+    client, sdk, watched = own_guard(reply(GOOD))
     result = feeling.read_feeling(client, POSTS)
-    assert (result.reason, result.calls, sdk.calls, len(watched.held)) == ("read", 1, 1, len(roles.CALL_USD) - 1)
+    assert feeling.CALLS_NEEDED == 2 and (result.reason, result.calls, sdk.calls, len(watched.held)) == ("read", 1, 1, 1)
 
 
-def test_with_no_room_left_in_the_night_guard_it_is_call_limit_at_once():
-    client, sdk, watched = guarded(held=len(roles.CALL_USD))
+def test_both_slots_serve_a_retry_and_a_third_call_is_refused_at_once():
+    client, sdk, watched = own_guard(reply("words"), reply(GOOD), reply(GOOD))
+    assert feeling.read_feeling(client, POSTS).calls == 2 and len(watched.held) == 2
     result = feeling.read_feeling(client, POSTS)
-    assert (result.feeling, result.reason, result.calls, sdk.calls) == (None, "call_limit", 1, 0)
-    assert result.refused_detail is not None and len(watched.held) == len(roles.CALL_USD)
+    assert (result.feeling, result.reason, result.calls, sdk.calls) == (None, "call_limit", 1, 2)
+    assert result.refused_detail is not None and len(watched.held) == 2
 
 
 def test_a_refusal_on_the_second_call_ends_there():

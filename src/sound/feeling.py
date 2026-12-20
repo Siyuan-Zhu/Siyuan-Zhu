@@ -4,9 +4,13 @@ The model sees the posts only, numbered, and never the word, the sentence or any
 that is cut off or does not keep the form is asked once more, so a night costs two calls at most. A refusal of the spend guard ends it
 at once. The result holds no post text, and nothing is written to any store: the caller decides what to keep.
 
-Budget: a night's reading needs CALLS_NEEDED calls (the second only when the first reply is cut off or malformed). The caller passes
-a guarded client (the night's NightGuard in front of the spend guard) that has room for these calls on top of the roles' calls; the
-reader never shares the roles' slots by accident, and when the guard has no room it returns the guard's code at once.
+Budget: a night's reading needs CALLS_NEEDED (2) calls, the second only when the first reply is cut off or malformed. The caller gives
+the reader its own NightGuard of CALLS_NEEDED call slots, apart from the roles' guard, so the reader never shares the roles' slots by
+accident; when that guard has no room it refuses at once and nothing is retried. The retry after a cut-off asks for 1.5 times the
+tokens of the first call (2250 by default), which must still fit the guard's limit for one call.
+
+The final reason of a result is one of: read; feeling_unread_<reason> (the reason of the last reply: not_json, missing_field,
+extra_field, bad_value, repeated_mood, post_out_of_range, or cut_off); no_posts; call_failed; spend_refused; month_limit; call_limit.
 """
 
 from __future__ import annotations
@@ -98,9 +102,15 @@ def _config(max_tokens: int) -> Dict[str, Any]:
     return {**choice.CONFIG, "max_output_tokens": max_tokens}
 
 
+def _retry_tokens(max_tokens: int) -> int:
+    """The room of a call that follows a cut-off reply: 1.5 times that of the first."""
+    return max_tokens * 3 // 2
+
+
 def _sha(max_tokens: int) -> str:
-    settings = json.dumps(_config(max_tokens), sort_keys=True)
-    whole = f"{PROMPT_VERSION}\n{build_prompt(_PLACEHOLDERS)}\n{settings}\n{max_tokens}"
+    retry = _retry_tokens(max_tokens)
+    settings = f"{json.dumps(_config(max_tokens), sort_keys=True)}\n{json.dumps(_config(retry), sort_keys=True)}"
+    whole = f"{PROMPT_VERSION}\n{build_prompt(_PLACEHOLDERS)}\n{settings}\n{max_tokens}\n{retry}"
     return hashlib.sha256(whole.encode("utf-8")).hexdigest()
 
 
@@ -148,10 +158,10 @@ def parse(text: str, n_posts: int) -> Union[Dict[str, Any], Malformed]:
 
 
 def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL, max_tokens: int = roles.TOKENS) -> FeelingResult:
-    """Ask for the feeling of these posts: once, and once more when the reply is cut off or malformed. No retry after a refusal of
+    """Ask for the feeling of these posts: once, and once more when the reply is cut off (with more room) or malformed. No retry after a refusal of
     the spend guard (its code is the reason) or any other failure (call_failed). No posts: reason no_posts, no call."""
     prompt, sha = build_prompt(posts), _sha(max_tokens)
-    reason, calls = "not_json", 0
+    reason, calls, room = "not_json", 0, max_tokens
 
     def done(found: Optional[Dict[str, Any]], why: str, detail: Optional[Dict[str, Any]] = None) -> FeelingResult:
         return FeelingResult(found, why, calls, sha, model, detail)
@@ -162,7 +172,7 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
     while calls < TRIES:
         calls += 1
         try:
-            answer = client.models.generate_content(model=model, contents=prompt, config=_config(max_tokens))
+            answer = client.models.generate_content(model=model, contents=prompt, config=_config(room))
             cut = "MAX_TOKENS" in (choice._finish_reason(answer) or "")
             text = answer.text
         except LimitRefused as error:
@@ -175,4 +185,6 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
         if not isinstance(found, Malformed):
             return done(found, "read")
         reason = found.reason
+        if reason == "cut_off":
+            room = _retry_tokens(max_tokens)
     return done(None, f"feeling_unread_{reason}")
