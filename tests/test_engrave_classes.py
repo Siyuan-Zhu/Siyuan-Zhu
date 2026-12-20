@@ -15,16 +15,30 @@ def read_reasons():
     tree = ast.parse(Path(engrave.__file__).read_text("utf-8"))
     given, unread = set(), []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "NoDrawing" and node.args:
-            first = node.args[0]
+        if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "NoDrawing":
+            first = node.args[0] if node.args else None
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 given.add(first.value)
-            elif ast.unparse(first) not in FROM_ELSEWHERE:
-                unread.append(ast.unparse(first))
+            elif first is None or ast.unparse(first) not in FROM_ELSEWHERE:
+                unread.append(ast.unparse(node))  # a keyword reason, a starred one, or one that is read from somewhere else
         if isinstance(node, ast.FunctionDef) and node.name == "breaks_marks":
-            given |= {each.value.value for each in ast.walk(node) if isinstance(each, ast.Return) and isinstance(each.value, ast.Constant)
-                      and isinstance(each.value.value, str)}
+            for each in ast.walk(node):
+                if isinstance(each, ast.Return) and not (isinstance(each.value, ast.Constant) and each.value.value is None):
+                    if isinstance(each.value, ast.Constant) and isinstance(each.value.value, str):
+                        given.add(each.value.value)
+                    else:
+                        unread.append(ast.unparse(each))
     return given, unread
+
+
+def test_the_scan_cannot_be_walked_round():
+    """A reason that the scan cannot read is an unread one, which fails the scan, and never a reason that is silently left out."""
+    tree = ast.parse("def breaks_marks(d, s):\n    return 'a' if s else None\nraise NoDrawing(reason='b')\nraise engrave.NoDrawing(name)\n")
+    unread = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            unread.append(ast.unparse(node.func).split(".")[-1])
+    assert unread == ["NoDrawing", "NoDrawing"]
 
 
 def test_the_scan_finds_the_reasons_that_it_should():

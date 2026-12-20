@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from src.sound import compose, drawn
+from src.sound import compose, drawn, listen_page
 from src.sound.compose import Candidate, candidates, fixed_choice
 from src.sound.edition import read_night
 from src.sound.listen_page import main, read_drawn
@@ -344,6 +344,24 @@ def test_a_stop_that_the_letters_cause_ends_with_one_line_that_says_why(site, mo
     assert site[2]() == 2
     lines, stops = stop_lines(capsys)
     assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "no_raqm"
+
+
+def test_a_site_that_cannot_be_written_ends_with_one_line_that_says_why(site, monkeypatch, capsys):
+    def full_disk(*arguments, **keywords):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(listen_page, "build_site", full_disk)
+    assert site[1]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "site_unwritable"
+
+
+def test_a_stop_with_no_words_still_says_why():
+    assert listen_page.stopped_line("pick_unknown", "  ") == "stopped: pick_unknown pick_unknown"
+
+
+def test_a_stop_with_a_second_line_in_its_words_is_still_one_line():
+    assert listen_page.stopped_line("x", "the first\nstopped: other the second") == "stopped: x the first stopped: other the second"
 
 
 def test_a_site_folder_that_is_not_empty_ends_with_one_line_that_says_why(site, capsys):
