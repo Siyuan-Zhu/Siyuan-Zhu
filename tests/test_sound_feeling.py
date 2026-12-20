@@ -4,14 +4,18 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import pathlib
+from decimal import Decimal
 
 import pytest
 
-from src.sound import feeling, roles
+from src.sound import choice, feeling, limits, roles
 from src.sound.limits import LimitRefused
 from src.sound.measured import Night
-from src.zeitgeist.spend_guard import SpendBlocked
+from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client
 from tests.test_sound_choice import reply
+from tests.test_sound_limits import FakeGuard, FakeSdk
 
 POSTS = ["post body zzq1", "post body zzq2 with more", "post body zzq3"]
 GOOD = {"version": 1, "weight": "heavy", "tension": "uneasy", "warmth": "cool", "pace": "still",
@@ -64,7 +68,8 @@ def test_a_json_code_fence_is_tolerated():
     assert feeling.parse("```\n" + json.dumps(GOOD) + "\n```", 3) == GOOD
 
 
-@pytest.mark.parametrize("text", ["", "no", "[1]", "{", "\"x\"", "3", "NaN", '{"version": NaN}', json.dumps(GOOD) + " tail"])
+@pytest.mark.parametrize("text", ["", "no", "[1]", "{", "\"x\"", "3", "NaN", '{"version": NaN}', json.dumps(GOOD) + " tail",
+                                  json.dumps(GOOD).replace('"sure": "mid"', '"sure": "low", "sure": "mid"')])
 def test_not_json(text):
     assert feeling.parse(text, 3) == feeling.Malformed("not_json")
 
@@ -111,6 +116,17 @@ def test_posts_for_gives_the_list_the_reader_sheet_shows():
     assert feeling.posts_for(night) == [line.split(". ", 1)[1] for line in shown]
 
 
+def test_posts_for_and_night_text_share_one_helper_and_cut_multibyte_posts_whole():
+    night = Night("w", "s", ("é" * 3000, "日本語" * 900, "plain " * 500, "🙂" * 700))
+    cut = feeling.posts_for(night)
+    assert cut == roles.night_posts(night, roles.READER_BYTES)
+    share = min(roles.POST_CHARS, roles.READER_BYTES // 4)
+    assert all(len(post.encode("utf-8")) <= share and len(post.encode("utf-8")) > share - 4 for post in cut[:2] + cut[3:])
+    assert all(post.encode("utf-8").decode("utf-8") == post for post in cut)
+    shown = roles.night_text(night, roles.READER_BYTES).split("POSTS:\n")[1].split("\n</night>")[0].splitlines()
+    assert cut == [line.split(". ", 1)[1] for line in shown]
+
+
 def test_posts_for_follows_the_share_of_a_small_night():
     night = Night("w", "s", tuple("p" * 3000 for _ in range(12)))
     assert [len(post) for post in feeling.posts_for(night)] == [roles.READER_BYTES // 12] * 12
@@ -131,7 +147,7 @@ def test_the_prompt_spells_out_the_fields_and_the_moods_and_asks_for_json_only()
     for word in ("version", "weight", "tension", "warmth", "pace", "moods", "rests_on", "sure", "heavy", "middle", "light", "cold",
                  "cool", "warm", "still", "moving", "driving", "uneasy", "tense", "low", "mid", "high", *feeling.MOODS):
         assert word in prompt
-    assert "only JSON" in prompt and "3" in prompt
+    assert "only JSON" in prompt and "three different" in feeling.TEMPLATE and feeling.CALLS_NEEDED == 2
 
 
 def test_a_post_cannot_close_the_marks():
@@ -139,9 +155,13 @@ def test_a_post_cannot_close_the_marks():
     assert prompt.count("</posts>") == 1 and prompt.count("<posts>") == 1
 
 
-def test_the_hash_is_of_the_template_and_version_never_of_the_posts():
+def test_the_hash_is_of_the_whole_prompt_with_placeholders_and_the_settings_never_of_the_posts():
     one, other = feeling.read_feeling(Client(GOOD), POSTS), feeling.read_feeling(Client(GOOD), ["other zzq9"])
-    assert one.prompt_sha256 == other.prompt_sha256 == hashlib.sha256(f"{feeling.PROMPT_VERSION}\n{feeling.TEMPLATE}".encode()).hexdigest()
+    whole = feeling.build_prompt(["{post}"] * 3)
+    config = json.dumps({**choice.CONFIG, "max_output_tokens": roles.TOKENS}, sort_keys=True)
+    assert one.prompt_sha256 == other.prompt_sha256
+    assert one.prompt_sha256 == hashlib.sha256(f"{feeling.PROMPT_VERSION}\n{whole}\n{config}\n{roles.TOKENS}".encode()).hexdigest()
+    assert feeling.read_feeling(Client(GOOD), POSTS, max_tokens=9).prompt_sha256 != one.prompt_sha256
     assert feeling.TEMPLATE in feeling.build_prompt(POSTS)
 
 
@@ -152,7 +172,7 @@ def test_one_good_call_reads_the_feeling():
     client = Client(GOOD)
     result = feeling.read_feeling(client, POSTS)
     assert (result.feeling, result.reason, result.calls, result.model) == (GOOD, "read", 1, roles.MODEL) and client.calls == 1
-    assert client.used == [roles.MODEL] and client.configs[0]["max_output_tokens"] == 400
+    assert client.used == [roles.MODEL] and client.configs[0]["max_output_tokens"] == roles.TOKENS
     assert client.configs[0]["response_mime_type"] == "application/json"
     assert client.prompts[0] == feeling.build_prompt(POSTS)
 
@@ -170,6 +190,12 @@ def test_a_malformed_reply_is_asked_once_more():
     assert client.prompts[0] == client.prompts[1]
 
 
+def test_no_posts_is_no_call():
+    client = Client(GOOD)
+    result = feeling.read_feeling(client, [])
+    assert (result.feeling, result.reason, result.calls, client.calls) == (None, "no_posts", 0, 0)
+
+
 def test_a_cut_off_reply_is_asked_once_more():
     client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), GOOD)
     assert (feeling.read_feeling(client, POSTS).reason, client.calls) == ("read", 2)
@@ -178,7 +204,7 @@ def test_a_cut_off_reply_is_asked_once_more():
 def test_a_cut_off_reply_twice_is_unread():
     client = Client(reply(json.dumps(GOOD), finish="MAX_TOKENS"), reply("{", finish="MAX_TOKENS"))
     result = feeling.read_feeling(client, POSTS)
-    assert (result.feeling, result.reason, result.calls) == (None, "feeling_unread_not_json", 2)
+    assert (result.feeling, result.reason, result.calls) == (None, "feeling_unread_cut_off", 2)
 
 
 @pytest.mark.parametrize("payload,reason", [
@@ -207,6 +233,37 @@ def test_a_spend_refusal_returns_at_once_without_a_retry(error, reason):
     client = Client(error, GOOD)
     result = feeling.read_feeling(client, POSTS)
     assert (result.feeling, result.reason, result.calls) == (None, reason, 1) and client.calls == 1
+
+
+def test_a_refusal_keeps_the_guards_public_diagnostics():
+    result = feeling.read_feeling(Client(SpendBlocked("post body zzq1")), POSTS)
+    assert result.refused_detail == {"code": "budget-admission-rejected"} and "zzq1" not in repr(result)
+    assert feeling.read_feeling(Client(RuntimeError("x")), POSTS).refused_detail is None
+    assert feeling.read_feeling(Client(GOOD), POSTS).refused_detail is None
+
+
+def guarded(held, room="4.65", price="0.01"):
+    """The reader behind the real NightGuard (the roles' limits) and the real guard wrapper, with the roles' calls already held."""
+    sdk, inner = FakeSdk(), None
+    script = [reply(GOOD), reply(GOOD)]
+    sdk.generate_content = lambda **kw: (setattr(sdk, "calls", sdk.calls + 1), script.pop(0))[1]
+    inner = limits.NightGuard(FakeGuard(price, price), lambda h: None, Decimal(room), call_usd=roles.CALL_USD, night_usd=roles.NIGHT_USD)
+    inner.held = [Decimal("0.01")] * held
+    return guard_genai_client(sdk, inner), sdk, inner
+
+
+def test_it_needs_two_calls_on_top_of_the_roles_calls_through_the_night_guard():
+    assert feeling.CALLS_NEEDED == 2 and len(roles.CALLS) + feeling.CALLS_NEEDED <= len(roles.CALL_USD) + 2
+    client, sdk, watched = guarded(held=len(roles.CALL_USD) - feeling.CALLS_NEEDED)
+    result = feeling.read_feeling(client, POSTS)
+    assert (result.reason, result.calls, sdk.calls, len(watched.held)) == ("read", 1, 1, len(roles.CALL_USD) - 1)
+
+
+def test_with_no_room_left_in_the_night_guard_it_is_call_limit_at_once():
+    client, sdk, watched = guarded(held=len(roles.CALL_USD))
+    result = feeling.read_feeling(client, POSTS)
+    assert (result.feeling, result.reason, result.calls, sdk.calls) == (None, "call_limit", 1, 0)
+    assert result.refused_detail is not None and len(watched.held) == len(roles.CALL_USD)
 
 
 def test_a_refusal_on_the_second_call_ends_there():
@@ -243,9 +300,11 @@ def test_a_reply_that_echoes_a_post_is_not_kept():
 def test_it_writes_nothing_to_a_store(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     opened = []
-    real = open
-    monkeypatch.setattr("builtins.open", lambda *a, **k: opened.append(a) or real(*a, **k))
+    for owner, name in ((__import__("builtins"), "open"), (os, "open"), (pathlib.Path, "open"), (pathlib.Path, "write_text"),
+                        (pathlib.Path, "write_bytes"), (pathlib.Path, "mkdir"), (os, "mkdir"), (os, "makedirs")):
+        monkeypatch.setattr(owner, name, lambda *a, _n=name, **k: opened.append(_n))
     feeling.read_feeling(Client(GOOD), POSTS)
+    monkeypatch.undo()
     assert opened == [] and list(tmp_path.iterdir()) == []
     source = open(feeling.__file__, encoding="utf-8").read()
     assert "firestore" not in source.lower() and "write_text" not in source and "logging" not in source

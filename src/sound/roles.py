@@ -156,12 +156,18 @@ def _data(text: str, size: int) -> str:
     return plain.encode("utf-8")[:size].decode("utf-8", errors="ignore")
 
 
+def night_posts(night: Night, size: int) -> List[str]:
+    """The posts of a night as a role reads them: each on one line, in the night's order, cut to its equal share of this many bytes
+    (at most POST_CHARS)."""
+    share = min(POST_CHARS, size // max(len(night.posts), 1))
+    return [_data(post, share) for post in night.posts]
+
+
 def night_text(night: Night, size: int, name: str = "") -> str:
     """A night as a role reads it, its posts inside this many bytes."""
-    share = min(POST_CHARS, size // max(len(night.posts), 1))
     return "\n".join([f"<night{' ' + name if name else ''}>", f"WORD: {_data(night.word, choice.WORD_CHARS)}",
                       f"SENTENCE: {_data(night.sentence, choice.PHRASE_CHARS)}", "POSTS:",
-                      *(f"{n}. {_data(post, share)}" for n, post in enumerate(night.posts, 1)), "</night>", ""])
+                      *(f"{n}. {post}" for n, post in enumerate(night_posts(night, size), 1)), "</night>", ""])
 
 
 def _numbered(titles: Sequence[str], first: int = 1) -> List[str]:
