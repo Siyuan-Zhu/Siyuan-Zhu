@@ -91,6 +91,7 @@ def test_missing_or_inconsistent_usage_keeps_known_server_identity_and_full_hold
     record=next(iter(guard.ledger.document['reservations'].values()))
     assert record['status']=='reserved' and 'actual_gross_usd' not in record
     assert record['provider_request_id']=='synthetic-server-response'
+    assert record['receipt_unavailable']['reason']=='Unpriced tool use or inconsistent Gemini usage'
     assert len(calls)==1
 
 
