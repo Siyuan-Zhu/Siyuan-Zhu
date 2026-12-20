@@ -1,6 +1,18 @@
 """Keep unit/integration fixtures isolated from the runner's real Issue event."""
 import pytest
 
+from tests import shaping
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "needs_shaping: needs raqm; fails instead of skipping when SOUND_REQUIRE_SHAPING=1")
+
+
+def pytest_runtest_setup(item):
+    if item.get_closest_marker("needs_shaping"):
+        from src.sound import drawn
+        shaping.settle(drawn.can_shape())
+
 
 @pytest.fixture(autouse=True)
 def isolate_runner_event(monkeypatch):

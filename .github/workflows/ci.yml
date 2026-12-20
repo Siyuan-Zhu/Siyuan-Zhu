@@ -17,9 +17,12 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      - name: Install the libraries that shape letters (the drawn page is measured with them)
+        run: sudo apt-get update && sudo apt-get install -y libraqm0 libfribidi0 libharfbuzz0b
       - run: pip install -r requirements.txt
       - name: Run deterministic acceptance suite
         env:
+          SOUND_REQUIRE_SHAPING: "1"
           STATE_STORE_BACKEND: json
           ZEITGEIST_LIVE_COLLECT: "0"
           ZEITGEIST_LIVE_LLM: "0"

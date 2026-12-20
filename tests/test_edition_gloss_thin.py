@@ -6,6 +6,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from src.zeitgeist.plate import edition_look as L
+from tests.shaping import SHAPED
 
 SYSTEMS = tuple(L.FONT_SETS)
 # the shipped Caslon Text gloss (Libre Caslon Text italic 400, 40 px), measured 29 Nov 2026 with the helper below;
@@ -74,7 +75,7 @@ def test_the_gloss_stays_beneath_the_word(system: str) -> None:
             assert cap >= L.WORD_OVER_GLOSS * xh
 
 
-@pytest.mark.skipif(not L.shaping_available(), reason="raqm not installed here")
+@SHAPED
 def test_the_cormorant_gloss_draws_no_st_ligature() -> None:
     with L.use_lettering("v2+caslon"):
         for face in ("italic", "roman"):
