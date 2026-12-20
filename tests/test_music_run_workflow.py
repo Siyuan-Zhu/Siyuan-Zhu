@@ -89,8 +89,8 @@ def test_an_empty_dispatch_builds_nothing_and_asks_nothing():
     assert "if: inputs.max_usd != ''" in _step("Choose music for past nights")
     assert "if: inputs.nights != ''" in _step("Store the photographs' addresses")
     on = _text()[:_text().index("\nconcurrency:\n")]
-    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice"]
-    assert on.count("required: false") == 6
+    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice", "jury_only", "decoys"]
+    assert on.count("required: false") == 8
     assert "type: boolean\n        required: false\n        default: false" in on.split("      practice:")[1]
 
 
@@ -130,7 +130,7 @@ def _run(part, monkeypatch, env=None, now=_utc("2026-12-19T17:30"), returncode=0
     calls = []
     body = part.split("        run: |\n", 1)[1]
     code = "\n".join(line[10:] for line in body.splitlines()) + "\n"
-    for name, value in {"MUSIC_WAY": "", "MUSIC_PRACTICE": "false", **(env or {})}.items():
+    for name, value in {"MUSIC_WAY": "", "MUSIC_PRACTICE": "false", "MUSIC_JURY_ONLY": "false", "MUSIC_DECOYS": "", **(env or {})}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(subprocess, "run", lambda command, **kw: calls.append(list(command)) or
                         subprocess.CompletedProcess(command, returncode))
@@ -269,3 +269,30 @@ def test_the_hour_is_checked_before_anything_is_installed_or_run():
 
 def test_no_dollar_sign_stands_outside_githubs_own_expressions():
     assert chr(36) not in _text().replace(chr(36) + "{{", "")
+
+
+MEASURED = {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": "measured"}
+
+
+@pytest.mark.parametrize("practice, extra", [("false", []), ("true", ["--practice"])])
+def test_jury_only_asks_the_panel_alone_for_the_way_by_measure(monkeypatch, practice, extra):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {**MEASURED, "MUSIC_JURY_ONLY": "true", "MUSIC_PRACTICE": practice})
+    assert code == 0 and calls == [[sys.executable, "scripts/replay_by_measure.py", "run", "--max-usd", "1", *extra, "--jury-only"]]
+
+
+@pytest.mark.parametrize("env", [{"MUSIC_JURY_ONLY": "yes"}, {"MUSIC_JURY_ONLY": "true", "MUSIC_WAY": "questions"},
+                                 {"MUSIC_JURY_ONLY": "true", "MUSIC_WAY": "measured_again"}])
+def test_jury_only_in_another_form_or_way_is_refused_before_anything_is_paid(monkeypatch, env):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {**MEASURED, **env})
+    assert code and calls == []
+
+
+def test_decoys_reach_a_practice_run_as_one_word(monkeypatch):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch,
+                       {**MEASURED, "MUSIC_PRACTICE": "true", "MUSIC_DECOYS": "2026-11-24-g3=12; echo x"})
+    assert code == 0 and calls[0][-2:] == ["--decoys", "2026-11-24-g3=12; echo x"]
+
+
+def test_decoys_without_practice_are_refused_before_anything_is_paid(monkeypatch):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {**MEASURED, "MUSIC_DECOYS": "2026-11-24-g3=12"})
+    assert code and calls == []

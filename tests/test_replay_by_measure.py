@@ -57,11 +57,11 @@ def replay(store, deps, days=(D1,), cap="5.00", **more):
 
 def test_a_night_keeps_everything_that_its_choice_was_made_from():
     store = filled()
-    assert replay(store, fakes(), [D2]) == {"nights": 1, "calls": 7, "stopped": 0}
+    assert replay(store, fakes(), [D2]) == {"nights": 1, "calls": 12, "stopped": 0}
     kept = store.load_run_record(rm.replay_id(D2))
     assert kept["reason"] == "chosen" and kept["title"] and kept["chosen_by"] == "arithmetic" and kept["clean"] is True
     assert kept["search_lines"] and kept["titles_named"] and kept["nights_beside"] == [D1] and set(kept["reader_answers"]) == set(roles.READERS)
-    assert kept["held_usd"] == ["0.02"] * 7 and kept["sent"] == 7 and set(kept["output_tokens"]) == {str(n) for n in range(1, 8)}
+    assert kept["held_usd"] == ["0.02"] * 12 and kept["sent"] == 12 and set(kept["output_tokens"]) == {str(n) for n in range(1, 8)}
     assert kept["looks"] == 1 and set(kept["unsaid"]) == {"searcher_1", "searcher_4"} and kept["roles"]["searcher_4"] == "answered"
     assert {"passed_over", "refusals", "ranking", "roles", "track_id", "seconds", "finish_reasons"} <= set(kept)
     assert "again" not in kept and rm.export_rows(store) == [kept]
@@ -89,7 +89,7 @@ def test_again_asks_the_same_night_three_times_at_most_under_keys_of_its_own_and
 
 def test_the_total_is_hard_over_all_starts_and_a_night_that_cannot_finish_is_not_started():
     store = filled()
-    assert replay(store, fakes(), POSTS, cap="0.35") == {"nights": 2, "calls": 10, "stopped": old.STOP_CAP}
+    assert replay(store, fakes(), POSTS, cap="0.35") == {"nights": 1, "calls": 8, "stopped": old.STOP_CAP}
     assert replay(store, fakes(), POSTS, cap="0.35")["stopped"] == old.STOP_CAP
     rm.forget(store)
     assert replay(store, fakes(), POSTS, cap="0.35") == {"nights": 0, "calls": 0, "stopped": old.STOP_CAP}
@@ -133,7 +133,7 @@ def test_the_month_s_ceiling_holds_here_too(monkeypatch, figure, stopped):
 
 def test_a_ledger_that_did_not_settle_replies_that_are_cut_and_calls_that_fail_twice_stop_the_run():
     cut = reply("{", finish="MAX_TOKENS")
-    assert replay(filled(), fakes(clean=False), [D2, D3]) == {"nights": 1, "calls": 7, "stopped": old.STOP_HOLD}
+    assert replay(filled(), fakes(clean=False), [D2, D3]) == {"nights": 1, "calls": 12, "stopped": old.STOP_HOLD}
     assert replay(filled(), fakes(Model(readers=[cut] * 9)), [D2, D3])["stopped"] == old.STOP_CUT
     down = RuntimeError("down")
     assert replay(filled(), fakes(Model(down, [down] * 9)), POSTS)["nights"] == 2
@@ -155,7 +155,7 @@ def test_one_call_that_the_guard_refused_beside_answered_ones_does_not_stop_the_
 
 def test_the_run_stops_by_itself_before_a_new_night_when_its_minutes_are_over():
     ticks = iter([0.0, 1.0, 76 * 60.0])
-    assert replay(filled(), fakes(), [D2, D3], clock=lambda: next(ticks)) == {"nights": 1, "calls": 7, "stopped": old.STOP_TIME}
+    assert replay(filled(), fakes(), [D2, D3], clock=lambda: next(ticks)) == {"nights": 1, "calls": 12, "stopped": old.STOP_TIME}
 
 
 def test_a_night_whose_calls_our_own_limits_refused_is_stored_and_not_run_again():
@@ -251,12 +251,12 @@ def test_rerun_refuses_a_night_that_never_ran():
 def test_rerun_writes_its_own_key_and_keeps_the_first_and_its_holds_in_the_total():
     store = filled()
     first, said = killed(store), []
-    assert replay(store, fakes(), [D2], rerun=True, log=said.append) == {"nights": 1, "calls": 7, "stopped": 0}
+    assert replay(store, fakes(), [D2], rerun=True, log=said.append) == {"nights": 1, "calls": 12, "stopped": 0}
     kept = store.load_run_record(rm.replay_id(D2, rerun=1))
     assert rm.replay_id(D2, rerun=1) == f"soundtrack_measured_replay:rerun1:{D2}"
     assert kept["rerun"] == 1 and kept["supersedes"] == rm.replay_id(D2) and kept["reason"] == "chosen" and "seconds" in kept
     assert store.load_run_record(rm.replay_id(D2)) == first
-    assert rm._counted_by_all(store) == Decimal("0.06") + Decimal("0.14")
+    assert rm._counted_by_all(store) == Decimal("0.06") + Decimal("0.14") + Decimal("0.10")  # M11's seven calls, then the panel's five
     assert said == [f"[replay_by_measure] rerun=1 supersedes={rm.replay_id(D2)}"]
 
 
@@ -396,7 +396,7 @@ def command(monkeypatch, capsys):
 def test_the_command_prints_numbers_and_codes_and_no_text(command):
     code, out = command("run", "--max-usd", "5.00", D1, D2)
     # The first night has no night before it, so only the three rounds are asked; the second has all seven.
-    assert code == 0 and out.splitlines()[0] == "[replay_by_measure] nights=2 calls=10 stopped=0"
+    assert code == 0 and out.splitlines()[0] == "[replay_by_measure] nights=2 calls=20 stopped=0"
     assert "ended chosen=2" in out and "chosen_by arithmetic=2" in out
     for private in ("Word", "Maker", "Harbour", "coins", "Kiln"):
         assert private not in out
@@ -427,7 +427,7 @@ def test_the_command_reruns_a_killed_night_in_actions_and_takes_its_dead_lock(co
     written = (NOON - datetime.timedelta(minutes=96)).astimezone(datetime.timezone.utc).isoformat()
     run_record.write_run_record(store, rm.LOCK_ID, {"kind": rm.LOCK_ID, "token": "dead", "written_at": written})
     code, out = command("run", "--max-usd", "1", "--rerun", D2)
-    assert code == 0 and out.splitlines()[:3] == ["[replay_by_measure] nights=1 calls=7 stopped=0",
+    assert code == 0 and out.splitlines()[:3] == ["[replay_by_measure] nights=1 calls=12 stopped=0",
                                                     "[replay_by_measure] took_a_lock_older_than_the_job=1",
                                                     f"[replay_by_measure] rerun=1 supersedes={rm.replay_id(D2)}"]
     assert store.load_run_record(rm.LOCK_ID) is None and store.load_run_record(rm.replay_id(D2)) == first
@@ -439,7 +439,8 @@ def test_the_command_reruns_a_killed_night_in_actions_and_takes_its_dead_lock(co
     (("run", "--max-usd", "x", D1), old.REFUSE_CAP), (("run", "--max-usd", "nan", D1), old.REFUSE_CAP),
     (("run", "--max-usd", "1"), old.REFUSE_DATES), (("run", "--max-usd", "1", "yesterday"), old.REFUSE_DATES),
     (("run", "--max-usd", "1", *(f"2026-11-{n:02d}" for n in range(1, 16))), old.REFUSE_DATES),
-    (("run", "--max-usd", "1", "--rerun", "--again", D1), old.REFUSE_DATES), (("run", "--max-usd", "1", "--rerun", "--practice", "2026-11-24-g1"), old.REFUSE_DATES)])
+    (("run", "--max-usd", "1", "--rerun", "--again", D1), old.REFUSE_DATES), (("run", "--max-usd", "1", "--rerun", "--practice", "2026-11-24-g1"), old.REFUSE_DATES),
+    (("run", "--max-usd", "1", "--jury-only", "--rerun", D1), rm.REFUSE_JURY_AGAIN)])
 def test_a_wrong_limit_and_wrong_nights_are_refused(command, argv, refused):
     assert command(*argv) == (2, f"[replay_by_measure] refused={refused}\n")
 
@@ -502,12 +503,12 @@ def practice(store, deps, days=(P1,), cap="5.00", **more):
 
 def test_an_evening_with_a_g_id_gets_a_piece_and_a_record_of_its_own():
     store = practised()
-    assert practice(store, fakes(), [P2]) == {"nights": 1, "calls": 7, "stopped": 0}
+    assert practice(store, fakes(), [P2]) == {"nights": 1, "calls": 12, "stopped": 0}
     kept = store.load_run_record(rm.replay_id(P2, practice=True))
     assert rm.replay_id(P2, practice=True) == f"soundtrack_measured_practice:{P2}"
     assert kept["kind"] == rm.PRACTICE_KIND == "soundtrack_measured_practice" and kept["date"] == P2 and kept["reason"] == "chosen"
     assert kept["title"] and kept["track_id"] and kept["chosen_by"] == "arithmetic" and kept["clean"] is True and kept["looks"] == 1
-    assert sorted(kept["nights_beside"]) == sorted([P1, P3]) and kept["held_usd"] == ["0.02"] * 7
+    assert sorted(kept["nights_beside"]) == sorted([P1, P3]) and kept["held_usd"] == ["0.02"] * 12
     assert store.load_run_record(rm.replay_id(P2)) is None and rm.export_rows(store) == [kept]
 
 
@@ -542,9 +543,9 @@ def test_a_replayed_night_does_not_touch_the_practice_records_and_the_other_way_
 
 def test_the_holds_of_practice_evenings_count_in_the_total_beside_those_of_replayed_nights():
     store = practised()
-    assert practice(store, fakes(), [P1, P2, P3], cap="0.40") == {"nights": 2, "calls": 14, "stopped": old.STOP_CAP}
+    assert practice(store, fakes(), [P1, P2, P3], cap="0.40") == {"nights": 1, "calls": 12, "stopped": old.STOP_CAP}
     assert replay(store, fakes(), [D1], cap="0.40") == {"nights": 0, "calls": 0, "stopped": old.STOP_CAP}
-    assert rm._counted_by_all(store) == Decimal("0.28")
+    assert rm._counted_by_all(store) == Decimal("0.24")
     assert replay(store, fakes(), [D1], cap="0.55")["nights"] == 1
 
 
@@ -556,12 +557,12 @@ def with_receipts():
 
 def test_an_evening_keeps_holds_and_true_costs_and_the_total_counts_the_costs():
     store = practised()
-    assert practice(store, with_receipts(), [P1, P2, P3], cap="0.40") == {"nights": 3, "calls": 21, "stopped": 0}
+    assert practice(store, with_receipts(), [P1, P2, P3], cap="0.40") == {"nights": 3, "calls": 36, "stopped": 0}
     kept = store.load_run_record(rm.replay_id(P1, practice=True))
-    assert kept["held_usd"] == ["0.02"] * 7 and [Decimal(cost) for cost in kept["cost_usd"]] == [Decimal("0.002")] * 7
-    assert rm._counted_by_all(store) == Decimal("0.042")
+    assert kept["held_usd"] == ["0.02"] * 12 and [Decimal(cost) for cost in kept["cost_usd"]] == [Decimal("0.002")] * 12
+    assert rm._counted_by_all(store) == Decimal("0.072")
     rm.forget(store)
-    assert rm._counted_by_all(store) == Decimal("0.042")
+    assert rm._counted_by_all(store) == Decimal("0.072")
 
 
 def test_an_evening_whose_run_died_before_its_end_counts_its_holds_in_full():
@@ -570,7 +571,7 @@ def test_an_evening_whose_run_died_before_its_end_counts_its_holds_in_full():
     key = rm.replay_id(P1, practice=True)
     died = {name: value for name, value in store.load_run_record(key).items() if name != "cost_usd"}
     store.save_run_record(key, died)
-    assert rm._counted_by_all(store) == Decimal("0.14")
+    assert rm._counted_by_all(store) == Decimal("0.24")
 
 
 def test_forget_keeps_the_sum_of_both_and_deletes_the_practice_evenings_too():
@@ -579,7 +580,7 @@ def test_forget_keeps_the_sum_of_both_and_deletes_the_practice_evenings_too():
     practice(store, fakes(), [P1])
     assert rm.forget(store) == 2
     assert store.load_run_records(kind=rm.PRACTICE_KIND, limit=50) == [] and store.load_run_record(rm.replay_id(D1)) is None
-    assert store.load_run_record(rm.KEPT_ID)["held_usd"] == [str(Decimal("0.06") + Decimal("0.14"))]
+    assert store.load_run_record(rm.KEPT_ID)["held_usd"] == [str(Decimal("0.16") + Decimal("0.24"))]
     assert practice(store, fakes(), [P2], cap="0.30")["stopped"] == old.STOP_CAP
 
 
@@ -639,7 +640,7 @@ def test_a_replay_of_real_nights_still_takes_dates_only_and_14_at_most():
 def test_the_command_runs_practice_evenings_and_prints_numbers_and_codes_only(command, monkeypatch):
     practised(old._store())
     code, out = command("run", "--max-usd", "5.00", "--practice", P1, P2)
-    assert code == 0 and out.splitlines()[0] == "[replay_by_measure] nights=2 calls=14 stopped=0" and "ended chosen=2" in out
+    assert code == 0 and out.splitlines()[0] == "[replay_by_measure] nights=2 calls=24 stopped=0" and "ended chosen=2" in out
     assert "largest_reply_tokens searcher=" in out and "readers=" in out
     for private in ("Kiln", "Ember", "Maker", "kiln", "stove"):
         assert private not in out
@@ -658,3 +659,264 @@ def test_a_take_down_reaches_a_practice_record_and_its_part():
     parts.clean(deps.candidate_store, store, withdrawn.TakeDowns(makers={withdrawn.folded(f"Maker {track}")}), TODAY)
     left = store.load_run_record(key)
     assert "track_id" not in left and "title" not in left and track not in [row["track"] for row in candidates.load(deps.candidate_store, key)["rows"]]
+
+
+
+# the panel after the measured choice
+
+
+class Panelled(Model):
+    """Model, and the panel's readers too: each ranks the pieces in the order it was shown them, or raises jury when it is an error."""
+
+    def __init__(self, jury=None):
+        super().__init__(readers=[lambda prompt: {str(n): {"night": "none"} for n in range(1, 30)}] * 60)
+        self.jury, self.panel_prompts = jury, []
+
+    def generate_content(self, **kwargs):
+        if "listening jury" not in kwargs["contents"]:
+            return super().generate_content(**kwargs)
+        self.panel_prompts.append(kwargs["contents"])
+        if isinstance(self.jury, BaseException):
+            raise self.jury
+        letters = [line[0] for line in kwargs["contents"].split("\nPieces:\n", 1)[1].splitlines()]
+        return reply({"ranking": letters, "harmful": [], "top_reason": "r", "harm_reasons": {}})
+
+
+class Watched(InMemoryStateStore):
+    """Keeps a copy of every record written."""
+
+    def __init__(self):
+        super().__init__()
+        self.writes = []
+
+    def save_run_record(self, run_id, record):
+        self.writes.append((run_id, dict(record)))
+        return super().save_run_record(run_id, record)
+
+
+def test_a_night_s_record_gets_the_panel_and_the_fields_that_ingest_reads():
+    store = filled(Watched())
+    deps = fakes(Panelled())
+    assert replay(store, deps, [D2]) == {"nights": 1, "calls": 12, "stopped": 0}
+    kept = store.load_run_record(rm.replay_id(D2))
+    assert kept["picked_by"] == "panel-gemini" and kept["picked_track_id"] in kept["checked_ok"] and len(deps.raw_client.panel_prompts) == 5
+    assert isinstance(kept["picked_track_id"], str) and all(isinstance(one, str) for one in kept["checked_ok"])
+    assert kept["checked_ok"][0] == kept["track_id"] and 2 <= len(kept["checked_ok"]) <= 5
+    jury = kept["jury"]
+    assert jury["panel"] == "gemini" and jury["model"] == "gemini-4-neon" and jury["picked_track_id"] == kept["picked_track_id"]
+    assert {"ballots", "scores", "harmful", "barred", "reason", "checked_ok"} <= set(jury) and len(jury["ballots"]) == 5
+    assert len(kept["held_usd"]) == len(kept["cost_usd"]) == 12 and kept["sent"] == 12 and kept["clean"] is True
+    final = [record for key, record in store.writes if key == rm.replay_id(D2) and "seconds" in record]
+    assert final and all("jury" in record and "picked_by" in record for record in final)
+
+
+def test_the_panel_never_changes_m11_s_own_fields():
+    plain, panelled = filled(), filled()
+    replay(plain, fakes(Panelled(RuntimeError("down"))), [D2])
+    replay(panelled, fakes(Panelled()), [D2])
+    one, two = (store.load_run_record(rm.replay_id(D2)) for store in (plain, panelled))
+    assert one["picked_by"] == "m11:too_few_readers" and "picked_track_id" not in one
+    for name in ("track_id", "title", "ranking", "place", "chosen_by", "reason"):
+        assert one[name] == two[name], name
+
+
+def test_a_practice_evening_runs_the_same_panel():
+    store = practised()
+    deps = fakes(Panelled())
+    practice(store, deps, [P1])
+    kept = store.load_run_record(rm.replay_id(P1, practice=True))
+    assert kept["picked_by"] == "panel-gemini" and kept["jury"]["panel"] == "gemini" and len(deps.raw_client.panel_prompts) == 5
+    assert "Word: Kiln\n" in deps.raw_client.panel_prompts[0]
+
+
+def test_a_practice_evening_takes_its_decoy_last_and_a_night_refuses_one():
+    store = practised()
+    deps = fakes(Panelled(), plays=lambda address: "trackid=5&" not in address)
+    practice(store, deps, [P1], decoys={P1: "5"})
+    kept = store.load_run_record(rm.replay_id(P1, practice=True))
+    assert kept["jury"]["decoy"] == "5" and "5" not in kept["checked_ok"]
+    assert all(prompt.split("\nPieces:\n")[1].count("\n") == len(kept["checked_ok"]) + 1 for prompt in deps.raw_client.panel_prompts)
+    with pytest.raises(ValueError):
+        rm.replay_night(filled(), fakes(Panelled()), None, D2, [], decoy="5")
+
+
+def test_the_command_refuses_decoys_without_practice(command):
+    assert command("run", "--max-usd", "1", "--decoys", f"{D1}=5", D1) == (2, f"[replay_by_measure] refused={rm.REFUSE_DECOYS}\n")
+    for given in ("x", f"{P1}=abc", f"{P1}=5,{P1}=6"):
+        assert command("run", "--max-usd", "1", "--practice", "--decoys", given, P1)[1] == f"[replay_by_measure] refused={rm.REFUSE_DECOYS}\n"
+
+
+@pytest.fixture
+def night_of_075(monkeypatch):
+    """The night's limit as the cap's own change sets it (limits.NIGHT_USD): M11 keeps roles' 0.25, the panel gets the rest."""
+    monkeypatch.setattr(limits, "NIGHT_USD", Decimal("0.75"))
+
+
+def again_with(first, model, **more):
+    """New fakes that share the candidate store of the first run, as the night's Firestore store is shared."""
+    deps = fakes(model, **more)
+    deps.candidate_store = first.candidate_store
+    return deps
+
+
+def test_jury_only_keeps_to_the_night_s_limit_over_the_record_s_own_holds(monkeypatch):
+    monkeypatch.setattr(limits, "NIGHT_USD", Decimal("0.25"))  # main's limit before the cap
+    store, first = filled(), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    assert replay(store, again_with(first, Panelled()), [D2], jury_only=True)["calls"] == 0
+    assert store.load_run_record(rm.replay_id(D2))["picked_by"] == "m11:guard_refused"
+
+
+def test_jury_only_judges_a_final_night_again_without_new_search_or_m11_calls(night_of_075):
+    store, first = filled(), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    before = store.load_run_record(rm.replay_id(D2))
+    deps = again_with(first, Panelled())
+    assert replay(store, deps, [D2], jury_only=True) == {"nights": 1, "calls": 5, "stopped": 0}
+    after = store.load_run_record(rm.replay_id(D2))
+    assert deps.raw_client.prompts == [] and len(deps.raw_client.panel_prompts) == 5
+    assert after["picked_by"] == "panel-gemini" and after["jury_only"] is True and after["seconds"] == before["seconds"]
+    assert after["held_usd"][:12] == before["held_usd"] and len(after["held_usd"]) == len(after["cost_usd"]) == 17
+    for name in ("track_id", "title", "ranking", "search_lines", "roles"):
+        assert after[name] == before[name], name
+    assert replay(store, fakes(Panelled()), [D2], jury_only=True)["nights"] == 0
+
+
+def test_jury_only_skips_a_night_without_a_final_record_and_practice_works_with_its_decoy(night_of_075):
+    store = practised()
+    assert replay(store, fakes(Panelled()), [D2], jury_only=True)["nights"] == 0
+    first = fakes(Panelled(RuntimeError("down")), plays=lambda address: "trackid=5&" not in address)
+    practice(store, first, [P1])
+    deps = again_with(first, Panelled(), plays=lambda address: "trackid=5&" not in address)
+    assert practice(store, deps, [P1], jury_only=True, decoys={P1: "5"})["nights"] == 1
+    kept = store.load_run_record(rm.replay_id(P1, practice=True))
+    assert kept["picked_by"] == "panel-gemini" and kept["jury"]["decoy"] == "5"
+
+
+def test_the_command_runs_jury_only_and_logs_the_panel(command, night_of_075):
+    command.deps.raw_client = Panelled(RuntimeError("down"))
+    command.deps.raw_client.count_tokens = None
+    command("run", "--max-usd", "5.00", D1, D2)
+    command.deps.raw_client = Panelled()
+    command.deps.raw_client.count_tokens = None
+    code, out = command("run", "--max-usd", "5.00", "--jury-only", D2)
+    assert code == 0 and "nights=1 calls=5" in out and "[replay_by_measure] picked_by panel-gemini=1" in out
+
+
+def test_a_take_down_takes_its_track_out_of_the_panel_s_fields_too():
+    store, deps = filled(), fakes(Panelled())
+    replay(store, deps, [D2])
+    key = rm.replay_id(D2)
+    track = store.load_run_record(key)["picked_track_id"]
+    parts.clean(deps.candidate_store, store, withdrawn.TakeDowns(makers={withdrawn.folded(f"Maker {track}")}), TODAY)
+    left = store.load_run_record(key)
+    jury = left["jury"]
+    assert left.get("picked_track_id") is None and left["picked_by"] == "none:taken_down" and jury["picked_track_id"] is None
+    assert track not in left["checked_ok"]
+    assert track not in jury["checked_ok"] and track not in jury["scores"] and track not in jury["harmful"]
+    assert all(one["track_id"] != track for one in jury["candidates"])
+    for ballot in jury["ballots"]:
+        assert track not in ballot["ranking"] and track not in ballot["harmful"] and track not in ballot["harm_reasons"]
+
+
+def test_jury_only_needs_the_panel_s_whole_limit_left_beside_what_the_night_counted(night_of_075):
+    store, first = filled(), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    counted = rm._counted_by_all(store)
+    cap = str(counted + rm.PANEL_USD - Decimal("0.01"))
+    assert replay(store, again_with(first, Panelled()), [D2], cap=cap, jury_only=True) == {"nights": 0, "calls": 0, "stopped": old.STOP_CAP}
+    assert replay(store, again_with(first, Panelled()), [D2], cap=str(counted + rm.PANEL_USD), jury_only=True)["calls"] == 5
+
+
+
+@pytest.mark.parametrize("broken", ["rows", "admission"])
+def test_a_fault_while_the_panel_is_set_up_still_ends_with_a_final_record_and_m11_s_pick(monkeypatch, broken):
+    def fault(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setattr(candidates, "rows", fault) if broken == "rows" else monkeypatch.setattr(rm.panel, "admission", fault)
+    store = filled()
+    assert replay(store, fakes(Panelled()), [D2])["nights"] == 1
+    kept = store.load_run_record(rm.replay_id(D2))
+    assert "seconds" in kept and kept["reason"] == "chosen" and kept["track_id"] and kept["picked_by"] == "m11:panel_error"
+    assert "picked_track_id" not in kept and kept["jury"]["error_class"] == "RuntimeError"
+
+
+def test_a_fault_in_a_jury_only_rejudge_leaves_the_night_final_and_unchanged(monkeypatch, night_of_075):
+    store, first = filled(), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    before = store.load_run_record(rm.replay_id(D2))
+
+    def fault(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setattr(candidates, "load", fault)
+    replay(store, again_with(first, Panelled()), [D2], jury_only=True)
+    after = store.load_run_record(rm.replay_id(D2))
+    assert {k: v for k, v in after.items() if k != "written_at"} == {k: v for k, v in before.items() if k != "written_at"}
+    assert replay(store, fakes(), [D2], rerun=True)["nights"] == 0  # still final, so no rerun runs M11 on it again
+
+
+def test_decoys_for_evenings_that_are_not_run_are_refused(command):
+    assert command("run", "--max-usd", "1", "--practice", "--decoys", f"{P2}=5", P1)[1] == f"[replay_by_measure] refused={rm.REFUSE_DECOYS}\n"
+
+
+def test_an_interrupted_jury_only_run_leaves_the_night_final_and_unchanged(monkeypatch, night_of_075):
+    store, first = filled(), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    before = store.load_run_record(rm.replay_id(D2))
+
+    def cancelled(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(candidates, "load", cancelled)
+    with pytest.raises(KeyboardInterrupt):
+        replay(store, again_with(first, Panelled()), [D2], jury_only=True)
+    after = store.load_run_record(rm.replay_id(D2))
+    assert {k: v for k, v in after.items() if k != "written_at"} == {k: v for k, v in before.items() if k != "written_at"}
+
+
+def test_an_interrupt_while_the_readers_are_asked_keeps_the_night_final_with_its_new_holds_counted_in_full(night_of_075):
+    store, first = filled(), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    before = store.load_run_record(rm.replay_id(D2))
+    with pytest.raises(KeyboardInterrupt):
+        replay(store, again_with(first, Panelled(KeyboardInterrupt())), [D2], jury_only=True)
+    after = store.load_run_record(rm.replay_id(D2))
+    assert after["seconds"] == before["seconds"] and after["picked_by"] == before["picked_by"] and after["track_id"] == before["track_id"]
+    assert after["held_usd"][:12] == before["held_usd"] and len(after["held_usd"]) > 12 and after["cost_usd"] == before["cost_usd"]
+    assert limits.counted(after) == sum(Decimal(one) for one in after["held_usd"])
+
+
+class FailsOnce(InMemoryStateStore):
+    """A store whose first write of the panel's fields in a jury-only run fails."""
+
+    failed = False
+
+    def save_run_record(self, run_id, record):
+        if record.get("jury_only") and not self.failed:
+            self.failed = True
+            raise OSError("down")
+        return super().save_run_record(run_id, record)
+
+
+def test_a_fault_after_the_panel_held_keeps_the_night_final_with_every_hold_counted_and_clean_and_sent_right(night_of_075):
+    store, first = filled(FailsOnce()), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    before = store.load_run_record(rm.replay_id(D2))
+    assert replay(store, again_with(first, Panelled()), [D2], jury_only=True)["stopped"] == old.STOP_UNSTORED
+    after = store.load_run_record(rm.replay_id(D2))
+    assert after["seconds"] == before["seconds"] and after["jury_error"] == "OSError" and after["clean"] is True
+    assert len(after["held_usd"]) == len(after["cost_usd"]) == 17 and after["cost_usd"][12:] == after["held_usd"][12:]
+    assert after["sent"] == before["sent"] + 5 and after["picked_by"] == before["picked_by"]
+
+
+def test_a_night_whose_final_record_is_a_rerun_is_rejudged_on_that_record(night_of_075):
+    store = filled()
+    plain = killed(store)
+    first, said = fakes(Panelled(RuntimeError("down"))), []
+    replay(store, first, [D2], rerun=True)
+    key = rm.replay_id(D2, rerun=1)
+    assert store.load_run_record(key)["picked_by"] == "m11:too_few_readers"
+    assert replay(store, again_with(first, Panelled()), [D2], jury_only=True, log=said.append)["nights"] == 1
+    judged = store.load_run_record(key)
+    assert judged["picked_by"] == "panel-gemini" and judged["jury_only"] is True and "seconds" in judged
+    assert store.load_run_record(rm.replay_id(D2)) == plain and rm.night_record(store, D2) == judged
+    assert said == [f"[replay_by_measure] rejudge={key}"]

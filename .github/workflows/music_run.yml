@@ -7,6 +7,9 @@ name: Music Run
 # (the script refuses more than 2.95 over all its starts), and stores one private record per night. way says how the choice is
 # made: by the three questions, or by measure, which has records and a total (10.00) of its own.
 # practice (with nights, a measured way and max_usd) runs the practice evenings named in nights, with records of their own; no photograph is asked for them.
+# jury_only (with nights, the measured way and max_usd) asks only the panel of five readers again, for nights whose measured record
+# is final and whose panel has not picked: no new search and no call of the measured choice.
+# decoys (practice only) gives practice evenings one more candidate each for the panel, as 2026-11-24-g3=TRACK, separated by commas.
 # nights alone asks Unsplash, free, for the address of each night's photograph and stores it: one private record per night.
 # Publishes nothing: no commit, no push, no README, no artifact, no recording kept. The log carries numbers only.
 # Each step holds only the keys it needs, and a step that needs none has none.
@@ -43,6 +46,16 @@ on:
         type: boolean
         required: false
         default: false
+      jury_only:
+        description: "Ask only the panel again for final measured nights whose panel has not picked: true or false (needs the measured way)"
+        type: string
+        required: false
+        default: "false"
+      decoys:
+        description: "Practice only: one decoy track for the panel per evening, as 2026-11-24-g3=12345, separated by commas"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: readme-state-writer
@@ -132,6 +145,8 @@ jobs:
           MUSIC_INVENTED: ${{ inputs.invented }}
           MUSIC_WAY: ${{ inputs.way }}
           MUSIC_PRACTICE: ${{ inputs.practice }}
+          MUSIC_JURY_ONLY: ${{ inputs.jury_only }}
+          MUSIC_DECOYS: ${{ inputs.decoys }}
         shell: python
         run: |
           import os
@@ -159,6 +174,16 @@ jobs:
               if not way.startswith("measured") or way == "measured_rerun":
                   sys.exit("practice evenings are only for the ways by measure, and never for a rerun")
               command.append("--practice")
+          if os.environ["MUSIC_JURY_ONLY"] not in ("true", "false", ""):
+              sys.exit("jury_only must be true, false or empty")
+          if os.environ["MUSIC_JURY_ONLY"] == "true":
+              if way != "measured":
+                  sys.exit("jury_only is only for the way by measure, without again")
+              command.append("--jury-only")
+          if os.environ["MUSIC_DECOYS"].strip():
+              if os.environ["MUSIC_PRACTICE"] != "true":
+                  sys.exit("decoys are only for practice evenings")
+              command += ["--decoys", os.environ["MUSIC_DECOYS"].strip()]
           sys.exit(subprocess.run(command).returncode)
       - name: Store the photographs' addresses
         # After the paid step, so that a photograph that is gone cannot stop the choice. Free: one request for each night.
