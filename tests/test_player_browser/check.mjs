@@ -148,19 +148,20 @@ await test('a recording that comes late', 'normal', async (page) => {
   check('a recording that comes late: nothing moves when it shows', first > 0 && JSON.stringify([frames[first].box.filter((_, i) => i !== 1), frames[first].rest]) === JSON.stringify([frames[first - 1].box.filter((_, i) => i !== 1), frames[first - 1].rest]), [frames[first - 1], frames[first]]);
 }, 2500);
 
-// A press before the recording has come: the mark waits without a word, the 12 s count does not start until the metadata is there, and the
+// A press before the recording has come: the mark waits without a word, the 12 s count does not start until the metadata is there (held 16 s,
+// so a count from the press would reload at about 13 s), and the
 // piece plays when it comes, with no reload. (An error after the bar has come takes the bar away again: see 'missing from the start'.)
 await test('a press while the recording is held back', 'normal', async (page) => {
   await page.until(here, 10000);
   await page.press();
   await wait(300);
   const waiting = await page.ask('[document.querySelector(".bar").hasAttribute("data-wait"), document.querySelector(".mark").getAttribute("aria-busy"), document.querySelector("audio").readyState]');
-  const played = await page.until(moved, 20000);
+  const played = await page.until(moved, 25000);
   await wait(300);
   const after = await page.ask('[document.querySelector(".bar").hasAttribute("data-wait"), document.querySelector(".mark").getAttribute("aria-label"), window.seen.loads.length]');
   check('a press while the recording is held back: the mark waits, busy, before the metadata', waiting[0] && waiting[1] === 'true' && waiting[2] === 0, waiting);
-  check('a press while the recording is held back: it plays when the recording comes 13 s later, with no reload, and the wait ends', played && !after[0] && after[1].startsWith('Pause ') && after[2] === 0, after);
-}, 13000);
+  check('a press while the recording is held back: it plays when the recording comes 16 s later, with no reload, and the wait ends', played && !after[0] && after[1].startsWith('Pause ') && after[2] === 0, after);
+}, 16000);
 
 await test('a stalled line', 'stall', async (page) => {
   await page.until(here, 10000);

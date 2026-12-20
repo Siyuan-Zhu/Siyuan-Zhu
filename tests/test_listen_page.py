@@ -642,9 +642,17 @@ def test_the_bar_comes_in_at_load_from_the_length_of_the_piece_and_does_not_wait
 
 
 def test_a_press_that_waits_for_the_recording_shows_on_the_mark_without_a_word():
-    assert "bar.toggleAttribute('data-wait', wanted && !moved)" in SCRIPT and "mark.toggleAttribute('aria-busy'" in SCRIPT
-    outside, _ = _split_media(STYLE)
-    assert ".bar[data-wait] .mark svg{animation:wait" in outside and ".bar[data-wait] .mark svg{animation:none;opacity:.55}" in STYLE
+    assert "bar.toggleAttribute('data-wait', wanted && !moved)" in SCRIPT
+    assert "if (wanted && !moved) mark.setAttribute('aria-busy', 'true'); else mark.removeAttribute('aria-busy');" in SCRIPT
+    # The mark keeps 3:1 against the ground while it waits: never fainter than .72 (3:1 needs .69 on the lightest grounds).
+    faint = [float(value) for value in re.findall(r"\.bar\[data-wait\] \.mark svg\{animation:none;opacity:(\.\d+)\}|@keyframes wait\{to\{opacity:(\.\d+)\}\}", STYLE) for value in value if value]
+    assert len(faint) == 2 and min(faint) >= .72, faint
+
+
+def test_the_safari_load_never_runs_during_a_download_or_after_a_press():
+    # load() drops a play that is waiting and starts the download again.
+    ask = SCRIPT.split("const ask = () => {")[1].split("};")[0]
+    assert "started" in ask and "audio.networkState === audio.NETWORK_LOADING" in ask and ask.count("audio.load();") == 1
 
 
 def test_there_are_three_states_and_no_word_for_anybody():
