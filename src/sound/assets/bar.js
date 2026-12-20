@@ -2,6 +2,11 @@
 (() => {
   const root = document.documentElement, $ = (selector) => document.querySelector(selector);
   const sound = $('.sound'), bar = $('.bar'), audio = $('.plain'), mark = $('.mark'), track = $('.track'), time = $('.time'), title = $('.title');
+  // The status for a screen reader, in the page from the start so that a change in it is read (clipped off the screen: .said in page.css).
+  const said = document.createElement('span');
+  said.className = 'said';
+  said.setAttribute('role', 'status');
+  bar.append(said);
   const total = Number(bar.dataset.seconds);
   const shape = (bar.dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
   const chrome = document.querySelectorAll('meta[name=theme-color]');
@@ -67,6 +72,9 @@
     // Pressed, and the time has not moved yet: the mark waits, without a word.
     bar.toggleAttribute('data-wait', wanted && !moved);
     if (wanted && !moved) mark.setAttribute('aria-busy', 'true'); else mark.removeAttribute('aria-busy');
+    // A press that has waited 1 s for the recording: one word for a screen reader, in a status that nobody sees; gone once it plays.
+    const word = wanted && !moved && now() - pressedAt > 1000 ? 'Loading' : '';
+    if (said.textContent !== word) said.textContent = word;
     const label = (state === 'plays' ? 'Pause ' : 'Play ') + mark.dataset.name;
     if (mark.getAttribute('aria-label') !== label) mark.setAttribute('aria-label', label);
     cancelAnimationFrame(frame);

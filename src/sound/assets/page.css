@@ -71,6 +71,8 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .mark:active{transform:scale(.96)}
 @media (prefers-reduced-motion:reduce){.mark{transition:none}.mark:active{transform:none}}
 .bar[data-state=paused] .mark .play{fill:currentColor;fill-opacity:.18}
+/* The one status word for a screen reader (bar.js): clipped to nothing, never seen. */
+.said{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Pressed, and the sound has not come yet: the mark breathes (still and a little faint with reduced motion), never under 3:1 on its ground. */
 .bar[data-wait] .mark svg{animation:wait .9s ease-in-out infinite alternate}
 @keyframes wait{to{opacity:.72}}
