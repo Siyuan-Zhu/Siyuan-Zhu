@@ -354,7 +354,7 @@ def test_every_reason_that_the_code_can_give_makes_a_line_that_the_runner_reads(
 
 def test_a_space_says_its_own_reason_and_not_the_rule_before_it(world, tmp_path):
     from src.sound import compose
-    photo = a_photograph(tmp_path / "photo.webp")
+    photo = a_photograph(tmp_path / "photo.webp", flat=True)
     done, _ = build_quiet(world, tmp_path / "q", ["--compose", str(photo)])
     assert done.returncode == 0, done.stdout
     assert COMPOSED.fullmatch(lines_of(done, COMPOSED)["QUIET"][0]) and compose.SPACE_REASONS["whole"] in done.stdout and "fixed rule" not in done.stdout
