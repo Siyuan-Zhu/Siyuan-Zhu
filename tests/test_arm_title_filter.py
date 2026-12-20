@@ -447,10 +447,68 @@ def test_a_second_run_for_the_same_days_is_refused_unless_a_new_cut_is_asked_for
     run(w, run_key="1-1")
     with pytest.raises(atf.Refused) as stopped:
         run(w, run_key="2-1")
-    assert stopped.value.code == "exists"
+    assert stopped.value.code == "exists" and stopped.value.days == DAYS
     run(w, run_key="2-1", new_cut=True)
     assert len(w.store.load_run_records(kind=atf.CUT_KIND, limit=50)) == 2
     assert len(w.store.load_run_records(kind=atf.PICK_KIND, limit=50)) == 6
+
+
+def seed_cut(w, name, days, written_at):
+    w.store.save_run_record(f"{atf.CUT_KIND}:{name}", {"kind": atf.CUT_KIND, "run": name, "days": list(days), "written_at": written_at})
+
+
+def test_a_cut_that_shares_only_some_days_is_refused_and_names_them_and_nothing_is_written():
+    w = world()
+    seed_cut(w, "old", [DAYS[1], "2026-11-10-g1"], "2026-12-01T00:00:00+00:00")
+    with pytest.raises(atf.Refused) as stopped:
+        run(w, run_key="2-1")
+    assert stopped.value.code == "exists" and stopped.value.days == [DAYS[1]]
+    assert [r["run"] for r in w.store.load_run_records(kind=atf.CUT_KIND, limit=50)] == ["old"]
+    assert w.store.load_run_records(kind=atf.PICK_KIND, limit=50) == []
+
+
+def test_every_shared_day_is_named_once_from_any_stored_cut():
+    w = world()
+    seed_cut(w, "one", [DAYS[2]], "2026-12-01T00:00:00+00:00")
+    seed_cut(w, "two", [DAYS[0], DAYS[2], "2026-11-10-g1"], "2026-12-02T00:00:00+00:00")
+    with pytest.raises(atf.Refused) as stopped:
+        run(w, run_key="2-1")
+    assert stopped.value.days == [DAYS[0], DAYS[2]]
+
+
+def test_a_cut_for_other_days_only_does_not_stop_the_run():
+    w = world()
+    seed_cut(w, "old", ["2026-11-10-g1", "2026-11-11-g2"], "2026-12-01T00:00:00+00:00")
+    run(w, run_key="2-1")
+    assert len(w.store.load_run_records(kind=atf.CUT_KIND, limit=50)) == 2
+    assert len(w.store.load_run_records(kind=atf.PICK_KIND, limit=50)) == 3
+
+
+def test_a_stored_cut_beyond_the_record_limit_still_stops_an_overlapping_run():
+    w = world()
+    seed_cut(w, "oldest", [DAYS[0]], "2025-01-01T00:00:00+00:00")
+    for n in range(atf.rbm.old.RECORD_LIMIT):
+        seed_cut(w, f"other-{n}", [f"2026-10-{n % 28 + 1:02d}-g1"], f"2026-12-01T{n // 60:02d}:{n % 60:02d}:00+00:00")
+    assert len(w.store.load_run_records(kind=atf.CUT_KIND, limit=atf.rbm.old.RECORD_LIMIT)) == atf.rbm.old.RECORD_LIMIT
+    with pytest.raises(atf.Refused) as stopped:
+        run(w, run_key="2-1")
+    assert stopped.value.code == "exists" and stopped.value.days == [DAYS[0]]
+
+
+def test_a_new_cut_asked_for_is_allowed_over_a_partial_overlap():
+    w = world()
+    seed_cut(w, "old", [DAYS[1]], "2026-12-01T00:00:00+00:00")
+    run(w, run_key="2-1", new_cut=True)
+    assert len(w.store.load_run_records(kind=atf.CUT_KIND, limit=50)) == 2
+
+
+def test_the_refusal_line_names_the_shared_days(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise atf.Refused("exists", 2, days=[DAYS[0], DAYS[2]])
+
+    monkeypatch.setattr(atf, "run", refuse)
+    code, out = command(monkeypatch, ["--local-fake"], ARM_T_DATES=",".join(DAYS))
+    assert code == 2 and out.strip() == f"[arm_title_filter] refused=exists count=2 days={DAYS[0]},{DAYS[2]}"
 
 
 def test_the_same_run_key_never_overwrites_even_with_a_new_cut():
