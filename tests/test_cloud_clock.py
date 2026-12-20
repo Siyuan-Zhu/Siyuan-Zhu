@@ -181,5 +181,5 @@ def test_the_github_provider_keeps_its_four_attributes_and_condition_and_adds_th
 
 def test_only_this_repository_in_environment_site_publish_may_act_as_the_publisher():
     text = (Path(__file__).resolve().parents[1] / "deploy/cloud-clock/terraform/main.tf").read_text("utf-8")
-    assert "/attribute.repository_environment/${var.github_repo}@site-publish" in text
+    assert "/attribute.repository_environment/" + chr(36) + "{var.github_repo}@site-publish" in text
     assert "attribute.environment/" not in text and "attribute.repository_owner/" not in text
