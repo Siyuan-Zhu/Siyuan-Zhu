@@ -502,8 +502,9 @@ def dry_lines(store: Any, deps: Any, model: str, days: Sequence[str], count: Cal
         asked += 1
         for prompt in prompts:
             sizes.append(count(prompt))
-            hold += _hold(model, sizes[-1])
-            over += _hold(model, sizes[-1]) * Decimal("1.1") > limit
+            held = _hold(model, sizes[-1])
+            hold += held
+            over += held * Decimal("1.1") > limit
     return [f"{LINE}dry evenings={asked} unreadable={unreadable} stored={kept} calls={len(sizes)} largest_tokens={max(sizes, default=0)} over_limit={over}",
             f"{LINE}dry hold_total={hold.quantize(Decimal('0.0001'))} limit_total={(limit * len(sizes)).quantize(Decimal('0.0001'))}"]
 
@@ -526,16 +527,16 @@ def report_lines(store: Any, days: Sequence[str], model: str) -> List[str]:
             f"{LINE}largest_reply_tokens readers={tokens}"]
 
 
-def _why_left_out(store: Any, record: Mapping[str, Any]) -> Optional[str]:
+def _why_left_out(record: Mapping[str, Any], practice: Optional[Mapping[str, Any]]) -> Optional[str]:
     """Why an evening cannot be exported, as a fixed word, or None when it can: it did not end as a revote, its practice record is
-    gone, is not the one that was revoted (another time, another list of titles) or its floor changed, or its places do not fit."""
+    gone, is not the one that was revoted (another time, another list of titles) or its floor changed, or its places do not fit.
+    practice is the practice record as it stands now (None when absent); it is read only for an evening that ended as a revote."""
     if record.get("reason") != "revoted":
         text = record.get("reason")
         return text if isinstance(text, str) and choice.CODE.fullmatch(text) else "other"
-    named = (store.load_run_record(rm.replay_id(record["date"], 0, True)) or {}).get("titles_named")
+    named = (practice or {}).get("titles_named")
     if not isinstance(named, list):
         return "practice_gone"
-    practice = store.load_run_record(rm.replay_id(record["date"], 0, True))
     if len(named) != record.get("named_count") or record.get("practice") != fingerprint(practice):
         return "titles_changed"
     if record.get("floor") != measured.FLOOR:
@@ -552,12 +553,13 @@ def export_rows(store: Any, model: str, left_out: Optional[collections.Counter] 
     for record in sorted(_stored(store), key=lambda record: str(record.get("date"))):
         if record.get("model") != model:
             continue
-        why = _why_left_out(store, record)
+        practice = store.load_run_record(rm.replay_id(record["date"], 0, True)) if record.get("reason") == "revoted" else None
+        why = _why_left_out(record, practice)
         if why:
             if left_out is not None:
                 left_out[why] += 1
             continue
-        named = store.load_run_record(rm.replay_id(record["date"], 0, True))["titles_named"]
+        named = practice["titles_named"]
         rows[record["date"]] = {"model": model, "choice": named[record["choice"]] if type(record["choice"]) is int else "none",
                                 "order": [named[n] for n in record["order"]], "counts": [{**row, "title": named[row["place"]]} for row in record["counts"]],
                                 "readers_heard": record.get("readers_heard"), "choice_checked": record.get("choice_checked"),
