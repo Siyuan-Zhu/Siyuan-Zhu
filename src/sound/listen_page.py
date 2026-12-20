@@ -343,31 +343,35 @@ def _photo_height(night: Night, width: int) -> int:
     return round(width * night.photo_height / night.photo_width)
 
 
-def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: bool) -> str:
+def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: bool, marks: Mapping[str, str]) -> str:
     candidates = [(width, escape(_with_query(night.photo_src, w=width, h=_photo_height(night, width), fit="crop", auto="format", q=80)))
                   for width in PHOTO_WIDTHS]
     fallback = dict(candidates)[FALLBACK_WIDTH]
     srcset = ", ".join(f"{address} {width}w" for width, address in candidates)
     folder, height, tall = f"/{night.date}/", _photo_height(night, PHOTO_WIDTHS[-1]), f"{round(night.photo_width / night.photo_height * 100)}vh"
+
+    def named(name: str) -> str:
+        return escape(marks.get(name, name))
+
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
     sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space == DEFAULT_SPACE else f"(max-width:760px) 110vw, max(100vw,{tall})"
     if picture.name and picture.companion:
         # Under a drawing the photograph waits: a browser loads it only when the page shows it, or has no script.
         asked = 'loading="lazy"' if picture.layout else 'fetchpriority="high"'
         # A sealed kind: the figure keeps the photograph, which stays when the template's script refuses a file, and names the two files and the night.
-        shown = (f'<figure data-file="{folder}{escape(picture.name)}" data-ink="{folder}{escape(picture.companion)}" data-night="{night.date}">'
+        shown = (f'<figure data-file="{folder}{named(picture.name)}" data-ink="{folder}{named(picture.companion)}" data-night="{night.date}">'
                  f'<img src="{fallback}" srcset="{srcset}" sizes="{sizes}" width="{PHOTO_WIDTHS[-1]}" '
                  f'height="{height}" alt="{escape(night.alt)}" {asked}></figure>')
     elif picture.name:
         # The template's own file stands in the photograph's place. If it does not come, the plate takes over as for a photograph.
-        shown = (f'<figure><img src="{folder}{escape(picture.name)}" width="{PHOTO_WIDTHS[-1]}" height="{height}" '
+        shown = (f'<figure><img src="{folder}{named(picture.name)}" width="{PHOTO_WIDTHS[-1]}" height="{height}" '
                  f'alt="{escape(night.alt)}" fetchpriority="high"></figure>')
     else:
         shown = (f'<figure><img src="{fallback}" srcset="{srcset}" '
                  f'sizes="{sizes}" width="{PHOTO_WIDTHS[-1]}" '
                  f'height="{height}" alt="{escape(night.alt)}" fetchpriority="high"></figure>')
-    plate = "plate-dark.webp" if dark and dark_plate else "plate.webp"
-    other = f'<source media="(prefers-color-scheme:dark)" srcset="{folder}plate-dark.webp">' if dark_plate and not dark else ""
+    plate = named("plate-dark.webp" if dark and dark_plate else "plate.webp")
+    other = f'<source media="(prefers-color-scheme:dark)" srcset="{folder}{named("plate-dark.webp")}">' if dark_plate and not dark else ""
     # Shown only when the picture does not come: the finished plate from our own files. The heading and the
     # phrase stay in the page for a listener, so the plate says nothing.
     return shown + f'<template class="still"><picture>{other}<img src="{folder}{plate}" alt="" width="{GRID}" height="{round(night.height)}"></picture></template>'
@@ -411,18 +415,20 @@ def _sound_html(night: Night, bar: int) -> str:
 def _music_credit(raw: Mapping[str, object]) -> str:
     piece = {name: escape(str(value)) for name, value in raw.items()}
     maker = piece["maker"] if piece["credit"] == "by" else f'{piece["credit"]} {piece["maker"]}'
-    return (f'<span class="nb">{maker}</span> · <a class="nb" href="{piece["url"]}">{piece["source"]}</a> · '
-            f'<a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>')
+    return (f'<span class="nb">{maker}</span> · <span class="end"><a class="nb" href="{piece["url"]}">{piece["source"]}</a> · '
+            f'<a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a></span>')
 
 
-def _credits_html(night: Night) -> str:
+def _credits_html(night: Night, privacy_link: bool | None = None) -> str:
     music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
+    # On a night with music, by the owner's word (19 Dec 2026, 18:12), for Jamendo's API terms 3.1; the privacy page is always on the site.
+    privacy = f'<a id="privacy" href="{PRIVACY_PATH}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
     photograph = (f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a> · '
                   f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>')
     # One wording on every template. The music comes last, so that the place kept for it falls at the foot of the credits.
     return (f'<footer><div class="cred"><time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time><dl id="credits">'
             f'<div><dt class="caps">Photograph:</dt><dd>{photograph}</dd></div>{music}</dl></div>'
-            f'<div class="way"><a id="back" href="{EDITION}">Back to the edition</a><a id="privacy" href="{PRIVACY_PATH}">Privacy</a></div></footer>')
+            f'<div class="way"><a id="back" href="{EDITION}">Back to the edition</a>{privacy}</div></footer>')
 
 
 def privacy_html(files: Mapping[str, str], music: bool) -> str:
@@ -447,8 +453,10 @@ def privacy_html(files: Mapping[str, str], music: bool) -> str:
 
 
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
-               facts: PhotoFacts | None = None) -> str:
-    """The whole page. files gives each asset's published path. A layout that is not known or not allowed gives the whole photograph."""
+               facts: PhotoFacts | None = None, marks: Mapping[str, str] | None = None, privacy_link: bool | None = None) -> str:
+    """The whole page. files gives each asset's published path, marks each night file's name with the mark of its content (else the plain name).
+    A layout that is not known or not allowed gives the whole photograph."""
+    marks = marks or {}
     space, music, layout = pick_space(night, space, facts), night.piece, picture.layout
     ground = night.colours[THEMES[layout["ground"]]]["bg"] if layout else ""
     dark, night, side = is_dark(night, space, facts), dress(night, space, facts), page_side(night)
@@ -475,7 +483,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
     if layout:
         # This one script runs before the first paint: it turns the answer, which is the photograph page, into the drawn page.
         theme += f'<script src="{files["drawn.js"]}" data-ground="{ground}"></script>\n'
-        preload += "".join(f'<link rel="preload" href="{folder}{name}" as="fetch" crossorigin>\n' for name in (picture.name, picture.companion))
+        preload += "".join(f'<link rel="preload" href="{folder}{escape(marks.get(name, name))}" as="fetch" crossorigin>\n' for name in (picture.name, picture.companion))
     summary = escape(f"{night.word}. {night.phrase}")
     # The scripts come last, and the browser is told that they are the least urgent: the words and the colours first, the picture next.
     scripts = f'<script src="{files["engraving.js"]}" defer></script>\n' if layout else ""
@@ -494,9 +502,9 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
 <link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <link rel="stylesheet" href="{files['space.css']}">
-{style}<link rel="stylesheet" href="{folder}night.css">
-<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark)}<p class="phrase"{italic}>{_phrase_html(night)}</p>{sound}</div></div></main>
-{_credits_html(night)}
+{style}<link rel="stylesheet" href="{folder}{escape(marks.get("night.css", "night.css"))}">
+<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark, marks)}<p class="phrase"{italic}>{_phrase_html(night)}</p>{sound}</div></div></main>
+{_credits_html(night, privacy_link)}
 <i id="end" hidden></i>
 {scripts}</html>
 """
@@ -524,6 +532,12 @@ def _licences(nights: Iterable[Night]) -> str:
     return "\n".join([*rows, "Photographs: Unsplash, credited on each page.", "Typefaces: SIL Open Font License 1.1, texts in /fonts/.", ""])
 
 
+def _marked(name: str, data: bytes) -> str:
+    """The name with a mark of the content. New content gets a new name, so a browser and the host's cache may keep such a file."""
+    stem, ending = name.rsplit(".", 1)
+    return f"{stem}.{hashlib.sha256(data).hexdigest()[:10]}.{ending}"
+
+
 def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
     """Copy style, script and fonts under names that change with their content, so a browser may keep them. Those of the drawing only for a site that has one."""
     files: dict[str, str] = {}
@@ -531,8 +545,7 @@ def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
     (out / "fonts").mkdir()
 
     def publish(name: str, data: bytes) -> None:
-        stem, ending = name.rsplit(".", 1)
-        files[name] = f"/a/{stem}.{hashlib.sha256(data).hexdigest()[:10]}.{ending}"
+        files[name] = f"/a/{_marked(name, data)}"
         (out / files[name][1:]).write_bytes(data)
 
     css = (assets / "page.css").read_text("utf-8")
@@ -554,31 +567,37 @@ def _weight(html: str, out: Path, night_css: str, template: bytes) -> int:
 
 
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
-                templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts]) -> dict[str, dict[str, object]]:
+                templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts],
+                privacy_link: bool | None = None) -> dict[str, dict[str, object]]:
     files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
         folder.mkdir()
-        picture, template = pictures[str(night.date)], b""
+        picture, template, marks = pictures[str(night.date)], b"", {}
         if picture.name:
             given = templates[str(night.date)]
             # A drawing is two thirds of its page; packed it loses a third to a half of that. engraving.js unpacks it before it checks it.
             template = gzip.compress(given.data, 9, mtime=0) if picture.layout else given.data
-            (folder / picture.name).write_bytes(template)
+            marks[picture.name] = _marked(picture.name, template)
+            (folder / marks[picture.name]).write_bytes(template)
             if picture.companion:
-                (folder / picture.companion).write_bytes(given.ink)
+                marks[picture.companion] = _marked(picture.companion, given.ink)
+                (folder / marks[picture.companion]).write_bytes(given.ink)
                 template += given.ink
         seen = facts.get(str(night.date))
         # A drawn page has the whole photograph as its way back.
         space = DEFAULT_SPACE if picture.layout else pick_space(night, spaces.get(str(night.date)), seen)
         css = night_css(night, space, seen) + (drawn_css(night, picture.layout) if picture.layout else "")
-        (folder / "night.css").write_text(css, "utf-8")
-        html = night_html(night, files, dark.is_file(), picture, space, seen)
+        marks["night.css"] = _marked("night.css", css.encode("utf-8"))
+        (folder / marks["night.css"]).write_bytes(css.encode("utf-8"))
+        both = {"plate.webp": plates / f"{night.date}.webp", "plate-dark.webp": dark}
+        marks |= {name: _marked(name, plate.read_bytes()) for name, plate in both.items() if plate.is_file()}
+        html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link)
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.
-        for name, plate in (("plate.webp", plates / f"{night.date}.webp"), ("plate-dark.webp", dark)):
-            if f"/{name}" in html:
-                shutil.copyfile(plate, folder / name)
+        for name, plate in both.items():
+            if name in marks and f"/{marks[name]}" in html:
+                shutil.copyfile(plate, folder / marks[name])
         if night is ordered[0]:
             (out / "index.html").write_text(html, "utf-8")
         notes[str(night.date)] = {"template": picture.name or "photograph", "space": space, "reason": picture.reason, "bytes": _weight(html, out, css, template),
@@ -591,18 +610,11 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
     return notes
 
 
-def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
-               kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
-               spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None) -> SiteReport:
-    """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
-    templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
-    night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
-    piece: this is how the check of the site takes the bar off a night whose music address does not answer.
-    spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph."""
-    out, templates = out.resolve(), templates or {}
-    if out.exists() and any(out.iterdir()):
-        raise ValueError("the output folder is not empty")
-    report, nights = SiteReport(), {}
+def accepted_nights(records: Iterable[object], plates: Path, without_music: Collection[str] = ()) -> tuple[dict, list[tuple[str, str]]]:
+    """The nights that build_site builds, by date, and the records it leaves out with a reason. A record counts only when it is whole, its two
+    plates are there and are the ones it names, and no earlier record of its date was taken: the first record that passes is the night's.
+    compose.py asks the same function, so that its choice describes the page that is built."""
+    nights, left_out = {}, []
     for record in records:
         try:
             night = check_record(record)
@@ -622,7 +634,23 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
         except (ValueError, OSError) as error:
             date = record.get("date") if isinstance(record, dict) else None
             reason = "the finished plate cannot be read" if isinstance(error, OSError) else str(error)
-            report.left_out.append((date[:10] if isinstance(date, str) else "?", reason))
+            left_out.append((date[:10] if isinstance(date, str) else "?", reason))
+    return nights, left_out
+
+
+def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
+               kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
+               spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None) -> SiteReport:
+    """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
+    templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
+    night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
+    piece: this is how the check of the site takes the bar off a night whose music address does not answer.
+    spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph."""
+    out, templates = out.resolve(), templates or {}
+    if out.exists() and any(out.iterdir()):
+        raise ValueError("the output folder is not empty")
+    report = SiteReport()
+    nights, report.left_out = accepted_nights(records, plates, without_music)
     if not nights:
         raise ValueError("no edition can be shown")
     ordered = [nights[date] for date in sorted(nights, reverse=True)]
@@ -631,7 +659,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     work = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:
         pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
-        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {})
+        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link)
         work.chmod(0o755)
         work.replace(out)
     except BaseException:
@@ -715,8 +743,9 @@ def _page_faults(path: str, page: Answer) -> list[str]:
         faults.append(f"{path}: the page is not sent as text/html")
     if "set-cookie" in {name.lower() for name in page.headers}:
         faults.append(f"{path}: the page sets a cookie (Set-Cookie)")
-    kept = re.search(r"max-age=(\d+)", page.headers.get("cache-control", ""))
-    if not kept or int(kept[1]) > 600:
+    told = page.headers.get("cache-control", "")
+    kept = re.search(r"max-age=(\d+)", told)
+    if "no-cache" not in told and (not kept or int(kept[1]) > 600):
         faults.append(f"{path}: the page is kept longer than 10 minutes, or not told how long")
     return faults
 
@@ -787,8 +816,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--records", type=Path, required=True, help="folder with one JSON record for each edition")
     parser.add_argument("--plates", type=Path, required=True, help="folder with the finished plates")
     parser.add_argument("--out", type=Path, required=True, help="empty folder for the site")
+    parser.add_argument("--privacy-link", choices=("music", "always", "never"), default="music", help="which pages link to the privacy page: those of nights with music (the default), all or none; the page is built either way")
     parser.add_argument("--drawings", type=Path, help="folder with the drawings that drawn.draw_night wrote; without one every page is the photograph page")
+    parser.add_argument("--photographs", type=Path, help="folder with DATE.jpg or DATE.webp, each photograph without lettering; with it every night is composed (compose.py)")
+    parser.add_argument("--photo-facts", type=Path, help="folder with DATE.json, what was seen in each photograph: focus, keep and tones")
+    parser.add_argument("--pick", action="append", default=[], metavar="NAME or DATE=NAME",
+                        help="the candidate to take for every night, or for one night; the build stops when a night does not have it")
+    parser.add_argument("--candidates", type=Path, help="where the drawn candidates are kept (default: beside --out, named after it)")
     options = parser.parse_args(arguments)
+    if not options.photographs and (options.pick or options.photo_facts or options.candidates):
+        parser.error("--pick, --photo-facts and --candidates need --photographs")
     records = []
     for path in sorted(options.records.glob("*.json")):
         try:
@@ -796,7 +833,40 @@ def main(arguments: Sequence[str] | None = None) -> int:
         except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
     drawings = {path.stem: files for path in sorted(options.drawings.glob("*.bin")) if (files := read_drawn(path.stem, options.drawings))} if options.drawings else {}
-    report = build_site(records, options.plates, options.out, templates=drawings)
+    spaces, facts, choices, private = {}, {}, {}, None
+    if options.photographs:
+        from src.sound.compose import compose_nights, is_inside
+        site = options.out.resolve()
+        private = (options.candidates or site.with_name(f"{site.name}-candidates")).resolve()
+        try:
+            if site.exists() and (not site.is_dir() or any(site.iterdir())):
+                print("refused: the output folder is not empty", file=sys.stderr)
+                return 2
+            if is_inside(private, site):
+                print("refused: the candidates folder is inside the output folder, which is the public site", file=sys.stderr)
+                return 2
+        except OSError as fault:
+            print(f"refused: a folder on the path of {site} or {private} cannot be searched ({fault.strerror or type(fault).__name__})", file=sys.stderr)
+            return 2
+        try:
+            composed = compose_nights(records, options.plates, options.photographs, options.photo_facts, private, options.pick)
+        except ValueError as refusal:
+            print(f"refused: {refusal}", file=sys.stderr)
+            return 2
+        drawings |= composed.drawings
+        spaces, facts, choices = composed.spaces, composed.facts, composed.choices
+    try:
+        report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
+    except ValueError as refusal:
+        print(f"refused: {refusal}", file=sys.stderr)
+        return 2
+    if options.photographs:
+        from src.sound.compose import write_choices
+        try:
+            write_choices(private, choices, report)
+        except OSError as fault:
+            print(f"refused: the choices cannot be written in {private} ({fault.strerror or type(fault).__name__})", file=sys.stderr)
+            return 2
     print(f"pages: {len(report.nights)}")
     for date, reason in report.left_out:
         print(f"left out {date}: {reason}", file=sys.stderr)

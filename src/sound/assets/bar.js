@@ -227,7 +227,8 @@
     arrived = true;
     delete root.dataset.music;
     // After the picture has come (or has been given up), so that the bar is the last part of the arrival.
-    const open = () => requestAnimationFrame(() => { delete root.dataset.music; root.dataset.sound = 'here'; });
+    // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
+    const open = () => requestAnimationFrame(() => { if (root.dataset.sound === 'here') return; delete root.dataset.music; root.dataset.sound = 'here'; });
     if (document.readyState === 'complete') open(); else { addEventListener('load', open, {once: true}); setTimeout(open, 5000); }
   };
   for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, arrive);
