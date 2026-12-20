@@ -1,5 +1,7 @@
 """The engraving of a photograph is asked once for a night and kept for every layout; a drawing that is too slow or takes too much memory is
 asked once more at a reduced size; anything else is final. The drawing step is a fake here: what is tested is how it is asked."""
+import traceback
+
 import pytest
 from PIL import Image
 
@@ -133,3 +135,45 @@ def test_a_picture_that_is_not_longer_than_the_longest_side_is_left_as_it_is(mon
 
 def test_with_no_longest_side_the_picture_is_left_as_it_is(monkeypatch):
     assert seen_by_the_sheet(monkeypatch, (1800, 1200), None) == (1800, 1200)
+
+
+def test_each_layout_gets_a_new_error_and_none_holds_the_frames_of_an_earlier_layout(monkeypatch):
+    def behave(longest):
+        raise NoDrawing("noise", "fine detail 3")
+
+    asking(monkeypatch, behave)
+    engraver = Engraver(b"photograph")
+    errors = []
+    for _ in range(3):
+        try:
+            engraver.drawing(OWN)
+        except NoDrawing as refused:
+            errors.append(refused)
+    assert len(errors) == 3 and not any(errors[a] is errors[b] for a in range(3) for b in range(a))
+    assert all(each.reason == "noise" and each.detail == "fine detail 3" for each in errors)
+    for each in errors:
+        assert [frame.name for frame in traceback.extract_tb(each.__traceback__)] == [
+            "test_each_layout_gets_a_new_error_and_none_holds_the_frames_of_an_earlier_layout", "drawing"]
+        assert each.__cause__ is None and each.__context__ is None
+    assert all(kept.__traceback__ is None for kept in engraver.kept.values())
+
+
+def test_a_photograph_that_is_not_longer_than_the_reduced_size_is_not_asked_again(monkeypatch):
+    calls = asking(monkeypatch, slow)
+    with pytest.raises(NoDrawing, match="too_slow"):
+        Engraver(encoded(Image.new("RGB", (engrave.REDUCED, 100), (9, 9, 9)))).drawing(OWN)
+    assert calls == [None]
+
+
+def test_a_photograph_longer_than_the_reduced_size_is_asked_again(monkeypatch):
+    calls = asking(monkeypatch, slow)
+    with pytest.raises(NoDrawing, match="too_slow"):
+        Engraver(encoded(Image.new("RGB", (100, engrave.REDUCED + 1), (9, 9, 9)))).drawing(OWN)
+    assert calls == [None, engrave.REDUCED]
+
+
+def test_a_photograph_whose_size_cannot_be_read_is_asked_again(monkeypatch):
+    calls = asking(monkeypatch, slow)
+    with pytest.raises(NoDrawing, match="too_slow"):
+        Engraver(b"not a picture").drawing(OWN)
+    assert calls == [None, engrave.REDUCED]

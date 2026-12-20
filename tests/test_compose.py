@@ -695,18 +695,29 @@ def test_each_layout_from_the_one_engraving_is_the_same_bytes_as_when_it_is_engr
             assert together_file.read_bytes() == alone_file.read_bytes()
 
 
+BIG = SCREEN.resize((3000, 2000))  # longer than the reduced size
+
+
 @SHAPED
 def test_a_drawing_that_is_too_slow_is_tried_once_more_at_a_reduced_size_and_the_night_falls_back(monkeypatch, tmp_path, capsys):
     calls = counting(monkeypatch, refuse_slow)
-    assert names(candidates(night(), encoded(SCREEN), CALM, tmp_path)) == [WHOLE, EDGE, WINDOW]
+    assert names(candidates(night(), encoded(BIG), CALM, tmp_path)) == [WHOLE, EDGE, WINDOW]
     assert calls == [None, engrave.REDUCED]
+    assert capsys.readouterr().err.splitlines() == [f"fallback: {night().date} drawing fell back to photograph, reason: too_slow"]
+
+
+@SHAPED
+def test_a_photograph_that_is_not_longer_than_the_reduced_size_is_not_asked_again(monkeypatch, tmp_path, capsys):
+    calls = counting(monkeypatch, refuse_slow)
+    assert names(candidates(night(), encoded(SCREEN), CALM, tmp_path)) == [WHOLE, EDGE, WINDOW]
+    assert calls == [None]
     assert capsys.readouterr().err.splitlines() == [f"fallback: {night().date} drawing fell back to photograph, reason: too_slow"]
 
 
 @SHAPED
 def test_a_drawing_that_is_slow_only_at_full_size_is_made_by_the_retry(monkeypatch, tmp_path, capsys):
     calls = counting(monkeypatch, refuse_slow_at_full_size)
-    found = candidates(night(), encoded(SCREEN), CALM, tmp_path)
+    found = candidates(night(), encoded(BIG), CALM, tmp_path)
     assert len([each for each in found if each.files]) >= 2 and calls == [None, engrave.REDUCED]
     assert not capsys.readouterr().err
 
@@ -717,6 +728,38 @@ def test_a_build_with_a_drawing_that_is_always_slow_completes_with_one_reason_li
     calls = counting(monkeypatch, refuse_slow)
     assert run() == 0 and (folder / "out" / DATE / "index.html").is_file()
     lines = capsys.readouterr().err.splitlines()
-    assert calls == [None, engrave.REDUCED]
+    assert calls == [None]  # the photograph of the night is not longer than the reduced size
     assert [line for line in lines if line.startswith("fallback:")] == [f"fallback: {DATE} drawing fell back to photograph, reason: too_slow"]
     assert not [line for line in lines if line.startswith("stopped:")]
+
+
+def test_the_summary_of_the_drawings_counts_the_nights_by_reason():
+    said = compose.Composed(drawn=2, fell_back={"too_slow": 1, "child_died": 2}).summary()
+    assert said == "drawings: 2 drawn, 3 fell back (child_died=2, too_slow=1)"
+
+
+def test_the_summary_of_the_drawings_has_no_brackets_when_no_night_fell_back():
+    assert compose.Composed(drawn=4).summary() == "drawings: 4 drawn, 0 fell back"
+    assert compose.Composed().summary() == "drawings: 0 drawn, 0 fell back"
+
+
+@SHAPED
+def test_a_composed_build_says_how_many_drawings_were_made(site, capsys):
+    _, _, run = site
+    assert run() == 0
+    assert capsys.readouterr().out.splitlines() == ["pages: 1", "drawings: 1 drawn, 0 fell back"]
+
+
+@SHAPED
+@pytest.mark.parametrize("says", ["child_died", "too_slow", "one_tone"])
+def test_a_composed_build_says_which_reasons_the_drawings_fell_back_for(says, site, monkeypatch, capsys):
+    _, _, run = site
+    monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", says, "night"))
+    assert run() == 0
+    assert capsys.readouterr().out.splitlines() == ["pages: 1", f"drawings: 0 drawn, 1 fell back ({says}=1)"]
+
+
+def test_a_build_without_photographs_has_no_drawings_line(site, capsys):
+    _, plain, _ = site
+    assert plain() == 0
+    assert capsys.readouterr().out.splitlines() == ["pages: 1"]
