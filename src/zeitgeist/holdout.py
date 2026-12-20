@@ -81,9 +81,9 @@ def record_intake_missing(store: Any, day: str, edition: Any, gap: Tuple[int, in
 
 def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, method_sha256: str,
                now: Callable[[], datetime]) -> str:
-    """Seal the night once: "sealed", "exists" (the first seal stays, and tonight's posts and edition run are the same), "exists_differs" (the first seal stays, and
-    they are not), "no_posts" (nothing is written), or "intake_missing"
-    (the group names more posts than the intake rows gave: nothing is sealed, a counts-only record says so)."""
+    """Seal the night once: "sealed", "exists" (the first seal stays, and tonight's posts and edition run are the same),
+    "exists_differs" (the first seal stays, and they are not), "no_posts" (nothing is written), or "intake_missing" (the group
+    names more posts than the intake rows gave: nothing is sealed, a counts-only record says so)."""
     if edition is None:
         return "no_posts"
     if (gap := intake_gap(edition)) is not None:

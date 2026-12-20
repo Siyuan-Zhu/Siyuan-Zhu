@@ -267,7 +267,7 @@ def test_the_script_refuses_without_the_private_store(monkeypatch, capsys):
     assert "StoreNotConfigured" in out.err
 
 
-# fix 1: a night whose intake rows are missing is not sealed, and says so
+# a night whose intake rows are missing is not sealed, and says so
 
 
 def missing(found):
@@ -364,7 +364,6 @@ def test_script_through_the_real_read_edition_ends_in_intake_missing(monkeypatch
 
 
 def test_today_in_new_york_follows_the_zone_not_utc():
-    from datetime import datetime, timezone
     assert seal_night.today_new_york(datetime(2026, 12, 20, 1, 0, tzinfo=timezone.utc)) == "2026-12-19"
     assert seal_night.today_new_york(datetime(2026, 12, 20, 5, 0, tzinfo=timezone.utc)) == "2026-12-20"
 
@@ -402,11 +401,12 @@ def test_an_intake_missing_record_that_exists_is_left_alone_and_still_exits_3(wi
     assert capsys.readouterr().out.splitlines()[-1] == "[seal_night] intake_missing expected=3 found=2"
 
 
-# fix 2: a past night is never sealed with a later commit
+# a past night is never sealed with a later commit
 
 
 def test_script_past_date_without_a_commit_refuses_and_never_asks_git(wired, monkeypatch, capsys):
     monkeypatch.setattr(seal_night, "today_new_york", lambda: "2026-12-21")
+
     def no_git(root):
         raise AssertionError("the newest commit may be later than the night")
     monkeypatch.setattr(seal_night, "git_commit", no_git)
@@ -421,7 +421,7 @@ def test_script_past_date_with_a_commit_names_that_commit(wired, monkeypatch):
     assert wired.load_run_record("holdout_seal:" + DAY)["edition_commit"] == "e" * 40
 
 
-# fix 3: an existing seal that differs from tonight's is reported
+# an existing seal that differs from tonight's is reported
 
 
 def test_a_seal_that_exists_with_other_posts_is_exists_differs_and_stays():
