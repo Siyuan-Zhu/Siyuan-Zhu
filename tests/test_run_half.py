@@ -71,11 +71,34 @@ def test_the_half_is_made_with_sound_s_tools_from_main_s_own_tree():
     assert (run_half.TOOLS / "make_half.py").is_file()
 
 
-def test_the_photograph_is_asked_for_in_the_edition_s_size_and_cut_and_keeps_its_other_values():
-    asked = run_half.with_values("https://images.example.test/photo-1?ixid=abc&w=400&fit=max&q=60", run_half.SIZE)
-    assert asked.startswith("https://images.example.test/photo-1?ixid=abc&")
-    assert "w=2400" in asked and "h=1600" in asked and "fit=crop" in asked and "crop=entropy,edges" in asked
-    assert "w=400" not in asked and "fit=max" not in asked and "q=60" not in asked
+RAW = "https://images.unsplash.com/photo-1?ixid=M3wxfDB8MXxhbGx8fHx8fHx8fHwxNzk3NzU5MTkwfA&ixlib=rb-4.1.0&w=400&fit=max&q=60"
+
+
+def test_the_photograph_is_fetched_from_the_address_the_edition_fetched_it_from(tmp_path, monkeypatch):
+    """imgix renders "crop=entropy,edges" and "crop=entropy%2Cedges" as two images whose pixels differ, so run_half asks for the
+    photograph with the edition's own function, byte for byte the address the edition used (20 Dec: 0 of 2 plates otherwise)."""
+    from src.zeitgeist import visual_router
+    feed(tmp_path)
+    monkeypatch.setattr(run_half, "ROOT", tmp_path)
+    (tmp_path / "ADDRESS.json").write_text(json.dumps({"date": "2026-12-20", "number": "abc", "src": RAW}))
+    asked = []
+
+    class Answer:
+        content = b"photograph"
+
+        def raise_for_status(self):
+            return self
+
+    monkeypatch.setattr("httpx.get", lambda url, **_: asked.append(url) or Answer())
+    photo, _src = run_half.fetch(tmp_path / "ADDRESS.json", "2026-12-20", tmp_path)
+    assert asked == [visual_router.edition_crop_url(RAW)] and photo.read_bytes() == b"photograph"
+
+
+def test_the_edition_s_photograph_address_keeps_its_exact_form():
+    """The address imgix caches tonight's photograph under; a change to it changes which image both the edition and run_half get."""
+    from src.zeitgeist import visual_router
+    assert visual_router.edition_crop_url(RAW) == ("https://images.unsplash.com/photo-1?ixid=M3wxfDB8MXxhbGx8fHx8fHx8fHwxNzk3NzU5MTkwfA"
+                                                   "&ixlib=rb-4.1.0&w=2400&h=1600&fit=crop&crop=entropy%2Cedges&q=90&fm=jpg")
 
 
 @pytest.fixture

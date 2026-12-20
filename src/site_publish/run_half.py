@@ -27,8 +27,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 ROOT = Path.cwd()
 TOOLS = ROOT / "tools/launch"   # Sound's make_half.py
 sys.path[:0] = [str(ROOT), str(TOOLS)]
-CUT = [("fit", "crop"), ("crop", "entropy,edges")]  # as src/zeitgeist/visual_router.py asks for the photograph (imgix reads , and %2C alike)
-SIZE = [("w", "2400"), ("h", "1600"), *CUT, ("q", "90"), ("fm", "jpg")]
+CUT = [("fit", "crop"), ("crop", "entropy,edges")]  # the cut the listening page's address names (the photograph itself: fetch)
 UNSHAPED = ("import os, runpy, sys; sys.argv = sys.argv[1:]; sys.path[:0] = [os.getcwd(), os.path.dirname(sys.argv[0])]; "
             "from src.zeitgeist.plate import edition_look; edition_look.shaping_available = lambda: False; "
             "runpy.run_path(sys.argv[0], run_name='__main__')")   # make_half as a runner without raqm draws
@@ -121,11 +120,12 @@ def fetch(given: Path, day: str, out: Path) -> tuple[Path, str]:
     """The edition's own photograph, from the address the private store keeps, checked against main's feed first."""
     import httpx
     from src.sound import handover
+    from src.zeitgeist.visual_router import edition_crop_url
     row = json.loads(given.read_text("utf-8"))
     entry = next((entry for entry in json.loads((ROOT / handover.FEED_PATH).read_text("utf-8"))["entries"] if entry["date"] == day), None)
     if entry is None or row.get("date") != day or entry["image_url"] != f"https://unsplash.com/photos/{row.get('number')}":
         raise Refused("the address is of another photograph than main's feed names")
-    address = with_values(row["src"], SIZE)
+    address = edition_crop_url(row["src"])   # the edition's own address: imgix renders another one as other pixels
     if urlsplit(address)[:2] != ("https", "images.unsplash.com"):
         raise Refused("not an address of Unsplash")
     photo = out / "photograph.jpg"
