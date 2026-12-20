@@ -70,8 +70,9 @@ class Candidate:
     reason: str
 
 
-def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder: Path) -> list[Candidate]:
-    """Every layout that this night allows. Each drawn layout is made in its own folder inside folder; a space needs no file."""
+def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder: Path, failures: list[str] | None = None) -> list[Candidate]:
+    """Every layout that this night allows. Each drawn layout is made in its own folder inside folder; a space needs no file.
+    failures, when given, gets the reasons (DRAWING_FAILED) for which a drawn layout fell back, each once."""
     if not drawn.can_shape():
         raise Stop("no_raqm", "the letters cannot be measured on this machine (raqm is missing), so the drawn layouts cannot be asked")
     found, failed, engraver = [], [], Engraver(photograph)  # one engraving for the night: every layout that passes is made from it
@@ -93,6 +94,8 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
             raise Stop(code_of(made.reason), f"the drawing of {kind} failed ({made.reason}): the build stops and no layout is hidden")
     for reason in failed:
         print(f"fallback: {night.date} drawing fell back to photograph, reason: {reason}", file=sys.stderr)
+    if failures is not None:
+        failures.extend(failed)
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in allowed(night, facts)]
 
 
@@ -178,6 +181,14 @@ class Composed:
     spaces: dict[str, str] = field(default_factory=dict)
     facts: dict[str, PhotoFacts] = field(default_factory=dict)
     choices: dict[str, dict[str, object]] = field(default_factory=dict)
+    drawn: int = 0  # the nights that have a drawn layout
+    fell_back: dict[str, int] = field(default_factory=dict)  # the nights that have none because the drawing failed, by reason
+
+    def summary(self) -> str:
+        """One line for the report of the night: how many nights were drawn and how many fell back, and for which reasons."""
+        total = sum(self.fell_back.values())
+        why = ", ".join(f"{reason}={count}" for reason, count in sorted(self.fell_back.items()))
+        return f"drawings: {self.drawn} drawn, {total} fell back" + (f" ({why})" if why else "")
 
 
 def _picks(asked: Iterable[str]) -> tuple[dict[str, str], str | None]:
@@ -234,9 +245,14 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         facts = read_facts(fact_folder / f"{date}.json") if fact_folder else None
         photograph = read_photograph(path, date)
         try:
-            found = candidates(night, photograph, facts, work / date)
+            failures: list[str] = []
+            found = candidates(night, photograph, facts, work / date, failures)
         except OSError as fault:
             raise Stop("candidates_unwritable", f"{date}: the candidates cannot be made in {work} ({fault.strerror or type(fault).__name__})") from fault
+        if any(each.files for each in found):
+            composed.drawn += 1
+        elif failures:
+            composed.fell_back[failures[0]] = composed.fell_back.get(failures[0], 0) + 1
         music, name = has_music(night), by_date.get(date, every)
         used = used or (every is not None and date not in by_date)
         if name is None:

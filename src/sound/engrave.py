@@ -55,7 +55,8 @@ LEAST = (675, 450)  # the least size of the picture once it is cut to the sheet:
 # Every reason a drawing can be refused for; a child that answers with another one is not believed.
 REASONS = ("not_a_picture", "too_small", "damaged", "too_large", "file_too_big", "one_tone", "noise", "no_strokes", "too_slow",
            "too_much_memory", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "child_died")
-# A drawing that was too slow or took too much memory is asked once more with the photograph brought down to this long side (in pixels).
+# A drawing that was too slow or took too much memory is asked once more with the photograph brought down to this long side (in pixels),
+# when the photograph is longer than that.
 RETRY_AT = ("too_slow", "too_much_memory")
 REDUCED = 2400
 ANSWER = b"DRAWNANS"  # what a child that draws answers with, and what is asked of it
@@ -848,7 +849,7 @@ class Engraver:
             self.kept[own] = self.ask(own)
         kept = self.kept[own]
         if isinstance(kept, NoDrawing):
-            raise kept
+            raise NoDrawing(kept.reason, kept.detail) from None  # a new error for each layout: it holds no frame of an earlier layout
         return kept
 
     def ask(self, own: Optional[str]) -> Union[Drawing, NoDrawing]:
@@ -856,11 +857,19 @@ class Engraver:
             try:
                 return draw_photograph(self.photograph, self.seconds, own)
             except NoDrawing as heavy:
-                if heavy.reason not in RETRY_AT:
+                if heavy.reason not in RETRY_AT or not self.longer_than_reduced():
                     raise
                 return draw_photograph(self.photograph, self.seconds, own, REDUCED)
         except NoDrawing as refused:
-            return refused
+            return NoDrawing(refused.reason, refused.detail)  # kept without its traceback, which holds the frames of the drawing
+
+    def longer_than_reduced(self) -> bool:
+        """Whether a retry at REDUCED would make the picture smaller; a photograph whose size cannot be read is asked again."""
+        try:
+            with Image.open(io.BytesIO(self.photograph)) as im:
+                return max(im.size) > REDUCED
+        except Exception:
+            return True
 
 
 def draw_here(photograph: bytes, seconds: float = SECONDS, own: Optional[str] = None, longest: Optional[int] = None) -> Drawing:

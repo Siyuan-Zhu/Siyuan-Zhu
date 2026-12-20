@@ -889,6 +889,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         except Exception as fault:
             return crashed(fault)
     print(f"pages: {len(report.nights)}")
+    if options.photographs:
+        print(composed.summary())
     for date, reason in report.left_out:
         print(f"left out {date}: {reason}", file=sys.stderr)
     return 0
