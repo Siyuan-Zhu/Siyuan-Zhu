@@ -234,6 +234,81 @@ def test_the_cap_refuses_the_nth_call(checkout):
     assert budget.spent == RESERVE * 2 <= budget.cap
 
 
+# A charge is stored once a call is dispatched
+
+
+def test_an_unreadable_night_does_not_inherit_the_charge_of_the_night_before(checkout):
+    (checkout / "assets" / "pulse" / f"{DATES[1]}.webp").write_bytes(b"not a picture")
+    store, _, client, _ = money_run(checkout, lambda b: Guarded(b, [ended(GOOD, prompt=1600, total=1900, thoughts=250)]))
+    assert client.dispatched == 1
+    first, second = record_of(store, DATES[0]), record_of(store, DATES[1])
+    assert Decimal(first["charged_usd"]) == Decimal("0.0093") and first["settled_from_usage"] is True
+    assert second["reason"] == "unreadable" and second["settled_from_usage"] is False
+    assert second["charged_usd"] in (None, "0") or Decimal(second["charged_usd"]) == 0
+
+
+def test_a_call_that_is_dispatched_has_its_reserve_stored_before_the_reply(checkout):
+    seen = []
+
+    class Watching(Guarded):
+        def generate_content(self, **kwargs):
+            self._capped.counted_genai_admission("generate_content:gemini-4-neon", kwargs, None)
+            seen.append(record_of(store))
+            return ended(GOOD)
+
+    store = InMemoryStateStore()
+    money_run(checkout, lambda b: Watching(b), dates=DATES[:1], store=store)
+    assert seen[0]["reason"] == "failed" and Decimal(seen[0]["charged_usd"]) == RESERVE and seen[0]["facts"] is None
+    assert record_of(store)["reason"] == "ok"
+
+
+def test_a_spend_block_after_dispatch_leaves_the_reserve_stored_and_in_the_room(checkout):
+    store, _, _, counts = money_run(checkout, lambda b: Guarded(b, error=SpendBlocked("late")), dates=DATES[:1])
+    record = record_of(store)
+    assert counts["stopped"] == measure.STOP_BLOCKED and record["reason"] == "failed" and Decimal(record["charged_usd"]) == RESERVE
+    assert measure.room(store, Decimal("0.50")) == Decimal("0.50") - RESERVE
+
+
+def test_any_exception_after_dispatch_leaves_the_reserve_stored_and_in_the_room(checkout):
+    store, _, _, counts = money_run(checkout, lambda b: Guarded(b, error=RuntimeError("down")), dates=DATES[:1])
+    record = record_of(store)
+    assert counts["stopped"] == measure.STOP_FAILED and record["reason"] == "failed" and Decimal(record["charged_usd"]) == RESERVE
+    assert measure.room(store, Decimal("0.50")) == Decimal("0.50") - RESERVE
+
+
+def test_a_failed_final_write_leaves_the_reserve_stored_and_in_the_room(checkout):
+    class FailsOnce(InMemoryStateStore):
+        writes = 0
+
+        def save_run_record(self, run_id, document):
+            self.writes += 1
+            if self.writes > 1:
+                raise OSError("down")
+            super().save_run_record(run_id, document)
+
+    store = FailsOnce()
+    _, _, _, counts = money_run(checkout, lambda b: Guarded(b), dates=DATES[:1], store=store)
+    record = record_of(store)
+    assert counts["stopped"] == measure.STOP_UNSTORED and record["reason"] == "failed" and Decimal(record["charged_usd"]) == RESERVE
+    assert measure.room(store, Decimal("0.50")) == Decimal("0.50") - RESERVE
+
+
+def test_a_night_whose_charge_was_left_by_a_failure_is_asked_again_and_keeps_the_charge(checkout):
+    store, _, _, _ = money_run(checkout, lambda b: Guarded(b, error=RuntimeError("down")), dates=DATES[:1])
+    money_run(checkout, lambda b: Guarded(b, [ended(GOOD)]), dates=DATES[:1], store=store)
+    record = record_of(store)
+    assert record["reason"] == "ok" and Decimal(record["charged_usd"]) == RESERVE * 2
+
+
+def test_a_refusal_before_dispatch_takes_the_placeholder_back_and_keeps_an_earlier_record(checkout):
+    error = SpendBlocked("no room")
+    error.refused_before_dispatch = True
+    store, _, _, _ = money_run(checkout, lambda b: Guarded(b, [ended("garbage")]), dates=DATES[:1])
+    before = record_of(store)
+    money_run(checkout, lambda b: Guarded(b, error=error), dates=DATES[:1], store=store)
+    assert record_of(store) == before
+
+
 # The cap holds across starts
 
 
@@ -259,6 +334,13 @@ def test_nothing_left_gives_no_room():
     assert measure.room(store, Decimal("0.50")) is None
 
 
+def test_a_schema_one_record_counts_its_cost_usd_when_it_has_no_charged_usd():
+    store = InMemoryStateStore()
+    store.save_run_record("photo_facts_trial:2030-01-01", {"kind": "photo_facts_trial", "date": "2030-01-01", "cost_usd": "0.2000"})
+    stored(store, "2030-01-02", "0.1000")
+    assert measure.room(store, Decimal("0.50")) == Decimal("0.20")
+
+
 def test_a_charge_that_cannot_be_read_counts_as_the_whole_cap():
     store = InMemoryStateStore()
     stored(store, "2030-01-01", "lots")
@@ -281,6 +363,26 @@ def test_the_budget_of_a_start_is_what_is_left(checkout):
     stored(store, "2030-01-01", "0.4800")
     lines, code = measure.start(store, lambda budget: Guarded(budget), Decimal("0.50"), list(DATES), root=checkout)
     assert code == 0 and "calls=0" in lines[0] and "stopped=%d" % measure.STOP_CAP in lines[0]
+
+
+# The cap across starts needs the real store
+
+
+def test_in_actions_it_refuses_unless_the_backend_is_firestore_and_the_store_is(capsys, monkeypatch):
+    from src.state_store import FirestoreStateStore
+
+    refused = "[measure_photo_facts] refused=%d" % measure.REFUSE_STORE
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("STATE_STORE_BACKEND", "json")
+    monkeypatch.setattr(measure, "_store", lambda: InMemoryStateStore())
+    assert measure.main(["--max-usd", "0.50", *DATES]) == 2
+    monkeypatch.setenv("STATE_STORE_BACKEND", "firestore")
+    assert measure.main(["--max-usd", "0.50", *DATES]) == 2
+    assert capsys.readouterr().out.strip().splitlines() == [refused, refused]
+    monkeypatch.setattr(measure, "_store", lambda: object.__new__(FirestoreStateStore))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert measure.main(["--max-usd", "0.50", *DATES]) == 2
+    assert capsys.readouterr().out.strip() == "[measure_photo_facts] refused=%d" % measure.REFUSE_CLIENT
 
 
 # The command
