@@ -142,7 +142,7 @@
     if (!window.engraving) return back('no script');
     canvas = document.createElement('canvas');
     figure.setAttribute('role', 'img');
-    figure.setAttribute('aria-label', photograph.alt);
+    figure.setAttribute('aria-label', 'An engraving of ' + photograph.alt.replace(/^The /, 'the '));
     figure.prepend(canvas);
     const [made] = await Promise.all([
       window.engraving(canvas, {file: figure.dataset.file, ink: figure.dataset.ink, night: figure.dataset.night, loose: state.drawing === 'under' || state.drawing === 'inside',
