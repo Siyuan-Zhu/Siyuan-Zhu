@@ -62,7 +62,7 @@ test('music without a shape it can use is the even pace', () => {
   for (const shape of [undefined, null, [], [0, 0, 0], [NaN, 3], [-1, 1]]) for (const t of TIMES) close(share('music', t / SECONDS, SECONDS, shape), t / SECONDS, 'shape ' + JSON.stringify(shape) + ' at ' + t + ' s');
 });
 
-// The rule of the approved prototype pages (18-19 Dec, drawn-type/play/a/page.js), with the loudness in 0 to 1.
+// The rule of the approved prototype pages (18-19 Dec), with the loudness in 0 to 1.
 const LOUD = SHAPE.map((value) => value / 100);
 const proto = (t, seconds = SECONDS, shape = LOUD) => share('prototype', t / seconds, seconds, shape);
 
