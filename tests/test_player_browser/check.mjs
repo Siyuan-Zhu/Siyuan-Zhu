@@ -28,11 +28,11 @@ const HEAD = 44 + BYTES * 2;
 
 // How the recording answers in this test. normal: whole; stall: the first 2 s, then nothing more on any request; trickle: the first 2 s, then one byte
 // every 250 ms; cut: the first 2 s, then (after line.cut()) every answer is 404; missing: 404 from the start. A test may hold every answer back (delay, in ms).
-const line = {mode: 'normal', delay: 0, asked: [], open: new Set(), cut() { this.mode = 'missing'; for (const response of this.open) response.destroy(); }};
+const line = {mode: 'normal', delay: 0, photoDelay: 0, asked: [], open: new Set(), cut() { this.mode = 'missing'; for (const response of this.open) response.destroy(); }};
 const answerSound = (request, response, waited) => {
   if (line.delay && !waited) return void setTimeout(() => answerSound(request, response, true), line.delay);
   const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || ''), from = range ? Number(range[1]) : 0, to = range && range[2] ? Math.min(Number(range[2]), sound.length - 1) : sound.length - 1;
-  line.asked.push({range: request.headers.range || '', mode: line.mode});
+  line.asked.push({range: request.headers.range || '', mode: line.mode, at: Date.now()});
   if (line.mode === 'missing') { response.writeHead(404, {'content-type': 'text/plain', 'content-length': 2}); return response.end('no'); }
   response.writeHead(range ? 206 : 200, {'content-type': 'audio/wav', 'content-length': to + 1 - from, 'accept-ranges': 'bytes', ...(range && {'content-range': 'bytes ' + from + '-' + to + '/' + sound.length})});
   if (line.mode === 'normal') return response.end(sound.subarray(from, to + 1));
@@ -49,7 +49,7 @@ const answerSound = (request, response, waited) => {
 const server = http.createServer((request, response) => {
   const address = request.url.split('?')[0], give = (data, kind, code = 200) => { response.writeHead(code, {'content-type': kind, 'content-length': data.length, 'content-security-policy': policy}); response.end(data); };
   if (address === '/sound') return answerSound(request, response);
-  if (address.startsWith('/photo/')) return give(fs.readFileSync(path.join(folder, day + '.jpg')), 'image/jpeg');
+  if (address.startsWith('/photo/')) return void setTimeout(() => give(fs.readFileSync(path.join(folder, day + '.jpg')), 'image/jpeg'), line.photoDelay);
   let name = path.join(site, address);
   if (fs.existsSync(name) && fs.statSync(name).isDirectory()) name = path.join(name, 'index.html');
   if (!fs.existsSync(name)) return give(Buffer.from('no'), 'text/plain', 404);
@@ -101,8 +101,8 @@ let failed = 0;
 const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  got ' + JSON.stringify(got))); if (!ok) failed++; };
 
 /* One test: a fresh context, the recording in the given mode, and a way to ask the page. Each test has 40 s. */
-const test = async (name, mode, use, delay = 0) => {
-  Object.assign(line, {mode, delay, asked: [], given: false});
+const test = async (name, mode, use, delay = 0, photoDelay = 0) => {
+  Object.assign(line, {mode, delay, photoDelay, asked: [], given: false});
   const browserContextId = (await raw('Target.createBrowserContext')).browserContextId, targetId = (await raw('Target.createTarget', {url: 'about:blank', browserContextId})).targetId;
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session);
   for (const domain of ['Runtime', 'Page', 'Network']) await send(domain + '.enable');
@@ -136,17 +136,33 @@ const words = '[document.body.innerText.replace(document.querySelector(".time").
 const state = `({time: document.querySelector("audio").currentTime, paused: document.querySelector("audio").paused, label: document.querySelector(".mark").getAttribute("aria-label"),
   loads: window.seen.loads, intervals: window.seen.intervals.size, progress: window.seen.progress, sound: document.documentElement.dataset.sound, music: document.documentElement.dataset.music})`;
 
-// The bar is never seen before the recording's metadata is there: hidden from the first frame, shown once, and in a place that does not change.
-// The bar rises into its place (space.css), which moves its own drawn box up and down and nothing else; so the bar is held to its width, height and left edge.
+// The bar comes in from its length alone, when the page has loaded: hidden from the first frame, shown once, before the recording is there, and in a
+// place that does not change. The bar rises into its place (space.css), which moves its own drawn box up and down and nothing else; so the bar is held
+// to its width, height and left edge.
 await test('a recording that comes late', 'normal', async (page) => {
   await page.until(here, 10000);
   await wait(500);
   const frames = await page.ask('window.seen.bar'), first = frames.findIndex((frame) => frame.v !== 'hidden');
   const kinds = frames.map((frame) => frame.v).filter((kind, i, all) => kind !== all[i - 1]).join(' ');
+  const loaded = await page.ask('performance.timeOrigin + performance.getEntriesByType("navigation")[0].loadEventStart');
   check('a recording that comes late: the bar is hidden in the first frame that has it', frames.length > 10 && frames[0].v === 'hidden', frames.slice(0, 3));
-  check('a recording that comes late: it shows once, after the metadata, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready >= 1, [kinds, frames[first]]);
+  check('a recording that comes late: it shows once, before the recording has come, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready === 0, [kinds, frames[first]]);
+  check('a recording that comes late: the recording is asked for only once the page has loaded', line.asked.length > 0 && line.asked[0].at >= loaded, [line.asked, loaded]);
   check('a recording that comes late: nothing moves when it shows', first > 0 && JSON.stringify([frames[first].box.filter((_, i) => i !== 1), frames[first].rest]) === JSON.stringify([frames[first - 1].box.filter((_, i) => i !== 1), frames[first - 1].rest]), [frames[first - 1], frames[first]]);
 }, 2500);
+
+// A press that comes before the page has asked for the recording (the photograph is slow, so the page has not loaded): the press asks for it, the mark
+// shows the wait at once, and the piece plays.
+await test('a press before the recording is asked for', 'normal', async (page) => {
+  await page.until('document.documentElement.classList.contains("ready")', 10000);
+  const before = line.asked.length;
+  await page.press();
+  const waits = await page.ask('document.querySelector(".bar").hasAttribute("data-wait")');
+  const played = await page.until(moved, 8000);
+  const after = await page.ask('[document.querySelector(".bar").hasAttribute("data-wait"), document.querySelector(".mark").getAttribute("aria-label")]');
+  check('a press before the recording is asked for: nothing was asked before the press', before === 0, line.asked);
+  check('a press before the recording is asked for: the mark shows the wait at once, and the piece plays', waits && played && !after[0] && after[1].startsWith('Pause '), [waits, played, after]);
+}, 0, 4000);
 
 await test('a stalled line', 'stall', async (page) => {
   await page.until(here, 10000);

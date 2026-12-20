@@ -79,7 +79,7 @@ def test_the_page_is_whole_without_a_script(template):
     assert built.all("html")[0]["data-template"] == template
     assert len(built.all("h1")) == 1
     audio, = built.all("audio")
-    assert audio["src"] == "https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32"
+    assert audio["data-src"] == "https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32" and "src" not in audio
     assert "controls" not in audio and "autoplay" not in audio and audio["preload"] == "metadata"
 
 
@@ -620,16 +620,33 @@ def test_the_bar_and_the_music_credit_keep_their_place_and_are_hidden_until_the_
 
 def test_the_player_is_not_seen_and_asks_for_the_beginning_of_the_recording_only():
     audio, = page(night()).all("audio")
-    assert audio["preload"] == "metadata" and "controls" not in audio and "autoplay" not in audio
+    assert audio["preload"] == "metadata" and "controls" not in audio and "autoplay" not in audio and "src" not in audio
     assert "plain" not in re.sub(r"class=\"plain\"", "", STYLE.replace(".plain", "")) and "@keyframes plain" not in STYLE
 
 
-def test_the_bar_counts_an_answer_by_its_metadata_or_first_bytes_and_says_which_events_it_relies_on():
-    for event in ("loadedmetadata", "loadeddata", "canplay", "durationchange"):
-        assert f"'{event}'" in SCRIPT
-    assert "audio.readyState >= 1" in SCRIPT and "!audio.error" in SCRIPT and "root.dataset.sound = 'here'" in SCRIPT
-    assert "iPhone" in SCRIPT and "readyState" in SCRIPT.split("iPhone")[0]
-    assert "addEventListener('load', open" in SCRIPT
+def test_the_bar_comes_in_from_its_length_alone_when_the_page_has_loaded_and_does_not_wait_for_the_recording():
+    arrival = SCRIPT.split("const open = ")[1].split("\n")[0]
+    assert "root.dataset.sound = 'here'" in arrival and "readyState" not in arrival and "arrived" not in arrival
+    assert "addEventListener('load', open, {once: true}); setTimeout(open, 5000);" in SCRIPT
+    assert "readyState >= 1" not in SCRIPT and "const solid" not in SCRIPT
+
+
+def test_the_recording_is_asked_for_after_the_first_strokes_the_loaded_page_at_rest_or_4_s_and_at_once_on_a_press():
+    assert "const prepare = () => { if (!audio.src) audio.src = audio.dataset.src; };" in SCRIPT
+    assert "root.dataset.in !== 'wait'" in SCRIPT and "attributeFilter: ['data-in']" in SCRIPT
+    assert "requestIdleCallback(prepare" in SCRIPT and "setTimeout(prepare, Math.max(0, 4000 - now()))" in SCRIPT
+    start = SCRIPT.split("const start = () => {")[1].split("\n  };")[0]
+    assert start.index("prepare();") < start.index("audio.play()")
+
+
+def test_the_music_address_in_data_src_is_checked_as_music():
+    assert _Addresses('<audio class="plain" preload="metadata" data-src="https://prod-1.storage.jamendo.com/?trackid=1"></audio>').found == [
+        ("https://prod-1.storage.jamendo.com/?trackid=1", "music")]
+
+
+def test_a_press_before_the_time_moves_shows_a_wordless_wait_on_the_mark():
+    assert "bar.toggleAttribute('data-wait', wanted && !moved);" in SCRIPT
+    assert ".bar[data-wait] .mark svg{" in STYLE and "@keyframes wait" in STYLE
 
 
 def test_there_are_three_states_and_no_word_for_anybody():
@@ -1134,8 +1151,8 @@ def test_a_press_while_the_mark_shows_pause_stops_the_sound_whatever_the_clock_s
     assert "if (state === 'plays') { stop(); audio.pause(); }" in SCRIPT and "if (sounding()) { stop()" not in SCRIPT
 
 
-def test_a_browser_that_offers_nothing_before_a_press_gets_one_load_and_then_the_metadata_decides():
-    assert "const ask = () =>" in SCRIPT and SCRIPT.count("audio.load();") == 2 and "audio.readyState >= 1" in SCRIPT
+def test_no_load_restarts_the_first_request_only_a_try_again_loads_anew():
+    assert "const ask = () =>" not in SCRIPT and SCRIPT.count("audio.load();") == 1 and "audio.load();" in SCRIPT.split("const reload = () => {")[1].split("};")[0]
     assert "fetch(" not in SCRIPT and "Range" not in SCRIPT and "XMLHttpRequest" not in SCRIPT
 
 
@@ -1347,13 +1364,17 @@ def test_a_second_press_while_the_first_still_loads_does_not_start_the_download_
     assert "else if (stale) { tries = 0; reload(); } else if (broken) { tries = 1; reload(); } else if (!wanted) start();" in toggle
 
 
-def test_the_credit_row_of_a_recording_that_does_not_come_goes_when_the_answer_is_an_error_or_5_s_have_passed():
+def test_the_bar_and_the_credit_row_go_only_when_the_recording_answers_with_an_error_before_it_has_come_or_been_pressed():
     outside, _ = _split_media(STYLE)
     assert "html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}" in outside and "html[data-music=gone] .music-credit" not in outside
-    assert "{ if (root.dataset.sound === 'here') return; delete root.dataset.music; root.dataset.sound = 'here'; }" in SCRIPT
-    assert "const gone = () => { if (!arrived) root.dataset.music = 'gone'; };" in SCRIPT
-    assert "audio.addEventListener('error', gone);" in SCRIPT and "setTimeout(gone, 5000);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
-    assert "delete root.dataset.music;" in SCRIPT
+    assert "const gone = () => { if (arrived || started) return; delete root.dataset.sound; root.dataset.music = 'gone'; };" in SCRIPT
+    assert "audio.addEventListener('error', gone);" in SCRIPT and "setTimeout(gone" not in SCRIPT
+    assert "if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return;" in SCRIPT
+
+
+def test_the_reach_is_told_by_an_event_and_not_written_on_the_page_at_every_frame():
+    assert "--reach" not in SCRIPT and "--reach" not in STYLE
+    assert "document.dispatchEvent(new CustomEvent('reach'" in SCRIPT
 
 
 # A standstill of the time does not take the Pause away (the three-browser run: plays, paused, plays within 2 s)
