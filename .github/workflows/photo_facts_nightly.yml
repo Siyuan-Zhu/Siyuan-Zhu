@@ -1,14 +1,19 @@
 name: Photo Facts Nightly
 
 # Asks Gemini once to mark what must stay whole in tonight's photograph (scripts/photo_facts_nightly.py), through the
-# spend guard, at most 0.02 dollars a night and 0.50 a New York month. The main trigger is a dispatch from the job
-# that commits the edition; the schedule is only a backstop, and a night that is already done is skipped, so a start
-# is safe at any time. It makes no call between 02:45 and 05:00 in New York.
+# spend guard, at most 0.02 dollars a night and 0.50 a New York month. Nothing dispatches it yet: the schedule is the
+# trigger, at 10:20, 11:20 and 12:40 UTC, until main adds a dispatch after the edition commit. A start is safe at any
+# time: a night that is already done is skipped, a try that another start has claimed is refused, and it makes no call
+# between 02:45 and 05:00 in New York. The first step needs no credentials and ends the job early in those hours.
 # Publishes nothing: no commit, no push, no artifact. It writes one private run record per night, photo_facts:DATE,
-# and the spend holds its paid call writes. The log carries one line of numbers and fixed words.
+# one claim record per try and the spend holds its paid call writes. The log carries one line of numbers and fixed words.
+# The two credentials are set only on the ledger refresh and the run step. The OIDC token (id-token: write) is
+# available to every step, as in the other paid workflows.
 on:
   schedule:
     - cron: "20 10 * * *"
+    - cron: "20 11 * * *"
+    - cron: "40 12 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -24,7 +29,7 @@ jobs:
   photo-facts-nightly:
     if: >-
       github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
-      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
+      github.repository == 'Siyuan-Zhu/Siyuan-Zhu'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -37,17 +42,34 @@ jobs:
       FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
       STATE_STORE_BACKEND: firestore
     steps:
+      - id: hours
+        name: Note the quiet hours, with no credentials
+        shell: python3 {0}
+        run: |
+          import datetime
+          import os
+          import zoneinfo
+          local = datetime.datetime.now(zoneinfo.ZoneInfo("America/New_York"))
+          minutes = local.hour * 60 + local.minute
+          quiet = 2 * 60 + 45 <= minutes < 5 * 60
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("quiet=" + str(quiet).lower() + chr(10))
+          print("[photo_facts_nightly] quiet=" + str(quiet).lower())
       - uses: actions/checkout@v4
+        if: steps.hours.outputs.quiet != 'true'
         with:
           ref: main
       - uses: actions/setup-python@v5
+        if: steps.hours.outputs.quiet != 'true'
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+        if: steps.hours.outputs.quiet != 'true'
       - name: Refuse outside the public repository
-        if: github.repository != 'Siyuan-Zhu/Siyuan-Zhu'
+        if: steps.hours.outputs.quiet != 'true' && github.repository != 'Siyuan-Zhu/Siyuan-Zhu'
         run: echo "[photo_facts_nightly] refused, only the public repository may spend" && exit 1
       - name: Refresh the spend ledger
+        if: steps.hours.outputs.quiet != 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
@@ -60,6 +82,7 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
         run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
       - name: Photograph facts for tonight
+        if: steps.hours.outputs.quiet != 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ZEITGEIST_LIVE_LLM: "1"

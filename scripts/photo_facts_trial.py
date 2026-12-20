@@ -80,6 +80,10 @@ class QuietHours(RuntimeError):
     """No call is made between 03:00 and 05:00 in New York."""
 
 
+class AlreadyClaimed(RuntimeError):
+    """Another start already claimed this try of the night, so this one makes no call."""
+
+
 _monotonic = time.monotonic
 
 
@@ -205,10 +209,11 @@ class Watched:
         try:
             reply = self._client.models.generate_content(**kwargs)
         except BaseException as error:
-            if isinstance(error, (CapReached, SpendBlocked, QuietHours, RecordNotStored)):
+            if isinstance(error, (CapReached, SpendBlocked, QuietHours, RecordNotStored, AlreadyClaimed)):
                 self.refusal = error
-            # RecordNotStored comes from the hook that runs before dispatch, so its admission is given back.
-            if self._budget.last is not None and (refused_before_dispatch(error) or isinstance(error, RecordNotStored)):
+            # RecordNotStored and AlreadyClaimed come from the hook that runs before dispatch, so the admission is given back.
+            if self._budget.last is not None and (
+                    refused_before_dispatch(error) or isinstance(error, (RecordNotStored, AlreadyClaimed))):
                 self._budget.release()
             raise
         self._budget.settle(reply)
@@ -281,9 +286,16 @@ def printed(facts: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tuple[bytes, str]]], raw_client: Any,
               guard: Any, store: Any, *, max_usd: Decimal, now: Callable[[], datetime] = _now, kind: str = KIND,
-              quiet_now: Optional[Callable[[datetime], bool]] = None, mark_final: bool = False) -> Dict[str, Any]:
+              quiet_now: Optional[Callable[[datetime], bool]] = None, mark_final: bool = False,
+              extra: Optional[Dict[str, Any]] = None,
+              claim: Optional[Callable[[str, int], Optional[bool]]] = None,
+              unclaim: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
     """The nightly step runs this for one night with its own record kind, quiet hours and the final flag: a placeholder
-    says "final": false and the finished record says "final": true. The trial sets none of the three."""
+    says "final": false and the finished record says "final": true. extra is kept in every record, and an earlier record
+    that differs in one of its keys is another ask: its tries start again but its charge stays in the sum. claim(day,
+    try) is made before each call (True: made, False: taken, None: not stored) and unclaim gives it back when the call
+    was never dispatched. The trial sets none of these."""
+    extra = dict(extra or {})
     hours = quiet_now or quiet
     flag = (lambda final: {"final": final}) if mark_final else (lambda final: {})
     budget = Budget(max_usd)
@@ -301,7 +313,8 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         watched.settled = False
         record_id = f"{kind}:{day}"
         earlier = store.load_run_record(record_id)
-        if earlier is not None and earlier.get("by") == BY and (
+        other = earlier is not None and any(earlier.get(key) != value for key, value in extra.items())
+        if earlier is not None and not other and earlier.get("by") == BY and (
                 earlier.get("reason") not in photo_facts.MEASURE_AGAIN or _count(earlier, "tries") >= MAX_TRIES):
             nights[day] = printed(earlier.get("facts"))
             continue
@@ -315,13 +328,21 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
             continue
         # An earlier ask's charge stays in the sum, so the cap holds.
         before = _charged(earlier)
-        tries = _count(earlier, "tries") + 1
+        tries = (0 if other else _count(earlier, "tries")) + 1
         placed: List[bool] = []
+        claimed: List[bool] = []
 
-        def place(day: str = day, record_id: str = record_id, before: Decimal = before) -> None:
+        def place(day: str = day, record_id: str = record_id, before: Decimal = before, tries: int = tries) -> None:
+            if claim is not None:
+                taken = claim(day, tries)
+                if taken is None:
+                    raise RecordNotStored("claim not stored")
+                if not taken:
+                    raise AlreadyClaimed("try already claimed")
+                claimed.append(True)
             placeholder = {"record_schema": 2, "kind": kind, "date": day, **flag(False), "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": None,
                            "reason": photo_facts.FAILED, "reply_facts": None, "model": MODEL,
-                           "tries": tries, "written_at": now().isoformat(),
+                           "tries": tries, "written_at": now().isoformat(), **extra,
                            "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
             if not run_record.write_run_record(store, record_id, placeholder):
                 raise RecordNotStored("charge not stored")
@@ -331,17 +352,20 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         reading = photo_facts.read(watched, MODEL, photo[0], photo[1])
         refusal = watched.refusal
         if refusal is not None:
-            if budget.last is None and placed:
+            if budget.last is None and (placed or isinstance(refusal, RecordNotStored)):
                 _restore(store, record_id, earlier)
+            if budget.last is None and claimed and unclaim is not None:
+                unclaim(day, tries)
             stopped = ("quiet_hours" if isinstance(refusal, QuietHours) else "cap" if isinstance(refusal, CapReached)
-                       else "unstored" if isinstance(refusal, RecordNotStored) else "blocked")
+                       else "unstored" if isinstance(refusal, RecordNotStored)
+                       else "claimed" if isinstance(refusal, AlreadyClaimed) else "blocked")
             break
         charged = before + (budget.last or Decimal("0"))
         # A night that gives no facts on its second try is not asked a third time: the next reply would be paid for too.
         reason = photo_facts.GIVEN_UP if reading.reason in photo_facts.MEASURE_AGAIN and tries >= MAX_TRIES else reading.reason
         saved = {"record_schema": 2, "kind": kind, "date": day, **flag(True), "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": reading.facts, "reason": reason,
                  "reply_facts": reply_facts(reading.reply), "model": MODEL, "tries": tries,
-                 "written_at": now().isoformat(), "charged_usd": str(charged),
+                 "written_at": now().isoformat(), **extra, "charged_usd": str(charged),
                  "settled_from_usage": watched.settled}
         if not run_record.write_run_record(store, record_id, saved):
             stopped = "unstored"
