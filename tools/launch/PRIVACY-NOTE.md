@@ -8,5 +8,3 @@ With music:
 Without music (the same page after a removal):
 
 > We do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and Unsplash for the photograph. Each of them can see your IP address and which browser you use.
-
-The host may set its own cookie during its browser check, so the note no longer says that no cookies are set.
