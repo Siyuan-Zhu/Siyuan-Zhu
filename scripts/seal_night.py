@@ -3,11 +3,12 @@
 
 Run after the edition is on main, from the repo root, with the store env. It writes one write-once seal in the private
 store (src/zeitgeist/holdout.py) and prints one word: sealed, exists or no_posts. It exits 0 for each of them.
+A group made only of Instagram posts names none (expected 0, found 0) and gives no_posts.
 When the group names more posts than the intake rows gave, nothing is sealed: it writes a counts-only record, prints
 "[seal_night] intake_missing expected=N found=M" and exits 3.
 When a seal exists whose posts_sha256 or edition_run_id differ from tonight's, it keeps the seal, prints "exists_differs" and exits 4.
 It prints numbers only: on any error it prints "failed " and the error's class to stderr and exits 1, never a text from the store.
-Only "no new edition" counts as no_posts: an archive that cannot be read fails, so a passing fault never drops the night.
+Only "no new edition", or a group of Instagram posts alone, counts as no_posts: an archive that cannot be read fails, so a passing fault never drops the night.
 --commit gives the commit that published the edition; without it, the newest commit that touched the feed is used,
 but only for today (New York): a date before today needs --commit, so a later commit is never named.
 A date that is not YYYY-MM-DD, or a commit that is not a hex sha, exits 2.
@@ -78,9 +79,8 @@ def seal(day: str, commit: Optional[str] = None, report: Callable[[str], None] =
     made_by = commit or git_commit(ROOT)
     if made_by == "none":
         raise LookupError("no edition commit")
-    word = holdout.seal_night(store, day, edition=edition, edition_commit=made_by,
+    return holdout.seal_night(store, day, edition=edition, edition_commit=made_by,
                               method_sha256=holdout.method_sha256_at(ROOT, made_by), now=lambda: datetime.now(timezone.utc))
-    return word
 
 
 def main(argv: Optional[List[str]] = None) -> int:
