@@ -46,7 +46,7 @@ PICK_KIND = "arm_t_pick"
 DATES_ENV = "ARM_T_DATES"
 NEW_CUT_ENV = "ARM_T_NEW_CUT"
 PERCENTILE = 75
-MOST_DAYS = rbm.PRACTICE_MOST
+MOST_DAYS = 40      # the arena is 33 evenings and its cut is declared over all of them at once
 PRACTICE_ID = re.compile(r"(\d{4}-\d\d-\d\d)-g[1-9]\d?", re.ASCII)
 
 
@@ -82,7 +82,7 @@ def stored_nights(store: Any, days: Sequence[str]) -> Tuple[Dict[str, Night], Di
     """The evenings and, for each, the record of its first choice under its own id; and how many "again" turns of these days exist
     and are left unread. Raises Refused("missing", n) with the number of days that lack either."""
     evenings = rbm.practice_evenings(store)
-    # Bounded reads: one load by id for each given day (30 at most) and for each of its 3 "again" turns; no scan of the store.
+    # Bounded reads: one load by id for each given day (40 at most) and for each of its 3 "again" turns; no scan of the store.
     found = {day: store.load_run_record(rbm.replay_id(day, practice=True)) for day in days}
     again = sum(store.load_run_record(rbm.replay_id(day, turn, practice=True)) is not None for day in days for turn in range(1, rbm.AGAIN + 1))
     lacking = [day for day in days if day not in evenings or not isinstance(found[day], dict) or found[day].get("again")]
