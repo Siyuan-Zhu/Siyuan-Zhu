@@ -101,6 +101,9 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - name: Refuse the photograph-facts trial outside the public repository
+        if: github.repository != 'Siyuan-Zhu/Siyuan-Zhu' && (inputs.facts_max_usd != '' || inputs.facts_plan != '')
+        run: echo "[photo_facts_trial] refused, only the public repository may spend its 0.50 dollars" && exit 1
       - name: Comparison arms of the private run
         env:
           ZEITGEIST_REVIEW_HOLD_DATE: "2026-11-05"

@@ -72,10 +72,11 @@ def _share(value: float) -> float:
 
 
 def _box(raw: Any) -> List[float]:
-    """[ymin, xmin, ymax, xmax] in thousandths, checked and kept in the order it came."""
+    """[ymin, xmin, ymax, xmax] given in thousandths, as shares rounded to four places in the order it came. It is
+    empty or upside down when the rounded shares say so: that is the box the next step gets."""
     if type(raw) is not list or len(raw) != 4:
         raise ValueError("not a box")
-    ymin, xmin, ymax, xmax = (_number(item) for item in raw)
+    ymin, xmin, ymax, xmax = (_share(_number(item)) for item in raw)
     if ymax <= ymin or xmax <= xmin:
         raise ValueError("an empty box")
     return [ymin, xmin, ymax, xmax]
@@ -83,7 +84,7 @@ def _box(raw: Any) -> List[float]:
 
 def _shares(box: List[float]) -> List[float]:
     ymin, xmin, ymax, xmax = box
-    return [_share(xmin), _share(ymin), _share(xmax), _share(ymax)]
+    return [xmin, ymin, xmax, ymax]
 
 
 def _inside(inner: List[float], outer: List[float]) -> bool:
@@ -179,7 +180,7 @@ def read(client: Any, model: str, image_bytes: bytes, mime: str) -> Reading:
 
         reply = client.models.generate_content(
             model=model, contents=[types.Part.from_bytes(data=image_bytes, mime_type=mime), PROMPT],
-            config={"temperature": 0, "response_mime_type": "application/json",
+            config={"response_mime_type": "application/json",
                     "max_output_tokens": MAX_OUTPUT_TOKENS})
         text = reply.text
         if _cut_off(reply):

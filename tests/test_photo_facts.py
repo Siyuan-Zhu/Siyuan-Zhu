@@ -9,17 +9,30 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
+import io
+
 import pytest
+from PIL import Image
 
 from scripts import photo_facts_trial as trial
 from src.zeitgeist import photo_facts as pf
 from src.state_store import FirestoreStateStore, InMemoryStateStore
-from src.zeitgeist.spend_guard import SpendBlocked
+from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client
 
 UNSURE = None  # the facts of an answer that is unsure
 DAYTIME = datetime(2026, 12, 17, 17, 0, tzinfo=timezone.utc)  # 12:00 in New York
 QUIET = datetime(2026, 12, 17, 8, 30, tzinfo=timezone.utc)  # 03:30 in New York
 IMAGE = b"\xff\xd8invented image bytes"
+
+
+def picture(size, kind="PNG"):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, (30, 60, 90)).save(buffer, kind)
+    return buffer.getvalue()
+
+
+PHOTO = picture((1080, 720))  # what the download gives: 1080 px wide
+PUBLIC = "Siyuan-Zhu/Siyuan-Zhu"
 
 
 def good(**changes):
@@ -295,7 +308,7 @@ def test_ask_makes_one_call_with_the_image_and_the_prompt_and_returns_the_facts_
     assert facts == pf.read_facts(good()) and text == good()
     (call,) = client.models.calls
     assert call["model"] == "gemini-3.8-flash"
-    assert call["config"] == {"temperature": 0, "response_mime_type": "application/json", "max_output_tokens": 1500}
+    assert call["config"] == {"response_mime_type": "application/json", "max_output_tokens": 1500}
     assert pf.PROMPT in call["contents"]
     part = next(item for item in call["contents"] if not isinstance(item, str))
     assert part.inline_data.data == IMAGE and part.inline_data.mime_type == "image/jpeg"
@@ -329,8 +342,9 @@ def plan(*ids):
 
 
 class Fetcher:
-    def __init__(self, missing=(), fault=()):
+    def __init__(self, missing=(), fault=(), body=None, mime="image/png"):
         self.urls, self.missing, self.fault = [], set(missing), set(fault)
+        self.body, self.mime = PHOTO if body is None else body, mime
 
     def __call__(self, url):
         self.urls.append(url)
@@ -338,13 +352,14 @@ class Fetcher:
             raise OSError("invented fault")
         if any(name in url for name in self.missing):
             return None
-        return IMAGE, "image/jpeg"
+        return self.body, self.mime
 
 
 @pytest.fixture
 def world(monkeypatch):
     state = SimpleNamespace(fetch=Fetcher(), client=FakeClient(), guard=FakeGuard(), now=DAYTIME,
                             store=InMemoryStateStore(), real_gate=trial._is_firestore)
+    monkeypatch.setenv("GITHUB_REPOSITORY", PUBLIC)
     monkeypatch.setattr(trial, "_store", lambda: state.store)
     monkeypatch.setattr(trial, "_is_firestore", lambda store: True)
     monkeypatch.setattr(trial, "_fetch", lambda url: state.fetch(url))
@@ -1088,23 +1103,22 @@ def test_every_record_is_written_at_the_time_the_run_was_given(world):
     assert seen[0]["written_at"] == DAYTIME.isoformat() and record(world)["written_at"] == DAYTIME.isoformat()
 
 
-def test_a_record_counts_the_tries_and_the_malformed_tries_of_its_night(world):
+def test_a_record_counts_the_tries_of_its_night(world):
     seen = []
     world.client = FakeClient(lambda n: seen.append(record(world)) or "not json")
     run("--plan", plan("abcdef"), "--max-usd", "0.1")
-    assert seen[0]["tries"] == 1 and (record(world)["tries"], record(world)["malformed_tries"]) == (1, 1)
-    assert record(world)["reason"] == "malformed"
-    world.client = FakeClient(lambda n: ended(good(), "MAX_TOKENS"))
+    assert seen[0]["tries"] == 1 and record(world)["tries"] == 1 and record(world)["reason"] == "malformed"
+    world.client = FakeClient(lambda n: seen.append(record(world)) or good())
     run("--plan", plan("abcdef"), "--max-usd", "0.1")
-    assert (record(world)["tries"], record(world)["malformed_tries"], record(world)["reason"]) == (2, 1, "cut_off")
+    assert seen[1]["tries"] == 2 and record(world)["tries"] == 2 and record(world)["reason"] == "ok"
 
 
-def test_a_night_whose_reply_is_malformed_twice_is_given_up_and_never_asked_again(world, capsys):
-    world.client = FakeClient(lambda n: "not json")
+@pytest.mark.parametrize("reply", ["not json", ended(good(), "MAX_TOKENS"), RuntimeError("invented fault")])
+def test_a_night_that_gives_no_facts_twice_is_given_up_and_never_asked_again(world, capsys, reply):
+    world.client = FakeClient(lambda n: reply)
     for _ in range(2):
         run("--plan", plan("abcdef"), "--max-usd", "0.1")
-    assert record(world)["reason"] == "given_up" and record(world)["facts"] is None
-    assert (record(world)["tries"], record(world)["malformed_tries"]) == (2, 2)
+    assert record(world)["reason"] == "given_up" and record(world)["facts"] is None and record(world)["tries"] == 2
     assert Decimal(record(world)["charged_usd"]) == Decimal("0.04")
     capsys.readouterr()
     world.client, world.fetch = FakeClient(), Fetcher()
@@ -1115,14 +1129,134 @@ def test_a_night_whose_reply_is_malformed_twice_is_given_up_and_never_asked_agai
     assert record(world)["reason"] == "given_up" and record(world)["tries"] == 2
 
 
-def test_a_malformed_try_after_other_tries_is_not_yet_a_second_malformed_one(world):
+def test_different_reasons_on_two_tries_are_given_up_too(world):
     world.client = FakeClient(lambda n: ended(good(), "MAX_TOKENS"))
     run("--plan", plan("abcdef"), "--max-usd", "0.1")
     world.client = FakeClient(lambda n: "not json")
     run("--plan", plan("abcdef"), "--max-usd", "0.1")
-    assert record(world)["reason"] == "malformed" and record(world)["malformed_tries"] == 1
+    assert record(world)["reason"] == "given_up"
+
+
+def test_a_placeholder_left_by_a_run_that_died_counts_as_a_try(world):
+    stored(world.store, DAY1, by=pf.BY, reason="failed", tries=2, charged_usd="0.0200", facts=None)
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert world.client.models.calls == [] and record(world)["tries"] == 2
+    stored(world.store, DAY2, by=pf.BY, reason="failed", tries=1, charged_usd="0.0200", facts=None)
+    run("--plan", plan("abcdef", "ghijkl"), "--max-usd", "0.1")
+    assert len(world.client.models.calls) == 1 and record(world, DAY2)["tries"] == 2 and record(world, DAY2)["reason"] == "ok"
 
 
 def test_the_docstring_names_what_is_printed_and_does_not_claim_numbers_only():
     text = " ".join(trial.__doc__.split())
     assert "numbers only" not in text and "fixed words" in text and "no free text" in text
+
+
+# what the real spend guard lets through
+
+
+def test_the_prompt_asks_for_no_sampling_control():
+    client = FakeClient()
+    pf.ask(client, "gemini-3.8-flash", IMAGE, "image/jpeg")
+    assert "temperature" not in client.models.calls[0]["config"] and "candidate_count" not in client.models.calls[0]["config"]
+
+
+def test_the_photograph_is_shrunk_to_fit_384_pixels_before_it_is_sent(world):
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    (call,) = world.client.models.calls
+    part = next(item for item in call["contents"] if not isinstance(item, str))
+    assert part.inline_data.mime_type == "image/jpeg"
+    with Image.open(io.BytesIO(part.inline_data.data)) as sent:
+        assert sent.size == (384, 256) and sent.format == "JPEG"
+
+
+def test_a_small_photograph_is_not_enlarged_and_a_tall_one_keeps_its_shape(world):
+    world.fetch = Fetcher(body=picture((200, 100), "JPEG"), mime="image/jpeg")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    world.fetch, world.store = Fetcher(body=picture((600, 1200))), InMemoryStateStore()
+    run("--plan", plan("ghijkl"), "--max-usd", "0.1")
+    sizes = []
+    for call in world.client.models.calls:
+        part = next(item for item in call["contents"] if not isinstance(item, str))
+        with Image.open(io.BytesIO(part.inline_data.data)) as sent:
+            sizes.append(sent.size)
+    assert sizes == [(200, 100), (192, 384)]
+
+
+@pytest.mark.parametrize("body", [b"not a picture", b"", PHOTO[:40]])
+def test_a_download_that_is_not_a_picture_costs_nothing_and_is_not_fetched(world, capsys, body):
+    world.fetch = Fetcher(body=body)
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    result = output(capsys)
+    assert result["not_fetched"] == [DAY1] and result["calls"] == 0 and world.client.models.calls == []
+
+
+def test_the_whole_trial_goes_through_the_real_spend_guard_and_stores_its_charges(world):
+    from google.genai import types
+
+    from tests.test_hydrogen_admission_allowance import counter, successor_guard
+
+    guard, seen, sent = successor_guard(), [], []
+    text = good()
+
+    def generate(**kwargs):
+        sent.append(kwargs)
+        seen.append(record(world))
+        return types.GenerateContentResponse(
+            candidates=[{"content": {"parts": [{"text": text}]}, "finish_reason": "STOP"}],
+            model_version="gemini-3.8-flash",
+            usage_metadata={"prompt_token_count": 1400, "candidates_token_count": 300, "total_token_count": 1700})
+
+    raw = SimpleNamespace(models=SimpleNamespace(generate_content=generate, count_tokens=counter(1400)))
+    result = trial.run_trial([(DAY1, "abcdef")], lambda url: (PHOTO, "image/png"), raw, guard, world.store,
+                             max_usd=Decimal("0.50"), now=lambda: DAYTIME)
+    assert result["stopped"] is None and result["calls"] == 1 and result["unparsed"] == 0, result
+    assert len(sent) == 1 and "temperature" not in sent[0]["config"]
+    (placeholder,) = seen
+    assert placeholder["reason"] == "failed" and placeholder["tries"] == 1 and placeholder["facts"] is None
+    reserve = Decimal(placeholder["charged_usd"])
+    final = record(world)
+    assert final["reason"] == "ok" and final["tries"] == 1 and final["settled_from_usage"] is True
+    charged = Decimal(final["charged_usd"])
+    assert 0 < charged < reserve and final["facts"] == GOOD_FACTS
+    assert trial.room(world.store, Decimal("0.50")) == Decimal("0.50") - charged
+
+
+# the public repository only
+
+
+@pytest.mark.parametrize("repository", [None, "", "Siyuan-Zhu/readme-live-sandbox", "someone/Siyuan-Zhu", "Siyuan-Zhu/Siyuan-Zhu-fork",
+                                         "siyuan-zhu/siyuan-zhu"])
+def test_outside_the_public_repository_the_trial_is_refused_before_anything_is_touched(world, monkeypatch, capsys, repository):
+    if repository is None:
+        monkeypatch.delenv("GITHUB_REPOSITORY")
+    else:
+        monkeypatch.setenv("GITHUB_REPOSITORY", repository)
+    assert run("--plan", plan("abcdef"), "--max-usd", "0.1") == 2
+    assert capsys.readouterr().out.strip() == "[photo_facts_trial] refused=%d" % trial.REFUSE_REPO
+    assert world.fetch.urls == [] and world.client.models.calls == [] and world.store.load_run_records() == []
+
+
+def test_the_workflow_refuses_the_trial_outside_the_public_repository_before_the_script_step():
+    from pathlib import Path
+
+    text = (Path(trial.__file__).parents[1] / ".github/workflows/comparison_run.yml").read_text(encoding="utf-8")
+    refuse = text.index("github.repository != 'Siyuan-Zhu/Siyuan-Zhu'")
+    assert text.index("      - run: pip install -r requirements.txt") < refuse < text.index("shell: python")
+    step = text[text.rindex("\n      - ", 0, refuse):text.index("\n      - ", refuse)]
+    assert "inputs.facts_max_usd != ''" in step and "inputs.facts_plan != ''" in step and "exit 1" in step
+
+
+# the corners of a box after rounding
+
+
+def test_a_box_that_is_empty_or_upside_down_once_rounded_to_shares_is_malformed():
+    assert reason_of(good(keep=[ok_box((100.00001, 600, 100.00004, 900))], heart=[[100.00001, 600, 100.00004, 900]])) == "malformed"
+    assert reason_of(good(keep=[ok_box((100, 600.00001, 300, 600.00004))], heart=[[100, 600.00001, 300, 600.00004]])) == "malformed"
+    assert reason_of(good(keep=[ok_box((100, 600, 100.0004, 900))], heart=[[100, 600, 100.0004, 900]])) == "malformed"
+    assert reason_of(good(keep=[ok_box((100, 600, 100.1, 900))], heart=[[100, 600, 100.1, 900]])) == "ok"
+
+
+def test_a_heart_is_inside_its_box_once_rounded_to_shares():
+    box = ok_box((100, 200, 600, 800))
+    assert reason_of(good(keep=[box], heart=[[99.9999, 200, 500, 700]])) == "ok"  # the same share as the box's own edge
+    assert reason_of(good(keep=[box], heart=[[99.9, 200, 500, 700]])) == "malformed"

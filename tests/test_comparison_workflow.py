@@ -152,8 +152,8 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
     assert D not in body and "inputs." not in body
     run_lines = [line for line in text.splitlines() if line.strip().startswith("run:")]
     assert all("inputs." not in line and D not in line for line in run_lines)
-    # Twelve in the step's environment and one in the job's timeout.
-    assert sum("inputs." in line for line in text.splitlines()) == 13
+    # Twelve in the step's environment, one in the job's timeout and one in the facts trial's refusal outside the public repository.
+    assert sum("inputs." in line for line in text.splitlines()) == 14
     assert ('[sys.executable, "scripts/private_run.py", "--arms", os.environ.get("COMPARISON_ARMS", ""), '
             '"--repeats", os.environ.get("COMPARISON_REPEATS", "")]') in body
     assert ('[sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", '

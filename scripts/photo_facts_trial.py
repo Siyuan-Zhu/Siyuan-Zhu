@@ -4,7 +4,9 @@
 run --plan PLAN --max-usd N runs in the owner-started workflow. PLAN is DATE=UNSPLASH_ID pairs separated by commas,
 at most 30. N is more than 0 and at most 0.50 dollars over this run. For each pair it fetches the photograph from
 unsplash.com, then asks src/zeitgeist/photo_facts.py about it once, through the spend guard. A photograph that cannot
-be fetched costs nothing. It stops before a call that could pass the cap, and makes no call between 03:00 and 05:00 in
+be fetched costs nothing. The photograph is shrunk to fit 384 pixels (the most the spend guard prices) and sent as a JPEG; no
+sampling control is sent. It runs only in the public repository (GITHUB_REPOSITORY), so the sandbox and forks cannot spend
+a second 0.50. It stops before a call that could pass the cap, and makes no call between 03:00 and 05:00 in
 New York.
 
 Each asked night leaves one private record, photo_facts_trial:DATE: the facts, why there are none when they are unsure
@@ -13,7 +15,7 @@ photograph id or label is stored. Before each call a placeholder record (reason 
 stored, so a call that dies is still counted. N is a total for all starts together, 0.50 at most: a start may spend the
 smaller of N and 0.50 less what the stored records say earlier starts charged, and refuses when nothing is left. A night
 whose record has facts or a reason of its own is not asked again; one that is malformed, cut_off or failed is asked again
-on the next start, except that a reply malformed twice is given_up. Each record counts its tries and malformed tries. The
+on the next start, except that a night with no facts on its second try is given_up. Each record counts its tries. The
 cap across starts needs the real store: the run refuses unless STATE_STORE_BACKEND is firestore and the store is
 Firestore. It publishes nothing. It prints one JSON object of numbers, true or false, dates and fixed words (the kinds
 and directions in the facts, and the word that says why a run stopped), with no free text: the words the model wrote
@@ -30,13 +32,15 @@ import sys
 import time
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 from urllib.parse import urlsplit
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -62,10 +66,14 @@ NEW_YORK = ZoneInfo("America/New_York")
 QUIET_HOURS = range(3, 5)
 REFUSED_LINE = "[photo_facts_trial] refused=%d"
 FAILED_LINE = "[photo_facts_trial] failed=1"
-REFUSE_CAP, REFUSE_PLAN, REFUSE_CLIENT, REFUSE_STORE, REFUSE_SPENT = 1, 2, 3, 4, 5
+REFUSE_CAP, REFUSE_PLAN, REFUSE_CLIENT, REFUSE_STORE, REFUSE_SPENT, REFUSE_REPO = 1, 2, 3, 4, 5, 6
+# The one repository where the 0.50 dollars may be spent: the sandbox and any fork are refused.
+PUBLIC_REPOSITORY = "Siyuan-Zhu/Siyuan-Zhu"
+# The spend guard prices an inline image only when it is a single raster of at most 384 pixels on its long side.
+MAX_SIDE = 384
 KIND = "photo_facts_trial"
 RECORD_LIMIT = 5000
-MAX_MALFORMED = 2
+MAX_TRIES = 2
 
 
 class QuietHours(RuntimeError):
@@ -108,6 +116,20 @@ def parse_plan(text: str) -> Optional[List[Tuple[str, str]]]:
     if not 0 < len(pairs) <= MAX_PAIRS or len({day for day, _ in pairs}) != len(pairs):
         return None
     return pairs
+
+
+def _shrunk(photo: Tuple[bytes, str]) -> Optional[Tuple[bytes, str]]:
+    """The photograph as a JPEG that fits 384 pixels, as the photo critic sends it; None when it is not a picture.
+    The boxes are shares of the frame, so they stay true."""
+    try:
+        with Image.open(BytesIO(photo[0])) as opened:
+            picture = opened.convert("RGB")
+        picture.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
+        encoded = BytesIO()
+        picture.save(encoded, format="JPEG", quality=85)
+        return encoded.getvalue(), "image/jpeg"
+    except Exception:
+        return None
 
 
 def _unsplash(url: Any) -> bool:
@@ -270,25 +292,27 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
         watched.settled = False
         record_id = f"{KIND}:{day}"
         earlier = store.load_run_record(record_id)
-        if earlier is not None and earlier.get("by") == BY and earlier.get("reason") not in photo_facts.MEASURE_AGAIN:
+        if earlier is not None and earlier.get("by") == BY and (
+                earlier.get("reason") not in photo_facts.MEASURE_AGAIN or _count(earlier, "tries") >= MAX_TRIES):
             nights[day] = printed(earlier.get("facts"))
             continue
         try:
             photo = fetch(PHOTO_URL % photo_id)
         except Exception:
             photo = None
+        photo = None if photo is None else _shrunk(photo)
         if photo is None:
             not_fetched.append(day)
             continue
         # An earlier ask's charge stays in the sum, so the cap holds.
         before = _charged(earlier)
-        tries, malformed_tries = _count(earlier, "tries") + 1, _count(earlier, "malformed_tries")
+        tries = _count(earlier, "tries") + 1
         placed: List[bool] = []
 
         def place(day: str = day, record_id: str = record_id, before: Decimal = before) -> None:
             placeholder = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": None,
                            "reason": photo_facts.FAILED, "reply_facts": None, "model": MODEL,
-                           "tries": tries, "malformed_tries": malformed_tries, "written_at": now().isoformat(),
+                           "tries": tries, "written_at": now().isoformat(),
                            "charged_usd": str(before + (budget.last or Decimal("0"))), "settled_from_usage": False}
             if not run_record.write_run_record(store, record_id, placeholder):
                 error = SpendBlocked("the charge could not be stored")
@@ -306,11 +330,11 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
                        else "blocked")
             break
         charged = before + (budget.last or Decimal("0"))
-        malformed_tries += reading.reason == photo_facts.MALFORMED
-        reason = photo_facts.GIVEN_UP if reading.reason == photo_facts.MALFORMED and malformed_tries >= MAX_MALFORMED else reading.reason
+        # A night that gives no facts on its second try is not asked a third time: the next reply would be paid for too.
+        reason = photo_facts.GIVEN_UP if reading.reason in photo_facts.MEASURE_AGAIN and tries >= MAX_TRIES else reading.reason
         saved = {"record_schema": 2, "kind": KIND, "date": day, "by": BY, "prompt_sha256": photo_facts.PROMPT_SHA256, "facts": reading.facts, "reason": reason,
                  "reply_facts": reply_facts(reading.reply), "model": MODEL, "tries": tries,
-                 "malformed_tries": malformed_tries, "written_at": now().isoformat(), "charged_usd": str(charged),
+                 "written_at": now().isoformat(), "charged_usd": str(charged),
                  "settled_from_usage": watched.settled}
         if not run_record.write_run_record(store, record_id, saved):
             stopped = "unstored"
@@ -328,6 +352,8 @@ def _run_main(plan: str, max_usd: str) -> Tuple[List[str], int]:
     pairs = parse_plan(plan)
     if pairs is None:
         return [REFUSED_LINE % REFUSE_PLAN], 2
+    if os.environ.get("GITHUB_REPOSITORY") != PUBLIC_REPOSITORY:
+        return [REFUSED_LINE % REFUSE_REPO], 2
     store = _store()
     if not _is_firestore(store):
         return [REFUSED_LINE % REFUSE_STORE], 2
