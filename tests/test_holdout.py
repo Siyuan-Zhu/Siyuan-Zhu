@@ -311,6 +311,20 @@ def test_script_no_new_edition_stays_a_quiet_no_posts_with_no_intake_record(wire
     assert wired.load_run_records() == []
 
 
+def test_script_missing_intake_with_a_failed_record_write_still_prints_the_reason_first(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+    printed_at_write = []
+
+    def refuse(*args, **kwargs):
+        printed_at_write.append(capsys.readouterr().out)
+        raise OSError("down")
+    monkeypatch.setattr(wired, "save_run_record", refuse)
+    assert seal_night.main([DAY]) == 1
+    assert printed_at_write == ["[seal_night] intake_missing expected=3 found=2\n"]
+    seen = capsys.readouterr()
+    assert seen.out == "" and seen.err == "failed NotStored\n"
+
+
 # fix 2: a past night is never sealed with a later commit
 
 

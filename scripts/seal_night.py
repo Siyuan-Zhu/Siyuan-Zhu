@@ -23,7 +23,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Callable, List, Optional
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +61,7 @@ def git_commit(root: Path) -> str:
     return out or "none"
 
 
-def seal(day: str, commit: Optional[str] = None) -> str:
+def seal(day: str, commit: Optional[str] = None, report: Callable[[str], None] = lambda line: None) -> str:
     store = build_store()
     try:
         edition = choose_music.read_edition(store, day)
@@ -72,10 +72,11 @@ def seal(day: str, commit: Optional[str] = None) -> str:
     made_by = commit or git_commit(ROOT)
     if made_by == "none":
         raise LookupError("no edition commit")
+    if edition is not None and edition.expected is not None and len(edition.posts) != edition.expected:
+        # Before the record is written, so a store that fails still leaves the reason.
+        report(f"[seal_night] intake_missing expected={edition.expected} found={len(edition.posts)}")
     word = holdout.seal_night(store, day, edition=edition, edition_commit=made_by,
                               method_sha256=holdout.method_sha256_at(ROOT, made_by), now=lambda: datetime.now(timezone.utc))
-    if word == "intake_missing":
-        return f"intake_missing expected={edition.expected} found={len(edition.posts)}"
     return word
 
 
@@ -96,16 +97,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("a past date needs --commit SHA", file=sys.stderr)
         return 2
     logging.disable(logging.CRITICAL)
+    out = sys.stdout
+
+    def report(line: str) -> None:
+        print(line, file=out, flush=True)
     try:
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            word = seal(day, commit)
+            word = seal(day, commit, report)
     except Exception as error:
         print("failed " + type(error).__name__, file=sys.stderr)
         return 1
     finally:
         logging.disable(logging.NOTSET)
-    if word.startswith("intake_missing"):
-        print("[seal_night] " + word)
+    if word == "intake_missing":
         return EXIT_INTAKE_MISSING
     print(word)
     return EXIT_EXISTS_DIFFERS if word == "exists_differs" else 0
