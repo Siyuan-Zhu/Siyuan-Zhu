@@ -129,9 +129,15 @@ def test_the_music_credit_names_the_maker_the_source_and_the_licence_and_not_the
     assert " ".join(re.sub(r"<[^>]+>", " ", credit).split()) == "Music: Sample Ensemble · Jamendo · CC BY 3.0"
 
 
-def test_the_finished_plate_does_not_repeat_the_words_to_a_listener():
-    waiting = night_html(read_night(night()), Files(), True).split('<template class="still">')[1].split("</template>")[0]
-    assert 'alt=""' in waiting and "Lantern" not in waiting
+def test_the_finished_plate_gives_a_listener_the_night_s_alt_text():
+    night_ = read_night(night())
+    waiting = night_html(night_, Files(), True).split('<template class="still">')[1].split("</template>")[0]
+    assert night_.alt and 'alt=""' not in waiting and f'alt="{escape(night_.alt)}"' in waiting
+
+
+def test_the_drawing_is_announced_as_an_engraving_of_the_photograph():
+    script = (ASSETS / "drawn.js").read_text()
+    assert "figure.setAttribute('aria-label', 'An engraving of ' + photograph.alt.replace(/^The /, 'the '));" in script
 
 
 @pytest.mark.parametrize("ink, ground", [("#ffffff", "#1c1c1c"), ("#101010", "#f2f2f2")])
@@ -1189,10 +1195,10 @@ def test_the_figure_keeps_the_photograph_s_shape_before_the_photograph_has_come(
 
 # The privacy statement (Jamendo's API terms, 3.1: a transparent privacy policy that informs the users)
 
-PRIVACY_WITH_MUSIC = ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
+PRIVACY_WITH_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
                       "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
                       "Each of them can see your IP address and which browser you use.")
-PRIVACY_WITHOUT_MUSIC = ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
+PRIVACY_WITHOUT_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
                          "Unsplash for the photograph. Each of them can see your IP address and which browser you use.")
 
 
