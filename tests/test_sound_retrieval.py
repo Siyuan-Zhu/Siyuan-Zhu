@@ -1,0 +1,421 @@
+"""The retrieval of tracks for a night: each gene changes the ranking in the stated way. Fakes only; no model, no store."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from src.sound import catalogue, measured, retrieval
+from src.sound.retrieval import Genes, NightTexts, RetrievalError, ranked
+from tests.test_catalogue_tags import tagged
+
+VOCAB = ["harbour", "rain", "forest", "kiln", "market", "engine", "lantern", "calm", "melancholy", "jazz"]
+
+
+def fake_embed(texts):
+    """One axis for each word of a small vocabulary; a text counts the words it holds. The same text always gives the same vector."""
+    return np.array([[text.casefold().replace(";", " ").replace(",", " ").split().count(word) for word in VOCAB] for text in texts], dtype="float32")
+
+
+class Spy:
+    """An embed function that remembers every batch it was asked for."""
+
+    def __init__(self):
+        self.batches = []
+
+    def __call__(self, texts):
+        self.batches.append(list(texts))
+        return fake_embed(texts)
+
+    @property
+    def texts(self):
+        return [text for batch in self.batches for text in batch]
+
+
+def build(tracks):
+    return catalogue.build(tracks, fake_embed, model="small-model", revision="r1")
+
+
+# Titles and the tags of each. "Quiet Hours" says nothing in its title that a query could find: only its tag does.
+TRACKS = [
+    tagged("Harbour Rain", id="1", moods=["calm"]),
+    tagged("Rain Harbour Lantern", id="2", moods=["calm"]),
+    tagged("Harbour Lantern Rain Lights", id="3", moods=["calm"]),
+    tagged("Forest Rain", id="4"),
+    tagged("Kiln Harbour", id="5"),
+    tagged("Quiet Hours", id="6", moods=["melancholy"], genres=["ambient"]),
+    tagged("Market Day", id="7", genres=["jazz"], instruments=["piano"]),
+    tagged("Engine Room", id="8"),
+]
+MADE = build(TRACKS)
+NIGHT = NightTexts(unsaid="harbour rain", phrase="market", feeling="melancholy")
+
+
+def ids(genes, night=NIGHT, made=MADE, embed=fake_embed, **more):
+    return ranked(night, genes, made, embed, **more)
+
+
+def plain(**changes):
+    return Genes(**{"query_sources": ("unsaid",), "index_text": "title", "tags_fusion": False, "mmr": "off", **changes})
+
+
+# the genes
+
+
+def test_genes_default_to_the_two_queries_title_only_no_fusion_no_mmr():
+    genes = Genes()
+    assert (genes.query_sources, genes.index_text, genes.tags_fusion, genes.mmr) == (("unsaid", "phrase"), "title", False, "off")
+
+
+def test_sources_are_kept_in_one_fixed_order_whatever_order_they_are_given_in():
+    assert Genes(query_sources=["feeling", "unsaid"]).query_sources == ("unsaid", "feeling")
+    assert Genes(query_sources=("phrase", "unsaid", "feeling")).query_sources == ("unsaid", "phrase", "feeling")
+
+
+def test_a_config_round_trips_and_is_read_whole():
+    config = {"query_sources": ["unsaid", "feeling"], "index_text": "title+tags", "tags_fusion": True, "mmr": 0.7}
+    genes = Genes.from_config(config)
+    assert genes == Genes(query_sources=("unsaid", "feeling"), index_text="title+tags", tags_fusion=True, mmr=0.7)
+    assert genes.config() == config
+    assert Genes.from_config({**config, "mmr": "off"}).config()["mmr"] == "off"
+
+
+@pytest.mark.parametrize("config", [
+    {"query_sources": ["unsaid"], "index_text": "title", "tags_fusion": False},
+    {"query_sources": ["unsaid"], "index_text": "title", "tags_fusion": False, "mmr": "off", "extra": 1},
+])
+def test_a_config_with_a_missing_or_unknown_key_is_refused(config):
+    with pytest.raises(RetrievalError):
+        Genes.from_config(config)
+
+
+@pytest.mark.parametrize("changes", [
+    {"query_sources": ()},
+    {"query_sources": ("unsaid", "unsaid")},
+    {"query_sources": ("unsaid", "posts")},
+    {"query_sources": "unsaid"},
+    {"query_sources": (3,)},
+    {"index_text": "tags"},
+    {"index_text": "Title"},
+    {"index_text": None},
+    {"tags_fusion": 1},
+    {"tags_fusion": "yes"},
+    {"mmr": 0.6},
+    {"mmr": "0.5"},
+    {"mmr": True},
+    {"mmr": 1},
+    {"mmr": None},
+    {"mmr": "on"},
+])
+def test_an_unknown_value_is_refused(changes):
+    with pytest.raises(RetrievalError):
+        Genes(**changes)
+
+
+@pytest.mark.parametrize("value", ["off", 0.5, 0.7, 0.9])
+def test_every_named_mmr_value_is_taken(value):
+    assert Genes(mmr=value).mmr == value
+
+
+def test_genes_are_frozen():
+    genes = Genes()
+    with pytest.raises(Exception):
+        genes.mmr = 0.5
+
+
+# the texts of a night
+
+
+@pytest.mark.parametrize("feeling", [None, "", "   "])
+def test_a_feeling_source_without_feeling_text_is_refused_before_anything_is_embedded(feeling):
+    spy = Spy()
+    with pytest.raises(RetrievalError):
+        ranked(NightTexts(unsaid="harbour", phrase="market", feeling=feeling), Genes(query_sources=("unsaid", "feeling")), MADE, spy)
+    assert spy.batches == []
+
+
+def test_a_night_without_feeling_is_fine_when_no_gene_asks_for_it():
+    assert ranked(NightTexts(unsaid="harbour rain", phrase="market"), plain(), MADE, fake_embed)
+
+
+@pytest.mark.parametrize("source", ["unsaid", "phrase"])
+def test_a_blank_text_for_a_chosen_source_is_refused(source):
+    with pytest.raises(RetrievalError):
+        ranked(NightTexts(unsaid=" ", phrase=" "), plain(query_sources=(source,)), MADE, fake_embed)
+
+
+def test_a_blank_text_of_a_source_that_is_not_chosen_does_not_matter():
+    assert ranked(NightTexts(unsaid="harbour", phrase=""), plain(), MADE, fake_embed)
+
+
+def test_any_object_with_the_texts_as_attributes_is_a_night():
+    class Mine:
+        unsaid, phrase, feeling = "harbour rain", "market", None
+
+    assert ids(plain(), night=Mine()) == ids(plain())
+
+
+def test_an_embed_function_that_gives_the_wrong_shape_is_refused():
+    with pytest.raises(RetrievalError):
+        ranked(NIGHT, plain(), MADE, lambda texts: np.zeros((len(texts) + 1, len(VOCAB))))
+    with pytest.raises(RetrievalError):
+        ranked(NIGHT, plain(), MADE, lambda texts: np.zeros((len(texts), len(VOCAB) + 1)))
+
+
+# one source, title only: plain nearness
+
+
+def test_the_nearest_track_comes_first_and_the_answer_is_a_list_of_track_ids():
+    found = ids(plain())
+    assert found[0] == "1" and all(isinstance(one, str) for one in found)
+    assert len(found) == len(set(found)) == len(TRACKS)
+
+
+def test_the_list_is_cut_at_top_and_by_default_at_300():
+    assert retrieval.TOP == 300
+    assert len(ids(plain(), top=3)) == 3 and ids(plain(), top=3) == ids(plain())[:3]
+    many = build([tagged(f"Harbour Rain {chr(97 + n // 26)}{chr(97 + n % 26)}", id=str(n)) for n in range(320)])
+    assert len(ranked(NIGHT, plain(), many, fake_embed)) == 300
+
+
+def test_a_non_positive_top_is_refused():
+    for top in (0, -1, 2.5, True):
+        with pytest.raises(RetrievalError):
+            ids(plain(), top=top)
+
+
+def test_an_empty_catalogue_gives_an_empty_list():
+    assert ranked(NIGHT, plain(), build([]), fake_embed) == []
+
+
+def test_the_order_is_the_order_of_catalogue_nearest_titles_for_one_query():
+    found = ids(plain())
+    old = catalogue.nearest_titles(MADE, fake_embed, "harbour rain", "market", near_unsaid=len(MADE.rows), near_phrase=0)
+    assert found == [item["id"] for entry in old for item in entry["tracks"]]
+
+
+def test_the_order_is_the_order_of_measured_titles_near_for_one_text():
+    reader = measured.Reader(fake_embed, lambda text: [(word, 3000, True) for word in text.split()], lambda word: word)
+    near = measured.Titles(MADE, reader).near(reader, ["harbour rain"])[:, 0]
+    keys = [catalogue.title_key(row["title"]) for row in MADE.rows]
+    by_measure = sorted(range(len(keys)), key=lambda n: (-round(float(near[n]), measured.PLACES), keys[n]))
+    assert ids(plain()) == [MADE.rows[n]["tracks"][0]["id"] for n in by_measure]
+
+
+def test_the_title_index_uses_the_stored_title_vectors_and_embeds_only_the_queries():
+    spy = Spy()
+    ranked(NIGHT, Genes(query_sources=("unsaid", "phrase")), MADE, spy)
+    assert len(spy.texts) == 2 and all(text.startswith(catalogue.QUERY_PREFIX) for text in spy.texts)
+
+
+def test_the_same_inputs_give_the_same_list_every_time():
+    genes = Genes(query_sources=("unsaid", "phrase", "feeling"), index_text="title+tags", tags_fusion=True, mmr=0.7)
+    assert ids(genes) == ids(genes) == ids(genes, made=build(TRACKS[::-1]))
+
+
+def test_the_list_does_not_depend_on_the_order_of_the_catalogue_rows():
+    turned = catalogue.Catalogue(MADE.rows[::-1], MADE.vectors[::-1], "small-model", "r1")
+    for genes in (plain(), Genes(query_sources=("unsaid", "phrase", "feeling"), tags_fusion=True, mmr=0.5)):
+        assert ids(genes, made=turned) == ids(genes)
+
+
+def test_equal_scores_are_ordered_by_title_key_then_track_id():
+    quiet = NightTexts(unsaid="calm", phrase="calm")
+    assert ids(plain(), night=quiet) == [row["tracks"][0]["id"] for row in MADE.rows]  # the rows are in title-key order
+    twin = build([tagged("Harbour Rain", id="20"), tagged("Harbour Rain", id="10"), tagged("Forest Rain", id="30")])
+    assert ranked(NightTexts(unsaid="harbour", phrase=""), plain(), twin, fake_embed) == ["10", "20", "30"]
+
+
+def test_tracks_of_one_title_share_the_title_vector_and_follow_each_other():
+    twin = build([tagged("Harbour Rain", id="1"), tagged("Forest Rain", id="2"), tagged("Harbour Rain", id="3")])
+    assert ranked(NightTexts(unsaid="harbour", phrase=""), plain(), twin, fake_embed) == ["1", "3", "2"]
+
+
+# the index text
+
+
+def test_the_text_of_a_track_is_its_title_with_its_own_moods_genres_and_instruments_and_nothing_empty():
+    spy = Spy()
+    two = build([tagged("Cafe Rain", id="1", moods=["warm", "calm"], genres=["jazz"], instruments=["piano"]),
+                 tagged("cafe rain", id="2", moods=["sad"]), tagged("Bare Title", id="3")])
+    ranked(NIGHT, plain(index_text="title+tags"), two, spy)
+    assert sorted(spy.texts[1:]) == sorted([
+        "Bare Title", "Cafe Rain; moods: calm, warm; genres: jazz; instruments: piano", "Cafe Rain; moods: sad"])
+
+
+def test_a_tag_only_hit_is_found_by_title_plus_tags_and_not_by_title_only():
+    night = NightTexts(unsaid="harbour melancholy", phrase="")
+    assert "6" not in ids(plain(), night=night, top=3)
+    assert "6" in ids(plain(index_text="title+tags"), night=night, top=3)
+
+
+def test_each_track_of_one_title_gets_its_own_vector_from_its_own_tags():
+    two = build([tagged("Cafe Rain", id="1", moods=["melancholy"]), tagged("Cafe Rain", id="2", moods=["jazz"]), tagged("Other Place", id="3")])
+    night = NightTexts(unsaid="melancholy", phrase="")
+    assert ranked(night, plain(index_text="title+tags"), two, fake_embed)[0] == "1"
+    assert ranked(NightTexts(unsaid="jazz", phrase=""), plain(index_text="title+tags"), two, fake_embed)[0] == "2"
+
+
+def test_a_prepared_index_gives_the_same_list_and_asks_the_model_for_nothing_more():
+    spy = Spy()
+    genes = plain(index_text="title+tags")
+    index = retrieval.build_index(MADE, spy, "title+tags")
+    after_build = len(spy.batches)
+    assert after_build >= 1
+    assert ranked(NIGHT, genes, MADE, spy, index=index) == ranked(NIGHT, genes, MADE, fake_embed)
+    assert len(spy.texts) == len(TRACKS) + 1  # the documents once, and one query
+    with pytest.raises(RetrievalError):
+        ranked(NIGHT, plain(), MADE, fake_embed, index=index)  # an index of another index text
+
+
+# tags fusion
+
+
+def test_a_track_found_only_by_its_tags_is_found_with_fusion_on_and_not_off():
+    night = NightTexts(unsaid="harbour melancholy", phrase="")
+    assert "6" not in ids(plain(tags_fusion=False), night=night, top=3)
+    assert "6" in ids(plain(tags_fusion=True), night=night, top=3)
+
+
+def test_with_fusion_on_a_title_match_and_a_tag_match_together_beat_either_alone():
+    found = ids(plain(tags_fusion=True), night=NightTexts(unsaid="harbour calm", phrase=""))
+    assert set(found[:3]) == {"1", "2", "3"}  # three title hits that are also tagged calm
+    assert found[3] == "5" and found.index("6") > 3
+
+
+def test_a_tag_is_matched_by_whole_words_without_case_or_accents():
+    cased = build([tagged("Zed One", id="1", moods=["Mélancholy"]), tagged("Harbour Rain", id="2"), tagged("Forest Walk", id="3")])
+    night = NightTexts(unsaid="harbour MELANCHOLY", phrase="")
+    assert ranked(night, plain(tags_fusion=True), cased, fake_embed, top=2) == ["1", "2"]
+    part = build([tagged("Zed One", id="1", moods=["melancholy"]), tagged("Harbour Rain", id="2"), tagged("Forest Walk", id="3")])
+    assert ranked(NightTexts(unsaid="harbour melan", phrase=""), plain(tags_fusion=True), part, fake_embed, top=1) == ["2"]
+
+
+def test_a_rarer_tag_word_counts_for_more_than_a_common_one():
+    many = build([tagged(f"Plain {chr(97 + n)}", id=str(n), moods=["calm"]) for n in range(6)] + [tagged("Plain z", id="9", moods=["melancholy"]), tagged("Harbour Rain", id="10")])
+    index = retrieval.build_index(many, fake_embed, "title")
+    assert retrieval.keyword_ranked(index, "calm melancholy") == ["9", "0", "1", "2", "3", "4", "5"]  # the tracks with no tag hit are not listed
+    assert retrieval.keyword_ranked(index, "the nothing") == []
+
+
+def test_fusion_changes_nothing_for_a_night_whose_words_are_in_no_tag():
+    night = NightTexts(unsaid="harbour rain", phrase="")
+    bare = build([tagged(row_title, id=str(n)) for n, row_title in enumerate(["Harbour Rain", "Rain Harbour Lantern", "Forest Rain", "Market Day"])])
+    assert ranked(night, plain(tags_fusion=True), bare, fake_embed) == ranked(night, plain(tags_fusion=False), bare, fake_embed)
+
+
+def test_the_fusion_is_reciprocal_rank_with_k_60():
+    assert retrieval.RRF_K == 60
+    assert retrieval.rrf_scores([[0, 1, 2], [2]], 3) == pytest.approx([1 / 61, 1 / 62, 1 / 63 + 1 / 61])
+
+
+# diversity
+
+
+def test_mmr_off_keeps_the_near_duplicates_together_and_mmr_half_spreads_them():
+    night = NightTexts(unsaid="harbour rain", phrase="")
+    off = ids(plain(), night=night, top=6)
+    half = ids(plain(mmr=0.5), night=night, top=6)
+    kin = {"1", "2", "3"}
+    assert set(off[:3]) == kin
+    assert len(kin & set(half[:3])) < 3 and half[0] == off[0]
+    assert set(half) == set(off)  # the same tracks, a different order
+
+
+def test_a_higher_lambda_spreads_less():
+    night = NightTexts(unsaid="harbour rain", phrase="")
+    placed = {value: [ids(plain(mmr=value), night=night, top=6).index(track) for track in ("2", "3")] for value in (0.5, 0.7, 0.9)}
+    assert sum(placed[0.5]) >= sum(placed[0.7]) >= sum(placed[0.9])
+    assert sum(placed[0.5]) > sum(placed[0.9])
+
+
+def test_mmr_works_over_the_top_list_only_and_never_adds_a_track():
+    night = NightTexts(unsaid="harbour rain", phrase="")
+    assert set(ids(plain(mmr=0.5), night=night, top=4)) == set(ids(plain(), night=night, top=4))
+
+
+def test_mmr_with_one_track_or_none_returns_it():
+    assert ids(plain(mmr=0.5), top=1) == ids(plain(), top=1)
+    assert ranked(NIGHT, plain(mmr=0.5), build([]), fake_embed) == []
+
+
+# more than one query
+
+
+def test_a_track_only_the_phrase_finds_is_in_the_list_with_two_sources_and_not_with_one():
+    night = NightTexts(unsaid="harbour", phrase="market")
+    assert "7" not in ids(plain(), night=night, top=4)
+    assert "7" in ids(plain(query_sources=("unsaid", "phrase")), night=night, top=4)
+
+
+def test_a_track_only_the_feeling_finds_is_in_the_list_when_that_source_is_chosen():
+    night = NightTexts(unsaid="harbour", phrase="harbour", feeling="engine")
+    assert "8" not in ids(plain(query_sources=("unsaid", "phrase")), night=night, top=4)
+    assert "8" in ids(plain(query_sources=("unsaid", "phrase", "feeling")), night=night, top=4)
+
+
+def test_the_order_in_which_sources_are_named_changes_nothing():
+    assert ids(Genes(query_sources=("phrase", "unsaid"))) == ids(Genes(query_sources=("unsaid", "phrase")))
+
+
+def test_two_lists_are_fused_by_reciprocal_rank_so_a_track_high_in_both_comes_first():
+    night = NightTexts(unsaid="harbour rain lantern", phrase="harbour rain market")
+    found = ids(plain(query_sources=("unsaid", "phrase")), night=night)
+    assert set(found[:3]) == {"1", "2", "3"}
+
+
+def test_a_tie_of_mirrored_ranks_is_ordered_by_title_key():
+    both = build([tagged("Alpha Forest", id="2"), tagged("Zulu Harbour", id="1")])
+    night = NightTexts(unsaid="harbour forest forest", phrase="harbour harbour forest")
+    assert ranked(night, plain(query_sources=("unsaid", "phrase")), both, fake_embed) == ["2", "1"]
+
+
+def test_fusion_and_several_sources_and_mmr_work_together():
+    genes = Genes(query_sources=("unsaid", "phrase", "feeling"), index_text="title+tags", tags_fusion=True, mmr=0.7)
+    found = ids(genes, top=5)
+    assert len(found) == 5 and len(set(found)) == 5 and set(found) <= {str(n) for n in range(1, 9)}
+
+
+# hubness
+
+
+def test_hubness_counts_in_how_many_nights_each_track_enters_the_top_list():
+    nights = [NightTexts(unsaid="harbour", phrase=""), NightTexts(unsaid="harbour rain", phrase=""), NightTexts(unsaid="market", phrase="")]
+    seen = retrieval.hubness(nights, plain(), MADE, fake_embed, top=2)
+    expected = {}
+    for night in nights:
+        for track in ids(plain(), night=night, top=2):
+            expected[track] = expected.get(track, 0) + 1
+    assert seen.counts == expected and seen.nights == 3
+
+
+def test_hubness_reports_the_top_one_percent_with_a_floor_of_one_track_ties_by_id():
+    nights = [NightTexts(unsaid="harbour", phrase="")] * 4
+    seen = retrieval.hubness(nights, plain(), MADE, fake_embed, top=3)
+    assert len(seen.hubs) == 1 and seen.hubs[0][1] == 4
+    big = build([tagged(f"Harbour {n:04d}", id=str(n)) for n in range(250)])
+    wide = retrieval.hubness(nights, plain(), big, fake_embed, top=5)
+    assert len(wide.hubs) == math.ceil(250 * 0.01) == 3
+    assert [track for track, _ in wide.hubs] == sorted(wide.counts, key=lambda track: (-wide.counts[track], track))[:3]
+    assert len(retrieval.hubness(nights, plain(), big, fake_embed, top=5, share=0.1).hubs) == 5  # only five tracks entered at all
+
+
+def test_hubness_builds_the_index_once_for_all_nights():
+    spy = Spy()
+    nights = [NightTexts(unsaid="harbour", phrase=""), NightTexts(unsaid="market", phrase="")]
+    retrieval.hubness(nights, plain(index_text="title+tags"), MADE, spy, top=2)
+    documents = [text for text in spy.texts if not text.startswith(catalogue.QUERY_PREFIX)]
+    assert len(documents) == len(MADE.rows)
+
+
+def test_hubness_refuses_what_ranked_refuses_and_has_no_nights_to_count_for_an_empty_run():
+    with pytest.raises(RetrievalError):
+        retrieval.hubness([NightTexts(unsaid="harbour", phrase="")], Genes(query_sources=("unsaid", "feeling")), MADE, fake_embed)
+    empty = retrieval.hubness([], plain(), MADE, fake_embed)
+    assert empty.counts == {} and empty.hubs == [] and empty.nights == 0
+
+
+def test_mmr_does_not_change_which_tracks_enter_the_top_list_so_not_the_hubness():
+    nights = [NightTexts(unsaid="harbour rain", phrase=""), NightTexts(unsaid="forest", phrase="")]
+    assert retrieval.hubness(nights, plain(mmr=0.5), MADE, fake_embed, top=4).counts == retrieval.hubness(nights, plain(), MADE, fake_embed, top=4).counts
