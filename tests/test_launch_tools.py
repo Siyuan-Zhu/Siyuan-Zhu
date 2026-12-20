@@ -35,7 +35,7 @@ for _name in ("JAMENDO_CLIENT_ID", "SITE_HIDDEN_PATH", "APACHE_BIN", "APACHE_MOD
     PLAIN.pop(_name, None)
 
 
-STATUS = re.compile(r"\[(make_first|make_half|check_live|visitors|local_server)\] (ok|refused=\d+|failed=\d+ error=\w+)")
+STATUS = re.compile(r"\[(make_first|make_half|check_live|visitors|local_server)\] (ok|refused=\d+(?: code=[a-z0-9_-]{1,40})?|failed=\d+ error=\w+)")
 
 
 def tool_run(*args, **kwargs):
@@ -195,7 +195,7 @@ def test_a_night_without_music_gives_quiet_and_hidden_quiet_and_asks_nobody(worl
     assert done.returncode == 0, done.stdout + done.stderr
     assert sorted(path.name for path in out.iterdir()) == ["HIDDEN-QUIET", "QUIET", "SEALS.json"]
     facts = seals(out)
-    assert facts["music"] is None and sorted(facts["seals"]) == ["HIDDEN-QUIET", "QUIET"]
+    assert facts["music"] is None and sorted(facts["seals"]) == ["HIDDEN-QUIET", "QUIET"] and set(facts["pictures"]) == {"QUIET"}
     for name, seal in facts["seals"].items():
         assert verify(out, name, seal).returncode == 0
     assert "<audio" not in text_of(out / "QUIET") and "jamendo" not in text_of(out / "QUIET").casefold()
@@ -212,6 +212,283 @@ def test_a_night_without_music_takes_no_trial_and_a_night_with_music_needs_one(w
     done = tool_run([sys.executable, str(HERE / "make_first.py"), "build", DAY, "--repo", str(world["root"]), "--branch", "main", "--main", "main",
                            "--half", str(half), "--out", str(tmp_path / "none")], env=PLAIN, capture_output=True, text=True)
     assert done.returncode != 0 and "--track" in done.stdout + done.stderr
+
+
+# What the cloud runner keeps of the two lines: nothing else is read.
+COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:edge|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
+FELL_BACK = re.compile(r"fallback: (PAGE|QUIET) drawing fell back to photograph, reason: ([a-z0-9_-]{1,40})")
+
+
+def a_photograph(path, flat=False):
+    """A photograph file: hills made of numbers, or one flat grey that no drawing can be made of."""
+    import make_first
+    if flat:
+        Image.new("RGB", (1200, 800), (128, 128, 128)).save(path, "WEBP")
+    else:
+        path.write_bytes(make_first.generated_picture())
+    return path
+
+
+def lines_of(done, pattern):
+    """The lines of the build's answer that fit the pattern, by the name of the folder they speak of."""
+    return {found[1]: found for found in map(pattern.fullmatch, done.stdout.splitlines()) if found}
+
+
+def test_compose_builds_a_page_and_says_what_it_chose(world, tmp_path):
+    photo = a_photograph(tmp_path / "photo.webp")
+    done, out = build(world, tmp_path / "b", extra=("--compose", str(photo)))
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    chosen = lines_of(done, COMPOSED)
+    assert set(chosen) == {"PAGE", "QUIET"} and not lines_of(done, FELL_BACK) and "gives no drawing" not in done.stdout
+    # without music the fixed rule never takes a drawing
+    assert chosen["QUIET"][2].startswith("space: ")
+    # with music the fixed rule takes the drawing that puts the word in the picture, for this photograph too
+    assert chosen["PAGE"][2].startswith("drawn: "), done.stdout
+    assert seals(out)["picture"]["template"] != "photograph"
+    assert (out / "PAGE" / DAY / "index.html").is_file() and (out / "QUIET" / DAY / "index.html").is_file()
+
+
+def test_compose_without_music_reads_the_facts_of_the_photograph(world, tmp_path):
+    """Facts reach compose: the same photograph is shown from edge to edge, or whole, as what must be seen allows."""
+    photo = a_photograph(tmp_path / "photo.webp")
+    kept = {"none": None, "small": [[0.4, 0.4, 0.6, 0.6]], "all": [[0.0, 0.0, 1.0, 1.0]]}
+    picked = {}
+    for label, keep in kept.items():
+        extra = ["--compose", str(photo)]
+        if keep:
+            (tmp_path / f"{label}.json").write_text(json.dumps({"focus": [0.5, 0.5], "keep": keep, "tones": [0.2, 0.4, 0.6]}))
+            extra += ["--photo-facts", str(tmp_path / f"{label}.json")]
+        done, out = build_quiet(world, tmp_path / label, extra)
+        assert done.returncode == 0, done.stdout + done.stderr[-600:]
+        picked[label] = lines_of(done, COMPOSED)["QUIET"][2]
+        assert set(lines_of(done, COMPOSED)) == {"QUIET"} and seals(out)["picture"]["space"] == picked[label].removeprefix("space: ")
+    assert picked == {"none": "space: whole", "small": "space: edge", "all": "space: whole"}
+    (tmp_path / "bad.json").write_text(json.dumps({"focus": [2, 2], "keep": [], "tones": [0.2, 0.4, 0.6]}))
+    done, out = build_quiet(world, tmp_path / "bad", ["--compose", str(photo), "--photo-facts", str(tmp_path / "bad.json")])
+    assert done.returncode == 2 and done.stdout.startswith("refused: ") and not out.exists(), done.stdout
+
+
+@pytest.mark.parametrize("other", ["--photograph", "--drawings", "--layout"])
+def test_compose_is_refused_with_another_way_to_choose_the_page(world, tmp_path, other):
+    photo = a_photograph(tmp_path / "photo.webp")
+    value = {"--photograph": str(photo), "--drawings": str(tmp_path), "--layout": "edge"}[other]
+    done, out = build(world, tmp_path / "b", extra=("--compose", str(photo), other, value))
+    assert done.returncode == 2 and done.stdout.startswith("refused: ") and "--compose" in done.stdout and other in done.stdout and not out.exists(), done.stdout
+
+
+def test_a_photograph_that_gives_no_drawing_gives_the_photograph_page(world, tmp_path):
+    flat = a_photograph(tmp_path / "flat.webp", flat=True)
+    done, out = build(world, tmp_path / "b", extra=("--photograph", str(flat)))
+    assert done.returncode == 0 and "refused" not in done.stdout, done.stdout + done.stderr[-600:]
+    fell = lines_of(done, FELL_BACK)
+    assert set(fell) == {"PAGE", "QUIET"} and fell["PAGE"][2] == fell["QUIET"][2] and fell["PAGE"][2], done.stdout
+    assert not lines_of(done, COMPOSED) and seals(out)["picture"]["template"] == "photograph"
+    for name, seal in seals(out)["seals"].items():
+        assert verify(out, name, seal).returncode == 0
+    # a night without music has one page and says so once
+    done, out = build_quiet(world, tmp_path / "q", ["--photograph", str(flat)])
+    assert done.returncode == 0 and set(lines_of(done, FELL_BACK)) == {"QUIET"}, done.stdout
+
+
+def test_compose_of_a_photograph_that_gives_no_drawing_takes_a_space(world, tmp_path):
+    flat = a_photograph(tmp_path / "flat.webp", flat=True)
+    done, out = build(world, tmp_path / "b", extra=("--compose", str(flat)))
+    assert done.returncode == 0 and "refused" not in done.stdout, done.stdout + done.stderr[-600:]
+    chosen = lines_of(done, COMPOSED)
+    assert set(chosen) == {"PAGE", "QUIET"} and all(each[2].startswith("space: ") for each in chosen.values())
+    assert seals(out)["picture"]["template"] == "photograph"
+
+
+def a_choice(pick, reason, fixed="the fixed rule with music: "):
+    """What compose.record_of gives for a night: every candidate with its own reason, the pick, and the reason of the rule."""
+    return {"candidates": [{"name": pick, "files": None, "reason": reason}], "pick": pick, "reason": fixed + reason}
+
+
+def test_the_two_lines_say_what_compose_chose_and_why_a_drawing_gave_way():
+    import make_first
+    choice = a_choice("drawn: in the sky", "a place in the sky")
+    assert make_first.page_notes("PAGE", {"composed": choice}, {"fallback": "damaged"}) == [
+        "composed: PAGE drawn: in the sky (a place in the sky)", "fallback: PAGE drawing fell back to photograph, reason: damaged"]
+    assert make_first.page_notes("QUIET", {"composed": choice}, {"template": "photograph"}) == ["composed: QUIET drawn: in the sky (a place in the sky)"]
+    assert make_first.page_notes("QUIET", {}, {}) == []
+    assert make_first.page_notes("QUIET", {"composed": a_choice("space: edge", "")}, {}) == ["composed: QUIET space: edge"]
+    assert make_first.page_notes("QUIET", {}, {"fallback": "!!"}) == ["fallback: QUIET drawing fell back to photograph, reason: unknown"]
+
+
+def test_the_two_lines_are_in_lower_case():
+    import make_first
+    assert make_first.page_notes("PAGE", {"composed": a_choice("space: edge", "The Whole Photograph, Nothing LOST")}, {"fallback": "Almost No Colour"}) == [
+        "composed: PAGE space: edge (the whole photograph, nothing lost)", "fallback: PAGE drawing fell back to photograph, reason: almost_no_colour"]
+
+
+def every_reason():
+    """Every reason that compose, the drawing and the page's plan can give, taken from the code itself, and the names of the faults that draw_night passes on."""
+    import ast
+    import inspect
+    from src.sound import compose, drawn, engrave, listen_page
+    found = set(compose.SPACE_REASONS.values()) | set(engrave.REASONS) | set(compose.PICTURE_SAYS_NO) | {"OSError", "ValueError", "KeyError", "RecursionError", "UnicodeDecodeError"}
+    for source in (inspect.getsource(drawn), inspect.getsource(compose), *map(inspect.getsource, (listen_page._seal_reason, listen_page._layout_reason, listen_page.plan_picture))):
+        found |= {each.value for each in ast.walk(ast.parse(source.lstrip())) if isinstance(each, ast.Constant) and isinstance(each.value, str) and 2 < len(each.value) < 200 and "\n" not in each.value}
+    return sorted(found)
+
+
+def test_every_reason_that_the_code_can_give_makes_a_line_that_the_runner_reads():
+    import make_first
+    reasons = every_reason()
+    assert {"almost no colour in it", "other night", "too long", "OSError", "colour_too_flat", "empty place for short word"} <= set(reasons) and len(reasons) > 40
+    from src.sound import compose
+    assert any(len(f"the fixed rule with music: {each}") > 80 for each in compose.SPACE_REASONS.values())
+    for reason in reasons:
+        for pick in ("drawn: in the sky", "drawn: left free", "drawn: inside", "drawn: under", "space: edge", "space: whole", "space: window"):
+            lines = make_first.page_notes("PAGE", {"composed": a_choice(pick, reason)}, {"fallback": reason})
+            assert COMPOSED.fullmatch(lines[0]) and FELL_BACK.fullmatch(lines[1]), (reason, lines)
+            assert COMPOSED.fullmatch(lines[0])[2] == pick
+
+
+def test_a_space_says_its_own_reason_and_not_the_rule_before_it(world, tmp_path):
+    from src.sound import compose
+    photo = a_photograph(tmp_path / "photo.webp")
+    done, _ = build_quiet(world, tmp_path / "q", ["--compose", str(photo)])
+    assert done.returncode == 0, done.stdout
+    assert COMPOSED.fullmatch(lines_of(done, COMPOSED)["QUIET"][0]) and compose.SPACE_REASONS["whole"] in done.stdout and "fixed rule" not in done.stdout
+
+
+def world_night():
+    """The invented night's public record, as listen_records makes it."""
+    script = "import json;from tests import listen_records as r;print(json.dumps(r.night('S1_PLATE','%s')))" % DAY
+    return json.loads(tool_run([sys.executable, "-c", script], cwd=ROOT, env=PLAIN, check=True, capture_output=True, text=True).stdout)
+
+
+def stopped_build(world, folder, reason):
+    """make_first.py build --photograph, run through folders.run_tool, with a drawing that gives the layout photograph for this reason."""
+    require_raqm()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "trial.json").write_text(json.dumps([ROW]))
+    (folder / "facts.json").write_text(json.dumps(facts_of(world["night"])))
+    (folder / "half.json").write_text(json.dumps(world["half"]))
+    photo = a_photograph(folder / "photo.webp")
+    script = f"""import sys
+sys.path[:0] = [{str(HERE)!r}, {str(ROOT)!r}]
+from src.sound import drawn
+drawn.draw_night = lambda *words: drawn.Layout("photograph", {reason!r})
+import folders, make_first
+raise SystemExit(folders.run_tool("make_first", make_first.main))"""
+    words = ["build", DAY, "--repo", str(world["root"]), "--branch", "main", "--main", "main", "--track", str(folder / "trial.json"), "--facts", str(folder / "facts.json"),
+             "--half", str(folder / "half.json"), "--out", str(folder / "out"), "--photograph", str(photo)]
+    return subprocess.run([sys.executable, "-c", script, *words], capture_output=True, text=True, env=PLAIN)
+
+
+@pytest.mark.parametrize("reason, code", [("damaged", "damaged"), ("not_a_picture", "not_a_picture"), ("OSError", "oserror")])
+def test_a_stop_ends_with_its_code_and_its_reason(world, tmp_path, reason, code):
+    done = stopped_build(world, tmp_path / "b", reason)
+    lines = done.stdout.splitlines()
+    assert done.returncode == 2 and not (tmp_path / "b" / "out").exists(), done.stdout + done.stderr[-500:]
+    assert lines[-2:] == [f"refused: {code} the drawing failed ({reason}): the build stops and the photograph page is not taken in its place", f"[make_first] refused=2 code={code}"]
+
+
+def test_a_refusal_has_a_code_in_one_shape_and_compose_keeps_its_own(monkeypatch, tmp_path):
+    import folders
+    import make_first
+    from src.sound import compose
+    assert folders.Refused("x").code == "other" and folders.Refused("x", "Bad Code!").code == "bad_code" and len(folders.Refused("x", "a" * 99).code) == 40
+
+    class Stop(ValueError):
+        code = "too_big"
+    monkeypatch.setattr(compose, "compose_nights", lambda *words: (_ for _ in ()).throw(Stop("the photograph is too big")))
+    from src.sound import drawn
+    monkeypatch.setattr(drawn, "can_shape", lambda: True)
+    with pytest.raises(folders.Refused) as stop:
+        make_first.composed_options({"date": DAY}, tmp_path, tmp_path, None, tmp_path)
+    assert stop.value.code == "too_big" and "too big" in str(stop.value)
+
+
+@pytest.mark.parametrize("reason", ["OSError", "KeyError", "not_a_picture", "damaged"])
+def test_a_broken_photograph_or_a_fault_of_the_build_is_a_refusal(monkeypatch, tmp_path, reason):
+    """draw_night turns every exception into the layout photograph; a broken photograph or a fault of the build stops."""
+    import make_first
+    from src.sound import drawn, handover
+    monkeypatch.setattr(drawn, "can_shape", lambda: True)
+    monkeypatch.setattr(handover, "check_record", lambda record: record)
+    monkeypatch.setattr(drawn, "draw_night", lambda *words: drawn.Layout("photograph", reason))
+    with pytest.raises(make_first.Refused) as stop:
+        make_first.draw(b"photograph", {}, tmp_path / "folder")
+    assert reason in str(stop.value)
+
+
+@pytest.mark.parametrize("reason", ["one_tone", "noise", "no_strokes", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "too_small", "almost no colour in it",
+                                    "too_slow", "too_much_memory", "child_died", "too_large", "file_too_big"])
+def test_what_the_picture_says_against_a_drawing_and_a_slow_or_failed_drawing_are_a_fall_back(monkeypatch, tmp_path, reason):
+    """A slow or failed drawing never stops the build: the night gets the photograph page."""
+    import make_first
+    from src.sound import drawn, handover
+    monkeypatch.setattr(drawn, "can_shape", lambda: True)
+    monkeypatch.setattr(handover, "check_record", lambda record: record)
+    monkeypatch.setattr(drawn, "draw_night", lambda *words: drawn.Layout("photograph", reason))
+    assert make_first.draw(b"photograph", {}, tmp_path / "folder") == reason
+
+
+@pytest.mark.parametrize("reason", ["too_slow", "too_much_memory", "child_died", "too_large", "file_too_big"])
+def test_a_slow_or_failed_drawing_does_not_stop_compose(monkeypatch, tmp_path, reason):
+    """Under the build's own block compose takes these reasons as a fall back to a space, whether or not compose itself stops on them."""
+    import make_first
+    from src.sound import compose, drawn, listen_page
+    monkeypatch.setattr(drawn, "can_shape", lambda: True)
+    monkeypatch.setattr(drawn, "draw_night", lambda *words: drawn.Layout("photograph", reason))
+    night = listen_page.check_record(world_night())
+    with make_first.drawing_failures_fall_back():
+        found = compose.candidates(night, b"photograph", None, tmp_path / "kept")
+    assert found and all(each.name.startswith("space: ") for each in found)
+
+
+def test_seals_hold_the_picture_of_each_page(made):
+    facts = seals(made)
+    assert set(facts["pictures"]) == {"PAGE", "QUIET"} and facts["pictures"]["PAGE"] == facts["picture"]
+    assert all(set(each) >= {"template", "space", "bytes"} for each in facts["pictures"].values())
+
+
+def test_layout_takes_its_facts_as_compose_reads_them(world, tmp_path):
+    (tmp_path / "good.json").write_text(json.dumps({"focus": [0.5, 0.5], "keep": [[0.4, 0.4, 0.6, 0.6]], "tones": [0.2, 0.4, 0.6]}))
+    done, out = build_quiet(world, tmp_path / "good", ["--layout", "edge", "--photo-facts", str(tmp_path / "good.json")])
+    assert done.returncode == 0 and seals(out)["pictures"]["QUIET"]["space"] == "edge", done.stdout + done.stderr[-500:]
+    for name, text in (("range", json.dumps({"focus": [2, 2], "keep": [], "tones": [0.2, 0.4, 0.6]})), ("key", json.dumps({"focus": [0.5, 0.5]})), ("json", "{")):
+        (tmp_path / f"{name}.json").write_text(text)
+        done, out = build_quiet(world, tmp_path / name, ["--layout", "edge", "--photo-facts", str(tmp_path / f"{name}.json")])
+        assert done.returncode == 2 and done.stdout.startswith("refused: ") and not out.exists(), (name, done.stdout, done.stderr[-300:])
+
+
+def fake_builder(monkeypatch, reason):
+    """A build_site that takes no drawing of the night and says why."""
+    from types import SimpleNamespace
+    from src.sound import listen_page
+
+    def build_site(records, plates, out, without_music=(), templates=None, spaces=None, facts=None):
+        return SimpleNamespace(left_out=[], nights=[DAY], pictures={DAY: {"template": "photograph", "space": "whole", "reason": reason, "bytes": 1}})
+    monkeypatch.setattr(listen_page, "build_site", build_site)
+
+
+@pytest.mark.parametrize("reason", ["other lettering", "damaged", "other drawing", "other night", "other version", "cut", "too long", "empty"])
+@pytest.mark.parametrize("composed", [False, True])
+def test_a_drawing_that_the_builder_rejects_is_a_refusal_also_after_compose(monkeypatch, tmp_path, reason, composed):
+    import make_first
+    fake_builder(monkeypatch, reason)
+    with pytest.raises(make_first.Refused) as stop:
+        make_first.build({"date": DAY}, tmp_path, tmp_path / "out", False, {"templates": {DAY: object()}}, composed)
+    assert reason in str(stop.value)
+
+
+def test_a_drawing_that_is_missing_is_a_fall_back_after_compose_and_a_refusal_without_it(monkeypatch, tmp_path):
+    import make_first
+    fake_builder(monkeypatch, "missing")
+    assert make_first.build({"date": DAY}, tmp_path, tmp_path / "out", False, {"templates": {DAY: object()}}, True)["fallback"] == "missing"
+    with pytest.raises(make_first.Refused):
+        make_first.build({"date": DAY}, tmp_path, tmp_path / "out", False, {"templates": {DAY: object()}}, False)
+
+
+def test_a_photograph_that_draws_is_drawn_and_says_nothing_of_a_fall_back(world, tmp_path):
+    photo = a_photograph(tmp_path / "photo.webp")
+    done, out = build(world, tmp_path / "b", extra=("--photograph", str(photo)))
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    assert not lines_of(done, FELL_BACK) and not lines_of(done, COMPOSED) and seals(out)["picture"]["template"] != "photograph"
 
 
 def test_page_has_the_music_and_quiet_has_none(made):
@@ -332,7 +609,7 @@ def test_the_hidden_address_can_be_kept(world, tmp_path):
     assert seals(out)["hidden"] == path and (out / "HIDDEN" / path / "index.html").is_file() and (out / "HIDDEN-QUIET" / path / "index.html").is_file()
     for wrong in ("music", "../" + path, path.upper()):
         done, out = build(world, tmp_path / "wrong", extra=("--hidden-path", wrong))
-        assert done.returncode == 2 and "refused: the hidden path" in done.stdout and not out.exists(), done.stdout + done.stderr
+        assert done.returncode == 2 and "refused: hidden_path the hidden path" in done.stdout and not out.exists(), done.stdout + done.stderr
 
 
 def test_an_invented_photograph_is_not_ready(world, tmp_path):
@@ -1158,7 +1435,7 @@ def test_every_tool_ends_with_one_status_line(tmp_path):
     ok = raw(str(HERE / "make_first.py"), "doctor", env=tool_env(PATH=os.environ["PATH"]))
     assert ok.stdout.splitlines()[-1] == ("[make_first] ok" if ok.returncode == 0 else "[make_first] refused=2"), ok.stdout
     refused = raw(str(HERE / "make_first.py"), "touch", str(tmp_path))
-    assert refused.returncode == 2 and refused.stdout.splitlines()[-1] == "[make_first] refused=2" and refused.stdout.count("[make_first]") == 1
+    assert refused.returncode == 2 and refused.stdout.splitlines()[-1] == "[make_first] refused=2 code=other" and refused.stdout.count("[make_first]") == 1
     gone = raw(str(HERE / "make_first.py"), "doctor", "--public", env=tool_env(PRIVATE_WORDS_FILE=None))
     assert gone.returncode == 2 and gone.stdout.splitlines()[-1] == "[make_first] refused=2"
     for tool, words in (("make_half.py", ["2026-12-17", "--photo", str(tmp_path / "none"), "--src", "invented", "--out", str(tmp_path / "h.json"), "--branch", "HEAD"]),

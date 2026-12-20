@@ -1,7 +1,7 @@
 """Make the first public page ready: four sealed folders, or one line that says why not. Never uploads anything.
 
   make_first.py build DATE --branch BRANCH (--track TRIAL.json --facts FACTS.json | --no-music) --out OUT [--record FILE | --half FILE]
-                [--photograph FILE | --drawings DIR] [--layout NAME --photo-facts FILE] [--live] [--hidden-track [--keep-hidden]]
+                [--photograph FILE | --drawings DIR | --compose PHOTO [--photo-facts FILE] | --layout NAME [--photo-facts FILE]] [--live] [--hidden-track [--keep-hidden]]
                 [--hidden-path PATH] [--main REF] [--repo PATH]
   make_first.py facts PHOTO OUT [--repo PATH]    writes the JSON that --photo-facts reads, from the photograph alone; or says that it is not sure
   make_first.py doctor [--public [--hidden-path PATH]] [--repo PATH]    one line for each thing the build needs: OK, or FIX with the way to mend it; exit 2 if one is missing
@@ -14,6 +14,15 @@ track from its source. With --keep-hidden come two more: PAGE-AND-HIDDEN and QUI
 still at its address. OUT/SEALS.json holds the seal of each folder and what it was made from.
 
 --photograph FILE is the night's photograph without lettering: the branch draws it for PAGE and QUIET. --drawings DIR takes a finished drawing.
+When the drawing's own checks refuse the photograph, the night gets the photograph page and the build prints one line for each of PAGE and QUIET:
+"fallback: NAME drawing fell back to photograph, reason: CODE". The same holds when the drawing is too slow, runs out of memory, dies or meets its own
+input limits (too_slow, too_much_memory, child_died, too_large, file_too_big). A broken photograph (damaged, not_a_picture) or a fault of the build
+(OSError, KeyError, ...) stops the build.
+Both lines have a fixed shape. In the composed line the reason is the pick's own reason, lower case, from a-z 0-9 space comma colon underscore hyphen, at
+most 80 characters. CODE is from a-z 0-9 underscore hyphen, at most 40 characters.
+--compose PHOTO is the night's photograph for the branch's own choice of page (compose.py, as listen_page --photographs): for PAGE with its music
+and for QUIET without it, the drawing that puts the word in the picture or a space, by the fixed rule. --photo-facts FILE gives what was seen in it.
+Each page says what was chosen: "composed: NAME PICK (REASON)". --compose takes none of --photograph, --drawings and --layout.
 
 TRIAL.json is what "replay_music_choice.py export" writes. It holds the track number and the title, and neither the maker, the
 licence nor the address. Those stand in FACTS.json: {"piece": ..., "recording": ...} in the form of data/soundtrack.json and
@@ -25,6 +34,7 @@ The night's record is data/listen/DATE.json of main, or --record (the same form)
 against the public feed and the plates against the manifest that main had on that night.
 """
 import argparse
+import contextlib
 from collections.abc import Mapping
 import datetime
 import hashlib
@@ -40,9 +50,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from unittest import mock
 from urllib.parse import urlsplit
 
-from folders import SITE, WITH_HIDDEN, Refused, checked, files, run_tool, seal_of
+from folders import SITE, WITH_HIDDEN, Refused, checked, code_of, files, run_tool, seal_of
 
 HERE = Path(__file__).resolve().parent
 PLACEHOLDER = HERE / "placeholder/index.html"
@@ -57,6 +68,10 @@ INVENTED = "2030-01-01"
 RAQM_FIX = ("the letters cannot be measured here: the library libraqm is missing "
             "(macOS: start with DYLD_LIBRARY_PATH=/opt/homebrew/lib; Debian or Ubuntu: apt install libraqm0)")
 HIDDEN_SHAPE = re.compile(r"[0-9a-f]{32}")
+NO_COLOUR = "almost no colour in it"  # drawn.choose_layout: the one reason besides compose.PICTURE_SAYS_NO that the picture itself gives
+# The drawing was too slow, ran out of memory, died, or met its own input limits (engrave.py: MAX_PIXELS and MAX_BYTES). None of these stops the build.
+# This becomes compose.DRAWING_FAILED when the engrave-classes PR merges.
+DRAWING_FAILED = frozenset({"too_slow", "too_much_memory", "child_died", "too_large", "file_too_big"})
 LIMIT = 400_000  # SPEC-final-common.md: the page without photograph and music
 
 
@@ -226,32 +241,41 @@ def lay_out_the_night(options: argparse.Namespace, day: str, entry: dict, feed: 
 # The folders
 
 
-def draw(photograph: bytes, record: dict, folder: Path) -> None:
-    """The branch's own drawing of a photograph for this night, into folder."""
+def draw(photograph: bytes, record: dict, folder: Path) -> str | None:
+    """The branch's own drawing of a photograph for this night, into folder. When the drawing's own checks refuse the photograph, no file is
+    written and the answer is the reason (the night has its photograph page); else None."""
     try:
         from src.sound import drawn
     except ImportError:
         raise Refused("this branch cannot draw a page") from None
     from src.sound import handover
+    from src.sound.compose import PICTURE_SAYS_NO
     if not drawn.can_shape():
         raise Refused(RAQM_FIX)
     folder.mkdir()
     layout = drawn.draw_night(photograph, handover.check_record(record), folder)
-    if layout.kind == "photograph":
-        raise Refused(f"the photograph gives no drawing: {layout.reason}")
+    if layout.kind != "photograph":
+        return None
+    # draw_night turns every exception into this layout, so the reason tells a fall back from a fault.
+    if layout.reason not in PICTURE_SAYS_NO | DRAWING_FAILED | {NO_COLOUR}:
+        raise Refused(f"the drawing failed ({layout.reason}): the build stops and the photograph page is not taken in its place", layout.reason)
+    return layout.reason
 
 
-def builder_options(options: argparse.Namespace, record: dict, root: Path) -> dict:
-    """What the branch's builder takes for a page with a drawing or with another layout."""
+def builder_options(options: argparse.Namespace, record: dict, root: Path) -> tuple[dict, dict]:
+    """What the branch's builder takes for a page with a drawing or with another layout, and what to tell of it: {"fallback": reason} when
+    the drawing gave way to the photograph."""
     from src.sound import listen_page
-    takes, more, day = inspect.signature(listen_page.build_site).parameters, {}, record["date"]
+    takes, more, notes, day = inspect.signature(listen_page.build_site).parameters, {}, {}, record["date"]
     drawings = options.drawings
     if options.photograph:
         drawings = root / "drawings"
         try:
-            draw(options.photograph.read_bytes(), record, drawings)
+            notes["fallback"] = draw(options.photograph.read_bytes(), record, drawings)
         except OSError:
             raise Refused("the photograph is missing") from None
+        if notes["fallback"]:
+            drawings = None
     if drawings:
         if not hasattr(listen_page, "read_drawn"):
             raise Refused("this branch cannot build a drawn page")
@@ -264,13 +288,72 @@ def builder_options(options: argparse.Namespace, record: dict, root: Path) -> di
             raise Refused("this branch has no layouts to choose from")
         more["spaces"] = {day: options.layout}
         if options.photo_facts:
-            from src.sound.space import PhotoFacts
-            given = read_json(options.photo_facts, "the facts of the photograph")
-            more["facts"] = {day: PhotoFacts(focus=tuple(given["focus"]), keep=tuple(map(tuple, given["keep"])), tones=tuple(given["tones"]))}
-    return more
+            from src.sound.compose import read_facts
+            try:
+                given = read_facts(options.photo_facts)
+            except ValueError as error:
+                raise Refused(f"the facts of the photograph: {error}") from None
+            if given is None:
+                raise Refused("the facts of the photograph are missing")
+            more["facts"] = {day: given}
+    return more, notes
 
 
-def build(record: dict, plates: Path, out: Path, quiet: bool, more: dict) -> dict:
+def place_photograph(options: argparse.Namespace, day: str, root: Path) -> tuple[Path, Path | None]:
+    """The night's photograph as photographs/DATE.ENDING and its facts, if given, as facts/DATE.json: the two folders that compose reads."""
+    ending = options.compose.suffix.lower()
+    if ending not in (".jpg", ".jpeg", ".webp"):
+        raise Refused("--compose takes a photograph as a jpg, jpeg or webp file")
+    photographs, folder = root / "photographs", None
+    photographs.mkdir()
+    try:
+        shutil.copyfile(options.compose, photographs / f"{day}{ending}")
+        if options.photo_facts:
+            folder = root / "facts"
+            folder.mkdir()
+            shutil.copyfile(options.photo_facts, folder / f"{day}.json")
+    except OSError:
+        raise Refused("the photograph or its facts are missing") from None
+    return photographs, folder
+
+
+@contextlib.contextmanager
+def drawing_failures_fall_back():
+    """compose.candidates stops the build on a drawing that is too slow, out of memory or dead; inside this block those reasons are what the picture says,
+    and the night keeps its spaces. Goes when compose.DRAWING_FAILED is there (the engrave-classes PR)."""
+    from src.sound import compose
+    with mock.patch.object(compose, "PICTURE_SAYS_NO", compose.PICTURE_SAYS_NO | DRAWING_FAILED):
+        yield
+
+
+def composed_options(record: dict, plates: Path, photographs: Path, facts: Path | None, work: Path) -> tuple[dict, dict]:
+    """What listen_page --photographs gives build_site for this night, by compose.compose_nights, and the choice that it made."""
+    from src.sound import drawn
+    from src.sound.compose import compose_nights
+    if not drawn.can_shape():
+        raise Refused(RAQM_FIX)
+    try:
+        with drawing_failures_fall_back():
+            found = compose_nights([record], plates, photographs, facts, work)
+    except ValueError as error:
+        raise Refused(f"the composition refuses the night: {error}", getattr(error, "code", "compose")) from None
+    if record["date"] not in found.choices:
+        raise Refused("the composition made no choice for the night")
+    return {"templates": found.drawings, "spaces": found.spaces, "facts": found.facts}, {"composed": found.choices[record["date"]]}
+
+
+def pages_made(options: argparse.Namespace, record: dict, plates: Path, root: Path, names: tuple[str, ...]) -> dict[str, tuple[dict, dict]]:
+    """For each page to build (PAGE with its music, QUIET without it): what the builder takes and what to tell of it. Composed, the two
+    pages are chosen apart, as the fixed rule has one choice with music and another without it."""
+    if not options.compose:
+        plan = builder_options(options, record, root)
+        return {name: plan for name in names}
+    photographs, facts = place_photograph(options, record["date"], root)
+    return {name: composed_options(record if name == "PAGE" else record | {"piece": None, "recording": None}, plates, photographs, facts, root / f"candidates-{name}")
+            for name in names}
+
+
+def build(record: dict, plates: Path, out: Path, quiet: bool, more: dict, composed: bool = False) -> dict:
     from src.sound.listen_page import build_site
     if missing := {"without_music", *more} - set(inspect.signature(build_site).parameters):
         raise Refused(f"this branch's builder is too old: it does not know {', '.join(sorted(missing))}")
@@ -281,11 +364,27 @@ def build(record: dict, plates: Path, out: Path, quiet: bool, more: dict) -> dic
     if report.left_out or report.nights != [record["date"]]:
         raise Refused(f"the builder left the night out: {report.left_out}")
     picture = report.pictures[record["date"]]
-    if more.get("templates") and picture.get("reason"):
+    # After compose only "missing" is a fall back; any other reason means that a drawing just made was not taken.
+    if more.get("templates") and picture.get("reason") and not (composed and picture["reason"] == "missing"):
         raise Refused(f"the builder did not take the drawing: {picture['reason']}")
     if more.get("spaces") and picture.get("space") != more["spaces"][record["date"]]:
         raise Refused(f"the builder did not take the layout: it gave {picture.get('space')}")
-    return {name: picture.get(name) for name in ("template", "space", "bytes")}
+    shown = {name: picture.get(name) for name in ("template", "space", "bytes")}
+    if composed and more.get("templates") and picture.get("reason"):
+        shown["fallback"] = picture["reason"]
+    return shown
+
+
+def page_notes(name: str, notes: dict, picture: dict) -> list[str]:
+    """The lines that tell of a page's choice: what compose chose, and that the drawing gave way to the photograph, with the drawing's reason."""
+    lines = []
+    if choice := notes.get("composed"):
+        own = next((each["reason"] for each in choice["candidates"] if each["name"] == choice["pick"]), "")
+        why = re.sub(r"[^a-z0-9 ,:_-]+", " ", own.lower()).strip()[:80].strip()
+        lines.append(f"composed: {name} {choice['pick']}" + (f" ({why})" if why else ""))
+    if reason := notes.get("fallback") or picture.get("fallback"):
+        lines.append(f"fallback: {name} drawing fell back to photograph, reason: {code_of(reason, 'unknown')}")
+    return lines
 
 
 def generated_picture() -> bytes:
@@ -318,7 +417,8 @@ def invented_night(root: Path) -> tuple[dict, Path, dict]:
     record["recording"]["seconds"] = 10
     photograph = generated_picture()
     (plates / "photograph.webp").write_bytes(photograph)
-    draw(photograph, record, root / "invented-drawing")
+    if reason := draw(photograph, record, root / "invented-drawing"):
+        raise Refused(f"the photograph gives no drawing: {reason}")
     return record, plates, {"templates": {INVENTED: listen_page.read_drawn(INVENTED, root / "invented-drawing")}}
 
 
@@ -399,7 +499,7 @@ def hidden_path(flag: str | None, environ: Mapping[str, str]) -> str:
     """The hidden test page's path: --hidden-path, else SITE_HIDDEN_PATH, else a new one made at random. Never shown when it is wrong."""
     path = flag or (environ.get("SITE_HIDDEN_PATH") or "").strip() or secrets.token_hex(16)
     if not HIDDEN_SHAPE.fullmatch(path):
-        raise Refused("the hidden path is not one of an earlier build: 32 characters of 0-9 and a-f")
+        raise Refused("the hidden path is not one of an earlier build: 32 characters of 0-9 and a-f", "hidden_path")
     return path
 
 
@@ -456,6 +556,8 @@ def make(options: argparse.Namespace) -> str:
     given = bool(options.hidden_path or (os.environ.get("SITE_HIDDEN_PATH") or "").strip())
     if options.photograph and options.drawings:
         raise Refused("--photograph or --drawings, not both")
+    if options.compose and (options.photograph or options.drawings or options.layout):
+        raise Refused("--compose chooses the page itself: not together with --photograph, --drawings or --layout")
     if options.no_music and (options.track or options.facts or options.live or options.hidden_track or options.keep_hidden):
         raise Refused("--no-music takes no --track, --facts, --live, --hidden-track or --keep-hidden")
     if not options.no_music and not (options.track and options.facts):
@@ -494,11 +596,11 @@ def make(options: argparse.Namespace) -> str:
             handover.check_record(record)
         except ValueError as error:
             raise Refused(f"the record with its recording: {error}") from None
-        more = builder_options(options, record, root)
+        pages = pages_made(options, record, plates, root, ("QUIET",) if options.no_music else ("PAGE", "QUIET"))
         # Without music there is no PAGE: QUIET is the night's page.
-        picture = build(record, plates, made / "QUIET", True, more) if options.no_music else build(record, plates, made / "PAGE", False, more)
-        if not options.no_music:
-            build(record, plates, made / "QUIET", True, more)
+        pictures = {name: build(record, plates, made / name, name == "QUIET", more, bool(options.compose)) for name, (more, _) in pages.items()}
+        picture = pictures["QUIET" if options.no_music else "PAGE"]
+        said = [line for name, (_, notes) in pages.items() for line in page_notes(name, notes, pictures[name])]
         invented, invented_plates, invented_drawing = invented_night(root)
         track = {"piece": {**piece, "date": INVENTED, "word": invented["word"]}, "recording": record["recording"]} if options.hidden_track else None
         for name, quiet in (("HIDDEN-QUIET", True),) if options.no_music else (("HIDDEN", False), ("HIDDEN-QUIET", True)):
@@ -514,7 +616,7 @@ def make(options: argparse.Namespace) -> str:
         if not options.no_music:
             check_music(found["PAGE"], found["QUIET"], record)
         facts = {"date": day, "word": record["word"], "commit": commit, "main": git(options.repo, "rev-parse", options.main).decode().strip(),
-                 "made_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "picture": picture, "photograph": record["photo"]["src"], "note_on_page": True if options.no_music else note_on(found["PAGE"], day, True) and note_on(found["QUIET"], day, False),
+                 "made_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "picture": picture, "pictures": pictures, "photograph": record["photo"]["src"], "note_on_page": True if options.no_music else note_on(found["PAGE"], day, True) and note_on(found["QUIET"], day, False),
                  "hidden": path, "hidden_track": bool(track), "music": None if options.no_music else {**{name: piece[name] for name in ("title", "maker", "licence", "licence_url", "source", "url")}, "address": recording["address"]},
                  "seals": {name: seal_of(each) for name, each in sorted(found.items())}}
         (made / "SEALS.json").write_text(json.dumps(facts, ensure_ascii=False, indent=1), "utf-8")
@@ -536,7 +638,7 @@ def make(options: argparse.Namespace) -> str:
         lines.append("NOT READY TO GO PUBLIC: the photograph's address is invented, this is a rehearsal")
     if not facts["note_on_page"]:
         lines.append("NOT READY TO GO PUBLIC: the page with music has no link to /privacy/, or that page lacks the note of PRIVACY-NOTE.md")
-    return "\n".join(lines)
+    return "\n".join(lines + said)
 
 
 def doctor(environ: Mapping[str, str], repo: Path, public: bool, brotli_fallback=None, hidden_flag: str | None = None, fonts_dir: Path | None = None) -> tuple[list[str], int]:
@@ -623,7 +725,7 @@ def main() -> int:
     for name in ("track", "facts"):
         builds.add_argument(f"--{name}", type=Path)
     builds.add_argument("--no-music", action="store_true", help="a night without music: QUIET and HIDDEN-QUIET only, with no trial and no facts")
-    for name in ("record", "half", "photograph", "drawings", "photo-facts"):
+    for name in ("record", "half", "photograph", "drawings", "photo-facts", "compose"):
         builds.add_argument(f"--{name}", type=Path)
     builds.add_argument("--layout")
     builds.add_argument("--live", action="store_true")
@@ -646,23 +748,19 @@ def main() -> int:
     verifies.add_argument("name")
     verifies.add_argument("seal")
     options = parser.parse_args()
-    try:
-        if options.task == "build":
-            print(make(options))
-        elif options.task == "facts":
-            print(facts(options))
-        elif options.task == "doctor":
-            lines, code = doctor(os.environ, options.repo, options.public, hidden_flag=options.hidden_path)
-            print("\n".join(lines))
-            return code
-        elif options.task == "touch":
-            print(touch(options.folder))
-        else:
-            found, _ = checked(options.out, options.name, options.seal)
-            print(f"{options.name} is as it was sealed: {len(found)} files, {sum(map(len, found.values())) / 1000:.0f} kB")
-    except Refused as stop:
-        print(f"refused: {stop}")
-        return 2
+    if options.task == "build":
+        print(make(options))
+    elif options.task == "facts":
+        print(facts(options))
+    elif options.task == "doctor":
+        lines, code = doctor(os.environ, options.repo, options.public, hidden_flag=options.hidden_path)
+        print("\n".join(lines))
+        return code
+    elif options.task == "touch":
+        print(touch(options.folder))
+    else:
+        found, _ = checked(options.out, options.name, options.seal)
+        print(f"{options.name} is as it was sealed: {len(found)} files, {sum(map(len, found.values())) / 1000:.0f} kB")
     return 0
 
 
