@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-19",
-  "word": "Proscenium",
-  "gloss": "Suburban curiosity framed as comic stagecraft.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-20",
+  "word": "Commensality",
+  "gloss": "Making room together around a winter table.",
+  "archetype": "S1_ENTRY",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "49a5fa4a7a740ba1dcd68567ed865bfe3004daed4bb60c39ddc0e6e3f0596942",
-    "assets/daily_pulse_dark.webp": "8fbfb66f11e6ed4f3139cf196b6b179ea4f9efc7011def2a23dd867ac6ddc67c",
-    "assets/daily_pulse.svg": "df8f6086899f1d3e9ebfa2c1582342cc418cfb757149439a66483cf541594179",
-    "assets/pulse/2026-12-19.webp": "bd22a6eb8fecb4a0aa6a4efc6c8c2228705eeec804dd1baaa1a63f054d050ec4"
+    "assets/daily_pulse_light.webp": "661538af973cc3286cc7a6ed5475b435263dc031f38fcd5ae65939d5205ea345",
+    "assets/daily_pulse_dark.webp": "f8b1f99eaa4e7e81c614643896089c7cfa6348d849a82bd313c1d8f4ef8a892f",
+    "assets/daily_pulse.svg": "0e271ee4ab8d83a1c9f0c2fa41606adfeaf05727339f751ec56436c27fb5e771",
+    "assets/pulse/2026-12-20.webp": "f7581ae7809a11bbdeb5ad5d6f884e9fff5112a1bd543c2c264a682c9ed09fa4"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "ZiXYaWNvWy0",
-    "source_url": "https://unsplash.com/photos/ZiXYaWNvWy0",
-    "camera_make": "SONY",
-    "camera_model": "ILCE-7CM2",
+    "asset_id": "pn1nCFB3l3Y",
+    "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON D810",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "8d4d7529a472a75b5a10"
+  "publication_id": "03fd81982ac9fb919ed6"
 }
