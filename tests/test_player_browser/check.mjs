@@ -27,9 +27,10 @@ sound.writeUInt32LE(RATE, 24); sound.writeUInt32LE(BYTES, 28); sound.writeUInt16
 const HEAD = 44 + BYTES * 2;
 
 // How the recording answers in this test. normal: whole; stall: the first 2 s, then nothing more on any request; trickle: the first 2 s, then one byte
-// every 250 ms; cut: the first 2 s, then (after line.cut()) every answer is 404; missing: 404 from the start.
-const line = {mode: 'normal', asked: [], open: new Set(), cut() { this.mode = 'missing'; for (const response of this.open) response.destroy(); }};
-const answerSound = (request, response) => {
+// every 250 ms; cut: the first 2 s, then (after line.cut()) every answer is 404; missing: 404 from the start. A test may hold every answer back (delay, in ms).
+const line = {mode: 'normal', delay: 0, asked: [], open: new Set(), cut() { this.mode = 'missing'; for (const response of this.open) response.destroy(); }};
+const answerSound = (request, response, waited) => {
+  if (line.delay && !waited) return void setTimeout(() => answerSound(request, response, true), line.delay);
   const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || ''), from = range ? Number(range[1]) : 0, to = range && range[2] ? Math.min(Number(range[2]), sound.length - 1) : sound.length - 1;
   line.asked.push({range: request.headers.range || '', mode: line.mode});
   if (line.mode === 'missing') { response.writeHead(404, {'content-type': 'text/plain', 'content-length': 2}); return response.end('no'); }
@@ -81,14 +82,27 @@ const watch = `(() => { const seen = window.seen = {intervals: new Set(), loads:
   window.clearInterval = (id) => { seen.intervals.delete(id); return clear(id); };
   const load = HTMLMediaElement.prototype.load;
   HTMLMediaElement.prototype.load = function () { seen.loads.push(this.currentTime); return load.call(this); };
-  document.addEventListener('progress', () => seen.progress++, true); })();`;
+  document.addEventListener('progress', () => seen.progress++, true);
+  // The bar's computed visibility and layout box at every frame from the start of the navigation (a frame is what a visitor can see; a read before the
+  // first frame finds the page without its style sheets, which hold the first paint back), with the state of the recording at that frame.
+  seen.bar = [];
+  // The rise of the bar moves its drawn box up and down, so the bar is held to its width, height and left edge; the word, the line and the credits to their whole box.
+  const place = (part) => { const box = part.getBoundingClientRect(); return [box.x, box.y, box.width, box.height].map(Math.round); };
+  // Read at every frame and every 25 ms (a page that is not shown may get no frames), once the style sheets are in and the page's last part has been parsed.
+  const sample = () => {
+    const bar = document.querySelector('.bar'), audio = document.querySelector('audio');
+    if (bar && document.querySelector('footer') && [...document.querySelectorAll('link[rel=stylesheet]')].every((link) => link.sheet)) { seen.bar.push({t: Math.round(performance.now()), v: getComputedStyle(bar).visibility, ready: audio ? audio.readyState : -1, box: place(bar), rest: ['.word', '.phrase', 'footer'].map((name) => place(document.querySelector(name)))}); }
+  };
+  const again = () => { sample(); if (performance.now() < 12000) requestAnimationFrame(again); };
+  requestAnimationFrame(again);
+  set(() => { if (performance.now() < 12000) sample(); }, 25); })();`;
 
 let failed = 0;
 const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  got ' + JSON.stringify(got))); if (!ok) failed++; };
 
 /* One test: a fresh context, the recording in the given mode, and a way to ask the page. Each test has 40 s. */
-const test = async (name, mode, use) => {
-  Object.assign(line, {mode, asked: [], given: false});
+const test = async (name, mode, use, delay = 0) => {
+  Object.assign(line, {mode, delay, asked: [], given: false});
   const browserContextId = (await raw('Target.createBrowserContext')).browserContextId, targetId = (await raw('Target.createTarget', {url: 'about:blank', browserContextId})).targetId;
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session);
   for (const domain of ['Runtime', 'Page', 'Network']) await send(domain + '.enable');
@@ -121,6 +135,18 @@ const shown = '(() => { const style = getComputedStyle(document.querySelector(".
 const words = '[document.body.innerText.replace(document.querySelector(".time").textContent, ""), document.querySelectorAll("[aria-live],[role=alert],[role=status],[role=log]").length]';
 const state = `({time: document.querySelector("audio").currentTime, paused: document.querySelector("audio").paused, label: document.querySelector(".mark").getAttribute("aria-label"),
   loads: window.seen.loads, intervals: window.seen.intervals.size, progress: window.seen.progress, sound: document.documentElement.dataset.sound, music: document.documentElement.dataset.music})`;
+
+// The bar is never seen before the recording's metadata is there: hidden from the first frame, shown once, and in a place that does not change.
+// The bar rises into its place (space.css), which moves its own drawn box up and down and nothing else; so the bar is held to its width, height and left edge.
+await test('a recording that comes late', 'normal', async (page) => {
+  await page.until(here, 10000);
+  await wait(500);
+  const frames = await page.ask('window.seen.bar'), first = frames.findIndex((frame) => frame.v !== 'hidden');
+  const kinds = frames.map((frame) => frame.v).filter((kind, i, all) => kind !== all[i - 1]).join(' ');
+  check('a recording that comes late: the bar is hidden in the first frame that has it', frames.length > 10 && frames[0].v === 'hidden', frames.slice(0, 3));
+  check('a recording that comes late: it shows once, after the metadata, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready >= 1, [kinds, frames[first]]);
+  check('a recording that comes late: nothing moves when it shows', first > 0 && JSON.stringify([frames[first].box.filter((_, i) => i !== 1), frames[first].rest]) === JSON.stringify([frames[first - 1].box.filter((_, i) => i !== 1), frames[first - 1].rest]), [frames[first - 1], frames[first]]);
+}, 2500);
 
 await test('a stalled line', 'stall', async (page) => {
   await page.until(here, 10000);
