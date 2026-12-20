@@ -40,10 +40,10 @@ EDITION = "https://github.com/Siyuan-Zhu"
 PRIVACY_PATH = "/privacy/"
 # The statement that the terms of the music source ask for, with music while any page of the site has music.
 PRIVACY_TEXT = {
-    True: ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
+    True: ("We do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
            "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
            "Each of them can see your IP address and which browser you use."),
-    False: ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
+    False: ("We do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
             "Unsplash for the photograph. Each of them can see your IP address and which browser you use."),
 }
 ASSETS = Path(__file__).parent / "assets"
@@ -373,8 +373,8 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
     plate = named("plate-dark.webp" if dark and dark_plate else "plate.webp")
     other = f'<source media="(prefers-color-scheme:dark)" srcset="{folder}{named("plate-dark.webp")}">' if dark_plate and not dark else ""
     # Shown only when the picture does not come: the finished plate from our own files. The heading and the
-    # phrase stay in the page for a listener, so the plate says nothing.
-    return shown + f'<template class="still"><picture>{other}<img src="{folder}{plate}" alt="" width="{GRID}" height="{round(night.height)}"></picture></template>'
+    # phrase stay in the page for a listener, so the plate takes the night's alt text.
+    return shown + f'<template class="still"><picture>{other}<img src="{folder}{plate}" alt="{escape(night.alt)}" width="{GRID}" height="{round(night.height)}"></picture></template>'
 
 
 def _phrase_html(night: Night) -> str:
