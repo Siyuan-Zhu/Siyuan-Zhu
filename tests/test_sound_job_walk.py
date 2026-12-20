@@ -170,7 +170,7 @@ def job(monkeypatch, tmp_path):
     monkeypatch.setattr(spend_guard, "datetime", Frozen)
     monkeypatch.setattr(rp, "datetime", Frozen)
     # month_ceiling allows nothing in October; it has tests of its own in test_replay_music_choice.py.
-    monkeypatch.setattr(rp, "month_ceiling", lambda now: Decimal("22.00"))
+    monkeypatch.setattr(rp, "month_ceiling", lambda now, cap: Decimal("22.00"))
     import sys
     import types
     fake = types.ModuleType("fastembed")

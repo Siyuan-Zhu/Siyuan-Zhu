@@ -575,6 +575,82 @@ def new_york(day, clock="12:00", month=12, year=2026):
     return datetime.datetime.fromisoformat(f"{year}-{month:02d}-{day:02d}T{clock}:00").replace(tzinfo=cm.NEW_YORK)
 
 
+def old_ceiling(now):
+    """The ladder as it stood while the policy's figure was copied by hand: 30.00 written into the code."""
+    here = now.astimezone(cm.NEW_YORK)
+    if (here.year, here.month) != (2026, 12):
+        return None
+    still_to_come = 31 - here.day + (here.hour < 5)
+    return min(Decimal("27.00"), Decimal("30.00") - Decimal("0.50") * still_to_come)
+
+
+EVERY_MOMENT = [new_york(day, clock) for day in range(1, 32) for clock in ("00:00", "04:59", "05:00", "23:59")]
+POLICY = Decimal("30.00")
+
+
+@pytest.mark.parametrize("now", EVERY_MOMENT)
+def test_with_the_installed_figure_at_30_the_ladder_is_what_it_was_on_every_day(now):
+    assert rp.month_ceiling(now, POLICY) == old_ceiling(now)
+
+
+@pytest.mark.parametrize("now", EVERY_MOMENT)
+def test_with_the_installed_figure_at_40_the_ladder_is_exactly_10_higher_on_every_day(now):
+    assert rp.month_ceiling(now, Decimal("40.00")) == old_ceiling(now) + 10
+
+
+@pytest.mark.parametrize("cap", ["0", "2.50", "30", "40"])
+def test_the_ladder_never_passes_the_installed_figure_less_the_edition_reserve(cap):
+    for now in EVERY_MOMENT:
+        to_come = 31 - now.day + (now.hour < 5)
+        assert rp.month_ceiling(now, Decimal(cap)) <= Decimal(cap) - Decimal("0.50") * to_come
+
+
+@pytest.mark.parametrize("now, to_come", [
+    (new_york(1, "05:00", month=1, year=2027), 30), (new_york(1, "04:59", month=1, year=2027), 31),
+    (new_york(1, "05:00", month=2, year=2027), 27), (new_york(28, "05:00", month=2, year=2027), 0),
+    (new_york(14, "05:00", month=2, year=2027), 14), (new_york(15, "12:00", month=6, year=2027), 15),
+    (new_york(30, "05:00", month=11, year=2027), 0), (new_york(31, "23:59", month=12, year=2027), 0)])
+@pytest.mark.parametrize("cap", ["30", "40"])
+def test_every_month_the_policy_allows_counts_its_own_days_still_to_come(now, to_come, cap):
+    cap = Decimal(cap)
+    assert rp.month_ceiling(now, cap) == min(cap - Decimal("3.00"), cap - Decimal("0.50") * to_come)
+
+
+def test_a_figure_that_was_not_read_gives_no_ceiling_and_so_a_stop():
+    assert rp.month_ceiling(new_york(20, "12:00"), None) is None
+
+
+@pytest.mark.parametrize("snapshot", [
+    {"cash_exposure_usd": "1", "month": "2026-12"},
+    {"cash_exposure_usd": "1", "month": "2026-12", "cash_ceiling_usd": "nan"},
+    {"cash_exposure_usd": "1", "month": "2026-12", "cash_ceiling_usd": "-1"},
+    {"cash_exposure_usd": "1", "month": "2026-12", "cash_ceiling_usd": "much"},
+    {"cash_exposure_usd": "1", "month": "2026-11", "cash_ceiling_usd": "30.00"}])
+def test_a_missing_unreadable_non_finite_or_wrong_month_figure_reads_as_none(snapshot):
+    made = deps(good())
+    made.base_guard.snapshot = lambda: snapshot
+    assert rp.month_reading(made.base_guard, TODAY) == (None, None)
+
+
+def test_the_figure_and_the_installed_cap_come_from_one_read_of_the_document():
+    made = deps(good())
+    made.base_guard.snapshot = lambda: {"cash_exposure_usd": "1.5", "month": "2026-12", "cash_ceiling_usd": "40.00"}
+    assert rp.month_reading(made.base_guard, TODAY) == (Decimal("1.5"), Decimal("40.00"))
+
+
+def test_a_run_whose_installed_cap_is_missing_stops_for_the_month_through_the_command(monkeypatch, capsys):
+    store = firestore()
+    seed(store, D1)
+    made = deps(good())
+    made.base_guard.snapshot = lambda: {"cash_exposure_usd": "1", "month": "2026-12"}
+    monkeypatch.setattr(rp, "_store", lambda: store)
+    monkeypatch.setattr(rp.night, "real_deps", stand_in(made))
+    monkeypatch.setattr(rp, "datetime", type("Now", (datetime.datetime,), {"now": classmethod(
+        lambda cls, tz=None: datetime.datetime(2026, 12, 19, 12, tzinfo=tz))}))
+    assert rp.main(["run", "--max-usd", "1", D1]) == 1 and made.raw_client.prompts == []
+    assert capsys.readouterr().out.splitlines()[-1] == "[replay_music_choice] month=over_limit"
+
+
 @pytest.mark.parametrize("now, most", [
     (new_york(18, "23:59"), "23.50"), (new_york(19, "00:00"), "23.50"),
     (new_york(19, "03:46"), "23.50"), (new_york(19, "03:47"), "23.50"), (new_york(19, "04:59"), "23.50"),
@@ -584,21 +660,21 @@ def new_york(day, clock="12:00", month=12, year=2026):
     (new_york(31, "04:59"), "27.00"), (new_york(31, "23:59"), "27.00"),
     (new_york(1, "04:59"), "14.50"),
 ])
-def test_the_month_s_ceiling_keeps_half_a_dollar_for_every_edition_of_december_still_to_come(now, most):
-    assert rp.month_ceiling(now) == Decimal(most)
-    assert rp.month_ceiling(now.astimezone(datetime.timezone.utc)) == Decimal(most)
+def test_the_month_s_ceiling_keeps_half_a_unit_for_every_edition_of_december_still_to_come(now, most):
+    assert rp.month_ceiling(now, POLICY) == Decimal(most)
+    assert rp.month_ceiling(now.astimezone(datetime.timezone.utc), POLICY) == Decimal(most)
 
 
-@pytest.mark.parametrize("now", [new_york(30, "23:59", month=11), new_york(1, "00:00", month=1, year=2027),
-                                 new_york(19, month=12, year=2027), new_york(19, month=12, year=2025)])
-def test_any_other_month_allows_nothing(now):
-    assert rp.month_ceiling(now) is None
+@pytest.mark.parametrize("now", [new_york(30, "23:59", month=11), new_york(1, "00:00", month=1, year=2028),
+                                 new_york(19, month=12, year=2028), new_york(19, month=12, year=2025)])
+def test_a_month_outside_the_policy_s_valid_months_allows_nothing(now):
+    assert rp.month_ceiling(now, POLICY) is None
 
 
 def ceiling_run(figure, *moments, cap="1", days=(D1, D2)):
     store = fresh(*days)
     made = deps(good() * len(days))
-    made.base_guard.snapshot = lambda: {"cash_exposure_usd": figure, "month": "2026-12"}
+    made.base_guard.snapshot = lambda: {"cash_exposure_usd": figure, "month": "2026-12", "cash_ceiling_usd": "30.00"}
     moments = list(moments)
     counts = rp.run_replay(store, made, list(days), max_usd=Decimal(cap), today=TODAY,
                            now=lambda: moments.pop(0) if len(moments) > 1 else moments[0])
@@ -612,14 +688,14 @@ def test_the_figure_and_what_is_left_of_the_limit_may_reach_the_ceiling_and_not_
         assert counts == {"nights": 0, "calls": 0, "stopped": rp.STOP_MONTH} and made.raw_client.prompts == []
 
 
-def test_the_ceiling_is_read_again_before_each_day_so_a_run_that_passes_into_january_stops():
-    counts, made = ceiling_run("5.00", new_york(31, "23:59"), new_york(1, "00:00", month=1, year=2027))
+def test_the_ceiling_is_read_again_before_each_day_so_a_run_that_passes_the_last_valid_month_stops():
+    counts, made = ceiling_run("5.00", new_york(31, "23:59", year=2027), new_york(1, "00:00", month=1, year=2028))
     assert counts == {"nights": 1, "calls": 3, "stopped": rp.STOP_MONTH} and len(made.raw_client.prompts) == 3
 
 
 def test_a_run_that_is_not_told_the_time_takes_the_start_of_its_day_which_is_the_stricter_figure(monkeypatch):
     asked = []
-    monkeypatch.setattr(rp, "month_ceiling", lambda now: asked.append(now))
+    monkeypatch.setattr(rp, "month_ceiling", lambda now, cap: asked.append(now))
     assert replay(fresh(D1), deps(good()), [D1])["stopped"] == rp.STOP_MONTH and asked == [new_york(19, "00:00")]
 
 
@@ -627,7 +703,7 @@ def test_a_month_over_its_limit_is_said_as_over_limit_without_the_figure(monkeyp
     store = firestore()
     seed(store, D1)
     made = deps(good())
-    made.base_guard.snapshot = lambda: {"cash_exposure_usd": "23.01", "month": TODAY.strftime("%Y-%m")}
+    made.base_guard.snapshot = lambda: {"cash_exposure_usd": "23.01", "month": TODAY.strftime("%Y-%m"), "cash_ceiling_usd": "30.00"}
     monkeypatch.setattr(rp, "_store", lambda: store)
     monkeypatch.setattr(rp.night, "real_deps", stand_in(made))
     monkeypatch.setattr(rp, "datetime", type("Now", (datetime.datetime,), {"now": classmethod(
@@ -641,7 +717,7 @@ def test_the_command_takes_the_ceiling_of_the_moment_and_not_of_the_start_of_the
     store = firestore()
     seed(store, D1)
     made = deps(good())
-    made.base_guard.snapshot = lambda: {"cash_exposure_usd": "23.00", "month": "2026-12"}  # 24.00 with the dollar asked for
+    made.base_guard.snapshot = lambda: {"cash_exposure_usd": "23.00", "month": "2026-12", "cash_ceiling_usd": "30.00"}  # 24.00 with the 1.00 asked for
     monkeypatch.setattr(rp, "_store", lambda: store)
     monkeypatch.setattr(rp.night, "real_deps", stand_in(made))
     monkeypatch.setattr(rp, "datetime", type("Now", (datetime.datetime,), {"now": classmethod(

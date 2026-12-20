@@ -446,7 +446,8 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         stored = [] if practice else _nights(_stored(store))
         own = limits.counted(store.load_run_record(key) or {})
         spent = _counted_by_all(store) - own
-        room, figure, ceiling = max_usd - spent, old.month_figure(deps.base_guard, today), old.month_ceiling(now())
+        figure, cap = old.month_reading(deps.base_guard, today)
+        room, ceiling = max_usd - spent, old.month_ceiling(now(), cap)
         stop = (old.STOP_TIME if Decimal(str(clock() - began)) >= max_minutes * 60 else
                 old.STOP_LOCKED if not ours() else
                 old.STOP_MONTH if figure is None or ceiling is None or figure + max(room, Decimal("0")) > ceiling else
