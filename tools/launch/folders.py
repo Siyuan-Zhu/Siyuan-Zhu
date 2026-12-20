@@ -17,8 +17,17 @@ PATHS = (r"index\.html|\.htaccess|LICENCES\.txt|privacy/index\.html|a/[\w-]+\.[0
 HIDDEN_PATHS = PATHS + r"|{night}/(?:photograph\.webp|tone\.m4a)"
 
 
+def code_of(text: object, default: str = "other") -> str:
+    """A name in one shape for a reason: lower case, a-z 0-9 underscore hyphen, 1 to 40 characters."""
+    return re.sub(r"[^a-z0-9_-]+", "_", str(text).lower()).strip("_")[:40].strip("_") or default
+
+
 class Refused(Exception):
-    """Stops a tool; the text says why, in one line."""
+    """Stops a tool; the text says why, in one line, and the code names the reason (code_of)."""
+
+    def __init__(self, message: str, code: str = "other") -> None:
+        super().__init__(message)
+        self.code = code_of(code)
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -95,10 +104,14 @@ class _Redacted:
 
 
 def run_tool(tool: str, main) -> int:
-    """Run main() and end the output with the one status line that a workflow reads: "[TOOL] ok" or "[TOOL] refused=CODE"."""
+    """Run main() and end the output with the one status line that a workflow reads: "[TOOL] ok" or "[TOOL] refused=N", with " code=CODE" after a Refused that the tool let through."""
     sys.stdout, sys.stderr = _Redacted(sys.stdout), _Redacted(sys.stderr)
     try:
         code = main()
+    except Refused as stop:  # a tool that lets its stop through ends with the stop and its code
+        print(f"refused: {stop.code} {stop}")
+        print(f"[{tool}] refused=2 code={stop.code}", flush=True)
+        return 2
     except Exception as error:  # a fault of the tool itself: no message, as it may hold what must stay private; the class says what it was
         if os.environ.get("LAUNCH_DEBUG") == "1":  # on a machine of ours only, never in a workflow
             traceback.print_exc()
