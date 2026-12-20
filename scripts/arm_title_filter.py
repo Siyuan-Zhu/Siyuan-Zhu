@@ -53,9 +53,9 @@ PRACTICE_ID = re.compile(r"(\d{4}-\d\d-\d\d)-g[1-9]\d?", re.ASCII)
 class Refused(Exception):
     """A fixed code, and the number of things that it counts when there is one."""
 
-    def __init__(self, code: str, count: Optional[int] = None) -> None:
+    def __init__(self, code: str, count: Optional[int] = None, days: Tuple[str, ...] = ()) -> None:
         super().__init__(code)
-        self.code, self.count = code, count
+        self.code, self.count, self.days = code, count, days
 
 
 def parse_dates(text: str) -> List[str]:
@@ -105,15 +105,33 @@ def _read_role(entries: Any, offset: int, count: int) -> Tuple[List[roles.Vote],
     return votes, count > 0 and answered >= roles.ANSWERED_LEAST * count
 
 
-def votes_of(record: Mapping[str, Any], count: int) -> Tuple[List[List[roles.Vote]], Set[int]]:
-    """The readers' votes over all the titles named (first look, then second look) as the night's own code joined them, and the
-    places (from 0) that a reader refused."""
-    answers = record.get("reader_answers") if isinstance(record.get("reader_answers"), dict) else {}
+def _answers_of(record: Mapping[str, Any]) -> Dict[str, Any]:
+    return record.get("reader_answers") if isinstance(record.get("reader_answers"), dict) else {}
+
+
+def _first_look(answers: Mapping[str, Any], count: int) -> int:
+    """How many of the titles named came on the first look."""
     first = [len(answers[role]) for role in roles.READERS if isinstance(answers.get(role), list)]
     later = [entry.get("title_number") for role in roles.AGAIN_READERS if isinstance(answers.get(role), list) for entry in answers[role]
              if isinstance(entry, dict) and isinstance(entry.get("title_number"), int)]
     named = max(first) if first else (min(later) - 1 if later else count)
-    named = min(named, count)
+    return min(named, count)
+
+
+def heard_of(record: Mapping[str, Any], count: int) -> Tuple[int, Dict[str, bool]]:
+    """How many titles came on the first look, and for each reader of either look whether its sheet counts, as votes_of reads it."""
+    answers = _answers_of(record)
+    named = _first_look(answers, count)
+    heard = {role: _read_role(answers.get(role), 0, named)[1] for role in roles.READERS}
+    heard.update({role: _read_role(answers.get(role), named, count - named)[1] for role in roles.AGAIN_READERS})
+    return named, heard
+
+
+def votes_of(record: Mapping[str, Any], count: int) -> Tuple[List[List[roles.Vote]], Set[int]]:
+    """The readers' votes over all the titles named (first look, then second look) as the night's own code joined them, and the
+    places (from 0) that a reader refused."""
+    answers = _answers_of(record)
+    named = _first_look(answers, count)
     rows, vetoed = [], set()
     for one, two in zip(roles.READERS, roles.AGAIN_READERS):
         v1, heard1 = _read_role(answers.get(one), 0, named)
@@ -128,10 +146,11 @@ def votes_of(record: Mapping[str, Any], count: int) -> Tuple[List[List[roles.Vot
 
 
 def choose(named: Sequence[str], votes: Sequence[Sequence[roles.Vote]], repeats: Set[int], vetoed: Set[int], keep: Sequence[int],
-           skip: Set[str], usable: Callable[[int], Optional[Mapping[str, Any]]]) -> Optional[Tuple[int, Mapping[str, Any]]]:
+           skip: Set[str], usable: Callable[[int], Optional[Mapping[str, Any]]],
+           rule: Callable[..., Tuple[List[int], List[int], List[Dict[str, int]]]] = roles.decide) -> Optional[Tuple[int, Mapping[str, Any]]]:
     """The first title (its place, and its track) that the vote's own rule gives among the places in keep, leaving out the titles in
-    skip and any title with no track that usable() takes."""
-    free, _, _ = roles.decide([[row[i] for i in keep] for row in votes], len(keep),
+    skip and any title with no track that usable() takes. rule has the form of roles.decide, which it is unless another is given."""
+    free, _, _ = rule([[row[i] for i in keep] for row in votes], len(keep),
                               {j for j, i in enumerate(keep) if i in repeats}, {j for j, i in enumerate(keep) if i in vetoed})
     for j in free:
         place = keep[j]
@@ -176,13 +195,10 @@ def _counts_differ(record: Mapping[str, Any], counts: Sequence[Mapping[str, int]
     return False
 
 
-def run(store: Any, made: Any, reader: Reader, days: Sequence[str], *, plays: Optional[Callable[[str], bool]] = None,
-        run_key: Optional[str] = None, new_cut: bool = False) -> List[str]:
-    """The whole arm on these stored nights. Returns the lines for the log; raises Refused.
-
-    plays(address) tells whether a play address answers; without it no stream is tried. run_key names this run's records; new_cut
-    allows a second cut for the same days."""
-    run_key = run_key or make_run_key()
+def gather(store: Any, made: Any, reader: Reader, days: Sequence[str]) -> SimpleNamespace:
+    """What every night of these days holds, as the stored records tell it: the list made whole, the take-downs, the titles' index,
+    and one case per night (its record, night, named titles, votes, refusals, repeats, stored pick and the titles the walk refused).
+    Raises Refused."""
     try:
         made = measured_night.whole(made)
         marks = withdrawn.checked(store, count_needed=False).marks
@@ -193,7 +209,6 @@ def run(store: Any, made: Any, reader: Reader, days: Sequence[str], *, plays: Op
     evenings, stored, again = stored_nights(store, days)
     titles = measured.Titles(made, reader)
     rows = {key: n for n, key in enumerate(titles.keys)}
-
     cases: List[Dict[str, Any]] = []
     for day in days:
         record, night = stored[day], evenings[day]
@@ -205,30 +220,98 @@ def run(store: Any, made: Any, reader: Reader, days: Sequence[str], *, plays: Op
         cases.append({"day": day, "night": night, "record": record, "named": named, "votes": votes, "vetoed": vetoed, "repeats": repeats,
                       "pick": pick if isinstance(pick, str) and record.get("track_id") else None,
                       "skip": walked - ({title_key(pick)} if isinstance(pick, str) else set())})
+    return SimpleNamespace(made=made, marks=marks, titles=titles, rows=rows, cases=cases, again=again)
 
-    # 1. the faithful replay: nothing set aside, the stored pick on every night that has one
-    differ = 0
+
+def faithful(cases: Sequence[Mapping[str, Any]]) -> None:
+    """With nothing set aside, the vote's own rule must give the stored pick and the stored counts on every night that has a pick.
+    Raises Refused("faithful", n, days) with the number of nights that differ and their ids."""
+    differ = []
     for case in cases:
         if case["pick"] is None:
             continue
         got = choose(case["named"], case["votes"], case["repeats"], case["vetoed"], range(len(case["named"])), case["skip"], lambda n: {})
         counts = roles.decide(case["votes"], len(case["named"]), case["repeats"], case["vetoed"])[2]
-        differ += (got is None or title_key(case["named"][got[0]]) != title_key(case["pick"])
-                   or _counts_differ(case["record"], counts, len(case["named"])))
+        if (got is None or title_key(case["named"][got[0]]) != title_key(case["pick"])
+                or _counts_differ(case["record"], counts, len(case["named"]))):
+            differ.append(case["day"])
     if differ:
-        raise Refused("faithful", differ)
+        raise Refused("faithful", len(differ), tuple(sorted(differ)))
 
-    # 2. nearness and the cut, stored before any pick
+
+def measure(found: SimpleNamespace, reader: Reader) -> Tuple[List[float], int]:
+    """The nearness of every named title to its night's line, put in each case as near (None for a title the list does not have);
+    returns all the measured values and how many titles were not measured. Raises Refused("catalogue") when none was."""
     every: List[float] = []
     unmeasured = 0
-    for case in cases:
-        near = titles.near(reader, [measured._line(case["night"])])[:, 0]
-        case["near"] = [float(near[rows[key]]) if (key := title_key(title)) in rows else None for title in case["named"]]
+    for case in found.cases:
+        near = found.titles.near(reader, [measured._line(case["night"])])[:, 0]
+        case["near"] = [float(near[found.rows[key]]) if (key := title_key(title)) in found.rows else None for title in case["named"]]
         unmeasured += case["near"].count(None)
         every += [value for value in case["near"] if value is not None]
     if not every:
         raise Refused("catalogue")
-    cut = float(np.percentile(every, PERCENTILE))
+    return every, unmeasured
+
+
+def cut_of(every: Sequence[float], percentile: int = PERCENTILE) -> float:
+    """The cut: this percentile of all the measured values, taken once over the run's nights."""
+    return float(np.percentile(every, percentile))
+
+
+def set_aside(near: Sequence[Optional[float]], cut: float) -> List[int]:
+    """The places of the titles at or above the cut."""
+    return [n for n, value in enumerate(near) if value is not None and value >= cut]
+
+
+def pick_night(case: Mapping[str, Any], found: SimpleNamespace, aside: Sequence[int], plays: Optional[Callable[[str], bool]], *,
+               votes: Optional[Sequence[Sequence[roles.Vote]]] = None, vetoed: Optional[Set[int]] = None,
+               rule: Callable[..., Tuple[List[int], List[int], List[Dict[str, int]]]] = roles.decide) -> Tuple[str, str, bool]:
+    """The title and track that the rule gives on one night with these places set aside, and whether it fell back to the stored pick
+    because nothing else could be taken. votes and vetoed stand in for the night's own when given. A title that is chosen only now
+    has its tracks checked and, with plays, a play address tried, up to the engine's tries."""
+    named, night, made, rows = case["named"], case["night"], found.made, found.rows
+    tries = [0]
+
+    def usable(n: int) -> Optional[Mapping[str, Any]]:
+        if title_key(named[n]) == title_key(case["pick"]):
+            return {"id": case["record"]["track_id"]}
+        row = made.rows[rows[title_key(named[n])]] if title_key(named[n]) in rows else {"tracks": []}
+        for track in row["tracks"][:choice.MAX_TRACKS_PER_TITLE]:
+            if measured_night._refusal(track, night, case["day"][:10], found.marks) is not None:
+                continue
+            if plays is None:
+                return track
+            if tries[0] >= measured_night.TRIES:
+                return None
+            tries[0] += 1
+            if measured_night._answers(plays, track["stream_url"]):
+                return track
+        return None
+
+    got = choose(named, case["votes"] if votes is None else votes, case["repeats"], case["vetoed"] if vetoed is None else vetoed,
+                 [n for n in range(len(named)) if n not in aside], case["skip"], usable, rule)
+    if got is None:
+        return case["pick"], str(case["record"]["track_id"]), True
+    return named[got[0]], str(got[1]["id"]), False
+
+
+def run(store: Any, made: Any, reader: Reader, days: Sequence[str], *, plays: Optional[Callable[[str], bool]] = None,
+        run_key: Optional[str] = None, new_cut: bool = False) -> List[str]:
+    """The whole arm on these stored nights. Returns the lines for the log; raises Refused.
+
+    plays(address) tells whether a play address answers; without it no stream is tried. run_key names this run's records; new_cut
+    allows a second cut for the same days."""
+    run_key = run_key or make_run_key()
+    found = gather(store, made, reader, days)
+    made, cases, again = found.made, found.cases, found.again
+
+    # 1. the faithful replay: nothing set aside, the stored pick on every night that has one
+    faithful(cases)
+
+    # 2. nearness and the cut, stored before any pick
+    every, unmeasured = measure(found, reader)
+    cut = cut_of(every, PERCENTILE)
     key = run_key
     now = datetime.now(timezone.utc)
     if not new_cut and any(one.get("days") == list(days) for one in store.load_run_records(kind=CUT_KIND, limit=rbm.old.RECORD_LIMIT)):
@@ -251,31 +334,10 @@ def run(store: Any, made: Any, reader: Reader, days: Sequence[str], *, plays: Op
         if case["pick"] is None:
             no_pick += 1
             continue
-        named, night = case["named"], case["night"]
-        aside = [n for n, value in enumerate(case["near"]) if value is not None and value >= cut]
-
-        tries = [0]
-
-        def usable(n: int) -> Optional[Mapping[str, Any]]:
-            if title_key(named[n]) == title_key(case["pick"]):
-                return {"id": case["record"]["track_id"]}
-            row = made.rows[rows[title_key(named[n])]] if title_key(named[n]) in rows else {"tracks": []}
-            for track in row["tracks"][:choice.MAX_TRACKS_PER_TITLE]:
-                if measured_night._refusal(track, night, case["day"][:10], marks) is not None:
-                    continue
-                if plays is None:
-                    return track
-                if tries[0] >= measured_night.TRIES:
-                    return None
-                tries[0] += 1
-                if measured_night._answers(plays, track["stream_url"]):
-                    return track
-            return None
-
-        got = choose(named, case["votes"], case["repeats"], case["vetoed"], [n for n in range(len(named)) if n not in aside], case["skip"], usable)
-        kept = got is None
-        t_title, t_track = (case["pick"], case["record"]["track_id"]) if kept else (named[got[0]], got[1]["id"])
+        aside = set_aside(case["near"], cut)
+        t_title, t_track, kept = pick_night(case, found, aside, plays)
         reached = title_key(t_title) == title_key(case["pick"])
+        named = case["named"]
         record: Dict[str, Any] = {
             "record_schema": 1, "kind": PICK_KIND, "date": case["day"], "run": key, "m11_pick": case["pick"], "t_pick": t_title,
             "reached_by_engine": reached, "stream_tried": plays is not None and not reached,
@@ -438,7 +500,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         new_cut = args.new_cut or os.environ.get(NEW_CUT_ENV, "").strip().lower() == "true"
         lines = run(store, made, reader, days, plays=plays, new_cut=new_cut)
     except Refused as refused:
-        print(LINE + f"refused={refused.code}" + (f" count={refused.count}" if refused.count is not None else ""))
+        print(LINE + f"refused={refused.code}" + (f" count={refused.count}" if refused.count is not None else "")
+              + (f" days={','.join(refused.days)}" if refused.days else ""))
         return 2
     except Exception as error:  # nothing of the error but its class goes to the log
         print(LINE + f"refused=error type={type(error).__name__}")

@@ -1353,6 +1353,11 @@ def gemini_usage_receipt(reservation_id, reservation, response, *, credential_fi
     usage = response.get('usageMetadata', {})
     counts = {}
     for field in ('promptTokenCount','candidatesTokenCount','totalTokenCount'):
+        if field == 'candidatesTokenCount' and field not in usage:
+            # A reply that spent its output on thinking can leave the candidates out. The documented total is prompt + tool-use
+            # prompt + thoughts + candidates, so the total check below takes it as 0 only when the total is prompt + thoughts.
+            counts[field] = 0
+            continue
         if type(usage.get(field)) is not int or usage[field] < 0:
             raise SpendBlocked('Complete authenticated Gemini usage counts required')
         counts[field] = usage[field]

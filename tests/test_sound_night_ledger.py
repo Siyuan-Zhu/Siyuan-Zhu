@@ -27,7 +27,7 @@ D = Decimal
 def a_month_in_which_the_replay_may_spend(monkeypatch):
     # The real guard's ledger stands in October, when month_ceiling allows nothing. It has tests of its own in
     # test_replay_music_choice.py; here one fixed ceiling takes its place.
-    monkeypatch.setattr(rp, "month_ceiling", lambda now: D("22.00"))
+    monkeypatch.setattr(rp, "month_ceiling", lambda now, cap: D("22.00"))
 
 
 class StepRaw(GuardRaw):

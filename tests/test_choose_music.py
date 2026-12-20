@@ -119,7 +119,7 @@ class LedgerGuard(FakeGuard):
         self.clean, self.open = clean, None
 
     def snapshot(self):
-        return {"cash_exposure_usd": "0", "month": "2026-12"}
+        return {"cash_exposure_usd": "0", "month": "2026-12", "cash_ceiling_usd": "30.00"}
 
     def counted_genai_admission(self, operation, bounded, count_tokens, **audio):
         counted = super().counted_genai_admission(operation, bounded, count_tokens, **audio)

@@ -15,6 +15,7 @@ refuse to run in GitHub Actions.
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import logging
 import os
@@ -66,9 +67,11 @@ STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FA
 # passed since its start, so that the hard stop never meets a paid call.
 DEFAULT_MINUTES, MAX_MINUTES = Decimal("75"), Decimal("85")
 # The month's figure in the shared ledger (settled plus held) plus what the replay may still hold may not pass
-# month_ceiling: at most CEILING_MOST, and CEILING_ALL less EDITION_KEEPS for each of the month's editions still to come.
-CEILING_YEAR, CEILING_MONTH, CEILING_LAST_DAY = 2026, 12, 31
-CEILING_MOST, CEILING_ALL, EDITION_KEEPS = Decimal("27.00"), Decimal("30.00"), Decimal("0.50")
+# month_ceiling: the installed cap less CEILING_HEADROOM, and less EDITION_KEEPS for each of the month's editions still to
+# come, whichever is lower. The headroom is set by the owner's spending decision, 20 Dec.
+# Only the months the installed policy is valid for have a ceiling.
+CEILING_FIRST_MONTH, CEILING_LAST_MONTH = (2026, 12), (2027, 12)
+CEILING_HEADROOM, EDITION_KEEPS = Decimal("3.00"), Decimal("0.50")
 # A night's edition comes out between 03:47 and 05:00 in New York: until this hour its share is still kept.
 EDITION_OUT_HOUR = 5
 # Nights in a row that ended in a failed call before the replay stops.
@@ -154,30 +157,36 @@ def _held(record: Dict[str, Any]) -> Decimal:
     return sum((Decimal(str(hold)) for hold in record.get("held_usd") or ()), Decimal("0"))
 
 
-def month_figure(guard: Any, today: date) -> Optional[Decimal]:
-    """The shared ledger's figure for this month, settled plus held, as the guard reports it; None when it cannot be
-    read or is another month's. Reads only: nothing is written to the ledger.
+def month_reading(guard: Any, today: date) -> Tuple[Optional[Decimal], Optional[Decimal]]:
+    """The shared ledger's figure for this month, settled plus held, and the cap installed in the same document, as the
+    guard reports them in one read; (None, None) when either cannot be read, is not finite, or is another month's.
+    Reads only: nothing is written to the ledger.
     """
     try:
         # The figure counts all Gemini spend only while no credit is set against it, so a baseline above 0 is not read.
         baseline = guard.ledger.mutate(lambda document: BudgetGuard._credit_baseline(document["providers"]["gemini"]))
         if baseline != 0:
-            return None
+            return None, None
         snapshot = guard.snapshot()
         figure = Decimal(str(snapshot["cash_exposure_usd"]))
+        cap = Decimal(str(snapshot["cash_ceiling_usd"]))
         month_ok = snapshot.get("month") == today.strftime("%Y-%m")
     except Exception:
-        return None
-    return figure if month_ok and figure.is_finite() and figure >= 0 else None
+        return None, None
+    if month_ok and figure.is_finite() and figure >= 0 and cap.is_finite() and cap >= 0:
+        return figure, cap
+    return None, None
 
 
-def month_ceiling(now: datetime) -> Optional[Decimal]:
-    """What the month's figure may reach at this moment (one with a time zone); None in a month that allows nothing."""
+def month_ceiling(now: datetime, cap: Optional[Decimal]) -> Optional[Decimal]:
+    """What the month's figure may reach at this moment (one with a time zone) under the installed cap; None when the cap
+    is unknown or in a month that allows nothing.
+    """
     here = now.astimezone(night.NEW_YORK)
-    if (here.year, here.month) != (CEILING_YEAR, CEILING_MONTH):
+    if cap is None or not CEILING_FIRST_MONTH <= (here.year, here.month) <= CEILING_LAST_MONTH:
         return None
-    still_to_come = CEILING_LAST_DAY - here.day + (here.hour < EDITION_OUT_HOUR)
-    return min(CEILING_MOST, CEILING_ALL - EDITION_KEEPS * still_to_come)
+    still_to_come = calendar.monthrange(here.year, here.month)[1] - here.day + (here.hour < EDITION_OUT_HOUR)
+    return cap - max(CEILING_HEADROOM, EDITION_KEEPS * still_to_come)
 
 
 class _Marking:
@@ -306,9 +315,9 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         stored = store.load_run_records(kind=KIND, limit=RECORD_LIMIT)
         spent = sum((_held(record) for record in stored), Decimal("0")) - _held(done or {})
         room = max_usd - spent
-        figure = month_figure(deps.base_guard, today)
+        figure, cap = month_reading(deps.base_guard, today)
         figures.append(figure)
-        ceiling = month_ceiling(now())
+        ceiling = month_ceiling(now(), cap)
         if figure is None or ceiling is None or figure + room > ceiling:
             counts["stopped"] = STOP_MONTH
             break

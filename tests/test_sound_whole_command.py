@@ -91,7 +91,7 @@ def test_the_whole_command_runs_14_dates_and_the_invented_days_in_60_calls_and_e
     monkeypatch.setattr(rp, "_store", lambda: store)
     monkeypatch.setattr(rp, "datetime", October)
     # month_ceiling allows nothing in October; it has tests of its own in test_replay_music_choice.py.
-    monkeypatch.setattr(rp, "month_ceiling", lambda now: D("22.00"))
+    monkeypatch.setattr(rp, "month_ceiling", lambda now, cap: D("22.00"))
     code = rp.main(["run", "--max-usd", "2.95", "--invented", *days])
     lines = capsys.readouterr().out.splitlines()
     held = sum((D(hold) for record in store.load_run_records(kind=rp.KIND, limit=99) for hold in record["held_usd"]), D(0))
