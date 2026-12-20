@@ -46,6 +46,11 @@ def build(tracks):
     return catalogue.build(tracks, embed, model="small-model", revision="r1")
 
 
+def track_of(made, track_id):
+    """The track in the built catalogue (the rows are in title order, not in the order made)."""
+    return next(item for row in made.rows for item in row["tracks"] if item["id"] == track_id)
+
+
 def plays_all(address):
     return True
 
@@ -165,7 +170,7 @@ def test_the_streams_are_asked_only_as_far_down_the_list_as_the_pool_needs(ff):
 
 def test_a_title_that_fails_the_public_checks_is_skipped_and_its_stream_is_never_asked(ff):
     made = build(fleet(12))
-    made.rows[0]["tracks"][0]["title"] = "Night Remix"
+    track_of(made, "1")["title"] = "Night Remix"
     asked = []
     found = pooled(ff, made, plays=lambda address: asked.append(address) or True)
     assert "1" not in [item.id for item in found] and found[0].id == "2" and len(found) == 8
@@ -174,7 +179,7 @@ def test_a_title_that_fails_the_public_checks_is_skipped_and_its_stream_is_never
 
 def test_a_track_whose_licence_the_public_files_refuse_is_skipped(ff):
     made = build(fleet(12))
-    made.rows[1]["tracks"][0]["licence_url"] = "https://example.invalid/licence"
+    track_of(made, "2")["licence_url"] = "https://example.invalid/licence"
     assert "2" not in [item.id for item in pooled(ff, made)]
 
 
@@ -208,8 +213,9 @@ def test_a_blank_night_text_is_refused(ff):
 
 def test_the_pool_ranks_by_the_embedding_it_is_given_and_by_nothing_else(ff):
     made = build(fleet(12))
-    flipped = ff.pool("moods: calm", made, lambda texts: -embed(texts), plays=plays_all, day=DAY, word=WORD)
-    assert [item.id for item in flipped] != [item.id for item in pooled(ff, made)]
+    other = lambda texts: np.array([[1.0 if "organ" in text else 0.0, 1.0] for text in texts])
+    changed = ff.pool("moods: calm", made, other, plays=plays_all, day=DAY, word=WORD)
+    assert [item.id for item in changed] != [item.id for item in pooled(ff, made)]
 
 
 def test_the_night_text_is_asked_as_the_search_question_and_the_tracks_as_they_are(ff):
@@ -272,14 +278,14 @@ def test_the_factory_gives_the_repo_s_night_guard_over_the_guard_it_is_given(ff)
     assert ask(guard)["maximum"] == "0.01" and guard.held == [Decimal("0.01")]
 
 
-def test_a_third_call_is_refused_and_never_reaches_the_guard_under_it(ff):
+def test_a_third_call_is_refused_and_nothing_is_sent_or_held_for_it(ff):
     base = FakeGuard("0.01", "0.01", "0.01")
     guard = guard_over(ff, base)
     ask(guard)
     ask(guard)
     with pytest.raises(LimitRefused) as stopped:
         ask(guard)
-    assert stopped.value.reason == "call_limit" and len(guard.held) == 2 and base.prices == ["0.01"]
+    assert stopped.value.reason == "call_limit" and len(guard.held) == 2 and base.sent == []
 
 
 def test_a_call_that_may_write_more_than_1500_tokens_is_refused_before_it_is_priced_or_held(ff):
