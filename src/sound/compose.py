@@ -34,6 +34,7 @@ NOT_POSSIBLE = "is not possible here"
 # The drawing step failed and the photograph is fine: the picture says no (one_tone, noise, no_strokes, ink_too_light, ink_too_dark,
 # colour_too_flat, too_small), or the drawing met a limit of its own (drawing_too_big for its output; too_large and file_too_big for the pixels and
 # bytes it takes in; too_slow, too_much_memory and child_died for the time and memory it is given). The night is whole and keeps its photograph spaces.
+# (read_photograph refuses a file over MAX_BYTES before any drawing, so in a compose run file_too_big is only the class of that limit in engrave.py.)
 DRAWING_FAILED = frozenset({"one_tone", "noise", "no_strokes", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "too_small",
                             "too_large", "file_too_big", "too_slow", "too_much_memory", "child_died"})
 # The photograph file itself cannot be read: a space layout would show a broken picture too, so the build stops.

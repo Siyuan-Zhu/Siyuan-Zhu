@@ -811,12 +811,17 @@ def check_site(base: str, nights: Sequence[str], fetch: Fetch = fetch_over_the_n
     return result
 
 
-def refuse(code: str, text: str) -> int:
-    """The refusal of a build, exit code 2: the reason in words, then one last line in a fixed shape for the report of the night,
-    "stopped: CODE REASON" (the code is a-z, 0-9, underscore and hyphen, at most 40 characters; the reason is one short line)."""
+def stopped_line(code: str, text: str) -> str:
+    """"stopped: CODE REASON", the fixed shape that the report of the night reads: the code is a-z, 0-9, underscore and hyphen, at most 40
+    characters; the reason is one short line (its whitespace, new lines too, is one space; a reason with no words says the code)."""
     code = re.sub(r"[^a-z0-9_-]+", "_", code.lower()).strip("_")[:40] or "refused"
+    return f"stopped: {code} {' '.join(text.split())[:160] or code}"
+
+
+def refuse(code: str, text: str) -> int:
+    """The refusal of a build, exit code 2: the reason in words, then stopped_line as the last line."""
     print(f"refused: {text}", file=sys.stderr)
-    print(f"stopped: {code} {' '.join(text.split())[:160]}", file=sys.stderr)
+    print(stopped_line(code, text), file=sys.stderr)
     return 2
 
 
@@ -864,6 +869,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
     except ValueError as refusal:
         return refuse("build_refused", str(refusal))
+    except OSError as fault:
+        return refuse("site_unwritable", f"the site cannot be written in {options.out} ({fault.strerror or type(fault).__name__})")
     if options.photographs:
         from src.sound.compose import write_choices
         try:
