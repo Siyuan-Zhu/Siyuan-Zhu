@@ -53,9 +53,9 @@ PRACTICE_ID = re.compile(r"(\d{4}-\d\d-\d\d)-g[1-9]\d?", re.ASCII)
 class Refused(Exception):
     """A fixed code, and the number of things that it counts when there is one."""
 
-    def __init__(self, code: str, count: Optional[int] = None) -> None:
+    def __init__(self, code: str, count: Optional[int] = None, days: Tuple[str, ...] = ()) -> None:
         super().__init__(code)
-        self.code, self.count = code, count
+        self.code, self.count, self.days = code, count, days
 
 
 def parse_dates(text: str) -> List[str]:
@@ -225,17 +225,18 @@ def gather(store: Any, made: Any, reader: Reader, days: Sequence[str]) -> Simple
 
 def faithful(cases: Sequence[Mapping[str, Any]]) -> None:
     """With nothing set aside, the vote's own rule must give the stored pick and the stored counts on every night that has a pick.
-    Raises Refused("faithful", n) with the number of nights that differ."""
-    differ = 0
+    Raises Refused("faithful", n, days) with the number of nights that differ and their ids."""
+    differ = []
     for case in cases:
         if case["pick"] is None:
             continue
         got = choose(case["named"], case["votes"], case["repeats"], case["vetoed"], range(len(case["named"])), case["skip"], lambda n: {})
         counts = roles.decide(case["votes"], len(case["named"]), case["repeats"], case["vetoed"])[2]
-        differ += (got is None or title_key(case["named"][got[0]]) != title_key(case["pick"])
-                   or _counts_differ(case["record"], counts, len(case["named"])))
+        if (got is None or title_key(case["named"][got[0]]) != title_key(case["pick"])
+                or _counts_differ(case["record"], counts, len(case["named"]))):
+            differ.append(case["day"])
     if differ:
-        raise Refused("faithful", differ)
+        raise Refused("faithful", len(differ), tuple(sorted(differ)))
 
 
 def measure(found: SimpleNamespace, reader: Reader) -> Tuple[List[float], int]:
@@ -499,7 +500,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         new_cut = args.new_cut or os.environ.get(NEW_CUT_ENV, "").strip().lower() == "true"
         lines = run(store, made, reader, days, plays=plays, new_cut=new_cut)
     except Refused as refused:
-        print(LINE + f"refused={refused.code}" + (f" count={refused.count}" if refused.count is not None else ""))
+        print(LINE + f"refused={refused.code}" + (f" count={refused.count}" if refused.count is not None else "")
+              + (f" days={','.join(refused.days)}" if refused.days else ""))
         return 2
     except Exception as error:  # nothing of the error but its class goes to the log
         print(LINE + f"refused=error type={type(error).__name__}")
