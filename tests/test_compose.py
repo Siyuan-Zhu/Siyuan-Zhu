@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from src.sound import compose, drawn, listen_page
+from src.sound import compose, drawn, engrave, listen_page
 from src.sound.compose import Candidate, candidates, fixed_choice
 from src.sound.edition import read_night
 from src.sound.listen_page import main, read_drawn
@@ -375,7 +375,7 @@ def test_a_site_folder_that_is_not_empty_ends_with_one_line_that_says_why(site, 
 
 @SHAPED
 def test_a_drawing_that_is_not_possible_here_is_left_out_without_a_fault(monkeypatch, tmp_path):
-    monkeypatch.setattr(drawn, "draw_night", lambda photograph, night, folder, kind: drawn.Layout("photograph", f"{kind} is not possible here", "night"))
+    monkeypatch.setattr(drawn, "draw_night", lambda photograph, night, folder, kind, engraver=None: drawn.Layout("photograph", f"{kind} is not possible here", "night"))
     assert names(candidates(night(), encoded(SCREEN), CALM, tmp_path)) == [WHOLE, EDGE, WINDOW]
 
 
@@ -620,3 +620,71 @@ def test_a_folder_on_the_path_that_cannot_be_searched_refuses_with_a_reason(site
         locked.chmod(0o755)
     said = capsys.readouterr().err
     assert "refused" in said and "Traceback" not in said
+
+
+def counting(monkeypatch, behave=lambda longest: None):
+    """Count the asks of the drawing step, with the real drawing behind them; behave(longest) may refuse first. The list holds each call's longest side."""
+    calls, real = [], engrave.draw_photograph
+
+    def draw(photograph, seconds=engrave.SECONDS, own=None, longest=None):
+        calls.append(longest)
+        behave(longest)
+        return real(photograph, seconds, own, longest)
+
+    monkeypatch.setattr(engrave, "draw_photograph", draw)
+    return calls
+
+
+def refuse_slow(longest):
+    raise engrave.NoDrawing("too_slow")
+
+
+def refuse_slow_at_full_size(longest):
+    if longest is None:
+        raise engrave.NoDrawing("too_slow")
+
+
+@SHAPED
+def test_a_night_is_engraved_once_however_many_drawn_layouts_pass(monkeypatch, tmp_path):
+    calls = counting(monkeypatch)
+    found = candidates(night(), encoded(SCREEN), CALM, tmp_path)
+    assert len([each for each in found if each.files]) >= 2 and calls == [None]
+
+
+@SHAPED
+def test_each_layout_from_the_one_engraving_is_the_same_bytes_as_when_it_is_engraved_on_its_own(tmp_path):
+    found = candidates(night(), encoded(SCREEN), CALM, tmp_path / "together")
+    assert [each for each in found if each.files]
+    for each in (each for each in found if each.files):
+        alone = tmp_path / "alone" / each.files.name
+        alone.mkdir(parents=True)
+        assert drawn.draw_night(encoded(SCREEN), night(), alone, each.name.removeprefix("drawn: ")).kind == each.name.removeprefix("drawn: ")
+        for together_file, alone_file in zip(drawn.drawn_files(str(night().date), each.files), drawn.drawn_files(str(night().date), alone)):
+            assert together_file.read_bytes() == alone_file.read_bytes()
+
+
+@SHAPED
+def test_a_drawing_that_is_too_slow_is_tried_once_more_at_a_reduced_size_and_the_night_falls_back(monkeypatch, tmp_path, capsys):
+    calls = counting(monkeypatch, refuse_slow)
+    assert names(candidates(night(), encoded(SCREEN), CALM, tmp_path)) == [WHOLE, EDGE, WINDOW]
+    assert calls == [None, engrave.REDUCED]
+    assert capsys.readouterr().err.splitlines() == [f"fallback: {night().date} drawing fell back to photograph, reason: too_slow"]
+
+
+@SHAPED
+def test_a_drawing_that_is_slow_only_at_full_size_is_made_by_the_retry(monkeypatch, tmp_path, capsys):
+    calls = counting(monkeypatch, refuse_slow_at_full_size)
+    found = candidates(night(), encoded(SCREEN), CALM, tmp_path)
+    assert len([each for each in found if each.files]) >= 2 and calls == [None, engrave.REDUCED]
+    assert not capsys.readouterr().err
+
+
+@SHAPED
+def test_a_build_with_a_drawing_that_is_always_slow_completes_with_one_reason_line(site, monkeypatch, capsys):
+    folder, _, run = site
+    calls = counting(monkeypatch, refuse_slow)
+    assert run() == 0 and (folder / "out" / DATE / "index.html").is_file()
+    lines = capsys.readouterr().err.splitlines()
+    assert calls == [None, engrave.REDUCED]
+    assert [line for line in lines if line.startswith("fallback:")] == [f"fallback: {DATE} drawing fell back to photograph, reason: too_slow"]
+    assert not [line for line in lines if line.startswith("stopped:")]
