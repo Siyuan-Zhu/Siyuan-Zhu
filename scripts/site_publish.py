@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""The night's page goes up by itself, on a GitHub runner after the edition (see src/site_publish/nightly.py).
+
+  site_publish.py                      the night of today (ET): canary on the hidden address, the front only if SITE_FRONT is on
+  site_publish.py --rehearse [DATE]    everything up to the local walk; no bucket, no upload
+  site_publish.py --rollback [DATE]    a kept night up again (default: the night before the one that is up)
+
+SITE_PUBLISH off (the default) prints "site publish: off" and does nothing. The kept nights live in the private bucket
+SITE_KEPT_BUCKET; the night's row is printed with the hidden path masked. Exit 0 green or nothing to do, 1 red, 2 a wrong word.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.site_publish import nightly  # noqa: E402
+
+nightly_night, nightly_rollback = nightly.night, nightly.rollback
+WORK = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "site-publish"
+GOOD = ("green", "recovered", "waiting", "already_done", "walked", "rolled_back")
+
+
+def today() -> str:
+    from zoneinfo import ZoneInfo
+    return dt.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+
+
+def make_world():
+    from src.site_publish.runner import RunnerWorld
+    return RunnerWorld()
+
+
+def make_bucket():
+    from src.site_publish.runner import Bucket
+    where = os.environ.get("SITE_KEPT_BUCKET", "").strip()
+    if not where.startswith("gs://"):
+        raise nightly.Red("SITE_KEPT_BUCKET is not set")
+    return Bucket(where)
+
+
+def save_alert(day: str, text: str) -> None:
+    """The alert of the night in the private store, for the morning check (the failed run is the other signal)."""
+    from src.state_store import get_state_store
+    get_state_store(repo_root=ROOT).save_run_record(f"site_alert:{day}", {"kind": "site_alert", "date": day, "text": text})
+
+
+def save_night(day: str, row: dict) -> None:
+    """One run record a night in the private store: the last try's row, masked."""
+    from src.state_store import get_state_store
+    get_state_store(repo_root=ROOT).save_run_record(f"site_publish:{day}", {"kind": "site_publish", "date": day, **json.loads(masked(row))})
+
+
+def masked(value) -> str:
+    text = json.dumps(value, default=str, sort_keys=True)
+    hidden = os.environ.get("SITE_HIDDEN_PATH", "").strip()
+    return text.replace(hidden, "***") if hidden else text
+
+
+def main(argv: list[str]) -> int:
+    if os.environ.get("SITE_PUBLISH", "").strip().lower() != "on":
+        print("site publish: off")
+        return 0
+    words = [a for a in argv if not a.startswith("--")]
+    try:
+        day = dt.date.fromisoformat(words[0]).isoformat() if words else None
+    except ValueError:
+        print("red: not a date")
+        return 2
+    rehearse, back = "--rehearse" in argv, "--rollback" in argv
+    if day and day != today() and not (rehearse or back):
+        print("red: only tonight's night goes up; another date only with --rehearse")
+        return 2
+    kept, alerts = WORK / "kept", WORK / "kept" / "alerts"
+    world = make_world()
+    bucket = None if rehearse else make_bucket()
+    row: dict = {"result": "red", "why": "unexpected", "steps": []}
+    try:
+        if bucket is not None:
+            bucket.pull(kept)
+            nightly.ON_WRITE = bucket.push
+        if back:
+            row = nightly_rollback(world, kept, alerts, day)
+        else:
+            # this runs after the edition's own success: an edition not on main is red at once, never "waiting"
+            row = nightly_night(world, kept, day or today(), alerts, upload=not rehearse, last_try=dt.time(0, 0))
+    except Exception as stop:
+        row = {"result": "red", "why": str(stop) if isinstance(stop, nightly.Red) else f"unexpected {type(stop).__name__}", "steps": []}
+    finally:
+        nightly.ON_WRITE = None
+        if hasattr(world, "close"):
+            world.close()
+        if bucket is not None:
+            try:
+                bucket.push(kept)
+            except Exception as lost:
+                row = {**row, "result": "red", "kept": f"not saved: {type(lost).__name__}"}
+    print(masked(row))
+    night = row.get("day") or day or today()
+    if not rehearse:
+        try:
+            save_night(night, row)
+        except Exception:
+            print("the night's record could not be saved in the store")
+    if row.get("result") not in GOOD:
+        try:
+            save_alert(night, masked(row.get("why", "")))
+        except Exception:
+            print("the alert could not be saved in the store")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

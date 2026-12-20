@@ -1,0 +1,96 @@
+name: Site publish
+run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && (inputs.rollback != '' && 'rollback' || (inputs.rehearse && 'rehearsal' || 'by hand')) || 'after the edition' }}
+
+# The night's page goes up by itself after the edition: canary on the hidden address, the front only when SITE_FRONT is on.
+# Nothing is uploaded unless SITE_PUBLISH is on. The kept nights are in a private bucket; nothing goes into an artifact.
+
+on:
+  workflow_run:
+    workflows: ["Daily Zeitgeist Commissioning"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "A past night (YYYY-MM-DD) for a rehearsal or a rollback; empty for tonight"
+        type: string
+        required: false
+      rehearse:
+        description: "Stop after the local walk: no bucket, no upload"
+        type: boolean
+        default: true
+      rollback:
+        description: "Type rollback to put a kept night up again (the date above, or the night before the one up)"
+        type: string
+        required: false
+
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: >-
+      vars.SITE_PUBLISH == 'on' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    environment: site-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: System packages for the walk and the lettering
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q apache2 brotli libraqm0 libfribidi0 libharfbuzz0b
+          sudo systemctl stop apache2 || true
+      - name: Python packages, pinned where the drawing needs it
+        run: |
+          if [ -f constraints.txt ]; then pip install -r requirements.txt -c constraints.txt; else pip install -r requirements.txt; fi
+      - name: The launch tools check this runner first
+        run: python tools/launch/make_first.py doctor
+      - name: Host tool, pinned by its checksum
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/hostinger/api-cli/releases/download/v10.0.0/hostinger-10.0.0-linux-amd64.tar.gz
+          echo "c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc  hostinger-10.0.0-linux-amd64.tar.gz" | sha256sum -c -
+          mkdir -p hostinger-cli && tar -xzf hostinger-10.0.0-linux-amd64.tar.gz -C hostinger-cli
+          echo "$RUNNER_TEMP/hostinger-cli" >> "$GITHUB_PATH"
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.SITE_PUBLISH_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Publish the night
+        env:
+          SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
+          SITE_FRONT: ${{ vars.SITE_FRONT }}
+          SITE_COMPOSE: ${{ vars.SITE_COMPOSE }}
+          SITE_STORE_PHOTO_ADDRESS: ${{ vars.SITE_STORE_PHOTO_ADDRESS }}
+          SITE_KEPT_BUCKET: ${{ vars.SITE_KEPT_BUCKET }}
+          SITE_HIDDEN_PATH: ${{ secrets.SITE_HIDDEN_PATH }}
+          PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
+          HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          STATE_STORE_BACKEND: firestore
+          GCP_PROJECT_ID: git-readme-features
+          GOOGLE_CLOUD_PROJECT: git-readme-features
+          FIRESTORE_PROJECT_ID: git-readme-features
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+          WANT_DATE: ${{ inputs.date }}
+          WANT_REHEARSE: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearse && inputs.rollback != 'rollback' }}
+          WANT_ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          set -- $WANT_DATE
+          if [ "$WANT_ROLLBACK" = "rollback" ]; then set -- --rollback "$@"; elif [ "$WANT_REHEARSE" = "true" ]; then set -- --rehearse "$@"; fi
+          python scripts/site_publish.py "$@"

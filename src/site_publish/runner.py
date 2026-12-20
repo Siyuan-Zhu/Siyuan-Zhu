@@ -1,0 +1,277 @@
+"""The world of the night's publish on a GitHub runner: the checkout of main, the private store, Sound's launch tools
+(tools/launch), the host tool and the private bucket that keeps the last nights.
+
+Everything private comes from the environment: the hidden path (SITE_HIDDEN_PATH), the private list (PRIVATE_WORDS),
+the host token (HOSTINGER_API_TOKEN). Nothing printed here names any of them.
+"""
+import datetime as dt
+import gzip
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from zoneinfo import ZoneInfo
+
+from src.site_publish.nightly import Built, Red, served
+
+ET = ZoneInfo("America/New_York")
+TREE = Path(os.environ.get("GITHUB_WORKSPACE") or Path(__file__).resolve().parents[2])
+LAUNCH = TREE / "tools/launch"
+PY = sys.executable
+SITE = "https://readmeproject.app"
+DOMAIN = "readmeproject.app"
+AGENT = "Mozilla/5.0 (compatible; site-check/1.0)"  # the same one check_live.py uses
+OLD_COPY_WAIT = 300
+FORMS, ROUNDS = ("identity", "gzip", "br"), 3
+BROTLI = shutil.which("brotli")
+
+
+def run(*words, cwd=None, env=None, timeout=900) -> subprocess.CompletedProcess:
+    return subprocess.run([str(w) for w in words], cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True, timeout=timeout)
+
+
+def switch(name: str) -> bool:
+    """A switch is a repository variable holding the word on; anything else, or none, is off."""
+    return os.environ.get(name, "").strip().lower() == "on"
+
+
+class Bucket:
+    """The kept nights and their log in the private bucket, copied whole each way. Work folders and the lock (dot names) stay out."""
+
+    def __init__(self, where: str, run=lambda words: subprocess.run(words, capture_output=True).returncode):
+        self.where, self.run = where.rstrip("/"), run
+
+    def pull(self, kept: Path):
+        kept.mkdir(parents=True, exist_ok=True)
+        if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", self.where, str(kept)]):
+            raise Red("the kept nights could not be read from the bucket")
+
+    def push(self, kept: Path):
+        if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", "--delete-unmatched-destination-objects",
+                     r"--exclude=(^|/)\.", str(kept), self.where]):
+            raise Red("the kept nights could not be written to the bucket")
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPEN = urllib.request.build_opener(_Stay)
+
+
+def ask(path: str, form: str) -> bytes | None:
+    """One paced request. The body as a browser reads it, or None for anything but a 200 (a 404, a redirect, no answer)."""
+    address = SITE + "/" + (path[: -len("index.html")] if path.endswith("index.html") else path)
+    try:
+        request = urllib.request.Request(address, headers={"User-Agent": AGENT, "Accept-Encoding": form, "Cache-Control": "no-cache"})
+        with _OPEN.open(request, timeout=30) as answer:
+            body, packing = answer.read(20_000_000), answer.headers.get("Content-Encoding", "identity")
+        if answer.status != 200:
+            return None
+        if packing == "gzip":
+            return gzip.decompress(body)
+        if packing == "br":
+            if not BROTLI:
+                raise Red("this runner has no brotli to read the host's brotli copy")
+            return subprocess.run([BROTLI, "-d", "-c"], input=body, capture_output=True, check=True).stdout
+        return body
+    except Red:
+        raise
+    except Exception:
+        return None
+    finally:
+        time.sleep(1)
+
+
+def free_port() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def answers(port: int) -> bool:
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1).close()
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
+class RunnerWorld:
+    def __init__(self):
+        self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
+        self.photograph, self.composed = None, None
+        self._words = None
+
+    def now(self):
+        return dt.datetime.now(ET)
+
+    def private_words(self) -> Path:
+        """The private list from its secret into a file only this run can read; removed when the run ends (close)."""
+        if self._words is None:
+            text = os.environ.get("PRIVATE_WORDS", "")
+            if not text.strip():
+                raise Red("no private list: a public page is never built without it")
+            handle, name = tempfile.mkstemp(prefix="words-")
+            with os.fdopen(handle, "w") as out:
+                out.write(text)
+            self._words = Path(name)
+        return self._words
+
+    def close(self):
+        if self._words is not None:
+            self._words.unlink(missing_ok=True)
+
+    def edition_ready(self, day):
+        feed = json.loads((TREE / "data/pulse_feed.json").read_text("utf-8"))
+        return any(entry.get("date") == day for entry in feed.get("entries", [])) and (TREE / f"assets/pulse/{day}.webp").exists()
+
+    def seal(self, day):
+        done = run(PY, "scripts/seal_night.py", day, cwd=TREE, timeout=300)
+        word = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else ""
+        if done.returncode or word not in ("sealed", "exists", "no_posts"):
+            return f"failed exit {done.returncode}"
+        return word
+
+    def signed_in(self):
+        if not os.environ.get("HOSTINGER_API_TOKEN", "").strip():
+            return False
+        return run("hostinger", "auth", "status", "--no-input", timeout=60).returncode == 0
+
+    def photo_address(self, day):
+        sys.path.insert(0, str(TREE))
+        from src.state_store import get_state_store
+        try:
+            row = get_state_store(repo_root=TREE).load_run_record(f"photo_address:{day}")
+        except Exception:
+            raise Red("the store could not be read for the photo address") from None
+        row = {k: row.get(k) for k in ("date", "number", "src")} if row else None
+        return row if row and row.get("src") else None
+
+    def store_photo_address(self, day):
+        if not switch("SITE_STORE_PHOTO_ADDRESS"):
+            raise Red("no photo address in the store, and the job may not write one (SITE_STORE_PHOTO_ADDRESS is off)")
+        if self.photo_address(day):
+            return  # one record a night: an existing one is never written again
+        done = run(PY, "scripts/store_photo_addresses.py", day, cwd=TREE, timeout=300)
+        if done.returncode:
+            raise Red(f"storing the photo address failed: exit {done.returncode}")
+
+    def make_half(self, day, address, out: Path):
+        """The page's half from main, with the stored photograph: both plates must equal main's byte for byte."""
+        made = out.parent / "half-out"
+        shutil.rmtree(made, ignore_errors=True)
+        (out.parent / "ADDRESS.json").write_text(json.dumps(address))
+        done = run(PY, TREE / "src/site_publish/run_half.py", day, made, "--address", out.parent / "ADDRESS.json", cwd=TREE, timeout=1800)
+        if done.returncode or "checksums: both plates equal main's" not in done.stdout:
+            raise Red(f"the half does not give main's plates: exit {done.returncode}")
+        shutil.copy2(made / f"half-{day}.json", out)
+        self.photograph = next(made.glob("photograph*"), None)
+        return out
+
+    def build(self, day, half, out: Path):
+        hidden = os.environ.get("SITE_HIDDEN_PATH", "").strip()
+        if not hidden:
+            raise Red("no hidden path: SITE_HIDDEN_PATH is not set")
+        words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
+                 "--half", half, "--out", out, "--no-music", "--hidden-path", hidden]
+        if self.photograph:
+            if switch("SITE_COMPOSE"):
+                facts = self.photograph.with_name("photo-facts.json")
+                if not facts.exists():
+                    raise Red("compose is on but the half gave no photo facts")
+                words += ["--photographs", self.photograph, "--photo-facts", facts]
+            else:
+                words += ["--photograph", self.photograph]
+        done = run(*words, cwd=LAUNCH, env={"PRIVATE_WORDS_FILE": str(self.private_words())}, timeout=1800)
+        text = done.stdout + done.stderr
+        if done.returncode or "NOT READY" in text or "refused" in text:
+            raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")
+        self.composed = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("composed:")), None)
+        seals = json.loads((out / "SEALS.json").read_text())["seals"]
+        return Built(out / "QUIET", "QUIET", seals["QUIET"])
+
+    def walk(self, built: Built):
+        page, stand_in = free_port(), free_port()
+        server = subprocess.Popen([PY, LAUNCH / "local_server.py", built.folder, str(page), str(stand_in)], cwd=LAUNCH,
+                                  env={**os.environ, "APACHE_BIN": "/usr/sbin/apache2", "APACHE_MODULES": "/usr/lib/apache2/modules"},
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            for _ in range(40):
+                if answers(page):
+                    break
+                time.sleep(0.25)
+            else:
+                raise Red("the local server did not answer")
+            done = run(PY, LAUNCH / "check_live.py", built.folder.parent, built.name, "--local", f"http://127.0.0.1:{page}", "--stand-in", f"http://127.0.0.1:{stand_in}", "--pace", "0", cwd=LAUNCH, env={"APACHE_BIN": "/usr/sbin/apache2", "APACHE_MODULES": "/usr/lib/apache2/modules"}, timeout=900)
+        finally:
+            try:
+                os.killpg(server.pid, 15)
+            except ProcessLookupError:
+                pass
+            server.wait(timeout=30)
+        if done.returncode:
+            raise Red("the walk: " + f"exit {done.returncode}")
+
+    def upload(self, folder: Path):
+        touched = run(PY, LAUNCH / "make_first.py", "touch", folder, cwd=LAUNCH)
+        if touched.returncode:
+            raise Red("touch before the upload failed")
+        up = Path(tempfile.mkdtemp(prefix="up-"))   # the host tool leaves a file where it is started: never in a folder that goes up
+        had_tool_folder = (folder / ".hostinger").exists()
+        try:
+            done = run("hostinger", "up", folder, "--domain", DOMAIN, "--yes", "--format", "json", cwd=up, timeout=900)
+        finally:
+            if not had_tool_folder:
+                shutil.rmtree(folder / ".hostinger", ignore_errors=True)   # the tool may leave it in the folder; the checks refuse unknown files
+        if done.returncode:
+            raise Red(f"the upload ended with exit {done.returncode}")   # its words are not repeated: they could carry more than we want
+
+    def verify(self, built: Built):
+        done = run(PY, LAUNCH / "make_first.py", "verify", built.folder.parent, built.name, built.seal, cwd=LAUNCH)
+        if done.returncode:
+            raise Red("the front is not as its builder sealed it")
+
+    def check_front(self, built: Built):
+        """check_live.py on the sealed folder: plain, gzip and brotli, three whole rounds. Exit 3 (could not read) is tried twice more."""
+        for attempt in range(3):
+            done = run(PY, LAUNCH / "check_live.py", built.folder.parent, built.name, cwd=LAUNCH, timeout=900)
+            if done.returncode != 3:
+                return done.returncode == 0
+            time.sleep(120)
+        return False
+
+    def live_equals(self, folder: Path, paths, absent=(), rounds=ROUNDS):
+        """Each of our files (or the paths given) is served with our bytes plain, in gzip and in brotli, for rounds whole rounds in a row;
+        and no path in absent answers with a page (a 404 or the redirect to the front is gone). Old copies are waited for up to 5 minutes.
+        At most 1 request a second, redirects not followed."""
+        mine = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        wanted, start, good = served(mine if paths is None else paths), time.monotonic(), 0
+        while True:
+            wrong = False
+            for path in wanted:
+                for form in FORMS:
+                    if ask(path, form) != mine.get(path):
+                        wrong = True
+            for path in served(absent):
+                if ask(path, "identity") is not None:
+                    wrong = True
+            good = 0 if wrong else good + 1
+            if good >= rounds:
+                return True
+            if time.monotonic() - start > OLD_COPY_WAIT:
+                return False
+            time.sleep(5 if not wrong else 20)
+
+    def front_switch(self):
+        return switch("SITE_FRONT")
