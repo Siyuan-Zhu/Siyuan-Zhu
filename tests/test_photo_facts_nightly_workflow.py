@@ -94,7 +94,7 @@ def test_the_window_in_which_a_start_counts_as_running_is_longer_than_the_job_ti
 
     from scripts import photo_facts_nightly as nightly
 
-    (minutes,) = re.findall(r"^    timeout-minutes: (\d+)$", _text(), re.M)
+    (minutes,) = re.findall(r"^    timeout-minutes: (\d+)\n", _text(), re.M)
     assert nightly.IN_FLIGHT > timedelta(minutes=int(minutes))
 
 
