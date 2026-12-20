@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import zlib
 
 import numpy as np
 import pytest
@@ -480,6 +481,110 @@ def test_mmr_after_the_quota_merge_reorders_the_same_tracks():
 
 def test_quota_gives_the_same_list_whatever_the_order_the_sources_are_named_in():
     assert ids(Genes(query_sources=("phrase", "unsaid"))) == ids(Genes(query_sources=("unsaid", "phrase")))
+
+
+# the same list as the old search, at the size of the real catalogue
+
+
+def seeded_embed(texts):
+    """A fixed random vector for each text: near-equal scores happen, as they do with a real model."""
+    return np.array([np.random.default_rng(zlib.crc32(text.encode())).normal(size=16) for text in texts], dtype="float32")
+
+
+def letters(n):
+    return "".join(chr(97 + n // 26 ** k % 26) for k in range(3))
+
+
+def big_catalogue():
+    tracks = []
+    for n in range(3000):
+        tracks.append(tagged(f"Moon {letters(n)}q", id=str(2 * n)))
+        if n % 4 == 0:
+            tracks.append(tagged(f"Moon {letters(n)}q", id=str(2 * n + 1)))
+    return catalogue.build(tracks, seeded_embed, model="small-model", revision="r1")
+
+
+def test_the_baseline_equals_nearest_titles_flattened_at_the_real_size_over_many_nights():
+    made = big_catalogue()
+    assert len(made.rows) == 3000 and any(len(row["tracks"]) == 2 for row in made.rows)
+    assert (retrieval.NEAR_FIRST, retrieval.NEAR_LATER, retrieval.LATER_POOL, retrieval.TOP) == (250, 50, 400, 300)
+    longest = 0
+    for n in range(24):
+        night = NightTexts(unsaid=f"unsaid {n}", phrase=f"phrase {n}")
+        entries = catalogue.nearest_titles(made, seeded_embed, night.unsaid, night.phrase)
+        old = [item["id"] for entry in entries for item in entry["tracks"]]
+        assert len(entries) == 300
+        assert ranked(night, Genes(), made, seeded_embed) == old
+        longest = max(longest, len(old))
+    assert longest > 300  # top counts titles: a title with two tracks adds both
+
+
+def test_the_old_search_and_retrieval_share_one_scoring_function():
+    vectors = MADE.vectors.astype("float32")
+    query = fake_embed(["harbour rain"])[0]
+    assert list(catalogue.nearest_order(vectors, query)) == list(np.argsort(-(vectors @ query), kind="stable"))
+
+
+# top counts titles
+
+
+def test_top_counts_titles_and_every_track_of_a_title_follows_in_the_order_of_its_row():
+    multi = build([tagged("Harbour Rain", id="30"), tagged("Harbour Rain", id="20"), tagged("Forest Rain", id="40"),
+                   tagged("Forest Rain", id="50"), tagged("Market Day", id="60")])
+    night = NightTexts(unsaid="harbour", phrase="")
+    assert ranked(night, plain(), multi, fake_embed, top=1) == ["30", "20"]
+    assert ranked(night, plain(), multi, fake_embed, top=2) == ["30", "20", "40", "50"]
+    assert ranked(night, plain(mmr=0.5), multi, fake_embed, top=2) == ["30", "20", "40", "50"]
+
+
+def test_with_title_plus_tags_top_counts_titles_and_a_title_brings_all_its_tracks_in_row_order():
+    two = build([tagged("Cafe Rain", id="1", moods=["calm"]), tagged("Cafe Rain", id="2", moods=["jazz"]),
+                 tagged("Other Place", id="3", moods=["melancholy"])])
+    genes = plain(index_text="title+tags")
+    night = NightTexts(unsaid="jazz", phrase="")
+    assert ranked(night, genes, two, fake_embed, top=1) == ["1", "2"]
+    assert ranked(night, genes, two, fake_embed, top=2) == ["1", "2", "3"]
+
+
+def test_hubness_counts_the_tracks_of_the_top_titles():
+    multi = build([tagged("Harbour Rain", id="30"), tagged("Harbour Rain", id="20"), tagged("Forest Rain", id="40")])
+    seen = retrieval.hubness([NightTexts(unsaid="harbour", phrase="")] * 2, plain(), multi, fake_embed, top=1)
+    assert seen.counts == {"30": 2, "20": 2}
+
+
+# refusals come before any embedding
+
+
+def test_hubness_checks_the_nights_and_top_before_it_embeds_the_tracks():
+    calls = []
+
+    def counting(texts):
+        calls.append(len(texts))
+        return fake_embed(texts)
+
+    genes = Genes(query_sources=("unsaid",), index_text="title+tags")
+    good = NightTexts(unsaid="harbour", phrase="")
+    for nights, top in (([good, NightTexts(unsaid=" ", phrase="")], 300), ([good], 0), ([good], True)):
+        with pytest.raises(RetrievalError):
+            retrieval.hubness(nights, genes, MADE, counting, top=top)
+    with pytest.raises(RetrievalError):
+        ranked(NightTexts(unsaid=" ", phrase=""), genes, MADE, counting)
+    assert calls == []
+
+
+def test_an_index_of_other_vectors_with_the_same_ids_is_refused():
+    index = retrieval.build_index(MADE, fake_embed, "title")
+    other = catalogue.Catalogue(MADE.rows, MADE.vectors[::-1].copy(), MADE.model, MADE.revision)
+    with pytest.raises(RetrievalError):
+        ranked(NIGHT, plain(), other, fake_embed, index=index)
+    assert ranked(NIGHT, plain(), MADE, fake_embed, index=index) == ids(plain())
+
+
+def test_an_index_of_other_tags_with_the_same_ids_and_vectors_is_refused():
+    index = retrieval.build_index(MADE, fake_embed, "title+tags")
+    tagged_again = build([tagged(t["title"], id=t["id"], moods=["other"]) for t in TRACKS])
+    with pytest.raises(RetrievalError):
+        ranked(NIGHT, plain(index_text="title+tags"), tagged_again, fake_embed, index=index)
 
 
 # hubness
