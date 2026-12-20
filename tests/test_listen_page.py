@@ -641,6 +641,12 @@ def test_the_bar_comes_in_at_load_from_the_length_of_the_piece_and_does_not_wait
         assert f"'{event}'" in arrival
 
 
+def test_a_press_that_waits_for_the_recording_shows_on_the_mark_without_a_word():
+    assert "bar.toggleAttribute('data-wait', wanted && !moved)" in SCRIPT and "mark.toggleAttribute('aria-busy'" in SCRIPT
+    outside, _ = _split_media(STYLE)
+    assert ".bar[data-wait] .mark svg{animation:wait" in outside and ".bar[data-wait] .mark svg{animation:none;opacity:.55}" in STYLE
+
+
 def test_there_are_three_states_and_no_word_for_anybody():
     assert "The three states of the sound: ready, plays, paused" in SCRIPT
     for old in ("Waiting", "did not load", "SPOKEN", "creditTitle", "status", "failed", "waiting"):
