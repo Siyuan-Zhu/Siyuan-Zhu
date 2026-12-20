@@ -649,15 +649,23 @@ def test_a_press_that_waits_for_the_recording_shows_on_the_mark_without_a_word()
     assert len(faint) == 2 and min(faint) >= .72, faint
 
 
+def test_one_word_for_a_screen_reader_after_an_early_press_is_clipped_off_the_screen():
+    # The script's one word, in its own status element, after a press that has waited 1 s for the recording; never seen.
+    assert SCRIPT.count("'Loading'") == 1 and "said.setAttribute('role', 'status');" in SCRIPT
+    assert "const word = wanted && !moved && now() - pressedAt > 1000 ? 'Loading' : '';" in SCRIPT
+    outside, _ = _split_media(STYLE)
+    assert ".said{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" in outside
+
+
 def test_the_safari_load_never_runs_during_a_download_or_after_a_press():
     # load() drops a play that is waiting and starts the download again.
     ask = SCRIPT.split("const ask = () => {")[1].split("};")[0]
     assert "started" in ask and "audio.networkState === audio.NETWORK_LOADING" in ask and ask.count("audio.load();") == 1
 
 
-def test_there_are_three_states_and_no_word_for_anybody():
+def test_there_are_three_states_and_no_visible_word():
     assert "The three states of the sound: ready, plays, paused" in SCRIPT
-    for old in ("Waiting", "did not load", "SPOKEN", "creditTitle", "status", "failed", "waiting"):
+    for old in ("Waiting", "did not load", "SPOKEN", "creditTitle", "failed", "waiting"):
         assert old not in SCRIPT, old
     html = night_html(read_night(night()), Files(), True)
     assert not re.search(r"role=\"(status|alert|log)\"|aria-live|class=\"sr\"", html)
