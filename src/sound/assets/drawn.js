@@ -3,7 +3,7 @@
 (() => {
   const root = document.documentElement, state = root.dataset, ground = document.currentScript.dataset.ground, began = performance.now();
   // The pace of the colour while the piece plays: press (today), even, answer or music. See "pace: begin" below.
-  const PACE = 'press', pace = document.currentScript.dataset.pace || PACE;
+  const PACE = 'prototype', pace = document.currentScript.dataset.pace || PACE;
   const before = {space: 'whole', place: state.place, side: state.side, template: state.template, credits: state.credits};
   const bars = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, content: meta.content, play: meta.dataset.play}));
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
@@ -100,10 +100,11 @@
   };
 
   // The colour follows the furthest place that the reader reached (bar.js sends it). How fast it comes is the pace that the switch names (PACE, or
-  // data-pace on this script); with reduced motion it is always the share of the time, in the 8 steps that bar.js gives.
+  // data-pace on this script). With reduced motion, prototype shows the whole colour at once; the other paces follow the time, in the 8 steps that
+  // bar.js gives.
   // pace: begin
   // How much of the sheet has its colour when the reader has reached this share of the piece. Each pace gives 0 at the start and 1 at the end, and
-  // never less for a later place. press (today): in the first 4 seconds more than a quarter of the sheet opens, so that the press is answered where
+  // never less for a later place. press (until 20 December): in the first 4 seconds more than a quarter of the sheet opens, so that the press is answered where
   // the reader sees it; the piece brings the rest. even: the share of the time. answer: 5 % in the first 1.5 s, then the rest in even steps.
   // music: the share of the loudness (data-shape on the bar) that has sounded; without a loudness it is even. prototype: the rule of the approved
   // prototype pages (18-19 December): 5.5 % in the 4 s after the sound starts, then the rest at a rate that grows with the loudness and with how much a
