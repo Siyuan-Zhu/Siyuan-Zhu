@@ -49,6 +49,9 @@ def composed(tmp_path, plates, given, found, monkeypatch):  # noqa: F811
     return compose_nights([given], plates, tmp_path / "photographs", None, tmp_path / "work").choices[DATE]
 
 
+BAR_TITLE = " ".join(["Wow"] * 29)
+
+
 def test_the_four_windows_are_named():
     assert fold.WINDOWS == ((1440, 900), (1280, 720), (1024, 768), (390, 844))
 
@@ -82,6 +85,24 @@ def test_when_every_other_layout_is_refused_the_night_keeps_the_whole_photograph
     said = composed(tmp_path, plates, given, named(SKY, UNDER, WHOLE), monkeypatch)
     assert said["pick"] == WHOLE and said["refused"][WHOLE]["code"] == "whole_below_fold"
     assert "nothing else can be taken" in said["reason"]
+
+
+def test_a_sentence_column_narrower_than_its_longest_word_counts_as_below():
+    # The bar takes the room beside the sentence, so at 1024x768 the column is narrower than "Footprints"; Chrome breaks inside such a word, which fold.py cannot count.
+    given = with_words("Footprints in snow.", (1200, 700), template="S1_ENTRY")
+    given["piece"] = given["piece"] | {"title": BAR_TITLE}
+    night = read_night(given)
+    assert fold.bottom(night, 1024, 768) < 768 - 1
+    assert "1024x768" in fold.below(night)
+    assert "1024x768" not in fold.below(read_night(with_words("Footprints in snow.", (1200, 700), template="S1_ENTRY")))
+
+
+@pytest.mark.parametrize("gap, windows", [(2.0, []), (1.0, []), (0.99, "all"), (0.5, "all"), (0.0, "all"), (-5.0, "all")])
+def test_the_last_baseline_must_stand_a_pixel_above_the_bottom_of_the_window(gap, windows, monkeypatch):
+    # Chrome can read 0.1 px below fold.py, so a baseline within 1 px of the bottom of the window is below it.
+    monkeypatch.setattr(fold, "bottom", lambda night, vw, vh: vh - gap)
+    night = read_night(with_words(SHORT, WIDE, music=False))
+    assert fold.below(night) == ([f"{vw}x{vh}" for vw, vh in fold.WINDOWS] if windows == "all" else windows)
 
 
 def test_a_pick_by_name_still_takes_the_whole_photograph(tmp_path, plates, monkeypatch):  # noqa: F811
