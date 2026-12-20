@@ -10,7 +10,7 @@
   make_first.py listen DATE --out DIR [--main REF] [--repo PATH]
                 the night's music record (soundtrack_measured_replay:DATE) and the jury's file (~/.config/egm-sound/jury/DATE.json,
                 or SOUND_JURY_DIR) to DIR/TRIAL.json and DIR/FACTS.json for build without --live. One line, its last:
-                exit 3 "waiting: no music record" or "waiting: no jury"; exit 0 "quiet: ...", "quiet: jury ..." or "music: TRACK";
+                exit 3 "waiting: no music record", "waiting: music not final" or "waiting: no jury"; exit 0 "quiet: ...", "quiet: jury ..." or "music: TRACK";
                 exit 4 "error: CODE"
 
 PAGE is the night with its music, QUIET the same night without it. HIDDEN and HIDDEN-QUIET are the same pair for a drawn page with
@@ -622,6 +622,9 @@ def facts(options: argparse.Namespace) -> str:
 
 JURY = Path(".config", "egm-sound", "jury")  # under the home directory, read at run time; SOUND_JURY_DIR stands in its place
 REASON = re.compile(r"[a-z][a-z0-9_]{0,40}")
+# The record is saved many times while the choice goes on, and "chosen" before the last save: only the last save writes "seconds",
+# and only these early stops end without it.
+EARLY_STOPS = ("source_withdrawn", "no_new_edition", "archive_missing")
 
 
 def night_word(repo: Path, main: str, day: str) -> str:
@@ -668,6 +671,8 @@ def listen(day: str, out: Path, store: object, repo: Path, main: str) -> tuple[s
     if not isinstance(record, dict):
         raise TypeError("the music record is not a record")
     reason = record.get("reason")
+    if type(record.get("seconds")) not in (int, float) and reason not in EARLY_STOPS:
+        return "waiting: music not final", 3
     if reason != "chosen":
         return f"quiet: {reason if isinstance(reason, str) and REASON.fullmatch(reason) else 'other'}", 0
     if not record.get("track_id") or not record.get("title"):
