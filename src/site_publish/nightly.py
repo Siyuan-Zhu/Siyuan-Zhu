@@ -84,10 +84,19 @@ ON_WRITE = None   # called after each log line, so a runner can copy the kept ni
 
 class Log:
     def __init__(self, kept: Path):
-        self.path = kept / "LOG.jsonl"
+        self.path, self.broken = kept / "LOG.jsonl", 0
 
     def rows(self) -> list[dict]:
-        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()] if self.path.exists() else []
+        """Every whole line; a broken one (a cut write) is skipped and counted in self.broken."""
+        self.broken, rows = 0, []
+        for line in (self.path.read_text().splitlines() if self.path.exists() else []):
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                self.broken += 1
+        return rows
 
     def of(self, day: str) -> list[dict]:
         return [row for row in self.rows() if row.get("day") == day]
@@ -157,6 +166,19 @@ def may_upload(world) -> None:
         raise Red("between 02:30 and the edition nothing is uploaded")
 
 
+def unfinished(rows: list[dict]) -> bool:
+    """An upload started and not ended green or back up: a red after an upload, or an 'uploading' line with no end after it."""
+    started = False
+    for r in rows:
+        if r.get("result") == "uploading":
+            started = True
+        elif r.get("result") in ("green", "recovered"):
+            started = False
+        elif r.get("result") == "red" and (r.get("uploaded") or started):
+            return True
+    return started
+
+
 def alert(alerts: Path, day: str, line: str) -> None:
     alerts.mkdir(parents=True, exist_ok=True)
     with (alerts / f"ALERT-{day}.txt").open("a") as out:
@@ -181,10 +203,12 @@ def _night(world, kept, day, alerts, upload, last_try):
     log, now, steps = Log(kept), world.now(), []
     row = {"day": day, "at": now.isoformat(timespec="seconds"), "steps": steps}
     earlier = log.of(day)
+    if log.broken:
+        row["log_broken"] = log.broken   # a cut line in the log (a crash mid-write) was skipped; the night's record says so
     if upload and any(r.get("result") in ("green", "recovered") for r in earlier):
         return {**row, "result": "already_done"}
-    if upload and earlier and (earlier[-1].get("result") == "uploading" or any(r.get("result") == "red" and r.get("uploaded") for r in earlier)):
-        return {**row, "result": "blocked", "why": "a red after an upload this morning: a person looks first"}
+    if upload and unfinished(earlier):
+        return {**row, "result": "blocked", "why": "an upload this morning did not end green: a person looks first"}
     work = kept / (f".{day}" + ("" if upload else "-rehearsal"))
     last_up, uploaded = None, False
     try:
@@ -195,10 +219,11 @@ def _night(world, kept, day, alerts, upload, last_try):
                 return row
             raise Red("no edition on main by 07:13")
         steps.append("edition")
-        try:
-            row["seal"] = world.seal(day)          # Choice's holdout seal: first, before anything reads the night; never stops the page
-        except Exception as fault:
-            row["seal"] = f"failed {type(fault).__name__}"
+        if upload:   # a rehearsal writes nothing to the private store
+            try:
+                row["seal"] = world.seal(day)          # Choice's holdout seal: first, before anything reads the night; never stops the page
+            except Exception as fault:
+                row["seal"] = f"failed {type(fault).__name__}"
         if upload:
             if (kept / day).is_dir() and world.live_equals(sealed(kept / day), None):
                 row |= {"result": "recovered", "up": day}       # an earlier run put it up and stopped before its log line
@@ -208,6 +233,8 @@ def _night(world, kept, day, alerts, upload, last_try):
                 raise Red("the host tool is not signed in")
         address = world.photo_address(day)
         if not address:
+            if not upload:
+                raise Red("no photo address in the store, and a rehearsal writes none")
             world.store_photo_address(day)
             address = world.photo_address(day)
             if not address:
@@ -297,8 +324,9 @@ def _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up, r
     return row
 
 
-def rollback(world, kept: Path, alerts: Path, day: str | None = None) -> dict:
-    """Upload a kept night again (default: the one before the one that is up) and check it."""
+def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: bool = False) -> dict:
+    """Upload a kept night again (default: the one before the one that is up) and check it.
+    force: what is up is not proven first; the one way to repair a site that a failed way back left unknown."""
     with alone(kept):
         log, nights = Log(kept), kept_nights(kept)
         now = world.now()
@@ -321,16 +349,20 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None) -> dict:
             may_upload(world)
             up = log.up()
             now_up = sealed(kept / up) if up and (kept / up).is_dir() else None
-            if now_up is None or not world.live_equals(now_up, None, rounds=1):
+            if force:
+                row["steps"].append("forced")
+                now_up = None
+            elif now_up is None or not world.live_equals(now_up, None, rounds=1):
                 raise Red("what is up is not a kept night: nothing uploaded")
-            row["steps"].append(("up_is_known", up))
+            else:
+                row["steps"].append(("up_is_known", up))
             try:
                 if not back_up(world, site, [now_up]):
                     raise Red(f"the kept night {chosen.name} is not on the host as kept")
             except Exception as failed:
                 ok = False
                 try:
-                    ok = back_up(world, now_up, [site])
+                    ok = now_up is not None and back_up(world, now_up, [site])
                 except Exception:
                     pass
                 row["steps"].append(("way_back", up, ok))

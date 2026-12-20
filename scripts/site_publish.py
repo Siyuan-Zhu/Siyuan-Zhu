@@ -68,8 +68,14 @@ def main(argv: list[str]) -> int:
         print("site publish: off")
         return 0
     words = [a for a in argv if not a.startswith("--")]
+    flags = [a for a in argv if a.startswith("--")]
+    if len(words) > 1 or any(f not in ("--rehearse", "--rollback", "--force") for f in flags) or ("--force" in flags and "--rollback" not in flags):
+        print("red: one date at most, and only --rehearse, --rollback or --rollback --force")
+        return 2
     try:
         day = dt.date.fromisoformat(words[0]).isoformat() if words else None
+        if words and len(words[0]) != 10:
+            raise ValueError
     except ValueError:
         print("red: not a date")
         return 2
@@ -86,7 +92,7 @@ def main(argv: list[str]) -> int:
             bucket.pull(kept)
             nightly.ON_WRITE = bucket.push
         if back:
-            row = nightly_rollback(world, kept, alerts, day)
+            row = nightly_rollback(world, kept, alerts, day, force="--force" in flags)
         else:
             # this runs after the edition's own success: an edition not on main is red at once, never "waiting"
             row = nightly_night(world, kept, day or today(), alerts, upload=not rehearse, last_try=dt.time(0, 0))

@@ -20,7 +20,7 @@ on:
         type: boolean
         default: true
       rollback:
-        description: "Type rollback to put a kept night up again (the date above, or the night before the one up)"
+        description: "Type rollback to put a kept night up again (the date above, or the night before the one up); rollback-force skips the proof of what is up"
         type: string
         required: false
 
@@ -88,9 +88,14 @@ jobs:
           FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
           FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
           WANT_DATE: ${{ inputs.date }}
-          WANT_REHEARSE: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearse && inputs.rollback != 'rollback' }}
+          WANT_REHEARSE: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearse && inputs.rollback == '' }}
           WANT_ROLLBACK: ${{ inputs.rollback }}
         run: |
-          set -- $WANT_DATE
-          if [ "$WANT_ROLLBACK" = "rollback" ]; then set -- --rollback "$@"; elif [ "$WANT_REHEARSE" = "true" ]; then set -- --rehearse "$@"; fi
+          case "$WANT_DATE" in ""|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) echo "red: the date is not YYYY-MM-DD"; exit 2;; esac
+          case "$WANT_ROLLBACK" in ""|rollback|rollback-force) ;; *) echo "red: rollback is empty, rollback or rollback-force"; exit 2;; esac
+          set --
+          if [ -n "$WANT_DATE" ]; then set -- "$WANT_DATE"; fi
+          if [ "$WANT_ROLLBACK" = "rollback" ]; then set -- --rollback "$@"
+          elif [ "$WANT_ROLLBACK" = "rollback-force" ]; then set -- --rollback --force "$@"
+          elif [ "$WANT_REHEARSE" = "true" ]; then set -- --rehearse "$@"; fi
           python scripts/site_publish.py "$@"

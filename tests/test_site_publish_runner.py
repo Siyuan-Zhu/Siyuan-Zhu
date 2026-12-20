@@ -87,8 +87,8 @@ class Recorder:
         self.calls.append(("night", day, upload, last_try, nightly.ON_WRITE is not None))
         return dict(self.row, day=day)
 
-    def rollback(self, world, kept, alerts, day=None):
-        self.calls.append(("rollback", day))
+    def rollback(self, world, kept, alerts, day=None, *, force=False):
+        self.calls.append(("rollback", day) if not force else ("rollback", day, "force"))
         return dict(self.row, day=day or "2026-12-18")
 
 
@@ -159,6 +159,87 @@ def test_rollback_goes_through_the_core_with_the_bucket(wired, monkeypatch):
     monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)
     assert site_publish.main(["--rollback", "2026-12-18"]) == 0
     assert rec.calls == [("rollback", "2026-12-18")] and wired.pulls == 1 and wired.pushes >= 1
+
+
+def test_rollback_force_only_with_rollback_and_strict_words(wired, monkeypatch):
+    rec = Recorder({"result": "rolled_back", "steps": []})
+    monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)
+    assert site_publish.main(["--rollback", "--force", "2026-12-18"]) == 0 and rec.calls == [("rollback", "2026-12-18", "force")]
+    for bad in (["--force"], ["2026-12-18", "2026-12-19"], ["--rehearse", "--upload"], ["2026-1-8"]):
+        assert site_publish.main(bad) == 2
+
+
+# what the tools see of the run
+
+def test_tools_never_see_a_token_or_the_private_list(monkeypatch):
+    for name, value in (("HOSTINGER_API_TOKEN", "tok"), ("UNSPLASH_ACCESS_KEY", "key"), ("PRIVATE_WORDS", "w"), ("PATH", "/bin"),
+                        ("STATE_STORE_BACKEND", "firestore")):
+        monkeypatch.setenv(name, value)
+    env = runner.tool_env({"PRIVATE_WORDS_FILE": "/tmp/x"})
+    assert "HOSTINGER_API_TOKEN" not in env and "UNSPLASH_ACCESS_KEY" not in env and "PRIVATE_WORDS" not in env
+    assert env["PATH"] == "/bin" and env["STATE_STORE_BACKEND"] == "firestore" and env["PRIVATE_WORDS_FILE"] == "/tmp/x"
+
+
+def test_a_reason_that_mentions_refused_is_not_a_refusal():
+    assert not runner.said_no("composed: space: whole (window refused: no room)\nseals written", "make_first")
+    assert runner.said_no("refused: the page is over the contract", "make_first")
+    assert runner.said_no("NOT READY TO GO PUBLIC: invented address", "make_first")
+    assert not runner.said_no("window refused\n[make_first] ok", "make_first")
+    assert runner.said_no("all fine\n[make_first] refused=over_contract", "make_first")
+
+
+# the live check, with a fake clock
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def nap(self, s):
+        self.t += s
+
+
+def big_site(root: Path, n: int) -> Path:
+    for i in range(n):
+        name = f"a/f{i}.{i:010x}.css" if i % 2 else f"p{i}/index.html"
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(f"file {i}")
+    return root
+
+
+def test_a_big_healthy_site_passes_without_running_out_of_time(tmp_path):
+    folder, clock, asked = big_site(tmp_path / "s", 60), Clock(), []
+    files = nightly.files(folder)
+
+    def ask(path, form):
+        asked.append((path, form))
+        clock.t += 1.0          # a paced request
+        return files.get(path)
+    assert runner.live_equals(folder, None, (), 3, ask=ask, clock=clock, nap=clock.nap)
+    marked = [p for p in files if runner.MARKED.match(p)]
+    assert marked and all(asked.count((p, "identity")) == 1 and (p, "gzip") not in asked for p in marked)
+
+
+def test_old_copies_for_a_while_then_right_passes_and_never_right_fails(tmp_path):
+    folder, clock = big_site(tmp_path / "s", 10), Clock()
+    files = nightly.files(folder)
+    late = lambda path, form: (clock.__setattr__("t", clock.t + 1.0) or (files.get(path) if clock.t > 200 else b"old"))
+    assert runner.live_equals(folder, None, (), 3, ask=late, clock=clock, nap=clock.nap)
+    clock2 = Clock()
+    never = lambda path, form: (clock2.__setattr__("t", clock2.t + 1.0) or b"old")
+    assert not runner.live_equals(folder, None, (), 3, ask=never, clock=clock2, nap=clock2.nap)
+
+
+def test_a_path_that_should_be_gone_must_not_answer(tmp_path):
+    folder, clock = big_site(tmp_path / "s", 2), Clock()
+    files = nightly.files(folder)
+    host = dict(files, **{"old/index.html": b"old night"})
+    ask = lambda path, form: (clock.__setattr__("t", clock.t + 1.0) or host.get(path))
+    assert not runner.live_equals(folder, None, ["old/index.html"], 3, ask=ask, clock=clock, nap=clock.nap)
+    host.pop("old/index.html")
+    assert runner.live_equals(folder, None, ["old/index.html"], 3, ask=ask, clock=Clock(), nap=Clock().nap)
 
 
 # the workflow file, read as text as the repo's other workflow tests do

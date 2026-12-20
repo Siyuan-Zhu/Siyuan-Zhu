@@ -32,8 +32,64 @@ FORMS, ROUNDS = ("identity", "gzip", "br"), 3
 BROTLI = shutil.which("brotli")
 
 
+# What a tool may see of this run's environment: the machine, the store, the cloud login. Never a token or the private list;
+# a step that needs one is handed it by name (env=...).
+PASSED = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "RUNNER_TEMP", "GITHUB_WORKSPACE", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE",
+          "STATE_STORE_BACKEND", "GCP_PROJECT_ID", "GOOGLE_CLOUD_PROJECT", "FIRESTORE_PROJECT_ID", "FIRESTORE_DATABASE_ID",
+          "FIRESTORE_COLLECTION_PREFIX", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
+          "GOOGLE_GHA_CREDS_PATH", "CLOUDSDK_CORE_PROJECT", "CLOUDSDK_PROJECT")
+
+
+def tool_env(extra: dict | None = None) -> dict:
+    return {**{k: v for k, v in os.environ.items() if k in PASSED}, **(extra or {})}
+
+
 def run(*words, cwd=None, env=None, timeout=900) -> subprocess.CompletedProcess:
-    return subprocess.run([str(w) for w in words], cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run([str(w) for w in words], cwd=cwd, env=tool_env(env), capture_output=True, text=True, timeout=timeout)
+
+
+def said_no(text: str, tool: str) -> bool:
+    """A tool's own refusal: its fixed status line ("[tool] ok" or "[tool] refused=<code>") when it prints one, else a line
+    that starts with refused or NOT READY. A reason that merely mentions a refused layout is not a refusal."""
+    status = [line for line in text.splitlines() if line.startswith(f"[{tool}] ")]
+    if status:
+        return status[-1].strip() != f"[{tool}] ok"
+    return any(line.startswith(("refused", "NOT READY")) for line in text.splitlines())
+
+
+MARKED = __import__("re").compile(r"^a/.+\.[0-9a-f]{10}\.[a-z0-9]+$")   # a content-marked file: its name changes with its bytes
+
+
+def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, nap) -> bool:
+    """Each of our files (or the paths given) is served with our bytes, and no path in absent answers with a page.
+    Each check must hold rounds times in a row (a content-marked file: once, plain, since its name changes with its bytes);
+    a check that holds is not asked again. It gives up only after OLD_COPY_WAIT seconds with no check newly holding."""
+    mine = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    checks = {}
+    for path in served(mine if paths is None else paths):
+        for form in (("identity",) if MARKED.match(path) else FORMS):
+            checks[(path, form, "here")] = 1 if MARKED.match(path) else rounds
+    for path in served(absent):
+        checks[(path, "identity", "gone")] = rounds
+    streak, last_progress = {key: 0 for key in checks}, clock()
+    while True:
+        open_checks = [key for key in checks if streak[key] < checks[key]]
+        if not open_checks:
+            return True
+        progressed = False
+        for key in open_checks:
+            path, form, want = key
+            body = ask(path, form)
+            holds = body == mine.get(path) if want == "here" else body is None
+            streak[key] = streak[key] + 1 if holds else 0
+            if holds and streak[key] >= checks[key]:
+                progressed = True
+        if progressed:
+            last_progress = clock()
+        elif clock() - last_progress > OLD_COPY_WAIT:
+            return False
+        if any(streak[key] < checks[key] for key in checks):
+            nap(5)
 
 
 def switch(name: str) -> bool:
@@ -70,7 +126,7 @@ def ask(path: str, form: str) -> bytes | None:
     """One paced request. The body as a browser reads it, or None for anything but a 200 (a 404, a redirect, no answer)."""
     address = SITE + "/" + (path[: -len("index.html")] if path.endswith("index.html") else path)
     try:
-        request = urllib.request.Request(address, headers={"User-Agent": AGENT, "Accept-Encoding": form, "Cache-Control": "no-cache"})
+        request = urllib.request.Request(address, headers={"User-Agent": AGENT, "Accept-Encoding": form})
         with _OPEN.open(request, timeout=30) as answer:
             body, packing = answer.read(20_000_000), answer.headers.get("Content-Encoding", "identity")
         if answer.status != 200:
@@ -146,7 +202,7 @@ class RunnerWorld:
     def signed_in(self):
         if not os.environ.get("HOSTINGER_API_TOKEN", "").strip():
             return False
-        return run("hostinger", "auth", "status", "--no-input", timeout=60).returncode == 0
+        return run("hostinger", "auth", "status", "--no-input", env={"HOSTINGER_API_TOKEN": os.environ["HOSTINGER_API_TOKEN"]}, timeout=60).returncode == 0
 
     def photo_address(self, day):
         sys.path.insert(0, str(TREE))
@@ -163,7 +219,7 @@ class RunnerWorld:
             raise Red("no photo address in the store, and the job may not write one (SITE_STORE_PHOTO_ADDRESS is off)")
         if self.photo_address(day):
             return  # one record a night: an existing one is never written again
-        done = run(PY, "scripts/store_photo_addresses.py", day, cwd=TREE, timeout=300)
+        done = run(PY, "scripts/store_photo_addresses.py", day, cwd=TREE, env={"UNSPLASH_ACCESS_KEY": os.environ.get("UNSPLASH_ACCESS_KEY", "")}, timeout=300)
         if done.returncode:
             raise Red(f"storing the photo address failed: exit {done.returncode}")
 
@@ -186,16 +242,20 @@ class RunnerWorld:
         words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
                  "--half", half, "--out", out, "--no-music", "--hidden-path", hidden]
         if self.photograph:
-            if switch("SITE_COMPOSE"):
+            if switch("SITE_COMPOSE"):   # the builder measures the photograph's facts itself; a facts file is only an override
+                words += ["--photographs", self.photograph]
                 facts = self.photograph.with_name("photo-facts.json")
-                if not facts.exists():
-                    raise Red("compose is on but the half gave no photo facts")
-                words += ["--photographs", self.photograph, "--photo-facts", facts]
+                if facts.exists():
+                    words += ["--photo-facts", facts]
             else:
                 words += ["--photograph", self.photograph]
-        done = run(*words, cwd=LAUNCH, env={"PRIVATE_WORDS_FILE": str(self.private_words())}, timeout=1800)
+        private = {"PRIVATE_WORDS_FILE": str(self.private_words()), "SITE_HIDDEN_PATH": hidden}
+        doctor = run(PY, LAUNCH / "make_first.py", "doctor", "--public", cwd=LAUNCH, env=private, timeout=300)
+        if doctor.returncode:
+            raise Red(f"the builder's doctor says the public build cannot run: exit {doctor.returncode}")
+        done = run(*words, cwd=LAUNCH, env=private, timeout=1800)
         text = done.stdout + done.stderr
-        if done.returncode or "NOT READY" in text or "refused" in text:
+        if done.returncode or said_no(text, "make_first"):
             raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")
         self.composed = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("composed:")), None)
         seals = json.loads((out / "SEALS.json").read_text())["seals"]
@@ -204,7 +264,7 @@ class RunnerWorld:
     def walk(self, built: Built):
         page, stand_in = free_port(), free_port()
         server = subprocess.Popen([PY, LAUNCH / "local_server.py", built.folder, str(page), str(stand_in)], cwd=LAUNCH,
-                                  env={**os.environ, "APACHE_BIN": "/usr/sbin/apache2", "APACHE_MODULES": "/usr/lib/apache2/modules"},
+                                  env=tool_env({"APACHE_BIN": "/usr/sbin/apache2", "APACHE_MODULES": "/usr/lib/apache2/modules"}),
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             for _ in range(40):
@@ -228,9 +288,12 @@ class RunnerWorld:
         if touched.returncode:
             raise Red("touch before the upload failed")
         up = Path(tempfile.mkdtemp(prefix="up-"))   # the host tool leaves a file where it is started: never in a folder that goes up
-        had_tool_folder = (folder / ".hostinger").exists()
+        if (folder / ".hostinger").exists():
+            raise Red("the folder holds the host tool's own folder: it is never uploaded")
+        had_tool_folder = False
         try:
-            done = run("hostinger", "up", folder, "--domain", DOMAIN, "--yes", "--format", "json", cwd=up, timeout=900)
+            done = run("hostinger", "up", folder, "--domain", DOMAIN, "--yes", "--no-input", "--format", "json", cwd=up,
+                       env={"HOSTINGER_API_TOKEN": os.environ.get("HOSTINGER_API_TOKEN", "")}, timeout=900)
         finally:
             if not had_tool_folder:
                 shutil.rmtree(folder / ".hostinger", ignore_errors=True)   # the tool may leave it in the folder; the checks refuse unknown files
@@ -252,26 +315,7 @@ class RunnerWorld:
         return False
 
     def live_equals(self, folder: Path, paths, absent=(), rounds=ROUNDS):
-        """Each of our files (or the paths given) is served with our bytes plain, in gzip and in brotli, for rounds whole rounds in a row;
-        and no path in absent answers with a page (a 404 or the redirect to the front is gone). Old copies are waited for up to 5 minutes.
-        At most 1 request a second, redirects not followed."""
-        mine = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
-        wanted, start, good = served(mine if paths is None else paths), time.monotonic(), 0
-        while True:
-            wrong = False
-            for path in wanted:
-                for form in FORMS:
-                    if ask(path, form) != mine.get(path):
-                        wrong = True
-            for path in served(absent):
-                if ask(path, "identity") is not None:
-                    wrong = True
-            good = 0 if wrong else good + 1
-            if good >= rounds:
-                return True
-            if time.monotonic() - start > OLD_COPY_WAIT:
-                return False
-            time.sleep(5 if not wrong else 20)
+        return live_equals(folder, paths, absent, rounds, ask=ask, clock=time.monotonic, nap=time.sleep)
 
     def front_switch(self):
         return switch("SITE_FRONT")

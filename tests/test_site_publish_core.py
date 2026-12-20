@@ -343,6 +343,38 @@ def test_a_canary_with_nothing_new_is_not_uploaded(tmp_path, kept):
     assert row["result"] == "green" and row["uploaded"] is False and w.uploads == [] and row["up"] == "2026-12-19"
 
 
+def test_a_broken_log_line_is_skipped_and_alerted(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    with (kept / "LOG.jsonl").open("a") as out:
+        out.write('{"day": "2026-12-20", "resu')
+    row = go(w, kept, tmp_path)
+    assert row["result"] == "green" and row["log_broken"] == 1
+
+
+def test_an_unfinished_upload_blocks_even_after_a_later_rehearsal_row(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    log = nightly.Log(kept)
+    log.write({"day": "2026-12-20", "result": "uploading"})
+    log.write({"day": "2026-12-20", "result": "walked"})
+    assert go(w, kept, tmp_path)["result"] == "blocked" and w.uploads == []
+
+
+def test_a_rehearsal_writes_nothing_to_the_store(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); w.address = None
+    row = go(w, kept, tmp_path, upload=False)
+    assert row["result"] == "red" and "rehearsal writes none" in row["why"] and w.stored == 0 and not hasattr(w, "sealed_at")
+
+
+def test_a_forced_rollback_repairs_a_site_left_unknown(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    go(w, kept, tmp_path)
+    w.host = {"index.html": b"half of something"}
+    with pytest.raises(Red):
+        nightly.rollback(w, kept, tmp_path / "alerts")
+    row = nightly.rollback(w, kept, tmp_path / "alerts", force=True)
+    assert row["result"] == "rolled_back" and w.host == nightly.files(kept / "2026-12-19" / "site")
+
+
 def test_seven_nights_are_kept_and_the_one_up_never_goes(tmp_path, kept):
     for n in range(20, 28):
         seed(kept, f"2026-12-{n}")
