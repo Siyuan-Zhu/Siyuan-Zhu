@@ -347,7 +347,11 @@ def test_today_is_the_date_in_new_york_not_in_utc(world, capsys):
 
 
 @pytest.mark.parametrize("shape", [None, {}, [], "text", {"date_iso": "junk", "media_provenance": {"provider": "unsplash", "asset_id": PHOTO_ID}},
-                                   {"date_iso": "2026-12-16", "media_provenance": {"provider": "unsplash", "asset_id": PHOTO_ID}}])
+                                   {"date_iso": "2026-12-16", "media_provenance": {"provider": "unsplash", "asset_id": PHOTO_ID}},
+                                   {"date_iso": TODAY, "media_provenance": {"provider": "unsplash"}},
+                                   {"date_iso": TODAY, "media_provenance": {"provider": "unsplash", "asset_id": None}},
+                                   {"date_iso": TODAY, "media_provenance": {"provider": "unsplash", "asset_id": ""}},
+                                   {"date_iso": TODAY, "media_provenance": "text"}])
 def test_a_state_that_is_broken_or_of_another_date_is_refused(world, capsys, shape):
     world.state = shape
     out = refused(world, capsys)
@@ -355,8 +359,7 @@ def test_a_state_that_is_broken_or_of_another_date_is_refused(world, capsys, sha
 
 
 @pytest.mark.parametrize("provenance", [
-    "missing", None, {}, {"provider": "unsplash"}, {"provider": "unsplash", "asset_id": None}, {"provider": "unsplash", "asset_id": ""},
-    {"provider": "other", "asset_id": PHOTO_ID}, {"asset_id": PHOTO_ID}, {"provider": None, "asset_id": PHOTO_ID}])
+    "missing", None, {}, {"provider": "other"}, {"provider": "other", "asset_id": ""}, {"provider": "other", "asset_id": PHOTO_ID}, {"asset_id": PHOTO_ID}, {"provider": None, "asset_id": PHOTO_ID}])
 def test_a_night_with_no_photograph_of_unsplash_is_skipped_green_with_no_fetch_and_no_call(world, capsys, provenance):
     world.state = {"date_iso": TODAY} if provenance == "missing" else {"date_iso": TODAY, "media_provenance": provenance}
     assert go() == 0

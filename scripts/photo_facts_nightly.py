@@ -23,7 +23,7 @@ reserve does not fit the room left is refused before it is made. It makes no cal
 runs only in the public repository (GITHUB_REPOSITORY) and only when the store is Firestore.
 
 It prints one JSON line of numbers, dates, true or false and fixed words: no photograph id and no words the model wrote.
-A night whose state has no photograph of Unsplash (none, an empty id or another provider) prints {"skipped":
+A night whose state has no photograph of Unsplash (no media provenance, or a provider that is not Unsplash) prints {"skipped":
 "no_photograph"} and exits 0. When every try left has a dead claim it refuses with code 7 and the word claims_dead, with no
 fetch and no call. Exit 0 for a night asked or skipped, 2 for a refusal (the line says which), 3 for a failure, a store that would not
 keep a record or a guard that blocked, 4 when the photograph could not be fetched.
@@ -117,17 +117,15 @@ NO_PHOTOGRAPH = "no_photograph"
 
 def tonights_photograph(state: Any, today: str) -> Tuple[Optional[str], Optional[str]]:
     """(the Unsplash id, None) when the state's edition date is today and its photograph is a valid id of Unsplash;
-    (None, "no_photograph") when the state has no photograph of Unsplash (none, an empty id or another provider), which
-    is a normal night; (None, "state") for any fault: another date, a state that cannot be read or an id that is not valid."""
+    (None, "no_photograph") when the state has no media provenance or its provider is not Unsplash, which is a normal
+    night; (None, "state") for any fault: another date, a state that cannot be read or an id that is not valid."""
     try:
         if state["date_iso"] != today:
             return None, "state"
         provenance = state.get("media_provenance")
-        if provenance is None:
+        if provenance is None or provenance.get("provider") != "unsplash":
             return None, NO_PHOTOGRAPH
         photo_id = provenance.get("asset_id")
-        if photo_id is None or photo_id == "" or provenance.get("provider") != "unsplash":
-            return None, NO_PHOTOGRAPH
         if type(photo_id) is not str or not trial.ID_RE.fullmatch(photo_id):
             return None, "state"
         return photo_id, None
