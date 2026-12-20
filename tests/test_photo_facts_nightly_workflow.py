@@ -22,8 +22,14 @@ def _text():
     return WORKFLOW.read_text(encoding="utf-8")
 
 
+def _job_env(text):
+    block = text.split("    timeout-minutes: 10\n    env:\n", 1)[1].split("    steps:\n", 1)[0]
+    return [line.strip() for line in block.splitlines()]
+
+
 def _run_env(text):
-    return _step_env(text[text.index("      - name: Photograph facts for tonight"):])
+    """What the run step sees: the job's settings and its own."""
+    return _job_env(text) + _step_env(text[text.index("      - name: Photograph facts for tonight"):])
 
 
 def _steps(text):
@@ -46,6 +52,7 @@ def test_permissions_concurrency_condition_and_setup_match_the_comparison_run():
         assert _top_level(text, key) == _top_level(comparison, key), key
     assert "cancel-in-progress: false" in text
     header = _job_header(text)
+    header = header.replace("    env:\n" + "".join("      " + line + "\n" for line in _job_env(text)), "")
     assert header == _job_header(comparison).replace(
         "    timeout-minutes: " + D + "{{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '' || inputs.facts_max_usd != '') && 60 || 25 }}\n",
         "    timeout-minutes: 10\n").replace(
@@ -94,7 +101,7 @@ def test_no_secret_is_echoed_or_printed():
         assert banned not in text, banned
     for line in text.splitlines():
         if "secrets." in line and not line.lstrip().startswith("#"):
-            assert re.match(r"^ {10}[A-Z_0-9]+: " + re.escape(D) + r"\{\{ secrets\.", line), line
+            assert re.match(r"^ {6,10}[A-Z_0-9]+: " + re.escape(D) + r"\{\{ secrets\.", line), line
 
 
 def test_the_policy_pin_is_still_identical_everywhere():
@@ -116,3 +123,16 @@ def test_the_ledger_is_refreshed_before_the_run_step_with_the_music_run_s_enviro
     theirs = theirs[:theirs.index("\n      - name: Choose music")]
     assert [line for line in step.splitlines() if line.strip()][2:] == [line for line in theirs.splitlines() if line.strip()][3:]
     assert "if:" not in step and "continue-on-error" not in text
+
+
+def test_the_refresh_and_the_run_step_see_the_same_store_settings_from_the_job():
+    text = _text()
+    job = _job_env(text)
+    assert "STATE_STORE_BACKEND: firestore" in job
+    for name in ("FIRESTORE_COLLECTION_PREFIX", "FIRESTORE_DATABASE_ID", "FIRESTORE_PROJECT_ID", "GCP_PROJECT_ID",
+                 "GOOGLE_CLOUD_PROJECT", "GCP_WIF_PROVIDER", "GOOGLE_APPLICATION_CREDENTIALS_JSON", "SPEND_POLICY_SHA256"):
+        assert sum(line.startswith(name + ":") for line in job) == 1, name
+        assert text.count("          " + name + ":") == 0, name  # on no step: only at job level
+    assert text.count("STATE_STORE_BACKEND") == 1
+    refresh = text[text.index("      - name: Refresh the spend ledger"):text.index("      - name: Photograph facts")]
+    assert "STATE_STORE_BACKEND" not in refresh and "firestore" not in refresh.lower()
