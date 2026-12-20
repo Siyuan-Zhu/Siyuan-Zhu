@@ -623,8 +623,8 @@ def facts(options: argparse.Namespace) -> str:
 JURY = Path(".config", "egm-sound", "jury")  # under the home directory, read at run time; SOUND_JURY_DIR stands in its place
 REASON = re.compile(r"[a-z][a-z0-9_]{0,40}")
 # The record is saved many times while the choice goes on, and "chosen" before the last save: only the last save writes "seconds",
-# and only these early stops end without it.
-EARLY_STOPS = ("source_withdrawn", "no_new_edition", "archive_missing")
+# and only a withdrawn source ends without it: a night that holds nothing (no edition, no archive yet) may run again under the same key.
+EARLY_STOPS = ("source_withdrawn",)
 
 
 def night_word(repo: Path, main: str, day: str) -> str:
