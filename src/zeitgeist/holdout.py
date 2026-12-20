@@ -1,0 +1,92 @@
+"""A write-once seal on each night, so the night can serve later as an honest holdout.
+
+The seal holds hashes and counts of the night's posts only: no post in clear, and neither the word nor the music, which may be
+written after the seal and whose short texts a hash would not hide. It is written before anyone reads the night.
+Reading a sealed night goes through open_sealed, which logs who opened it and why and gives back the seal alone (the
+night's records are read by the caller through the existing readers); a night that was opened for any
+reason but the weekly check counts as seen.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List
+
+SCHEMA_VERSION = 1
+KIND = "holdout_seal"
+OPEN_KIND = "holdout_open"
+# The files that make the choice by measure: a changed hash says the method changed since the night was sealed.
+METHOD_FILES = ("src/sound/roles.py", "src/sound/measured_night.py", "src/sound/measured.py", "src/sound/choice.py")
+RECORD_LIMIT = 100000
+WEEKLY = "weekly"
+
+
+def seal_id(day: str) -> str:
+    return f"{KIND}:{day}"
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def method_sha256_at(root: Path, commit: str) -> str:
+    """One hash over the method files, in order, as they were at the commit that made the edition (not as checked out now).
+    Fails when the commit or a file is not there: a seal that names the wrong method would mislead every re-exam."""
+    digest = hashlib.sha256()
+    for name in METHOD_FILES:
+        blob = subprocess.run(["git", "show", f"{commit}:{name}"], cwd=root, capture_output=True, check=True).stdout
+        digest.update(name.encode("utf-8") + b"\0" + blob + b"\0")
+    return digest.hexdigest()
+
+
+def method_sha256(root: Path) -> str:
+    """One hash over the method files, in order, as they are in this checkout."""
+    digest = hashlib.sha256()
+    for name in METHOD_FILES:
+        digest.update(name.encode("utf-8") + b"\0" + (Path(root) / name).read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, method_sha256: str,
+               now: Callable[[], datetime]) -> str:
+    """Seal the night once: "sealed", "exists" (the first seal stays), or "no_posts" (nothing is written)."""
+    if edition is None or not edition.posts:
+        return "no_posts"
+    ids = [str(post_id) for post_id in edition.post_ids]
+    if len(ids) != len(edition.posts):
+        raise ValueError("posts and ids differ")
+    document = {
+        "kind": KIND, "date": day, "sealed_at": now().astimezone(timezone.utc).isoformat(),
+        "posts_sha256": _sha256(_canonical(sorted([post_id, text] for post_id, text in zip(ids, edition.posts)))),
+        "post_count": len(ids),
+        "post_ids_sha256": _sha256(_canonical(sorted(ids))),
+        "edition_run_id": edition.run_id, "edition_commit": edition_commit,
+        "method_sha256": method_sha256, "schema_version": SCHEMA_VERSION,
+    }
+    return "sealed" if store.create_run_record(seal_id(day), document) else "exists"
+
+
+def open_sealed(store: Any, day: str, *, why: str, who: str, now: Callable[[], datetime]) -> Dict[str, Any]:
+    """The seal of the night, after a record of the opening is written. Raises LookupError when the night is not sealed."""
+    seal = store.load_run_record(seal_id(day))
+    if seal is None:
+        raise LookupError("not sealed")
+    moment = now().astimezone(timezone.utc)
+    record_id = f"{OPEN_KIND}:{day}:{moment.strftime('%Y%m%dT%H%M%SZ')}:{secrets.token_hex(3)}"
+    store.create_run_record(record_id, {"kind": OPEN_KIND, "date": day, "why": why, "who": who, "at": moment.isoformat()})
+    return seal
+
+
+def sealed_dates(store: Any) -> List[Dict[str, Any]]:
+    """Every sealed date, oldest first, with whether any opening for a reason but the weekly check was made."""
+    seen = {str(r.get("date")) for r in store.load_run_records(kind=OPEN_KIND, limit=RECORD_LIMIT) if r.get("why") != WEEKLY}
+    days = sorted(str(r.get("date")) for r in store.load_run_records(kind=KIND, limit=RECORD_LIMIT))
+    return [{"date": day, "seen": day in seen} for day in days]
