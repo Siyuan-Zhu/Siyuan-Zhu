@@ -356,15 +356,18 @@ def test_the_dates_reach_the_command_through_the_environment_not_inline():
     assert "--local-fake" not in body
 
 
-def test_it_refuses_at_night_and_before_the_edition_with_the_very_step_of_the_music_run():
+def test_it_refuses_only_during_the_edition_window_with_the_free_gate_of_the_music_run_s_title_list():
+    # Owner-ordered rule change: a free step refuses only from 02:45 to 08:00 in New York, and no longer waits for today's edition.
     def step(source):
         part = source.split("    steps:\n", 1)[1]
-        return next(p for p in re.split(r"(?m)^      - ", part) if p.startswith("name: Refuse at night"))
+        return next(p for p in re.split(r"(?m)^      - ", part) if p.startswith("name: Refuse during the edition window"))
 
     music = (ROOT / ".github/workflows/music_run.yml").read_text(encoding="utf-8")
-    assert step(text()) == step(music)
+    assert step(text()) == step(music).replace("        if: inputs.build_titles == 'true'\n", "")
+    assert "run: python scripts/free_step_gate.py" in step(text())
+    assert "name: Refuse at night" not in text() and "pulse_feed" not in text()
     first_run = text().index("pip install")
-    assert text().index("name: Refuse at night") < first_run
+    assert text().index("name: Refuse during the edition window") < first_run
 
 
 # the stream of a new pick
@@ -507,7 +510,7 @@ def test_any_other_failure_prints_only_its_class_name(monkeypatch):
 
 def test_the_gate_step_has_a_line_above_it_about_this_jobs_own_limit():
     body = text()
-    above = body[:body.index("      - name: Refuse at night")].rstrip().splitlines()[-1]
+    above = body[:body.index("      - name: Refuse during the edition window")].rstrip().splitlines()[-1]
     assert above.strip().startswith("#") and "20 minutes" in above
 
 

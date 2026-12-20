@@ -75,6 +75,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Refuse at night and before today's edition
+        if: inputs.build_titles != 'true' || inputs.nights != '' || inputs.max_usd != ''
         # It shares the edition's queue and may take 90 minutes, so it starts only from 05:00 to 21:59 in New York, and
         # only when today's edition is on main: the newest date in the public feed (data/pulse_feed.json, entries, date) is
         # today's in New York. A feed that cannot be read refuses too. The checkout is the commit of the dispatch, so a run
@@ -95,6 +96,11 @@ jobs:
               newest = None
           if newest != now.date().isoformat():
               sys.exit("refused: today's edition is not on main")
+      - name: Refuse during the edition window
+        if: inputs.build_titles == 'true'
+        # It shares the edition's queue, so it refuses only from 02:45 to 08:00 in New York (scripts/free_step_gate.py).
+        # It is free, so it does not wait for today's edition on main.
+        run: python scripts/free_step_gate.py
       - run: pip install -r requirements.txt
       - run: "pip install --require-hashes --only-binary=:all: --no-deps -r requirements-music.txt"
       - name: Build the title list
