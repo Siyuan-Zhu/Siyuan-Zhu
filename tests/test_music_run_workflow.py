@@ -298,35 +298,38 @@ def test_a_revote_does_not_take_the_invented_days_and_a_limit_with_shell_in_it_s
     assert calls[0][calls[0].index("--max-usd") + 1] == "1; echo x"
 
 
-@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-xenon", "x"])
-def test_the_gate_before_any_install_or_call_refuses_a_model_that_may_not_revote(monkeypatch, tmp_path, model):
-    _feed(tmp_path, "2026-12-19")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("MUSIC_REVOTE_MODEL", model)
-    assert _run(_step("Refuse at night"), monkeypatch, GATE)[0] == "refused: the revote model must be gemini-4-hydrogen, gemini-4-neon or empty"
-    for ok in ("", "gemini-4-hydrogen", "gemini-4-neon"):
-        monkeypatch.setenv("MUSIC_REVOTE_MODEL", ok)
-        assert _run(_step("Refuse at night"), monkeypatch, GATE)[0] == 0
-
-
 GATE = {"MUSIC_PRACTICE": "true", "MUSIC_MAX_USD": "1.00", "MUSIC_INVENTED": "", "MUSIC_NIGHTS": "2026-11-24-g1"}
+NOT_ALLOWED = "Refuse a revote that is not allowed"
+
+
+def test_the_night_step_is_left_as_it_was_and_the_revote_checks_have_a_step_of_their_own_before_the_first_install():
+    names = [first for first, _ in _steps()]
+    night, own = (next(i for i, part in enumerate(names) if words in part) for words in ("Refuse at night", NOT_ALLOWED))
+    first_work = next(i for i, part in enumerate(names) if "pip install" in part or "python scripts/" in part)
+    assert night + 1 == own < first_work
+    assert "MUSIC_" not in _step("Refuse at night") and "revote" not in _step("Refuse at night")  # arm T copies that step and asserts that it is the same
+
+
+@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-4-xenon", "x"])
+def test_the_step_before_any_install_or_call_refuses_a_model_that_may_not_revote(monkeypatch, model):
+    assert _run(_step(NOT_ALLOWED), monkeypatch, {**GATE, "MUSIC_REVOTE_MODEL": model})[0] == "refused: the revote model must be gemini-4-hydrogen, gemini-4-neon or empty"
+    for ok in ("", "gemini-4-hydrogen", "gemini-4-neon"):
+        assert _run(_step(NOT_ALLOWED), monkeypatch, {**GATE, "MUSIC_REVOTE_MODEL": ok})[0] == 0
 
 
 @pytest.mark.parametrize("env", [{"MUSIC_PRACTICE": "false"}, {"MUSIC_PRACTICE": ""}, {"MUSIC_PRACTICE": "True"}, {"MUSIC_MAX_USD": ""}, {"MUSIC_MAX_USD": "  "},
                                  {"MUSIC_INVENTED": "true"}, {"MUSIC_INVENTED": "True"}, {"MUSIC_INVENTED": "yes"}, {"MUSIC_NIGHTS": ""}, {"MUSIC_NIGHTS": " "}])
-def test_the_gate_refuses_a_revote_that_is_not_for_practice_with_a_total_and_without_the_invented_days(monkeypatch, tmp_path, env):
-    _feed(tmp_path, "2026-12-19")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("MUSIC_REVOTE_MODEL", "gemini-4-neon")
-    assert _run(_step("Refuse at night"), monkeypatch, {**GATE, **env})[0] == "refused: a revote needs practice true, nights, a total in dollars and invented false or empty"
-    monkeypatch.setenv("MUSIC_REVOTE_MODEL", "")
-    assert _run(_step("Refuse at night"), monkeypatch, {**GATE, **env})[0] == 0
+def test_the_step_refuses_a_revote_that_is_not_for_practice_with_a_total_and_without_the_invented_days(monkeypatch, env):
+    code = _run(_step(NOT_ALLOWED), monkeypatch, {**GATE, **env, "MUSIC_REVOTE_MODEL": "gemini-4-neon"})[0]
+    assert code == "refused: a revote needs practice true, nights, a total in dollars and invented false or empty"
+    assert _run(_step(NOT_ALLOWED), monkeypatch, {**GATE, **env, "MUSIC_REVOTE_MODEL": ""})[0] == 0
 
 
-def test_the_gate_takes_the_three_values_from_the_dispatch_through_its_environment():
-    part = _step("Refuse at night")
+def test_the_step_takes_the_values_from_the_dispatch_through_its_environment():
+    part = _step(NOT_ALLOWED)
     for name, value in (("MUSIC_PRACTICE", "practice"), ("MUSIC_MAX_USD", "max_usd"), ("MUSIC_INVENTED", "invented"), ("MUSIC_NIGHTS", "nights"), ("MUSIC_REVOTE_MODEL", "revote_model")):
         assert f"{name}: " + chr(36) + "{{ inputs." + value + " }}" in part
+    assert "shell: python" in part and _keys(part) == set()
 
 
 def test_the_revote_total_the_script_takes_is_two_dollars_at_most_and_the_description_says_so():
