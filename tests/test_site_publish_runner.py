@@ -232,9 +232,40 @@ def test_no_input_reaches_a_shell_and_the_workflow_holds_no_shell_text():
 
 
 def test_a_composed_line_of_an_unknown_shape_is_not_printed():
-    assert runner.COMPOSED.match("space: edge (fits the focus)") and runner.COMPOSED.match("drawn: ink")
-    assert not runner.COMPOSED.match("space: edge (https://images.unsplash.com/photo-1)")
-    assert not runner.COMPOSED.match("x" * 200)
+    # make_first's lines (#192): "composed: NAME PICK (REASON)" and "fallback: NAME drawing fell back to photograph, reason: CODE"
+    for said in ("QUIET drawn: in the sky (fits the focus)", "PAGE drawn: left free", "QUIET drawn: inside", "QUIET drawn: under",
+                 "QUIET space: edge (fits the focus)", "QUIET space: whole", "PAGE space: window (room above)"):
+        assert runner.COMPOSED.match(said), said
+    for said in ("space: edge (fits the focus)", "QUIET space: edge (https://images.unsplash.com/photo-1)", "HIDDEN space: edge",
+                 "QUIET drawn: ink", "x" * 200):
+        assert not runner.COMPOSED.match(said), said
+    assert runner.FALLBACK.match("QUIET drawing fell back to photograph, reason: no_room")
+    assert not runner.FALLBACK.match("QUIET drawing fell back to photograph, reason: https://x.y/z")
+
+
+def test_the_build_says_what_it_composed_and_any_fallback(tmp_path, monkeypatch):
+    printed = ("composed: QUIET space: edge (fits the focus)\n"
+               "fallback: QUIET drawing fell back to photograph, reason: no_room\n[make_first] ok\n")
+
+    def fake_run(*words, cwd=None, env=None, timeout=900):
+        words = [str(w) for w in words]
+        if words[2:3] == ["build"]:
+            out = Path(words[words.index("--out") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "SEALS.json").write_text(json.dumps({"seals": {"QUIET": "seal"}}))
+            return runner.subprocess.CompletedProcess(words, 0, printed, "")
+        return runner.subprocess.CompletedProcess(words, 0, "", "")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
+    monkeypatch.setenv("PRIVATE_WORDS", "a private word")
+    world = runner.RunnerWorld()
+    try:
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out")
+    finally:
+        world.close()
+    assert world.composed == "QUIET space: edge (fits the focus)"
+    assert world.fallback == "QUIET drawing fell back to photograph, reason: no_room"
 
 
 def test_rollback_force_only_with_rollback_and_strict_words(wired, monkeypatch):

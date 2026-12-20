@@ -269,8 +269,9 @@ def _night(world, kept, day, alerts, upload, last_try):
         steps.append("half")
         built = world.build(day, half, work / "out")                # Red on any refusal or NOT READY
         steps.append(("built", built.name, built.seal))
-        if getattr(world, "composed", None):
-            row["composed"] = world.composed
+        for said in ("composed", "fallback"):
+            if getattr(world, said, None):
+                row[said] = getattr(world, said)
         world.walk(built)                                           # Red on any fault
         steps.append("walk")
         if not upload:

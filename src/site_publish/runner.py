@@ -92,7 +92,9 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, na
             nap(5)
 
 
-COMPOSED = __import__("re").compile(r"[a-z][a-z :_-]{0,40}( \([a-z0-9 ,:_-]{0,80}\))?\Z")   # "space: edge (fits the focus)"
+# make_first's own lines (#192), printed in a public log only when they have exactly these shapes
+COMPOSED = __import__("re").compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
+FALLBACK = __import__("re").compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
 
 
 def switch(name: str) -> bool:
@@ -169,7 +171,7 @@ def answers(port: int) -> bool:
 class RunnerWorld:
     def __init__(self):
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
-        self.photograph, self.composed = None, None
+        self.photograph, self.composed, self.fallback = None, None, None
         self._words = None
 
     def now(self):
@@ -257,6 +259,8 @@ class RunnerWorld:
             raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")
         said = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("composed:")), None)
         self.composed = said if said and COMPOSED.match(said) else ("not a known shape" if said else None)   # it is printed in a public log
+        fell = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("fallback:")), None)
+        self.fallback = fell if fell and FALLBACK.match(fell) else ("not a known shape" if fell else None)
         seals = json.loads((out / "SEALS.json").read_text())["seals"]
         return Built(out / "QUIET", "QUIET", seals["QUIET"])
 
