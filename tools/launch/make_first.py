@@ -21,7 +21,7 @@ input limits (too_slow, too_much_memory, child_died, too_large, file_too_big). A
 Both lines have a fixed shape. In the composed line the reason is the pick's own reason, lower case, from a-z 0-9 space comma colon underscore hyphen, at
 most 80 characters. CODE is from a-z 0-9 underscore hyphen, at most 40 characters.
 --compose PHOTO is the night's photograph for the branch's own choice of page (compose.py, as listen_page --photographs): for PAGE with its music
-and for QUIET without it, the drawing that puts the word in the picture or a space, by the fixed rule. --photo-facts FILE gives what was seen in it.
+and for QUIET without it, the drawing that puts the word in the picture, else the drawing under the picture, else a space, by the fixed rule. --photo-facts FILE gives what was seen in it.
 Each page says what was chosen: "composed: NAME PICK (REASON)". --compose takes none of --photograph, --drawings and --layout.
 
 TRIAL.json is what "replay_music_choice.py export" writes. It holds the track number and the title, and neither the maker, the

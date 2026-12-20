@@ -121,7 +121,6 @@ def named(*each):
 ALL = (SKY_NAME, FREE, INSIDE, UNDER, WHOLE, EDGE, WINDOW)
 
 
-@pytest.mark.parametrize("music", [True, False])
 @pytest.mark.parametrize("have, expected", [
     (ALL, SKY_NAME),
     (ALL[1:], FREE),
@@ -132,8 +131,8 @@ ALL = (SKY_NAME, FREE, INSIDE, UNDER, WHOLE, EDGE, WINDOW)
     ((WHOLE, WINDOW), WHOLE),
     ((WHOLE,), WHOLE),
 ])
-def test_the_fixed_rule_takes_the_word_in_the_picture_then_under_it_else_the_edge_else_the_whole_with_or_without_music(have, expected, music):
-    assert fixed_choice(named(*have), music).name == expected
+def test_the_fixed_rule_takes_the_word_in_the_picture_then_under_it_else_the_edge_else_the_whole(have, expected):
+    assert fixed_choice(named(*have)).name == expected
 
 
 @pytest.mark.parametrize("have, expected", [
@@ -145,7 +144,7 @@ def test_the_fixed_rule_takes_the_word_in_the_picture_then_under_it_else_the_edg
     ((WHOLE,), WHOLE),
 ])
 def test_without_music_the_page_takes_the_drawing_too(have, expected):
-    assert fixed_choice(named(*have), False).name == expected
+    assert fixed_choice(named(*have)).name == expected
 
 
 def test_the_reason_still_says_with_or_without_music():
@@ -166,9 +165,8 @@ def test_with_no_facts_the_night_of_19_december_is_the_whole_photograph_or_a_dra
     # their trial there are none: the edge is a taste pair for the gallery, not what the night composes to.
     found = candidates(night(), encoded(crowded()), None, tmp_path)
     assert EDGE not in names(found) and WINDOW not in names(found) and WHOLE in names(found)
-    for music in (True, False):
-        assert fixed_choice(found, music).name != EDGE
-        assert fixed_choice(found, music).name == WHOLE or fixed_choice(found, music).name.startswith("drawn")
+    pick = fixed_choice(found).name
+    assert pick != EDGE and (pick == WHOLE or pick.startswith("drawn"))
 
 
 # The command

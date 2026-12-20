@@ -65,7 +65,7 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in allowed(night, facts)]
 
 
-def fixed_choice(found: list[Candidate], music: bool) -> Candidate:
+def fixed_choice(found: list[Candidate]) -> Candidate:
     """The rule until the art director is proven, which never takes the whole window, the same for a night with music and a night without:
     the drawing that puts the word in the picture (in the sky, then left free, then inside), else the drawing under the picture,
     else the photograph from edge to edge when it is allowed, else the whole photograph."""
@@ -208,7 +208,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         music, name = has_music(night), by_date.get(date, every)
         used = used or (every is not None and date not in by_date)
         if name is None:
-            pick = fixed_choice(found, music)
+            pick = fixed_choice(found)
             why = fixed_reason(pick, music)
         else:
             pick = next((each for each in found if each.name == name), None)
