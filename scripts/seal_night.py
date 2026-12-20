@@ -7,7 +7,8 @@ When the group names more posts than the intake rows gave, nothing is sealed: it
 "[seal_night] intake_missing expected=N found=M" and exits 3.
 It prints numbers only: on any error it prints "failed " and the error's class to stderr and exits 1, never a text from the store.
 Only "no new edition" counts as no_posts: an archive that cannot be read fails, so a passing fault never drops the night.
---commit gives the commit that published the edition; without it, the newest commit that touched the feed is used.
+--commit gives the commit that published the edition; without it, the newest commit that touched the feed is used,
+but only for today (New York): a date before today needs --commit, so a later commit is never named.
 A date that is not YYYY-MM-DD, or a commit that is not a hex sha, exits 2.
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from typing import Any, List, Optional
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -44,6 +46,10 @@ def build_store() -> Any:
     if os.environ.get("STATE_STORE_BACKEND", "").strip().lower() != "firestore":
         raise StoreNotConfigured()
     return get_state_store(repo_root=ROOT)
+
+
+def today_new_york() -> str:
+    return datetime.now(ZoneInfo("America/New_York")).date().isoformat()
 
 
 def git_commit(root: Path) -> str:
@@ -82,6 +88,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         day = datetime.strptime(args[0], "%Y-%m-%d").date().isoformat()
     except ValueError:
         print("usage: seal_night.py YYYY-MM-DD [--commit SHA]", file=sys.stderr)
+        return 2
+    if commit is None and day < today_new_york():
+        # The newest feed commit is later than a past night: it would name a method that did not make that edition.
+        print("a past date needs --commit SHA", file=sys.stderr)
         return 2
     logging.disable(logging.CRITICAL)
     try:

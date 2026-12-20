@@ -197,6 +197,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(seal_night, "git_commit", lambda root: "abc123")
     monkeypatch.setattr(seal_night.holdout, "method_sha256_at", lambda root, commit: "m" * 64)
     monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: EDITION)
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
     return store
 
 
@@ -257,6 +258,7 @@ def test_script_failure_prints_only_the_type(monkeypatch, capsys):
 
 
 def test_the_script_refuses_without_the_private_store(monkeypatch, capsys):
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
     monkeypatch.delenv("STATE_STORE_BACKEND", raising=False)
     assert seal_night.main(["2026-12-19"]) == 1
     out = capsys.readouterr()
@@ -307,5 +309,24 @@ def test_script_no_new_edition_stays_a_quiet_no_posts_with_no_intake_record(wire
     assert seal_night.main([DAY]) == 0
     assert capsys.readouterr().out == "no_posts\n"
     assert wired.load_run_records() == []
+
+
+# fix 2: a past night is never sealed with a later commit
+
+
+def test_script_past_date_without_a_commit_refuses_and_never_asks_git(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: "2026-12-21")
+    def no_git(root):
+        raise AssertionError("the newest commit may be later than the night")
+    monkeypatch.setattr(seal_night, "git_commit", no_git)
+    assert seal_night.main([DAY]) == 2
+    assert capsys.readouterr().out == ""
+    assert wired.load_run_records() == []
+
+
+def test_script_past_date_with_a_commit_names_that_commit(wired, monkeypatch):
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: "2026-12-21")
+    assert seal_night.main([DAY, "--commit", "e" * 40]) == 0
+    assert wired.load_run_record("holdout_seal:" + DAY)["edition_commit"] == "e" * 40
 
 
