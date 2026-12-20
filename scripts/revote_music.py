@@ -603,9 +603,9 @@ def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
         lock = store.load_run_record(LOCK_ID)
         if lock is not None and not _stale(lock):
             raise old.Refused(REFUSE_FRESH_LOCK)
-        found = lock is not None
-        store.delete_run_record(LOCK_ID)
-        return [f"{LINE}unlocked={int(found)}"], 0
+        if lock is not None:
+            store.delete_run_record(LOCK_ID)
+        return [f"{LINE}unlocked={int(lock is not None)}"], 0
     model = _model(args.model)
     if args.mode == "export":
         out = rm._out(args.out_file)

@@ -775,3 +775,12 @@ def test_the_export_says_how_many_evenings_it_dropped_and_why(command, tmp_path)
     command.store.delete_run_record(rm.replay_id(P2, 0, True))
     assert command("export", "--model", HYDROGEN, str(tmp_path / "out.json")) == (
         0, "[revote_music] evenings=0 dropped=2\n[revote_music] dropped_because practice_gone=1 titles_changed=1\n")
+
+
+def test_unlock_deletes_only_a_lock_that_it_found(command, monkeypatch):
+    deleted = []
+    real = command.store.delete_run_record
+    monkeypatch.setattr(command.store, "delete_run_record", lambda key: deleted.append(key) or real(key))
+    assert command("unlock") == (0, "[revote_music] unlocked=0\n") and deleted == []
+    command.store.save_run_record(rv.LOCK_ID, {"kind": rv.LOCK_ID, "run_id": rv.LOCK_ID, "token": "dead", "written_at": (NOON - datetime.timedelta(minutes=101)).isoformat()})
+    assert command("unlock") == (0, "[revote_music] unlocked=1\n") and deleted == [rv.LOCK_ID]
