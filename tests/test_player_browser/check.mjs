@@ -132,11 +132,13 @@ const play = 'document.querySelector(".mark").getAttribute("aria-label").startsW
 const stopped = 'document.querySelector("audio").paused && window.seen.intervals.size === 0';
 const shown = '(() => { const style = getComputedStyle(document.querySelector(".sound")); return style.visibility === "visible" && +style.opacity >= .5; })()';
 // The text of the page without the clock, and the parts that would speak to a screen reader by themselves.
-const words = '[document.body.innerText.replace(document.querySelector(".time").textContent, ""), document.querySelectorAll("[aria-live],[role=alert],[role=status],[role=log]").length]';
+// The one clipped status (.said) is for screen readers and is never seen, so it is left out here and checked on its own.
+const words = '[document.body.innerText.replace(document.querySelector(".time").textContent, "").replace(document.querySelector(".said") ? document.querySelector(".said").textContent : "", ""), document.querySelectorAll("[aria-live]:not(.said),[role=alert],[role=status]:not(.said),[role=log]").length]';
+const said = '(() => { const s = document.querySelector(".said"), box = s && s.getBoundingClientRect(), style = s && getComputedStyle(s); return s ? [s.textContent, s.getAttribute("role"), box.width <= 1 && box.height <= 1, style.clipPath, style.overflow] : null; })()';
 const state = `({time: document.querySelector("audio").currentTime, paused: document.querySelector("audio").paused, label: document.querySelector(".mark").getAttribute("aria-label"),
   loads: window.seen.loads, intervals: window.seen.intervals.size, progress: window.seen.progress, sound: document.documentElement.dataset.sound, music: document.documentElement.dataset.music})`;
 
-// The bar is never seen before the recording's metadata is there: hidden from the first frame, shown once, and in a place that does not change.
+// The bar comes in at load from the length of the piece, before the recording's metadata: hidden in the first frame, shown once, in a place that does not change.
 // The bar rises into its place (space.css), which moves its own drawn box up and down and nothing else; so the bar is held to its width, height and left edge.
 await test('a recording that comes late', 'normal', async (page) => {
   await page.until(here, 10000);
@@ -144,9 +146,28 @@ await test('a recording that comes late', 'normal', async (page) => {
   const frames = await page.ask('window.seen.bar'), first = frames.findIndex((frame) => frame.v !== 'hidden');
   const kinds = frames.map((frame) => frame.v).filter((kind, i, all) => kind !== all[i - 1]).join(' ');
   check('a recording that comes late: the bar is hidden in the first frame that has it', frames.length > 10 && frames[0].v === 'hidden', frames.slice(0, 3));
-  check('a recording that comes late: it shows once, after the metadata, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready >= 1, [kinds, frames[first]]);
+  check('a recording that comes late: it shows once, before the metadata, and is never hidden again', first > 0 && kinds === 'hidden visible' && frames[first].ready === 0, [kinds, frames[first]]);
   check('a recording that comes late: nothing moves when it shows', first > 0 && JSON.stringify([frames[first].box.filter((_, i) => i !== 1), frames[first].rest]) === JSON.stringify([frames[first - 1].box.filter((_, i) => i !== 1), frames[first - 1].rest]), [frames[first - 1], frames[first]]);
 }, 2500);
+
+// A press before the recording has come: the mark waits without a word, the 12 s count does not start until the metadata is there (held 16 s,
+// so a count from the press would reload at about 13 s), and the
+// piece plays when it comes, with no reload. (An error after the bar has come takes the bar away again: see 'missing from the start'.)
+await test('a press while the recording is held back', 'normal', async (page) => {
+  await page.until(here, 10000);
+  const quiet = await page.ask(said);
+  await page.press();
+  await wait(1500);
+  const waiting = await page.ask('[document.querySelector(".bar").hasAttribute("data-wait"), document.querySelector(".mark").getAttribute("aria-busy"), document.querySelector("audio").readyState]');
+  const told = await page.ask(said);
+  const played = await page.until(moved, 25000);
+  await wait(300);
+  const after = await page.ask('[document.querySelector(".bar").hasAttribute("data-wait"), document.querySelector(".mark").getAttribute("aria-label"), window.seen.loads.length]');
+  const done = await page.ask(said);
+  check('a press while the recording is held back: the mark waits, busy, before the metadata', waiting[0] && waiting[1] === 'true' && waiting[2] === 0, waiting);
+  check('a press while the recording is held back: one status word for a screen reader, clipped to no visible box, and gone when it plays', quiet && quiet[0] === '' && told[0] === 'Loading' && told[1] === 'status' && told[2] && told[3] === 'inset(50%)' && told[4] === 'hidden' && done[0] === '', [quiet, told, done]);
+  check('a press while the recording is held back: it plays when the recording comes 16 s later, with no reload, and the wait ends', played && !after[0] && after[1].startsWith('Pause ') && after[2] === 0, after);
+}, 16000);
 
 await test('a stalled line', 'stall', async (page) => {
   await page.until(here, 10000);

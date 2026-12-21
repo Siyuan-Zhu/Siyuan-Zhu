@@ -630,17 +630,42 @@ def test_the_player_is_not_seen_and_asks_for_the_beginning_of_the_recording_only
     assert "plain" not in re.sub(r"class=\"plain\"", "", STYLE.replace(".plain", "")) and "@keyframes plain" not in STYLE
 
 
-def test_the_bar_counts_an_answer_by_its_metadata_or_first_bytes_and_says_which_events_it_relies_on():
+def test_the_bar_comes_in_at_load_from_the_length_of_the_piece_and_does_not_wait_for_the_recording():
+    arrival = SCRIPT.split("// The bar comes in")[1]
+    assert "root.dataset.sound = 'here'" in arrival and ".then(open)" in arrival and "setTimeout(open, 5000)" in arrival
+    assert "addEventListener('load', open" not in arrival  # the window's load event waits for the recording's metadata
+    assert "solid" not in arrival and "arrived" not in arrival.split("const gone")[0]
+    # An error before the recording has come or been pressed still takes the bar and the music credit away.
+    assert "audio.addEventListener('error', gone)" in arrival and "root.dataset.music = 'gone'" in arrival
     for event in ("loadedmetadata", "loadeddata", "canplay", "durationchange"):
-        assert f"'{event}'" in SCRIPT
-    assert "audio.readyState >= 1" in SCRIPT and "!audio.error" in SCRIPT and "root.dataset.sound = 'here'" in SCRIPT
-    assert "iPhone" in SCRIPT and "readyState" in SCRIPT.split("iPhone")[0]
-    assert "addEventListener('load', open" in SCRIPT
+        assert f"'{event}'" in arrival
 
 
-def test_there_are_three_states_and_no_word_for_anybody():
+def test_a_press_that_waits_for_the_recording_shows_on_the_mark_without_a_word():
+    assert "bar.toggleAttribute('data-wait', wanted && !moved)" in SCRIPT
+    assert "if (wanted && !moved) mark.setAttribute('aria-busy', 'true'); else mark.removeAttribute('aria-busy');" in SCRIPT
+    # The mark keeps 3:1 against the ground while it waits: never fainter than .72 (3:1 needs .69 on the lightest grounds).
+    faint = [float(value) for value in re.findall(r"\.bar\[data-wait\] \.mark svg\{opacity:(\.\d+)\}|@keyframes wait\{to\{opacity:(\.\d+)\}\}", STYLE) for value in value if value]
+    assert len(faint) == 2 and min(faint) >= .72, faint
+
+
+def test_one_word_for_a_screen_reader_after_an_early_press_is_clipped_off_the_screen():
+    # The script's one word, in its own status element, after a press that has waited 1 s for the recording; never seen.
+    assert SCRIPT.count("'Loading'") == 1 and "said.setAttribute('role', 'status');" in SCRIPT
+    assert "const word = wanted && !moved && now() - pressedAt > 1000 ? 'Loading' : '';" in SCRIPT
+    outside, _ = _split_media(STYLE)
+    assert re.search(r"\.said\{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;o\w+:hidden;clip-path:inset\(50%\);white-space:nowrap\}", outside)
+
+
+def test_the_safari_load_never_runs_during_a_download_or_after_a_press():
+    # load() drops a play that is waiting and starts the download again.
+    ask = SCRIPT.split("const ask = () => {")[1].split("};")[0]
+    assert "started" in ask and "audio.networkState === audio.NETWORK_LOADING" in ask and ask.count("audio.load();") == 1
+
+
+def test_there_are_three_states_and_no_visible_word():
     assert "The three states of the sound: ready, plays, paused" in SCRIPT
-    for old in ("Waiting", "did not load", "SPOKEN", "creditTitle", "status", "failed", "waiting"):
+    for old in ("Waiting", "did not load", "SPOKEN", "creditTitle", "failed", "waiting"):
         assert old not in SCRIPT, old
     html = night_html(read_night(night()), Files(), True)
     assert not re.search(r"role=\"(status|alert|log)\"|aria-live|class=\"sr\"", html)
@@ -1353,13 +1378,13 @@ def test_a_second_press_while_the_first_still_loads_does_not_start_the_download_
     assert "else if (stale) { tries = 0; reload(); } else if (broken) { tries = 1; reload(); } else if (!wanted) start();" in toggle
 
 
-def test_the_credit_row_of_a_recording_that_does_not_come_goes_when_the_answer_is_an_error_or_5_s_have_passed():
+def test_the_credit_row_and_the_bar_go_when_the_recording_answers_with_an_error_and_not_because_it_is_slow():
     outside, _ = _split_media(STYLE)
     assert "html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}" in outside and "html[data-music=gone] .music-credit" not in outside
-    assert "{ if (root.dataset.sound === 'here') return; delete root.dataset.music; root.dataset.sound = 'here'; }" in SCRIPT
-    assert "const gone = () => { if (!arrived) root.dataset.music = 'gone'; };" in SCRIPT
-    assert "audio.addEventListener('error', gone);" in SCRIPT and "setTimeout(gone, 5000);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
-    assert "delete root.dataset.music;" in SCRIPT
+    assert "{ if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }" in SCRIPT
+    assert "const gone = () => { if (arrived || started) return; delete root.dataset.sound; root.dataset.music = 'gone'; };" in SCRIPT
+    assert "audio.addEventListener('error', gone);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
+    assert "setTimeout(gone" not in SCRIPT
 
 
 # A standstill of the time does not take the Pause away (the three-browser run: plays, paused, plays within 2 s)
