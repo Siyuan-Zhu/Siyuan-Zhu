@@ -21,14 +21,29 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Every shard passed
-        run: test "${{ needs.shard.result }}" = success
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Every shard passed
+        run: test "${{ needs.shard.result }}" = success
+      - name: Cut the listening page's fonts again
+        if: always()
+        run: |
+          pip install -r tools/fonts/requirements.txt
+          python tools/fonts/cut.py fonts-cut
+      - name: Keep the cut fonts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fonts-cut
+          path: fonts-cut
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Fail if the committed cut fonts differ from a fresh cut
+        run: python tools/fonts/cut.py --check fonts-cut
       - name: Measure bounded search on legal fixtures without services
         run: python3 scripts/benchmark_game_search.py
 
@@ -48,6 +63,8 @@ jobs:
       - name: Install the libraries that shape letters (the drawn page is measured with them)
         run: sudo apt-get update && sudo apt-get install -y libraqm0 libfribidi0 libharfbuzz0b
       - run: pip install -r requirements.txt
+      - name: Install fonttools and brotli for the font test
+        run: pip install -r tools/fonts/requirements.txt
       - name: Run deterministic acceptance suite (this shard's files)
         env:
           SOUND_REQUIRE_SHAPING: "1"

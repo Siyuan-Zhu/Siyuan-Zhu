@@ -182,9 +182,13 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-ci.lock
+            tools/fonts/requirements.txt
 
       - name: Install staging dependencies
         run: pip install -r requirements.txt
+
+      - name: Install fonttools and brotli for the font test
+        run: pip install -r tools/fonts/requirements.txt
 
       - name: Prepare isolated staging sandbox and state directories
         run: |

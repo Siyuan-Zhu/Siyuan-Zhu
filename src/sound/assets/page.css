@@ -1,12 +1,20 @@
 /* The listening page. First what is the same on every night, then one part for each layout. A night's own numbers and colours come from its night.css. */
-@font-face{font-family:Corm;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;font-display:swap}
-@font-face{font-family:Corm;src:url(fonts/corm-italic.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap}
-@font-face{font-family:Darker;src:url(fonts/darker.woff2) format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:Instr;src:url(fonts/instr.woff2) format("woff2");font-display:swap}
-@font-face{font-family:Instr;src:url(fonts/instr-italic.woff2) format("woff2");font-style:italic;font-display:swap}
-@font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap}
+/* Each cut font has two rules: the whole font for the characters outside the cut, then the cut. The ranges are those of kept() in tools/fonts/cut.py: change both together. */
+@font-face{font-family:Corm;src:url(fonts/corm-all.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-1FFF,U+2070-10FFFF}
+@font-face{font-family:Corm;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+2000-206F}
+@font-face{font-family:Corm;src:url(fonts/corm-italic-all.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-1FFF,U+2070-10FFFF}
+@font-face{font-family:Corm;src:url(fonts/corm-italic.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+2000-206F}
+@font-face{font-family:Darker;src:url(fonts/darker-all.woff2) format("woff2");font-weight:500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Darker;src:url(fonts/darker.woff2) format("woff2");font-weight:500;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
+@font-face{font-family:Instr;src:url(fonts/instr-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Instr;src:url(fonts/instr.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
+@font-face{font-family:Instr;src:url(fonts/instr-italic-all.woff2) format("woff2");font-style:italic;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Instr;src:url(fonts/instr-italic.woff2) format("woff2");font-style:italic;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
+@font-face{font-family:Caslon;src:url(fonts/caslon-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-1FFF,U+2070-10FFFF}
+@font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+2000-206F}
 @font-face{font-family:Marc;src:url(fonts/marcellus.woff2) format("woff2");font-display:swap}
-@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Gloock;src:url(fonts/gloock-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
 /* --reach: the place of the music, 0 to 1 (the script sets it; a template's own picture may follow it). */
 :root{--reach:0;--bg:#f7f7f7;--bg2:#e8e8e8;--ink:#1c1c1c;--quiet:#5f5f5f;--accent:#5f5f5f;--word:var(--ink);--ar:1.5;
   --edge:clamp(20px,4.4vw,72px);--pad:max(var(--edge),calc((100vw - 1480px)/2));--cw:calc(100vw - 2*var(--pad));
