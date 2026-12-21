@@ -130,7 +130,10 @@
   [data-layout="drawn"] dl>.music-credit{order:2}
   [data-layout="drawn"] .fdate{order:3}
   [data-layout="drawn"] .way{order:4}
-  [data-layout="drawn"][data-drawing="under"] .word{font-size:min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em)));margin-top:24px}
+  /* The word fits the window, but never below 24px. */
+  [data-layout="drawn"][data-drawing="under"] .word{font-size:max(24px,min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em))));margin-top:24px}
+  /* Only where the floor can hold (a phone zoomed to 200%) may the word break onto a second line; wider, it stays on one, also in the fallback font. */
+  @media (max-width:299.98px){[data-layout="drawn"][data-drawing="under"] .word{white-space:normal;overflow-wrap:anywhere}}
   [data-layout="drawn"][data-drawing="under"] .phrase{margin-top:calc(28px + var(--drop)*14px)}
   [data-layout="drawn"][data-drawing="inside"][data-axis="left"] body{--fx:calc(var(--m) - var(--x)*var(--s))}
   [data-layout="drawn"][data-drawing="inside"][data-axis="right"] body{--fx:calc(100vw - var(--m) - var(--end)*var(--s))}
