@@ -20,7 +20,8 @@
   // after that a failure keeps what is drawn, however far it came, and frozen says why.
   const back = (why) => {
     if (given) return;
-    if (painted) { state.frozen ??= why; return; }
+    // A bar that waits for room (data-room "wait" hides it) gets it now: no refit will come.
+    if (painted) { state.frozen ??= why; if (state.room === 'wait') state.room = 'open'; return; }
     given = true;
     clearTimeout(late);
     if (figure) { for (const each of figure.querySelectorAll('canvas')) each.remove(); figure.removeAttribute('role'); figure.removeAttribute('aria-label'); }
@@ -195,7 +196,8 @@
   };
   const changed = () => { if (!given && engraving && !state.frozen) try { refit(); } catch { back('canvas'); } };
   new MutationObserver(() => {
-    if (given || state.sound !== 'here' || state.in === 'wait') return;
+    // Only a drawing that is laid out makes room at once (refit); in its cut, or frozen, it never would, and the bar would stay hidden.
+    if (given || state.sound !== 'here' || state.in !== 'done' || state.frozen) return;
     state.room = 'wait';
     changed();
   }).observe(root, {attributeFilter: ['data-sound']});
@@ -220,9 +222,12 @@
     measure();
     // Words that a slow line has shown already do not come a second time.
     state.in = performance.now() - began < 700 ? 'cut' : 'late';
-    painted = true;
+    // The cut paints from its first frame; a layout (reduced motion, a hidden tab) has painted only once it is done, and before that a failure is the photograph.
+    const quick = calm.matches || document.hidden;
+    painted = !quick;
     // A failure in the cut keeps what is drawn (back), and the colour goes on following the music with what the drawing can still show.
-    try { await (calm.matches || document.hidden ? made.layout() : made.arrive(2200)); } catch (error) { engraving = made; follow(); throw error; }
+    try { await (quick ? made.layout() : made.arrive(2200)); } catch (error) { if (painted) { engraving = made; follow(); } throw error; }
+    painted = true;
     if (given) return;
     engraving = made;
     state.in = 'done';

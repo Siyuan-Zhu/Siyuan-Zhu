@@ -41,7 +41,7 @@ const page = (images = []) => {
   };
   const style = {getPropertyValue: (name) => ({'--drawn': '1', '--size': '1', '--wide': '0'})[name] || '', colorScheme: 'dark', fontFamily: 'Face', fontStyle: 'normal', fontSize: '40px'};
   const globals = {
-    document, window: {addEventListener() {}}, performance: {now: () => clock}, matchMedia: () => ({matches: false, addEventListener() {}}), getComputedStyle: () => style,
+    document, window: {addEventListener() {}}, performance: {now: () => clock}, matchMedia: (query) => ({matches: !!(result.calm && query.includes('reduce')), addEventListener() {}}), getComputedStyle: () => style,
     requestAnimationFrame: (step) => frames.push(step), cancelAnimationFrame() {}, setTimeout: (run, ms = 0) => timers.push({run, at: clock + ms}), clearTimeout() {},
     setInterval: () => 0, clearInterval() {}, addEventListener() {}, dispatchEvent() {}, innerHeight: 800, innerWidth: 1200,
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }, Event: class { constructor(type) { this.type = type; } },
@@ -63,7 +63,8 @@ const page = (images = []) => {
   const ready = () => { for (const listener of listeners.DOMContentLoaded || []) listener(); };
   // An event on the document, as bar.js sends it.
   const emit = (type, detail) => { for (const listener of listeners[type] || []) listener({type, detail}); };
-  return {root, dataset, run, pass, ready, audio, emit};
+  const result = {root, dataset, run, pass, ready, audio, emit};
+  return result;
 };
 
 test('on a drawn page the bar waits for the drawing: not when the pictures are in, not at 5 s, but once the drawing is laid out', async () => {
@@ -120,8 +121,9 @@ test('on a drawn page whose drawing is laid out already, the bar comes in with t
 
 // drawn.js with an engraving whose plate is cut when the test says so.
 // engrave: what window.engraving gives (default: the drawing at once). broken: its layout() fails (a canvas lost after the paint).
-const drawing = async ({engrave, broken} = {}) => {
+const drawing = async ({engrave, broken, calm} = {}) => {
   const at = page();
+  if (calm) at.calm = true;
   const calls = {layout: 0, colour: []}, cut = {};
   const made = {layout: async () => { calls.layout++; if (broken) throw Error('canvas'); return made; }, arrive: () => new Promise((done, no) => { cut.done = () => done(made); cut.fail = () => no(Error('canvas')); }), colour: (p) => calls.colour.push(p)};
   at.run(DRAWN, {window: {addEventListener() {}, engraving: engrave || (async () => made)}});
@@ -206,6 +208,25 @@ test('a drawing that fails in the middle of its cut is kept as it is, and the ba
   at.run(BAR);
   await at.pass(6000);
   assert.equal(at.dataset.sound, 'here', 'the bar waits for a drawing that will never be done');
+  // drawn.css hides .sound while data-room is "wait": the bar must be seen.
+  assert.notEqual(at.dataset.room, 'wait', 'the bar is in but hidden (data-room wait) on a frozen page');
+});
+
+test('a cut that never ends: the bar comes at 20 s and is seen (no data-room wait)', async () => {
+  const {at, calls} = await drawing();
+  assert.ok(['cut', 'late'].includes(at.dataset.in));
+  at.run(BAR);
+  await at.pass(21000);
+  assert.equal(at.dataset.sound, 'here');
+  assert.notEqual(at.dataset.room, 'wait', 'the bar is in but hidden (data-room wait) while the cut hangs');
+  assert.equal(calls.layout, 0);
+});
+
+test('with reduced motion, a layout that fails before anything is painted gives the photograph back, not an empty drawn area', async () => {
+  const {at} = await drawing({calm: true, broken: true});
+  assert.equal(at.dataset.picture, 'photograph');
+  assert.equal(at.dataset.fallback, 'canvas');
+  assert.equal(at.dataset.frozen, undefined);
 });
 
 test('a drawing that is slow but comes is never given up for the photograph before 20 s; with nothing painted at 20 s the photograph comes', async () => {
