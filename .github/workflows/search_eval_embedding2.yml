@@ -1,0 +1,94 @@
+name: Search Eval Embedding 2
+
+# Owner-dispatched, once: the offline test of the music-title search with Gemini embedding-2 (scripts/search_eval_embedding2.py).
+# It embeds the live title list and the practice evenings named in nights through the spend guard, within cap (0.25 at most,
+# summed over all starts), and keeps private documents in its own Firestore collection only: each paid batch's vectors, each
+# evening's score parts and one meta document.
+# A start stops before a new batch after 75 minutes; a later start continues from the stored batches and pays nothing twice.
+# Before paying it counts every text for free and refuses unless the count stays under four fifths of the cap, and it refuses
+# unless the month's spend ledger keeps room for its holds. The labels never reach the runner: the owner scores on his machine.
+# Publishes nothing: no commit, no push, no README, no artifact. The log carries numbers and fixed codes only.
+on:
+  workflow_dispatch:
+    inputs:
+      cap:
+        description: "Spend cap over all starts, 0.25 at most"
+        type: string
+        required: true
+        default: "0.25"
+      nights:
+        description: "Practice evenings, as 2026-11-24-g3, separated by commas, 40 at most"
+        type: string
+        required: true
+
+concurrency:
+  group: readme-state-writer
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  search-eval-embedding2:
+    if: >-
+      github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
+      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
+      STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+      FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+      FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+      GCP_PROJECT_ID: git-readme-features
+      GOOGLE_CLOUD_PROJECT: git-readme-features
+      FIRESTORE_PROJECT_ID: git-readme-features
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Refuse at night and before today's edition
+        # It shares the edition's queue and may take 90 minutes, so it does not start at 22:00 New York time or later, and
+        # it starts only when today's edition is on main: the newest date in the public feed (data/pulse_feed.json, entries,
+        # date) is today's in New York. From midnight until the edition lands, that check alone refuses a run. Once the
+        # edition is on main, a run may start at any hour before 22:00. A feed that cannot be read refuses too. The checkout
+        # is the commit of the dispatch, so a run that was started before the edition and waited for it refuses: start it again.
+        shell: python
+        run: |
+          import datetime
+          import json
+          import sys
+          from zoneinfo import ZoneInfo
+          now = datetime.datetime.now(ZoneInfo("America/New_York"))
+          if now.hour >= 22:
+              sys.exit("refused: it is 22:00 or later in New York")
+          try:
+              with open("data/pulse_feed.json", encoding="utf-8") as feed:
+                  newest = max(entry["date"] for entry in json.load(feed)["entries"])
+          except Exception:
+              newest = None
+          if newest != now.date().isoformat():
+              sys.exit("refused: today's edition is not on main")
+      - run: pip install -r requirements.txt
+      - run: "pip install --require-hashes --only-binary=:all: --no-deps -r requirements-music.txt"
+      - name: Refresh the spend ledger
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
+          ZEITGEIST_LIVE_LLM: "1"
+          TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+        run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
+      - name: Embed and score
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ZEITGEIST_LIVE_LLM: "1"
+          SEARCH_EVAL_CAP: ${{ inputs.cap }}
+          SEARCH_EVAL_NIGHTS: ${{ inputs.nights }}
+        run: python scripts/search_eval_embedding2.py run
