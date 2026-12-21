@@ -734,7 +734,13 @@ def test_the_workflow_mirrors_the_music_run_queue_env_gate_and_ledger_refresh():
     assert env(body) == env(music)
     step = lambda source, name: next(p for p in steps(source) if p.startswith("name: " + name))
     gate = "Refuse at night and before today's edition"
-    assert step(body, gate) == step(music, gate).replace(
+    after_link = (   # only the eval waits for the README link's window (21 Dec); the music run keeps its 09:00 start
+        "        # It also does not start before 12:30. Until then the README link to the night's page (listening_link.yml) may need this\n"
+        "        # queue, and a run here would hold it for up to 90 minutes.\n",
+        "          if (now.hour, now.minute) < (12, 30):\n"
+        "              sys.exit(\"refused: before 12:30 in New York, while the README link to the night's page may still need this queue\")\n")
+    assert all(body.count(line) == 1 for line in after_link)
+    assert step(body, gate).replace(after_link[0], "").replace(after_link[1], "") == step(music, gate).replace(
         "        if: inputs.build_titles != 'true' || inputs.nights != '' || inputs.max_usd != ''\n", "")
     refresh = "Refresh the spend ledger"
     assert step(body, refresh) == step(music, refresh).replace("        if: inputs.max_usd != ''\n", "")
