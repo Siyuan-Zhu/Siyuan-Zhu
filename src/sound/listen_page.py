@@ -490,7 +490,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
              "credits": "centre" if side == "centre" else "edges", "phone": turns(night.date)[0],
              "picture": "template" if picture.name else "photograph"}
     if bar == 1:
-        state["line"] = turns(night.date)[1]
+        state["line"] = night.bar_style or turns(night.date)[1]
     if picture.reason:
         state["fallback"] = picture.reason
     if layout:

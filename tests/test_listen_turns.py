@@ -2,6 +2,8 @@
 import datetime
 import re
 
+import pytest
+
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, BARS, LINE_WAYS, night_html, turns
 from tests.test_listen_page import Files, night, silent
@@ -85,3 +87,32 @@ def test_each_way_of_bar_one_touches_bar_one_only():
     for block in found:
         for listed in selectors(block):
             assert all('[data-bar="1"]' in one and "[data-line=" in one for one in parts(listed)), listed
+
+
+def coin_day(way):
+    """A date whose coin says this way for bar 1."""
+    return next(day for day in YEAR if turns(day)[1] == way)
+
+
+def line_of(record):
+    return re.search(r'data-line="(\w+)"', night_html(read_night(record), Files(), True))[1]
+
+
+def test_a_picked_style_wins_over_the_coin_in_both_directions():
+    for coin, picked in (("frame", "track"), ("track", "frame")):
+        record = night("S1_ENTRY", coin_day(coin).isoformat()) | {"bar_style": picked}
+        assert read_night(record).bar_style == picked and line_of(record) == picked
+    assert 'data-line="' not in night_html(read_night(night("S1_PLATE") | {"bar_style": "track"}), Files(), True)
+
+
+def test_no_picked_style_leaves_the_coin():
+    day = coin_day("track")
+    plain = night("S1_ENTRY", day.isoformat())
+    assert read_night(plain).bar_style is None and line_of(plain) == "track"
+    assert line_of(plain | {"bar_style": None}) == "track" and read_night(plain | {"bar_style": None}).bar_style is None
+
+
+@pytest.mark.parametrize("junk", ["Frame", "", "slider", 1, True, ["track"]])
+def test_a_style_that_is_neither_frame_nor_track_is_refused(junk):
+    with pytest.raises(ValueError, match="bar_style must be frame or track"):
+        read_night(night() | {"bar_style": junk})
