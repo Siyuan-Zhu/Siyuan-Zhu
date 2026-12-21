@@ -4,8 +4,9 @@
 // The line is 1.6 Mbit/s down with 150 ms of delay, the CPU is 4 times slower, the phone is 390 by 844 at 3 pixels to the point.
 // Each load has its own browser context and no cache. The server packs text as the host does: brotli, else gzip.
 // A third page is the heaviest night padded to 600 kB as sent, so that the check binds at the limit that the build will have.
-// t_word is when the text of .word has a box and its face is loaded, read in the first frame after both hold. The text's own box counts: a drawn page
-// sets the word's line height to 0, so the element has no height while its letters show. A page passes when the median of 5 loads is at most 2000 ms.
+// t_word is the first frame in which the word begins to appear: its text has a box, it is visible with an opacity above 0, and its face is loaded. A held
+// word that fades in counts from the start of its fade; t_full (opacity at least 0.9) and t_laid (any opacity) are logged beside it. The text's own box
+// counts: a drawn page sets the word's line height to 0, so the element has no height while its letters show. A page passes when the median of 5 loads is at most 2000 ms.
 // Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0. Its profile is deleted at the end.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -34,6 +35,11 @@ const held = [];
 const server = http.createServer((request, response) => {
   const address = request.url.split('?')[0];
   if (address.startsWith('/hold/')) return held.push(response);
+  if (address === '/a/fade.css') { response.writeHead(200, {'content-type': 'text/css'}); return response.end('.word{animation:fade-check .3s linear .7s both!important}@keyframes fade-check{from{opacity:0}to{opacity:1}}'); }
+  if (address === '/fade/') {
+    const page = fs.readFileSync(path.join(site, '2030-04-06', 'index.html'), 'utf8').replace('<meta charset="utf-8">', '<meta charset="utf-8"><link rel="stylesheet" href="/a/fade.css">');
+    response.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy}); return response.end(page);
+  }
   if (address === '/a/ground.css') { response.writeHead(200, {'content-type': 'text/css'}); return response.end('html,html[data-state]{background:rgb(1,2,3)!important}.word{color:rgb(1,2,3)!important;opacity:1!important;animation:none!important;visibility:visible!important}'); }
   if (address === '/ground/') {
     const page = fs.readFileSync(path.join(site, 'index.html'), 'utf8').replace('<meta charset="utf-8">', '<meta charset="utf-8"><link rel="stylesheet" href="/a/ground.css">').replace(/data-file="\/[^"]+"/, 'data-file="/hold/drawing.bin"');
@@ -74,7 +80,8 @@ ws.onmessage = ({data}) => {
   if (message.method === 'Network.loadingFinished') page.finished.push({stamp: params.timestamp, bytes: params.encodedDataLength});
 };
 
-// Runs before the page: in each frame it looks for the box of the text of .word, shown, and a loaded face of its family and style, and keeps the time of the first frame in which all hold.
+// Runs before the page: in each frame it looks for the box of the text of .word, shown, and a loaded face of its family and style, and keeps the times of the
+// first frames in which the word is laid out, begins to appear and is fully there.
 const watch = `(() => { const look = () => {
   const word = document.querySelector('.word');
   if (word) {
@@ -84,7 +91,10 @@ const watch = `(() => { const look = () => {
     const box = text.getBoundingClientRect();
     // The ground is painted on html. A word set in the colour of the ground shows only through the strokes round it: then it counts once the drawing has begun to paint.
     const ground = getComputedStyle(document.documentElement).backgroundColor, shown = style.color !== ground || ['cut', 'late', 'done'].includes(document.documentElement.dataset.in);
-    if (box.width > 0 && box.height > 0 && style.visibility === 'visible' && Number(style.opacity) >= .9 && shown && loaded) { window.tWord = performance.now(); return; }
+    const opacity = Number(style.opacity), there = box.width > 0 && box.height > 0 && style.visibility === 'visible' && shown && loaded;
+    if (there && window.tLaid === undefined) window.tLaid = performance.now();
+    if (there && opacity > 0 && window.tWord === undefined) window.tWord = performance.now();
+    if (there && opacity >= .9) { window.tFull = performance.now(); return; }
   }
   requestAnimationFrame(look); };
   requestAnimationFrame(look); })();`;
@@ -100,22 +110,28 @@ const load = async (address, longest = 30000) => {
   await send('Page.addScriptToEvaluateOnNewDocument', {source: watch});
   await send('Page.navigate', {url: origin + address});
   const ask = async (expression) => (await send('Runtime.evaluate', {expression, returnByValue: true})).result?.value;
-  let t;
-  for (let spent = 0; spent < longest && t === undefined; spent += 50) { await wait(50); t = await ask('window.tWord'); }
+  let t, full, laid;
+  for (let spent = 0; spent < longest && full === undefined; spent += 50) { await wait(50); full = await ask('window.tFull'); }
+  t = await ask('window.tWord'); laid = await ask('window.tLaid');
   const origin0 = t === undefined ? undefined : await ask('performance.timeOrigin');
   pages.delete(session);
   await raw('Target.disposeBrowserContext', {browserContextId});
-  if (t === undefined) return {t_word: null, bytes_word: null};
+  if (t === undefined) return {t_word: null, t_full: null, t_laid: laid === undefined ? null : Math.round(laid), bytes_word: null};
   // A finish counts when its time, on the clock of the document request, is before the frame in which the word was readable.
   const {stamp, wall} = page.document, sent = wall * 1000, readable = origin0 + t;
   const bytes_word = page.finished.filter((one) => sent + (one.stamp - stamp) * 1000 <= readable).reduce((sum, one) => sum + one.bytes, 0);
-  return {t_word: Math.round(t), bytes_word};
+  return {t_word: Math.round(t), t_full: full === undefined ? null : Math.round(full), t_laid: Math.round(laid), bytes_word};
 };
 // The rule for a word in the colour of the ground must hold it back while the drawing has not begun.
 const ground = await load('/ground/', 6000);
 console.log(JSON.stringify({page: 'ground', expect: 'never', ...ground}));
 for (const response of held) response.destroy();
 if (ground.t_word !== null) { console.log('FAIL a word in the colour of the ground counted before the drawing began'); finish(1); }
+// A word laid out, held 0.7 s, then faded in over 0.3 s must count from the start of its fade: 0.7 s after it is laid out, not at layout and not at the end.
+const fade = await load('/fade/');
+console.log(JSON.stringify({page: 'fade', expect: 'from the start of the fade', ...fade}));
+const waited = fade.t_word === null ? null : fade.t_word - fade.t_laid;
+if (waited === null || Math.abs(waited - 700) > 150 || !(fade.t_full - fade.t_word > 150)) { console.log('FAIL the word did not count from the start of its fade'); finish(1); }
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 let failed = 0;
 for (const [name, address] of [['night', '/' + heavy + '/'], ['front', '/'], ['padded', '/' + padded + '/']]) {
