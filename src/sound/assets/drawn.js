@@ -99,9 +99,8 @@
     note(foot, inside.map(([left, top, right, bottom]) => [left - sheet.left, top - sheet.top, right - sheet.left, bottom - sheet.top]));
   };
 
-  // The colour follows the furthest place that the reader reached (bar.js sends it). How fast it comes is the pace that the switch names (PACE, or
-  // data-pace on this script). With reduced motion, prototype shows the whole colour at once; the other paces follow the time, in the 8 steps that
-  // bar.js gives.
+  // The colour follows the place of the music (bar.js sends it), back as well as forth. How fast it comes is the pace that the switch names (PACE, or
+  // data-pace on this script). With reduced motion the share is the same; each change appears at once, without easing (step).
   // pace: begin
   // How much of the sheet has its colour when the reader has reached this share of the piece. Each pace gives 0 at the start and 1 at the end, and
   // never less for a later place. press (until 20 December): in the first 4 seconds more than a quarter of the sheet opens, so that the press is answered where
@@ -158,10 +157,8 @@
     }
     return .28 * (1 - (1 - Math.min(1, reach * seconds / 4)) ** 2) + .72 * reach;
   };
-  // With reduced motion the colour does not move with the piece. press, even, answer and music: the share of the time, in the 8 steps of bar.js (the first after an
-  // eighth of the piece). The prototype's way: the whole colour at once, as soon as the piece has started.
-  const still = (name, reach, started) => named(name) === 'prototype' ? (started || reach > 0 ? 1 : 0) : reach;
   // pace: end
+  // colour: begin
   const total = () => Number($('.bar').dataset.seconds);
   let loudness;
   const shape = () => loudness ??= ($('.bar').dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
@@ -175,16 +172,10 @@
   };
   const follow = () => { if (engraving && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
   document.addEventListener('reach', ({detail: {reach}}) => {
-    furthest = reach;
-    goal = calm.matches ? still(pace, reach, started) : share(pace, reach, total(), shape());
+    goal = share(pace, reach, total(), shape());
     follow();
   });
-  // Media events do not bubble; they are heard here on their way down.
-  let started = false, furthest = 0;
-  document.addEventListener('playing', () => {
-    started = true;
-    if (calm.matches) { goal = still(pace, furthest, started); follow(); }
-  }, true);
+  // colour: end
 
   // The bar or the type has come after the drawing was measured. The old drawing lies over the new one and goes slowly, and the bar comes into its place.
   const refit = () => {
