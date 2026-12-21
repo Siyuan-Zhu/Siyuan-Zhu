@@ -12,6 +12,10 @@ on:
         description: "The night (YYYY-MM-DD); empty means the edition's date"
         required: false
         default: ""
+      proof:
+        description: "The sha256 of the night's page that the Mac job's green check proved on the host; trusted only from the owner, and only when GitHub gets no answer"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -43,6 +47,7 @@ jobs:
       FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
       GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
       NIGHT: ${{ inputs.date }}
+      PROOF: ${{ inputs.proof }}
       SWITCH: ${{ vars.LISTENING_LINK == 'on' && 'on' || 'off' }}
       EXPECT_LINK: ${{ vars.LISTENING_LINK == 'on' && 'yes' || 'no' }}
     steps:
@@ -78,7 +83,8 @@ jobs:
         run: |
           python3 scripts/publish_readme.py --message "chore(profile): link the night's listening page [skip ci]"
       - name: Read both surfaces
-        if: steps.link.outputs.check == 'true' || steps.link.outputs.changed == 'true'
+        # unseen: the link stands without GitHub seeing the page (no answer from here); the Mac's own check reads both surfaces
+        if: (steps.link.outputs.check == 'true' || steps.link.outputs.changed == 'true') && steps.link.outputs.unseen != 'true'
         env:
           NIGHT_CHECKED: ${{ steps.link.outputs.date }}
         run: python3 scripts/check_published.py --wait 120

@@ -9,6 +9,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+import urllib.error
 
 import pytest
 
@@ -474,3 +475,115 @@ def test_the_workflow_rebuilds_only_when_the_field_changed():
     text = workflow()
     build = text.split("scripts/build_readme.py", 1)[0].rsplit("- name:", 1)[1]
     assert "steps.link.outputs.changed == 'true'" in build
+
+
+
+# 21 Dec: GitHub's runners got no answer from the host while the page answered the Mac. The Mac job's green check passes its proof
+# (the sha256 of the page it proved on the host); the link stands on it only when GitHub gets no answer at all, and only from the owner.
+
+SHA = "ab" * 32
+
+
+def silent(url, headers, limit=None):
+    raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+
+
+def answers(status):
+    def fetch(url, headers, limit=None):
+        return Answer(status, {}, b"")
+    return fetch
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_TRIGGERING_ACTOR", "Siyuan-Zhu")
+    monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "Siyuan-Zhu")
+
+
+def run_link(store, *argv, fetch, now="2026-12-20T15:00:00+00:00", readme_linked=False):
+    from scripts import listening_link
+    readme = f'<sub>votes · <a href="{SITE}/2026-12-20/">Listen</a></sub>' if readme_linked else "<sub>votes</sub>"
+    return listening_link.main(list(argv), store=store, fetch=fetch, now=datetime.fromisoformat(now), readme=readme,
+                               pause=lambda seconds: None)
+
+
+def test_no_answer_with_the_owner_s_proof_writes_the_link(store, output, owner, capsys):
+    assert run_link(store, "--switch", "on", "--proof", SHA, fetch=silent) == 0
+    assert store.load_pulse_state()["listening_page"] == {"date": "2026-12-20", "verified_at": "2026-12-20T15:00:00+00:00"}
+    assert output.read() == {"changed": "true", "check": "false", "date": "2026-12-20", "unseen": "true"}
+    said = capsys.readouterr().out
+    assert "linked on the Mac's check " + SHA[:12] in said and "GitHub got no answer (URLError ConnectionResetError errno 104)" in said
+
+
+@pytest.mark.parametrize("fetch", [answers(403), answers(404), fetcher("2026-12-19", "Commensality", "music")],
+                         ids=["403", "404", "another night's page"])
+def test_a_proof_never_overrides_an_answer(store, output, owner, fetch, capsys):
+    assert run_link(store, "--switch", "on", "--proof", SHA, fetch=fetch) == 0
+    assert "listening_page" not in store.load_pulse_state() and "waiting" in capsys.readouterr().out
+    assert "unseen" not in output.read()
+
+
+@pytest.mark.parametrize("event, actor", [("schedule", "Siyuan-Zhu"), ("workflow_dispatch", "someone-else"), ("", "")])
+def test_a_proof_not_dispatched_by_the_owner_is_ignored(store, output, monkeypatch, event, actor, capsys):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.setenv("GITHUB_TRIGGERING_ACTOR", actor)
+    monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "Siyuan-Zhu")
+    assert run_link(store, "--switch", "on", "--proof", SHA, fetch=silent) == 0
+    said = capsys.readouterr().out
+    assert "listening_page" not in store.load_pulse_state() and "proof ignored: not dispatched by the owner" in said and "waiting" in said
+
+
+@pytest.mark.parametrize("proof", ["abc", SHA.upper(), SHA[:-1], SHA + "a", "g" * 64])
+def test_a_proof_that_is_not_a_sha256_is_ignored(store, output, owner, proof, capsys):
+    assert run_link(store, "--switch", "on", "--proof", proof, fetch=silent) == 0
+    said = capsys.readouterr().out
+    assert "listening_page" not in store.load_pulse_state() and "proof ignored: not a sha256" in said and proof not in said
+
+
+def test_no_answer_keeps_a_link_that_is_there(store, output, capsys):
+    store._pulse_state["listening_page"] = {"date": "2026-12-20", "verified_at": "t"}
+    assert run_link(store, "--switch", "on", fetch=silent, now="2026-12-20T16:30:00+00:00", readme_linked=True) == 0   # after 11:25 ET too
+    assert store.load_pulse_state()["listening_page"]["verified_at"] == "t"
+    assert output.read() == {"changed": "false", "check": "false", "date": "2026-12-20", "unseen": "true"}
+    assert "kept: GitHub got no answer" in capsys.readouterr().out
+
+
+def test_no_answer_keeps_a_link_in_state_and_rebuilds_a_readme_without_it(store, output):
+    store._pulse_state["listening_page"] = {"date": "2026-12-20", "verified_at": "t"}
+    assert run_link(store, "--switch", "on", fetch=silent) == 0
+    assert output.read() == {"changed": "true", "check": "false", "date": "2026-12-20", "unseen": "true"}
+
+
+def test_no_answer_without_a_proof_or_a_link_still_waits_and_goes_red_at_11_25(store, output, capsys):
+    assert run_link(store, "--switch", "on", fetch=silent, now="2026-12-20T16:00:00+00:00") == 0
+    assert "waiting: the page did not answer" in capsys.readouterr().out and "unseen" not in output.read()
+    assert run_link(store, "--switch", "on", fetch=silent, now="2026-12-20T16:25:00+00:00") == 0
+    assert output.read().get("red") == "true"
+
+
+def test_a_404_still_takes_off_a_link_that_is_there(store, output):
+    store._pulse_state["listening_page"] = {"date": "2026-12-20", "verified_at": "t"}
+    assert run_link(store, "--switch", "on", fetch=answers(404), readme_linked=True) == 0
+    assert "listening_page" not in store.load_pulse_state()
+
+
+def test_the_proof_comes_from_the_environment_in_a_workflow(store, output, owner, monkeypatch):
+    monkeypatch.setenv("PROOF", SHA)
+    assert run_link(store, "--switch", "on", fetch=silent) == 0
+    assert store.load_pulse_state()["listening_page"]["date"] == "2026-12-20"
+
+
+def test_the_workflow_takes_the_proof_as_a_dispatch_input_through_the_environment():
+    text = workflow()
+    inputs = text.split("workflow_dispatch:", 1)[1].split("permissions:", 1)[0]
+    assert "      proof:" in inputs and "required: false" in inputs.split("proof:", 1)[1]
+    assert "PROOF: " + chr(36) + "{{ inputs.proof }}" in text
+    for line in text.splitlines():
+        if "inputs.proof" in line:
+            assert line.strip().startswith("PROOF:"), line
+
+
+def test_the_workflow_does_not_read_the_page_from_github_when_the_link_stands_unseen():
+    step = workflow().split("- name: Read both surfaces", 1)[1].split("- name:", 1)[0]
+    assert "steps.link.outputs.unseen != 'true'" in step
