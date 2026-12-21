@@ -632,7 +632,8 @@ def test_an_invented_photograph_is_not_ready(world, tmp_path):
 
 def test_the_note_is_looked_for_at_privacy():
     from make_first import note_on
-    notes = [part.split("\n")[0] for part in (HERE / "PRIVACY-NOTE.md").read_text("utf-8").split("\n> ")[1:]]
+    from make_first import NOTES
+    notes = [NOTES[True], NOTES[False]]
     site = lambda note, link='<a id="privacy" href="/privacy/">Privacy</a>': {f"{DAY}/index.html": link.encode(), "privacy/index.html": f"<h1>Privacy</h1><p>{note}</p>".encode()}
     assert note_on(site(notes[0]), DAY, True) and note_on(site(notes[1]), DAY, False)
     assert not note_on(site(notes[1]), DAY, True) and not note_on(site(notes[0]), DAY, False)
