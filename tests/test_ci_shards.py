@@ -41,10 +41,12 @@ def test_packing_is_the_same_whatever_order_the_files_come_in():
     assert _shard.pack(FILES, SHARDS) == _shard.pack(list(reversed(FILES)), SHARDS) == _shard.pack(set(FILES), SHARDS)
 
 
-def test_no_shard_carries_more_than_a_third_above_the_mean():
+def test_no_shard_carries_more_than_a_third_above_the_mean_unless_it_is_one_file_alone():
+    # A file is never split, so a file heavier than that (tests/test_launch_tools.py) sets the floor on its own.
     weight = lambda name: _shard.WEIGHTS.get(name, _shard.UNKNOWN_SECONDS)
-    loads = [sum(weight(name) for name in shard) for shard in _shard.pack(FILES, SHARDS)]
-    assert max(loads) <= 1.3 * sum(loads) / SHARDS, loads
+    shards = _shard.pack(FILES, SHARDS)
+    loads = [sum(weight(name) for name in shard) for shard in shards]
+    assert all(load <= 1.3 * sum(loads) / SHARDS or len(shard) == 1 for shard, load in zip(shards, loads)), loads
 
 
 def test_a_file_missing_from_the_table_still_runs_somewhere():

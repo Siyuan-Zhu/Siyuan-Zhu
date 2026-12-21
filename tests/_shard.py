@@ -1,6 +1,6 @@
 """Split the test files into balanced CI shards: SHARD_INDEX of SHARD_TOTAL, packed by seconds per file.
 
-shard_weights.json holds the seconds each test file took on main (run 50702152677, read from its log).
+shard_weights.json holds the seconds each test file took in its shard (run 50706601083, read from its log).
 A file missing from it counts UNKNOWN_SECONDS. Refresh the table when one shard runs much longer than the rest.
 """
 
