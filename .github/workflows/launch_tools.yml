@@ -12,6 +12,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_both_ways_browser/**"
+      - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
   push:
     branches:
@@ -26,6 +27,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_both_ways_browser/**"
+      - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
 
 permissions:
@@ -74,6 +76,14 @@ jobs:
         run: |
           python -m tests.test_player_browser.make_site player-site
           node tests/test_player_browser/check.mjs player-site
+      - name: The word and the phrase look the same with the cut fonts as with the whole ones
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_fonts_browser.make_site fonts-site
+          node tests/test_fonts_browser/check.mjs fonts-site
 
   drawn:
     runs-on: ubuntu-24.04

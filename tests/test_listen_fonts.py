@@ -273,7 +273,7 @@ def _chars(texts):
 
 
 def _plates(folder, records):
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     for record in records:
         for theme, ending in (("light", ""), ("dark", "-dark")):
             name = f"{record['date']}{ending}.webp"
