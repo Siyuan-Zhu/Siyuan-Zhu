@@ -15,7 +15,10 @@ const folder = process.argv[2], hashFile = process.argv[3], chrome = process.env
 if (!folder) { console.error('usage: node check.mjs FOLDER [HASHES.json]'); process.exit(2); }
 if (!fs.existsSync(chrome)) { console.log((process.env.CHROME ? 'FAIL' : 'SKIP') + ': no Chrome at ' + chrome); process.exit(process.env.CHROME ? 1 : 0); }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const site = path.join(folder, 'site'), nights = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
+const site = path.join(folder, 'site'), only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
+const nights = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8')).filter((night) => !only || only.has(night.date));
+// The nights whose recording does not come: the server answers 404 for it.
+const gone = new Set(nights.filter((night) => night.gone).map((night) => night.date));
 const policy = fs.readFileSync(path.join(site, '.htaccess'), 'utf8').match(/Content-Security-Policy "([^"]+)"/)[1].replace('media-src ', "media-src 'self' ");
 const kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2'};
 
@@ -41,7 +44,7 @@ const server = http.createServer((request, response) => {
   if (fs.existsSync(name) && fs.statSync(name).isDirectory()) name = path.join(name, 'index.html');
   if (!fs.existsSync(name)) return give(Buffer.from('no'), 'text/plain', 404);
   let data = fs.readFileSync(name);
-  if (name.endsWith('.html')) data = Buffer.from(data.toString().replace(/(<audio[^>]*src=")[^"]+/g, (_, start) => start + '/sound').replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo/x.jpg'));
+  if (name.endsWith('.html')) data = Buffer.from(data.toString().replace(/(<audio[^>]*src=")[^"]+/g, (_, start) => start + (gone.has(address.split('/')[1]) ? '/gone' : '/sound')).replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo/x.jpg'));
   return give(data, kinds[path.extname(name)] || 'application/octet-stream');
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -64,7 +67,8 @@ ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) {
 // One count for each of the seven checks: how many pages passed and how many failed. A failure prints a line of its own.
 const names = ['', 'no sideways overflow', 'the word, the phrase and the play button are above the fold on a phone on its side', 'the plate (the picture, or the word over it) starts within 48 px of the top',
   'the bar is no further above the credits than 2.618 phrases', 'every link and button of the footer and the bar is at least 24 px high', 'every text of the footer and the bar has contrast 4.5',
-  'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)'];
+  'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)',
+  'when the recording does not come, the bar and the music credit leave and the other credit stands at the start or on the centre line'];
 const tally = names.map(() => ({ok: 0, fail: 0}));
 const check = (number, page, ok, got) => { tally[number][ok ? 'ok' : 'fail']++; if (!ok) console.log('FAIL ' + number + ' ' + page + ': ' + names[number] + '  got ' + JSON.stringify(got)); };
 
@@ -108,6 +112,14 @@ const measure = () => {
     texts.push({name: element.tagName.toLowerCase() + (element.className ? '.' + element.className : ''), text: element.textContent.trim().slice(0, 24), colour: colour(style.color), alpha, background: background || [255, 255, 255, 1]});
   }
   parts.texts = texts;
+  // The music credit and the credit that stays, for a night whose recording does not come.
+  const sound = $('.sound'), rest = $('footer dl > div:not(.music-credit)'), music = $('.music-credit');
+  parts.musicShown = music ? music.getClientRects().length : 0;
+  parts.soundHidden = !sound || !sound.getClientRects().length || getComputedStyle(sound).visibility === 'hidden';
+  if (rest) {
+    const box = rest.getBoundingClientRect(), outer = footer.getBoundingClientRect(), style = getComputedStyle(footer), left = outer.left + parseFloat(style.paddingLeft), right = outer.right - parseFloat(style.paddingRight);
+    parts.rest = {start: Math.round((box.left - left) * 10) / 10, centre: Math.round(((box.left + box.right) / 2 - (left + right) / 2) * 10) / 10, centred: document.documentElement.dataset.credits === 'centre'};
+  }
   return parts;
 };
 
@@ -131,15 +143,20 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
   const ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true}); return r.exceptionDetails ? 'EXCEPTION ' + JSON.stringify(r.exceptionDetails).slice(0, 300) : r.result.value; };
   // The layout is final when the fonts are in, the photograph is drawn, on a night with music the page has shown the bar (data-sound="here"; up to 3 s),
   // and the page's entrance animations and transitions have ended (they move the words, the bar and the picture).
+  // The layout is final when the fonts are in, the photograph is drawn, the page has shown the bar on a night with music (data-sound="here"), or has given the music up
+  // on a night whose recording does not come (data-music="gone"; up to 3 s each), and the page's entrance animations and transitions have ended.
+  const want = night.gone ? 'document.documentElement.dataset.music === "gone"' : night.music ? 'document.documentElement.dataset.sound === "here"' : 'true';
   const ready = '(async () => { await document.fonts.ready; const photo = document.querySelector("figure img"); const end = Date.now() + 3000;' +
-    ' while (Date.now() < end && !(document.readyState === "complete" && (!photo || (photo.complete && photo.naturalWidth)) && (' + night.music + ' ? document.documentElement.dataset.sound === "here" : true))) await new Promise((done) => setTimeout(done, 50));' +
-    ' await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {}))); await new Promise((done) => setTimeout(done, 150)); return document.documentElement.dataset.sound === "here" || ' + !night.music + '; })()';
+    ' while (Date.now() < end && !(document.readyState === "complete" && (!photo || (photo.complete && photo.naturalWidth)) && ' + want + ')) await new Promise((done) => setTimeout(done, 50));' +
+    ' await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {}))); await new Promise((done) => setTimeout(done, 150)); return ' + want + '; })()';
   const arrived = await ask(ready);
   if (arrived !== true) check(0, page, false, 'the bar did not come within 3 s: ' + arrived);
   const m = await ask('(' + measure + ')()');
   if (typeof m === 'string') { console.log('FAIL ' + page + ': ' + m); tally[0].fail++; await raw('Target.disposeBrowserContext', {browserContextId}); continue; }
   check(1, page, m.overflow[0] <= m.overflow[1], m.overflow);
-  if (sideways.has(size) && m.mark !== null) check(2, page, Math.max(m.word, m.phrase, m.mark) <= m.height, {word: m.word, phrase: m.phrase, mark: m.mark, height: m.height});
+  if (sideways.has(size) && m.mark !== null) check(2, page, Math.max(m.word, m.phrase, night.gone ? 0 : m.mark) <= m.height, {word: m.word, phrase: m.phrase, mark: m.mark, height: m.height});
+  if (night.gone && (upright.has(size) || sideways.has(size))) check(9, page, m.musicShown === 0 && m.soundHidden && m.rest
+    && (upright.has(size) && m.rest.centred ? Math.abs(m.rest.centre) <= 3 : Math.abs(m.rest.start) <= 3 || Math.abs(m.rest.centre) <= 3), {musicShown: m.musicShown, soundHidden: m.soundHidden, rest: m.rest});
   if (size === '390x844') check(3, page, m.picture <= 48, m.picture);
   if (upright.has(size) && m.gap !== null) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
   if (upright.has(size)) check(8, page, m.phone === night.phone && m.columns === (night.phone === 'label' ? 1 : 2) && m.face === 'Corm', {phone: m.phone, columns: m.columns, face: m.face, want: night.phone});
