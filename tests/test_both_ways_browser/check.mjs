@@ -16,13 +16,15 @@ import {spawn} from 'node:child_process';
 
 const folder = process.argv[2], chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 if (!folder) { console.error('usage: node check.mjs FOLDER'); process.exit(2); }
+const site = path.join(folder, 'site');
+// The nights of the site; a night with the longest words is the same layout once more and is left out.
+const days = (fs.existsSync(site) ? fs.readdirSync(site) : []).filter((name) => /^\d{4}-\d\d-\d\d$/.test(name) && fs.existsSync(path.join(site, name, 'index.html')) && !name.startsWith('2030-04-')).sort();
+// A site with no page to check is a failure, never an empty run that passes; also without Chrome.
+if (!days.length) { console.log('FAIL: no page to check in ' + site); process.exit(1); }
 if (!fs.existsSync(chrome)) { console.log((process.env.CHROME ? 'FAIL' : 'SKIP') + ': no Chrome at ' + chrome); process.exit(process.env.CHROME ? 1 : 0); }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const site = path.join(folder, 'site');
 const policy = fs.readFileSync(path.join(site, '.htaccess'), 'utf8').match(/Content-Security-Policy "([^"]+)"/)[1].replace('media-src ', "media-src 'self' ");
 const kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2'};
-// The nights of the site; a night with the longest words is the same layout once more and is left out.
-const days = fs.readdirSync(site).filter((name) => /^\d{4}-\d\d-\d\d$/.test(name) && fs.existsSync(path.join(site, name, 'index.html')) && !name.startsWith('2030-04-')).sort();
 
 // Silence as 8-bit mono WAV at 8000 Hz, as long as the page says the piece is (/sound/SECONDS).
 const silences = new Map();
@@ -72,8 +74,8 @@ let id = 0;
 const open = new Map();
 const raw = (method, params = {}, sessionId) => new Promise((done) => { open.set(++id, done); ws.send(JSON.stringify({id, method, params, sessionId})); });
 ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) { open.get(message.id)(message.result || message.error); open.delete(message.id); } };
-let failed = 0;
-const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  got ' + JSON.stringify(got))); if (!ok) failed++; };
+let failed = 0, checked = 0;
+const check = (name, ok, got) => { checked++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  got ' + JSON.stringify(got))); if (!ok) failed++; };
 
 // Runs before the page: every place that bar.js sends (the event reach).
 const watch = "(() => { const seen = window.seen = {reach: []}; document.addEventListener('reach', ({detail}) => seen.reach.push(detail.reach)); })();";
@@ -127,7 +129,7 @@ const visit = async (day, {width = 1440, height = 900, calm = false} = {}, use) 
 const near = (a, b, most) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= most);
 const colourNear = (a, b) => { if (a === b) return true; if (typeof a !== 'string' || typeof b !== 'string') return false; const x = (a || '').match(/-?[\d.]+/g) || [], y = (b || '').match(/-?[\d.]+/g) || [], most = a.startsWith('rgb') ? 3 : .012;
   return x.length === y.length && x.every((value, i) => Math.abs(value - y[i]) <= most); };
-const RULES = {p: (a, b) => near(a, b, .015), lv: (a, b) => near(a, b, .03), reach: (a, b) => near(a, b, .02), now: (a, b) => near(a, b, 1), time: (a, b) => near(a, b, 1),
+const RULES = {at: (a, b) => near(a, b, 1), p: (a, b) => near(a, b, .015), lv: (a, b) => near(a, b, .03), reach: (a, b) => near(a, b, .02), now: (a, b) => near(a, b, 1), time: (a, b) => near(a, b, 1),
   state: (a, b) => a === b, bar: (a, b) => a === b, theme: (a, b) => a === b, dot: (a, b) => near(a, b, .05), title: colourNear, ground: colourNear, moving: (a, b) => a === b,
   colour: (a, b) => near(a, b, .02)};
 // The place of the picture and the drawn colour are PR 237's (bar.js reach, drawn.js); they are named so in a failure.
@@ -207,5 +209,7 @@ for (const day of days) {
   });
 }
 
+// A run that checked nothing has not passed.
+if (!checked) { console.log('FAIL: nothing was checked'); failed = 1; }
 console.log(failed ? 'FAILED ' + failed : 'ALL OK');
 finish(failed ? 1 : 0);
