@@ -448,7 +448,8 @@ def test_a_failed_render_check_takes_the_field_back_so_no_other_writer_publishes
     assert "id: render" in render
     after = text.split("scripts/check_readme_render.py", 1)[1]
     step = after.split("- name:", 2)[1]
-    assert "failure() && steps.render.outcome == 'failure'" in step and 'SWITCH: "off"' in step and "scripts/listening_link.py" in step
+    assert "failure() && steps.link.outputs.changed == 'true' && steps.render.outcome != 'success'" in step   # a failed rebuild too
+    assert 'SWITCH: "off"' in step and "scripts/listening_link.py" in step
     assert text.index("scripts/check_readme_render.py") < text.index(step) < text.index("scripts/publish_readme.py")
 
 
