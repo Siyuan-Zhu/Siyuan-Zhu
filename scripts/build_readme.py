@@ -26,6 +26,7 @@ from src.game.engine import (
 )
 from src.editorial_typography import OPENING_NAME, OPENING_PERSPECTIVE, OPENING_GAME, picture, write_typography
 from src.state_store import get_state_store
+from src.site_publish.listening_page import listening_link_html
 
 
 FLAGSHIP_PROJECTS = [
@@ -324,6 +325,7 @@ def render_profile_markdown(
     too_sunny_cnt = int(tally.get("too_sunny", tally.get("electric", 3)))
     too_heavy_cnt = int(tally.get("too_heavy", tally.get("reflective", 4)))
     selected_work_section = _render_selected_work_section(variant)
+    listen = listening_link_html(store_pulse.get("listening_page"), pulse_date)
 
     return f"""<div align="center">
 
@@ -333,7 +335,7 @@ def render_profile_markdown(
 
 </div>
 
-<p align="left"><sub>{credit_html} · <a href="{("../" if asset_prefix.startswith("../") else "./")}docs/resonance.md">RESONANCE</a>: <a href="{vote_base}?title=pulse:vote:spot_on&amp;{vote_body}">Spot On {spot_on_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_sunny&amp;{vote_body}">Too Sunny {too_sunny_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_heavy&amp;{vote_body}">Too Heavy {too_heavy_cnt}</a></sub></p>
+<p align="left"><sub>{credit_html} · <a href="{("../" if asset_prefix.startswith("../") else "./")}docs/resonance.md">RESONANCE</a>: <a href="{vote_base}?title=pulse:vote:spot_on&amp;{vote_body}">Spot On {spot_on_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_sunny&amp;{vote_body}">Too Sunny {too_sunny_cnt}</a> / <a href="{vote_base}?title=pulse:vote:too_heavy&amp;{vote_body}">Too Heavy {too_heavy_cnt}</a>{listen}</sub></p>
 
 ---
 

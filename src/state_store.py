@@ -841,6 +841,19 @@ class InMemoryStateStore:
     def set_needs_git_reconcile(self, flag: bool) -> None:
         self.needs_git_reconcile = bool(flag)
 
+    def set_listening_page(self, record: dict[str, Any] | None, *, publication_id: str) -> bool:
+        """Set (or with None clear) only the README link's field, if the pulse is still publication_id's edition. True when changed."""
+        current = self._pulse_state or {}
+        if current.get("publication_id") != publication_id or current.get("listening_page") == record:
+            return False
+        state = dict(current)
+        if record is None:
+            state.pop("listening_page", None)
+        else:
+            state["listening_page"] = copy.deepcopy(record)
+        self._pulse_state = state
+        return True
+
     def reconcile_git_from_firestore_if_needed(self) -> bool:
         if self.needs_git_reconcile:
             self.needs_git_reconcile = False
@@ -1067,6 +1080,21 @@ class JsonFileStateStore:
 
     def set_needs_git_reconcile(self, flag: bool) -> None:
         self.needs_git_reconcile = bool(flag)
+
+    def set_listening_page(self, record: dict[str, Any] | None, *, publication_id: str) -> bool:
+        """Set (or with None clear) only the README link's field in data/zeitgeist_state.json, if it is still publication_id's
+        edition. The rest of the file is left as it is. True when changed."""
+        if not self.pulse_state_path.exists():
+            return False
+        current = json.loads(self.pulse_state_path.read_text(encoding="utf-8"))
+        if current.get("publication_id") != publication_id or current.get("listening_page") == record:
+            return False
+        if record is None:
+            current.pop("listening_page", None)
+        else:
+            current["listening_page"] = copy.deepcopy(record)
+        self.pulse_state_path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
+        return True
 
     def reconcile_git_from_firestore_if_needed(self) -> bool:
         if self.needs_git_reconcile:
@@ -2488,6 +2516,25 @@ class FirestoreStateStore:
                 self._mirror_projection(filename, payload)
             self.needs_git_reconcile = False
         return projections
+
+    def set_listening_page(self, record: dict[str, Any] | None, *, publication_id: str) -> bool:
+        """Set (or with None clear) only listening_page on profile_state/daily_pulse, conditioned on the revision read and on the
+        pulse still being publication_id's edition. No other field, history, feed or vote is touched. True when changed."""
+        client = self._get_client()
+        if client is None:
+            raise RuntimeError("Canonical Firestore unavailable; the listening page field was not written")
+        collection = self._col("profile_state")
+        for _attempt in range(5):
+            snapshot = client.collection(collection).document("daily_pulse").get()
+            current = snapshot.to_dict() if snapshot.exists else {}
+            if current.get("publication_id") != publication_id or current.get("listening_page") == record:
+                return False
+            try:
+                _commit_documents(client, [(collection, "daily_pulse", {"listening_page": copy.deepcopy(record)}, snapshot)])
+            except PublicationConflict:
+                continue
+            return True
+        raise PublicationConflict("The pulse kept changing; the listening page field was not written")
 
     def reconcile_git_from_firestore_if_needed(self) -> bool:
         if self.canonical_only and self._mirror_store is not None:
