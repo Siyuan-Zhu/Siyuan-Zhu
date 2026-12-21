@@ -14,6 +14,7 @@ from PIL import Image
 
 from src.zeitgeist.plate import art_director as AD
 from src.zeitgeist.spend_guard import guard_genai_client
+from tests.test_art_director import CREDIT, DAY, GLOSS, THESIS, WORD, _happy, _photo
 from tests.test_hydrogen_admission_allowance import counter
 from tests.test_neon_compatibility import NEON_MODEL, neon_guard
 
@@ -28,6 +29,14 @@ def _answer():
     return types.GenerateContentResponse(
         response_id="synthetic-response", model_version="gemini-4-neon",
         candidates=[{"content": {"parts": [{"text": VERDICT}], "role": "model"}, "finish_reason": "STOP"}],
+        usage_metadata={"prompt_token_count": 1400, "candidates_token_count": 40, "thoughts_token_count": 300,
+                        "total_token_count": 1740})
+
+
+def _says(text, number):
+    return types.GenerateContentResponse(
+        response_id=f"synthetic-response-{number}", model_version="gemini-4-neon",
+        candidates=[{"content": {"parts": [{"text": text}], "role": "model"}, "finish_reason": "STOP"}],
         usage_metadata={"prompt_token_count": 1400, "candidates_token_count": 40, "thoughts_token_count": 300,
                         "total_token_count": 1740})
 
@@ -63,6 +72,21 @@ def test_a_deadline_failure_is_retried_through_the_real_guard_with_its_own_hold(
     assert _records(guard) == ["reserved", "settled"]          # the failed attempt keeps its full hold
     timeouts = [call["config"]["http_options"]["timeout"] for call in dispatched]
     assert timeouts == [AD.REQUEST_SECONDS * 1000] * 2
+
+
+def test_the_critic_s_bar_reaches_the_plan_through_the_real_guard_in_exactly_four_calls():
+    *_, script = _happy()
+    script[3] = {"verdict": "ok", "bar": "track"}
+    guard, api, dispatched = _guarded([_says(json.dumps(step), number) for number, step in enumerate(script)], counter(1400))
+    outcome = {}
+    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+                           model=NEON_MODEL, client_factory=lambda: api, outcome=outcome)
+    assert plan is not None, outcome
+    assert plan.bar_style == "track"
+    assert (outcome["calls"], outcome["reason"], outcome["bar"]) == (4, "none", "track")
+    assert len(dispatched) == 4
+    assert _records(guard) == ["settled"] * 4                   # one hold for each call, each settled, none left open
+    assert [call["config"]["http_options"]["timeout"] for call in dispatched] == [AD.REQUEST_SECONDS * 1000] * 4
 
 
 def test_a_token_count_stall_is_retried_without_any_paid_call():

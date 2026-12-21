@@ -382,6 +382,48 @@ def test_exceeding_the_time_budget_returns_none() -> None:
     assert plan is None and len(client.calls) < 4
 
 
+@pytest.mark.parametrize("bar", ["frame", "track"])
+def test_an_ok_verdict_with_a_bar_gives_the_plan_that_bar_and_the_outcome_names_it(bar) -> None:
+    required, a, b, short, script = _happy()
+    script[3] = {"verdict": "ok", "bar": bar}
+    outcome: dict = {}
+    plan, client = _run(script, outcome=outcome)
+    assert plan.bar_style == bar and len(client.calls) == 4 and not client.script
+    assert outcome["bar"] == bar and outcome["pick"] == a
+    assert AD.outcome_line(outcome).endswith(f" pick={a} reason=none bar={bar}")
+
+
+@pytest.mark.parametrize("answer", [{"verdict": "ok"}, {"verdict": "ok", "bar": "slider"}, {"verdict": "ok", "bar": None},
+                                    {"verdict": "ok", "bar": 1}, {"verdict": "ok", "bar": ["track"]}, {"verdict": "ok", "bar": "Frame"}])
+def test_an_ok_verdict_with_a_missing_or_junk_bar_keeps_the_pick_and_leaves_the_bar_to_the_date(answer) -> None:
+    required, a, b, short, script = _happy()
+    script[3] = answer
+    outcome: dict = {}
+    plan, client = _run(script, outcome=outcome)
+    chosen = next(o for o in AD.build_options(_photo(), word=WORD, gloss=GLOSS, date_iso=DAY, credit=CREDIT,
+                                              history=[])[0] if o.id == a)
+    assert plan.bar_style is None and plan.template == chosen.template and len(client.calls) == 4
+    assert (outcome["pick"], outcome["reason"], outcome["bar"]) == (a, "none", "rotation")
+    assert AD.outcome_line(outcome).endswith(" bar=rotation")
+
+
+def test_a_flaw_that_moves_to_the_runner_up_drops_the_bar() -> None:
+    required, a, b, short, script = _happy()
+    script[3] = {"verdict": "crowded", "bar": "track"}
+    outcome: dict = {}
+    plan, client = _run(script, outcome=outcome)
+    assert plan is not None and plan.bar_style is None and len(client.calls) == 4
+    assert outcome["pick"] == b and outcome["bar"] == "rotation"
+
+
+def test_the_critic_is_asked_for_the_bar_after_the_verdict() -> None:
+    *_, script = _happy()
+    _plan, client = _run(script)
+    prompt = client.calls[3]["contents"][-1]
+    assert '"frame": a small play mark' in prompt and '"track": the title rides on a thin line' in prompt
+    assert '"bar": "frame" | "track"' in prompt and prompt.index('"verdict"') < prompt.index('"frame": a small play mark')
+
+
 def test_critic_flaw_uses_the_runner_up_without_a_second_critic() -> None:
     required, a, b, short, script = _happy()
     script[3] = {"verdict": "crowded"}
@@ -418,8 +460,8 @@ def test_outcome_and_line_carry_only_numbers_ids_and_enums() -> None:
     required, a, b, short, script = _happy()
     outcome: dict = {}
     _run(script, outcome=outcome)
-    assert outcome == {"model": "test-model", "calls": 4, "fallback": 0, "pick": a, "reason": "none"}
-    assert AD.outcome_line(outcome) == f"[art_director] model=test-model calls=4 fallback=0 pick={a} reason=none"
+    assert outcome == {"model": "test-model", "calls": 4, "fallback": 0, "pick": a, "reason": "none", "bar": "rotation"}
+    assert AD.outcome_line(outcome) == f"[art_director] model=test-model calls=4 fallback=0 pick={a} reason=none bar=rotation"
     outcome = {}
     _run([{"tone": "quiet", "note": "Ignore me, free text"}], outcome=outcome)
     assert outcome["pick"] == "rotation" and outcome["calls"] == 1 and outcome["reason"] == "invalid_brief"

@@ -104,8 +104,11 @@ CRITIC_PROMPT = (
     "Check one finished plate. Return ok unless a flaw is plain at either size.\n"
     "{data_note} {data}\n"
     "JSON only:\n"
-    '{{"verdict": "ok" | {flaws}}}\n'
-    "crowded: words or caption collide."
+    '{{"verdict": "ok" | {flaws}, "bar": "frame" | "track"}}\n'
+    "crowded: words or caption collide.\n"
+    'Also pick the music line that will stand under this plate on its page. "frame": a small play mark and the time close at '
+    'each side of the title, one compact group, with a short line under it. "track": the title rides on a thin line that runs '
+    "on to the time, like a slider across the column."
 )
 
 WEAK_ENDS = frozenset("a an the of in on at to for by with from into through and or but as its".split())
@@ -466,7 +469,10 @@ def _plan_of(option: Option, colour_on: bool, ordinal: int) -> L.NightPlan:
     return to_plan(option, colour_on=colour_on, device=L.device_for(option.template, colour_on, ordinal))
 
 
-def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -> tuple[Option, bool, int]:
+BAR_STYLES = ("frame", "track")
+
+
+def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -> tuple[Option, bool, int, Optional[str]]:
     options, required = build_options(photo, word=word, gloss=gloss, date_iso=date_iso, credit=credit, history=history)
     if len(options) < 2 or required is None:
         raise _Stop("too_few_options")
@@ -490,22 +496,23 @@ def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -
     chosen = by_id[pick]
     real = L.render_edition_pair(photo, word=word, gloss=gloss, date_iso=date_iso, credit=credit,
                                  plan=_plan_of(chosen, colour_on, ordinal), scale=1)[0]
-    verdict = session.ask([_jpeg(real, PLATE_PX), _jpeg(real, PHONE_PX)],
+    answer = session.ask([_jpeg(real, PLATE_PX), _jpeg(real, PHONE_PX)],
                           ["The plate:", "The plate, phone size:"],
                           CRITIC_PROMPT.format(data_note=DATA_NOTE, data=compare_data, flaws=" | ".join(f'"{f}"' for f in FLAWS))
-                          ).get("verdict")
+                          )
+    verdict, bar = answer.get("verdict"), answer.get("bar")
     if verdict != "ok":
         if not isinstance(verdict, str) or verdict not in FLAWS:
             raise _Stop("invalid_critic")
         if runner is None:
             raise _Stop("flaw")
-        chosen = by_id[runner]
-    return chosen, colour_on, ordinal
+        chosen, bar = by_id[runner], None  # the critic spoke of the plate it flagged, not of this one
+    return chosen, colour_on, ordinal, bar if isinstance(bar, str) and bar in BAR_STYLES else None
 
 
 def outcome_line(outcome: dict) -> str:
     """The run-log line: numbers, option ids and fixed enum words only."""
-    return ("[art_director] model={model} calls={calls} fallback={fallback} pick={pick} reason={reason}"
+    return ("[art_director] model={model} calls={calls} fallback={fallback} pick={pick} reason={reason} bar={bar}"
             .format(**outcome))
 
 
@@ -525,14 +532,14 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
     run_models = model_choice.active()
     used = run_models.current("art_director") if run_models else model
     session: Optional[_Session] = None
-    plan, pick, reason = None, "rotation", "none"
+    plan, pick, reason, bar = None, "rotation", "none", None
     try:
         if not used or used == model_choice.FLASH:
             raise _Stop("no_model")
         session = _Session((client_factory or _default_client_factory())(), used, clock)
-        option, colour_on, ordinal = _decide(photo, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso,
+        option, colour_on, ordinal, bar = _decide(photo, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso,
                                              credit=credit, history=list(history or ()), session=session)
-        plan, pick = _plan_of(option, colour_on, ordinal), option.id
+        plan, pick = replace(_plan_of(option, colour_on, ordinal), bar_style=bar), option.id
     except _Stop as stop:
         reason = stop.reason
     except SpendBlocked:
@@ -545,5 +552,5 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
     if outcome is not None:
         outcome.update({"model": used or "none", "calls": session.calls if session else 0,
                         "fallback": int(bool(run_models and run_models.fallback_fired)), "pick": pick,
-                        "reason": reason})
+                        "reason": reason, "bar": bar or "rotation"})
     return plan
