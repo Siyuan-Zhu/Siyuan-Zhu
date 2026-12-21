@@ -93,9 +93,7 @@ def judge(date: str, readme: Readme, page, expect_link: bool) -> tuple[bool, str
         return False, said + " (wrong address)", site
     if page.state in ("missing", "wrong"):
         return False, said + (" (dead link)" if linked else ""), site
-    if page.state == "quiet":
-        return (not linked), said + (" (a link on a night without music)" if linked else ", quiet night: no link by rule"), site
-    if not linked:
+    if not linked:   # a night with or without music is linked alike (David, 20 Dec)
         return (not expect_link), said + (" (switch off)" if not expect_link else " (no link to the listening page)"), site
     return True, said, site
 
@@ -117,18 +115,21 @@ class _Parser(argparse.ArgumentParser):
 
 
 def _done(readme: Readme, date: str, page) -> bool:
-    return readme.date == date and (page.state == "quiet" or readme.links == (page_url(date),))
+    return readme.date == date and readme.links == (page_url(date),)
 
 
 def main(argv=None, *, fetch=fetch_once, read_readme=read_readme_from_github, sleep=time.sleep) -> int:
     parser = _Parser(description="One line: is the night on the README and on readmeproject.app?")
-    parser.add_argument("date")
+    parser.add_argument("date", nargs="?", default=os.environ.get("NIGHT_CHECKED") or None)   # a workflow passes it through the environment
     parser.add_argument("--wait", type=_seconds, default=0)
-    parser.add_argument("--expect-link", choices=("yes", "no"), default="yes")
+    parser.add_argument("--expect-link", choices=("yes", "no"), default=os.environ.get("EXPECT_LINK") or "yes")
     try:
         args = parser.parse_args(argv)
     except _Refused:
         print("[published] ? readme: not asked · site: not asked (bad arguments) · red")
+        return 1
+    if not args.date:
+        print("[published] ? readme: not asked · site: not asked (no date) · red")
         return 1
     try:
         date = valid_date(args.date)

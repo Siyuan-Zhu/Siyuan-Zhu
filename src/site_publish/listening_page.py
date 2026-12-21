@@ -53,6 +53,36 @@ def page_url(date: str) -> str:
     return f"{SITE}/{valid_date(date)}/"
 
 
+def public_listening_page(value) -> dict | None:
+    """The README link's field as the public projection keeps it: exactly {date, verified_at}, both checked; else None (no link).
+    A bad field never raises, so it can't block a README writer."""
+    if not isinstance(value, dict) or set(value) != {"date", "verified_at"}:
+        return None
+    date, verified = value["date"], value["verified_at"]
+    try:
+        valid_date(date)
+        if not isinstance(verified, str) or len(verified) > 40:
+            return None
+        datetime.datetime.fromisoformat(verified)
+    except ValueError:
+        return None
+    return {"date": date, "verified_at": verified}
+
+
+def plate_link(field, edition_date: str) -> str | None:
+    """The night's page the README plate opens, only when the field is for the edition shown; else None (the plate links nowhere)."""
+    kept = public_listening_page(field)
+    if kept is None or kept["date"] != edition_date:
+        return None
+    return page_url(kept["date"])
+
+
+def plate_title(word: str, date: str) -> str:
+    """The plate's hover text: the word and the date written out, as "Commensality · 20 December 2026"."""
+    day = datetime.date.fromisoformat(valid_date(date))
+    return f"{word} · {day.day} {day.strftime('%B')} {day.year}"
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None

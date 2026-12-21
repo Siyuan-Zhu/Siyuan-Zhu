@@ -1,0 +1,87 @@
+name: Listening page link
+
+# Adds the README's link to that night's listening page on readmeproject.app once the page answers, with or without music, then reads both
+# surfaces. The Mac job dispatches it after its own green check; the hourly runs (05:25 to 11:25 ET in winter, 06:25 to 12:25 in
+# summer) are the backup. The switch is the repository variable LISTENING_LINK: on adds the link, anything else removes it.
+on:
+  schedule:
+    - cron: "25 10-16 * * *"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "The night (YYYY-MM-DD); empty means the edition's date"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  link:
+    if: github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu'
+    concurrency:
+      group: readme-state-writer
+      cancel-in-progress: false
+      queue: max
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      COMMUNITY_GAME_ENABLED: ${{ vars.COMMUNITY_GAME_ENABLED }}
+      PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
+      TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+      STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+      FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || secrets.GOOGLE_CLOUD_PROJECT || secrets.FIRESTORE_PROJECT_ID || 'git-readme-features' }}
+      GOOGLE_CLOUD_PROJECT: ${{ secrets.GOOGLE_CLOUD_PROJECT || secrets.GCP_PROJECT_ID || secrets.FIRESTORE_PROJECT_ID || 'git-readme-features' }}
+      FIRESTORE_PROJECT_ID: ${{ secrets.FIRESTORE_PROJECT_ID || secrets.GCP_PROJECT_ID || 'git-readme-features' }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
+      NIGHT: ${{ inputs.date }}
+      SWITCH: ${{ vars.LISTENING_LINK == 'on' && 'on' || 'off' }}
+      EXPECT_LINK: ${{ vars.LISTENING_LINK == 'on' && 'yes' || 'no' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Check the state store configuration
+        run: python3 scripts/check_runtime_configuration.py --visitor
+      - name: Add or remove the link in canonical state
+        id: link
+        run: python3 scripts/listening_link.py
+      - name: Rebuild the README from canonical state
+        if: steps.link.outputs.changed == 'true'
+        run: python3 scripts/build_readme.py
+      - name: Check the plate as GitHub renders it
+        id: render
+        if: steps.link.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NIGHT_CHECKED: ${{ steps.link.outputs.date }}
+        run: python3 scripts/check_readme_render.py --if-linked
+      - name: Take the link back when GitHub dropped it
+        # the field is already in canonical state; left there, the next README writer would publish a plate unchecked
+        if: failure() && steps.link.outputs.changed == 'true' && steps.render.outcome != 'success'
+        env:
+          SWITCH: "off"
+        run: python3 scripts/listening_link.py
+      - name: Publish the README
+        if: steps.link.outputs.changed == 'true'
+        run: |
+          python3 scripts/publish_readme.py --message "chore(profile): link the night's listening page [skip ci]"
+      - name: Read both surfaces
+        if: steps.link.outputs.check == 'true' || steps.link.outputs.changed == 'true'
+        env:
+          NIGHT_CHECKED: ${{ steps.link.outputs.date }}
+        run: python3 scripts/check_published.py --wait 120
+      - name: Red when the page did not come by 11:25 ET
+        if: steps.link.outputs.red == 'true'
+        run: exit 1

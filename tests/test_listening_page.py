@@ -165,9 +165,32 @@ def test_both_surfaces_with_the_link_is_green(capsys):
     assert code == 0 and line.endswith(" · green") and "dcfb7527" in line and "readmeproject.app/2026-12-20/" in line
 
 
-def test_a_quiet_night_without_a_link_is_green(capsys):
-    code, line = run(capsys, readme(link=False), QUIET)
+def test_a_quiet_night_without_a_link_is_green_only_while_the_switch_is_off(capsys):
+    code, line = run(capsys, readme(link=False), QUIET, "--expect-link", "no")
     assert code == 0 and line.endswith(" · green") and "quiet" in line
+    code, line = run(capsys, readme(link=False), QUIET)
+    assert code == 1 and "no link to the listening page" in line
+
+
+def test_a_quiet_night_is_linked_like_a_music_night(capsys):
+    """David, 20 Dec: the picture opens the night's page every night it answers, music or not (PR 228)."""
+    code, line = run(capsys, readme(), QUIET)
+    assert code == 0 and line.endswith(" · green") and "link to readmeproject.app/2026-12-20/" in line
+
+
+def test_the_plate_link_is_read_as_the_night_s_link(capsys):
+    plate = ('<a href="https://readmeproject.app/2026-12-20/" title="Commensality · 20 December 2026"><picture>'
+             '<source media="(prefers-color-scheme: dark)" srcset="./assets/daily_pulse_dark.webp?v=2026-12-20-dcfb7527">'
+             '<img src="./assets/daily_pulse_light.webp?v=2026-12-20-dcfb7527" width="100%" '
+             'alt="Commensality — Making room together around a winter table."></picture></a>')
+    code, line = run(capsys, plate, QUIET)
+    assert code == 0 and "edition 2026-12-20 dcfb7527, link to readmeproject.app/2026-12-20/" in line
+
+
+def test_wait_sees_the_link_arrive_on_a_quiet_night(capsys):
+    slept = []
+    code, line = run(capsys, None, QUIET, "--wait", "90", readmes=[readme(link=False), readme()], slept=slept)
+    assert code == 0 and line.endswith(" · green") and slept == [30]
 
 
 @pytest.mark.parametrize("text, answers, surface", [
@@ -177,7 +200,6 @@ def test_a_quiet_night_without_a_link_is_green(capsys):
     (readme(href=SITE + "/"), MUSIC, "readme:"),
     (readme(), {}, "site:"),
     (readme(link=False), {}, "site:"),
-    (readme(), QUIET, "readme:"),
     (readme(word="Another"), MUSIC, "word"),
 ])
 def test_a_missing_or_mismatched_surface_is_red_and_named(capsys, text, answers, surface):
@@ -381,3 +403,11 @@ def test_a_strange_repository_name_is_refused(monkeypatch):
     monkeypatch.setenv("TARGET_REPO_SLUG", "a/b/../c")
     with pytest.raises(ValueError):
         check.read_readme_from_github()
+
+
+def test_the_workflow_hands_the_date_and_the_link_rule_through_the_environment(monkeypatch, capsys):
+    monkeypatch.setenv("NIGHT_CHECKED", DAY)
+    monkeypatch.setenv("EXPECT_LINK", "no")
+    check = load_check()
+    code = check.main([], fetch=fetcher(MUSIC), read_readme=lambda: readme(link=False), sleep=lambda s: None)
+    assert code == 0 and DAY in capsys.readouterr().out
