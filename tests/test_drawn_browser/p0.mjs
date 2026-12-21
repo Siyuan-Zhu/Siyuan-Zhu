@@ -117,7 +117,8 @@ const visit = async (day, {width = 1440, height = 900, media, reload, cpu, netwo
   if (network) { await send('Network.setCacheDisabled', {cacheDisabled: true}); await send('Network.emulateNetworkConditions', {offline: false, ...NETWORKS[network]}); }
   // An expression that throws gives null, and the error fails the load (see the end of visit): no check compares the text of an error.
   page.ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture: true}); if (r.exceptionDetails) { page.errors.push('in a check: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text).slice(0, 200)); return null; } return r.result ? r.result.value : null; };
-  page.until = async (expression, ms = 30000) => { for (let spent = 0; spent < ms; spent += 100) { if (await page.ask('!!(' + expression + ')') === true) return true; await wait(100); } return false; };
+  // While a page loads it may have no root element yet: a wait reads an error there as "not yet", and the checks that follow read the page again.
+  page.until = async (expression, ms = 30000) => { for (let spent = 0; spent < ms; spent += 100) { const r = await send('Runtime.evaluate', {expression: '!!(' + expression + ')', returnByValue: true}); if (r.result && r.result.value === true) return true; await wait(100); } return false; };
   await send('Page.navigate', {url: origin + '/' + day + '/'});
   if (reload) { await page.until('document.documentElement.dataset.in === "done"'); await send('Page.reload', {}); await wait(200); }
   // A press on the play mark as soon as there is one: before the drawing is done.
