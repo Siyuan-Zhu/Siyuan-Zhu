@@ -208,3 +208,65 @@ def test_intentional_local_owner_config_edit_survives_fresh_remote_base(queued):
     git(remote,'pull','--ff-only')
     assert json.loads((remote/'config/orbit_sources.json').read_text())['fixture_owner_note']=='approved local owner update'
     assert (remote/'remote-source.txt').read_text()=='retain newest remote source'
+
+
+
+# 21 Dec: a link run that changed nothing still committed five data files whose JSON differed only in key order (the canonical
+# store's map order is not the last writer's). A file that parses equal to the one at the remote head is left as it was.
+
+def _repo(tmp_path):
+    root = tmp_path / "repo"; root.mkdir(); git(root, "init", "-q"); git(root, "config", "user.name", "F"); git(root, "config", "user.email", "f@example.invalid")
+    (root / "data").mkdir()
+    (root / "data/pulse_feed.json").write_text('{"a": 1, "b": {"x": 1, "y": 2}}\n')
+    (root / "data/game_state.json").write_text('{"turn": 1}\n')
+    (root / "README.md").write_text("old\n")
+    git(root, "add", "."); git(root, "commit", "-q", "-m", "head")
+    return root
+
+
+def test_a_json_file_that_differs_only_in_key_order_is_left_as_it_was(tmp_path):
+    root = _repo(tmp_path)
+    (root / "data/pulse_feed.json").write_text('{\n  "b": {"y": 2, "x": 1},\n  "a": 1\n}\n')
+    state._keep_unchanged_json(root, ["data/pulse_feed.json", "data/game_state.json", "README.md"])
+    assert (root / "data/pulse_feed.json").read_text() == '{"a": 1, "b": {"x": 1, "y": 2}}\n'
+    assert git(root, "status", "--porcelain") == ""
+
+
+def test_a_json_file_whose_content_changed_is_kept(tmp_path):
+    root = _repo(tmp_path)
+    (root / "data/game_state.json").write_text('{"turn": 2}\n')
+    (root / "README.md").write_text("new\n")
+    state._keep_unchanged_json(root, ["data/pulse_feed.json", "data/game_state.json", "README.md"])
+    assert json.loads((root / "data/game_state.json").read_text()) == {"turn": 2} and (root / "README.md").read_text() == "new\n"
+
+
+@pytest.mark.parametrize("text", ['{"a": 1, "b": {"x": 1, "y": 2}, "c": null}\n', '[1, 2]\n', 'not json\n',
+                                  '{"a": true, "b": {"x": 1, "y": 2}}\n', '{"a": 1.0, "b": {"x": 1, "y": 2}}\n'])
+def test_a_json_file_that_gained_a_key_or_does_not_parse_is_kept(tmp_path, text):
+    root = _repo(tmp_path)
+    (root / "data/pulse_feed.json").write_text(text)
+    state._keep_unchanged_json(root, ["data/pulse_feed.json"])
+    assert (root / "data/pulse_feed.json").read_text() == text
+
+
+def test_a_new_json_file_is_kept(tmp_path):
+    root = _repo(tmp_path)
+    (root / "data/bot_brain.json").write_text('{"a": 1}\n')
+    state._keep_unchanged_json(root, ["data/bot_brain.json"])
+    assert (root / "data/bot_brain.json").read_text() == '{"a": 1}\n'
+
+
+def test_a_publication_that_only_reorders_keys_makes_no_commit(queued, monkeypatch):
+    root, remote, origin, store, client, before = queued
+    assert state.git_commit_and_push_with_retry('first', repo_root=root, store=store, sleep_fn=lambda _: None)
+    head = git(remote, 'ls-remote', str(origin), 'refs/heads/main').split()[0]
+    real = state._rebuild_publication
+    def reordering(checkout, *args, **kwargs):
+        real(checkout, *args, **kwargs)
+        for path in (checkout / 'data').glob('*.json'):
+            value = json.loads(path.read_text())
+            if isinstance(value, dict):
+                path.write_text(json.dumps(dict(reversed(list(value.items()))), indent=2) + "\n")
+    monkeypatch.setattr(state, '_rebuild_publication', reordering)
+    assert state.git_commit_and_push_with_retry('nothing new', repo_root=root, store=store, sleep_fn=lambda _: None)
+    assert git(remote, 'ls-remote', str(origin), 'refs/heads/main').split()[0] == head
