@@ -1572,7 +1572,7 @@ def test_the_workflow_proves_the_tools_on_ubuntu():
     pull_request = before_push.split("\n  pull_request:\n")[1]
     push = push.split("\npermissions:")[0]
     wanted = ["tools/launch/**", "src/sound/**", "assets/**", "requirements.txt", "requirements-ci.lock", "tests/test_launch_tools.py",
-              "tests/test_player_browser/**", "tests/test_drawn_browser/**", "tests/test_both_ways_browser/**", "tests/test_fonts_browser/**",
+              "tests/test_player_browser/**", "tests/test_phone_browser/**", "tests/test_drawn_browser/**", "tests/test_both_ways_browser/**", "tests/test_fonts_browser/**",
               ".github/workflows/launch_tools.yml"]
     assert re.findall(r'      - "([^"]+)"', pull_request) == wanted and "branches" not in pull_request
     assert re.findall(r'      - "([^"]+)"', push) == wanted and re.match(r"    branches:\n      - main\n    paths:\n", push)
