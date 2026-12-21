@@ -369,7 +369,7 @@ def build(record: dict, plates: Path, out: Path, quiet: bool, more: dict, compos
         raise Refused(f"the builder did not take the drawing: {picture['reason']}")
     if more.get("spaces") and picture.get("space") != more["spaces"][record["date"]]:
         raise Refused(f"the builder did not take the layout: it gave {picture.get('space')}")
-    shown = {name: picture.get(name) for name in ("template", "space", "bytes")}
+    shown = {name: picture.get(name) for name in ("template", "space", "bytes", "disk_bytes")}
     if composed and more.get("templates") and picture.get("reason"):
         shown["fallback"] = picture["reason"]
     return shown
@@ -636,8 +636,10 @@ def make(options: argparse.Namespace) -> str:
     lines = [f"{name} {seal}" for name, seal in facts["seals"].items()]
     lines.append("hidden address: set (not shown)" if given else "hidden address: new (not from the setting)")
     lines.append(f"the hidden page plays {'the real track' if facts['hidden_track'] else 'a tone'}")
-    lines.append(f"made from {commit}, page {picture['bytes'] / 1000:.0f} kB without photograph and music")
-    if picture["bytes"] > LIMIT:
+    # A branch from before the count as sent gives only bytes, and those are its size on disk.
+    on_disk = picture["bytes"] if picture.get("disk_bytes") is None else picture["disk_bytes"]
+    lines.append(f"made from {commit}, page {picture['bytes'] / 1000:.0f} kB as sent ({on_disk / 1000:.0f} kB on disk) without photograph and music")
+    if on_disk > LIMIT:  # the contract's number is a size on disk until the slow-line test binds the size as sent
         lines.append(f"NOT READY TO GO PUBLIC: the page is over the contract's {LIMIT // 1000} kB")
     if "/photo-0000000000000-" in facts["photograph"]:
         lines.append("NOT READY TO GO PUBLIC: the photograph's address is invented, this is a rehearsal")

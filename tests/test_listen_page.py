@@ -14,7 +14,7 @@ import pytest
 import zlib
 
 from src.sound.edition import read_night
-from src.sound.listen_page import ASSETS, SITE, TEMPLATE_KINDS, SealedFiles, TemplateFile, TemplateKind, _Addresses, build_site, fetch_over_the_network, main, night_css, night_html
+from src.sound.listen_page import ASSETS, SITE, TEMPLATE_KINDS, SealedFiles, TemplateFile, TemplateKind, _Addresses, build_site, fetch_over_the_network, main, night_css, night_html, sent_size
 from tests import listen_records
 from tests.listen_records import IXID, TEMPLATES
 
@@ -811,11 +811,34 @@ def test_the_credits_say_the_same_whichever_picture_the_page_shows(tmp_path, pla
 def test_the_run_record_has_the_template_the_reason_the_time_and_the_weight_and_no_text_from_a_source(tmp_path, plates):
     report = build_site([night()], plates, tmp_path / "site", **template_arguments())
     note = report.pictures["2030-02-03"]
-    assert set(note) == {"template", "space", "reason", "bytes", "built_at", "seconds"}
+    assert set(note) == {"template", "space", "reason", "bytes", "disk_bytes", "built_at", "seconds"}
     assert note["bytes"] > len(DRAWING) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", note["built_at"]) and note["seconds"] >= 0
     for word in ("Lantern", "Door Left", "Avery", "Sample Ensemble", "light kept"):
         assert word not in json.dumps(report.pictures)
 
+
+
+def test_text_counts_as_it_travels_and_a_packed_or_pictured_file_counts_whole():
+    # The host compresses text on the way; a drawing that is already packed, a picture and a font go as they are.
+    text = b"body{color:#111;margin:0}\n" * 4000
+    for name in ("index.html", "page.css", "bar.js", "drawing.svg"):
+        assert sent_size(name, text) < len(text) / 20, name
+    for name in ("drawing.bin", "drawing-ink.webp", "plate.webp", "cormorant.woff2"):
+        assert sent_size(name, text) == len(text), name
+
+
+def test_the_run_record_weighs_the_page_as_sent_and_keeps_its_size_on_disk_beside_it(tmp_path, plates):
+    big = DRAWING.replace(b"</svg>", b"<g>" + b'<rect width="1" height="1" fill="#888"/>' * 3000 + b"</g></svg>")
+    roomy = {"S1_PLATE": TemplateKind(name="drawing.svg", version=2, longest=200_000)}
+    small_report = build_site([night()], plates, tmp_path / "small", templates={"2030-02-03": drawing()}, kinds=roomy)
+    big_report = build_site([night()], plates, tmp_path / "big", templates={"2030-02-03": drawing(data=big, length=len(big), sha256=hashlib.sha256(big).hexdigest())},
+                            kinds=roomy)
+    small, large = small_report.pictures["2030-02-03"], big_report.pictures["2030-02-03"]
+    assert small["template"] == large["template"] == "drawing.svg"
+    # On disk the larger drawing counts whole; as sent, its repeated text shrinks to a small part of that.
+    assert large["disk_bytes"] - small["disk_bytes"] == len(big) - len(DRAWING)
+    assert 0 < large["bytes"] - small["bytes"] < (len(big) - len(DRAWING)) / 20
+    assert small["bytes"] < small["disk_bytes"]
 
 def test_the_picture_follows_the_place_of_the_music_back_and_forth_and_stays_whole_after_the_end():
     # A seek back takes the picture back; at the end the page goes back to 0 by itself, and the picture stays whole until the next press or seek.
@@ -1038,6 +1061,14 @@ def test_the_two_sealed_files_of_a_night_stand_in_the_drawing_s_place_and_the_ph
     assert "images.unsplash.com" in html
     assert report.pictures["2030-02-03"]["template"] == "drawing.bin" and report.pictures["2030-02-03"]["reason"] is None
     assert report.pictures["2030-02-03"]["bytes"] > len(given.data) + len(given.ink)
+
+
+def test_the_sealed_files_count_whole_as_sent_however_well_they_would_pack(tmp_path, plates):
+    plain = build_site([night()], plates, tmp_path / "plain", **sealed_arguments(sealed())).pictures["2030-02-03"]
+    zeros = build_site([night()], plates, tmp_path / "zeros", **sealed_arguments(sealed(body=bytes(4000)))).pictures["2030-02-03"]
+    # The page names the files by their hash, so its packed text may differ by a few bytes.
+    assert zeros["disk_bytes"] - plain["disk_bytes"] == 4000 - len(BODY)
+    assert abs(zeros["bytes"] - plain["bytes"] - (4000 - len(BODY))) <= 16
 
 
 @pytest.mark.parametrize("given, reason", [

@@ -841,7 +841,10 @@ def test_a_heavy_page_is_not_ready(world, made, tmp_path):
     git(root, "checkout", "-q", "main")
     done, _ = build(world, tmp_path, extra=("--branch", "heavy"))
     assert done.returncode == 0 and "NOT READY TO GO PUBLIC: the page is over the contract's 400 kB" in done.stdout, done.stdout + done.stderr[-500:]
-    assert seals(made)["picture"]["bytes"] < 400_000
+    # The limit still reads the size on disk; the line gives the size as sent beside it.
+    picture = seals(made)["picture"]
+    assert picture["disk_bytes"] > 400_000 > picture["bytes"]
+    assert re.search(r"page \d+ kB as sent \(\d+ kB on disk\) without photograph and music", done.stdout), done.stdout
 
 
 def verify(out, name, seal):
