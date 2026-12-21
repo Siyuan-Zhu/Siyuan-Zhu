@@ -70,7 +70,7 @@ const names = ['', 'no sideways overflow', 'the word, the phrase and the play bu
   'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)',
   'when the recording does not come, the bar and the music credit leave and the other credit stands at the start or on the centre line',
   'bar 1 is drawn the way the night names (frame: the track 3 px under the group, track: one row)',
-  'bar 1 holds in every look: playing, paused, waiting, and waiting with less motion'];
+  'bar 1 holds in every look: playing, paused, waiting from the start or from a pause, and waiting with less motion'];
 const tally = names.map(() => ({ok: 0, fail: 0}));
 const check = (number, page, ok, got) => { tally[number][ok ? 'ok' : 'fail']++; if (!ok) console.log('FAIL ' + number + ' ' + page + ': ' + names[number] + '  got ' + JSON.stringify(got)); };
 
@@ -130,9 +130,9 @@ const measure = () => {
 // the dot against the line, and the sideways overflow.
 const measureLook = async (look) => {
   const root = document.documentElement, bar = document.querySelector('.bar'), mark = bar.querySelector('button.mark');
-  const state = {plays: 'plays', paused: 'paused', wait: 'ready', 'wait-reduced': 'ready'}[look];
+  const state = {plays: 'plays', paused: 'paused', wait: 'ready', 'paused-wait': 'paused', 'wait-reduced': 'ready'}[look];
   bar.dataset.state = root.dataset.state = state;
-  bar.toggleAttribute('data-wait', look.startsWith('wait'));
+  bar.toggleAttribute('data-wait', look.includes('wait'));
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const round = (value) => Math.round(value * 10) / 10, centre = (element) => { const box = element.getBoundingClientRect(); return box.top + box.height / 2; };
   // The height of what a finger can press: the box, or where it is under 24 px the run of points above and below its middle that still land on the button.
@@ -146,7 +146,9 @@ const measureLook = async (look) => {
     press = Math.max(press, up + down + 1);
     scrollTo(0, 0);
   }
-  const glyph = [...mark.querySelectorAll('.play, .pause')].find((element) => getComputedStyle(element).display !== 'none');
+  // Shown means drawn: not display none, not visibility hidden, and no opacity 0 on the glyph or any box above it.
+  const shown = (element) => { if (getComputedStyle(element).visibility !== 'visible') return false; for (let at = element; at && at.nodeType === 1; at = at.parentElement) { const style = getComputedStyle(at); if (style.display === 'none' || +style.opacity === 0) return false; } return true; };
+  const glyph = [...mark.querySelectorAll('.play, .pause')].find(shown);
   const box = glyph ? glyph.getBoundingClientRect() : null, line = bar.querySelector('.track .line'), dot = bar.querySelector('.track .dot');
   return {look, state: bar.dataset.state, wait: bar.hasAttribute('data-wait'), reduced: matchMedia('(prefers-reduced-motion:reduce)').matches, press: round(press),
     glyph: glyph ? [glyph.getAttribute('class'), round(box.width), round(box.height)] : null, dot: line && dot ? round(centre(dot) - centre(line)) : null,
@@ -201,7 +203,8 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
     if (hashes) check(7, key, hashes[key] === found[key], [hashes[key], found[key]]);
   }
   // Check 11 comes after the picture of the desktop page, since it changes what the bar shows.
-  if (night.line && ['390x844', '844x390', '1440x900'].includes(size)) for (const look of ['plays', 'paused', 'wait', 'wait-reduced']) {
+  // A night whose recording did not come hides the bar (check 9), so it has no looks to hold.
+  if (night.line && !night.gone && ['320x568', '390x844', '844x390', '1440x900'].includes(size)) for (const look of ['plays', 'paused', 'wait', 'paused-wait', 'wait-reduced']) {
     if (look === 'wait-reduced') await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
     const got = await ask('(' + measureLook + ')(' + JSON.stringify(look) + ')');
     if (look === 'wait-reduced') await send('Emulation.setEmulatedMedia', {features: []});

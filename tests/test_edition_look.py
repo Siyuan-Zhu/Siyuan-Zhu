@@ -579,7 +579,7 @@ def test_director_none_or_error_falls_back_to_rotation(tmp_path: Path, monkeypat
     published = _router_run(tmp_path, director=True)
     assert len(calls) == 1 and published.curatorial_archetype in L.TEMPLATES
     if error:
-        assert "[art_director] model=none calls=0 fallback=0 pick=rotation reason=error" in capsys.readouterr().out
+        assert "[art_director] model=none calls=0 fallback=0 pick=rotation reason=error bar=rotation\n" in capsys.readouterr().out
 
 
 def test_plan_fits_keeps_every_line_forty_eight_pixels_from_the_edges() -> None:

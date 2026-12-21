@@ -434,7 +434,7 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
             print(art_director.outcome_line(outcome), flush=True)
     except Exception:  # the director never costs an edition
         plan = None
-        print("[art_director] model=none calls=0 fallback=0 pick=rotation reason=error", flush=True)
+        print("[art_director] model=none calls=0 fallback=0 pick=rotation reason=error bar=rotation", flush=True)
     return plan
 
 

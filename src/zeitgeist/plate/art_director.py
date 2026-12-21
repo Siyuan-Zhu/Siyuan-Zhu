@@ -527,7 +527,7 @@ def _bar(session: _Session, shown: tuple, data: str) -> Optional[str]:
 def outcome_line(outcome: dict) -> str:
     """The run-log line: numbers, option ids and fixed enum words only."""
     return ("[art_director] model={model} calls={calls} fallback={fallback} pick={pick} reason={reason} bar={bar}"
-            .format(**outcome))
+            .format(**{"bar": "rotation", **outcome}))  # an outcome without a bar must never cost the night its plan
 
 
 def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date_iso: str, credit: str,
