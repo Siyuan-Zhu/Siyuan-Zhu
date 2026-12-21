@@ -104,11 +104,18 @@ CRITIC_PROMPT = (
     "Check one finished plate. Return ok unless a flaw is plain at either size.\n"
     "{data_note} {data}\n"
     "JSON only:\n"
-    '{{"verdict": "ok" | {flaws}, "bar": "frame" | "track"}}\n'
-    "crowded: words or caption collide.\n"
-    'Also pick the music line that will stand under this plate on its page. "frame": a small play mark and the time close at '
-    'each side of the title, one compact group, with a short line under it. "track": the title rides on a thin line that runs '
-    "on to the time, like a slider across the column."
+    '{{"verdict": "ok" | {flaws}}}\n'
+    "crowded: words or caption collide."
+)
+
+# The fifth call, after the critic has passed the plate: which look of the page's music line sits under it.
+BAR_PROMPT = (
+    "Under this plate, on its night's page, sits a one-line music player. Pick the look that sits better with this plate.\n"
+    "{data_note} {data}\n"
+    '"frame": a small play mark and the time close at each side of the title, one compact group, with a short line under it.\n'
+    '"track": the title rides on a thin line that runs on to the time, like a slider across the column.\n'
+    "JSON only:\n"
+    '{{"bar": "frame" | "track"}}'
 )
 
 WEAK_ENDS = frozenset("a an the of in on at to for by with from into through and or but as its".split())
@@ -496,18 +503,25 @@ def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -
     chosen = by_id[pick]
     real = L.render_edition_pair(photo, word=word, gloss=gloss, date_iso=date_iso, credit=credit,
                                  plan=_plan_of(chosen, colour_on, ordinal), scale=1)[0]
-    answer = session.ask([_jpeg(real, PLATE_PX), _jpeg(real, PHONE_PX)],
-                          ["The plate:", "The plate, phone size:"],
-                          CRITIC_PROMPT.format(data_note=DATA_NOTE, data=compare_data, flaws=" | ".join(f'"{f}"' for f in FLAWS))
-                          )
-    verdict, bar = answer.get("verdict"), answer.get("bar")
+    shown = ([_jpeg(real, PLATE_PX), _jpeg(real, PHONE_PX)], ["The plate:", "The plate, phone size:"])
+    verdict = session.ask(*shown, CRITIC_PROMPT.format(data_note=DATA_NOTE, data=compare_data,
+                                                      flaws=" | ".join(f'"{f}"' for f in FLAWS))).get("verdict")
     if verdict != "ok":
         if not isinstance(verdict, str) or verdict not in FLAWS:
             raise _Stop("invalid_critic")
         if runner is None:
             raise _Stop("flaw")
-        chosen, bar = by_id[runner], None  # the critic spoke of the plate it flagged, not of this one
-    return chosen, colour_on, ordinal, bar if isinstance(bar, str) and bar in BAR_STYLES else None
+        return by_id[runner], colour_on, ordinal, None  # no plate of the runner-up was seen whole: the date picks the bar
+    return chosen, colour_on, ordinal, _bar(session, shown, compare_data)
+
+
+def _bar(session: _Session, shown: tuple, data: str) -> Optional[str]:
+    """The fifth call. Any failure, lack of time or answer out of range leaves the bar to the date, never the plate."""
+    try:
+        bar = session.ask(*shown, BAR_PROMPT.format(data_note=DATA_NOTE, data=data)).get("bar")
+    except Exception:
+        return None
+    return bar if isinstance(bar, str) and bar in BAR_STYLES else None
 
 
 def outcome_line(outcome: dict) -> str:
@@ -522,7 +536,8 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
                  clock: Callable[[], float] = time.monotonic, outcome: Optional[dict] = None) -> Optional[L.NightPlan]:
     """The night's plan chosen by the art director, or None when rotation should decide.
 
-    Exactly four model calls on the happy path (brief, two comparisons, critic). One deadline, server failure or
+    Exactly five model calls on the happy path (brief, two comparisons, critic, and the bar for the page's music line;
+    the fifth never changes the plate and is skipped when its time is short). One deadline, server failure or
     stalled token count per night is retried when a call's time is left (see _retryable); any other spend block or
     error ends the director with no further calls. outcome, when given, receives the numbers, ids and enum reason
     for the run log (calls counts attempts); nothing the model wrote is kept.

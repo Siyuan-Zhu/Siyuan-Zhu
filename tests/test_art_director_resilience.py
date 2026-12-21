@@ -74,19 +74,19 @@ def test_a_deadline_failure_is_retried_through_the_real_guard_with_its_own_hold(
     assert timeouts == [AD.REQUEST_SECONDS * 1000] * 2
 
 
-def test_the_critic_s_bar_reaches_the_plan_through_the_real_guard_in_exactly_four_calls():
+def test_the_fifth_call_s_bar_reaches_the_plan_through_the_real_guard_in_exactly_five_calls():
     *_, script = _happy()
-    script[3] = {"verdict": "ok", "bar": "track"}
+    script[4] = {"bar": "track"}
     guard, api, dispatched = _guarded([_says(json.dumps(step), number) for number, step in enumerate(script)], counter(1400))
     outcome = {}
     plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model=NEON_MODEL, client_factory=lambda: api, outcome=outcome)
     assert plan is not None, outcome
     assert plan.bar_style == "track"
-    assert (outcome["calls"], outcome["reason"], outcome["bar"]) == (4, "none", "track")
-    assert len(dispatched) == 4
-    assert _records(guard) == ["settled"] * 4                   # one hold for each call, each settled, none left open
-    assert [call["config"]["http_options"]["timeout"] for call in dispatched] == [AD.REQUEST_SECONDS * 1000] * 4
+    assert (outcome["calls"], outcome["reason"], outcome["bar"]) == (5, "none", "track")
+    assert len(dispatched) == 5
+    assert _records(guard) == ["settled"] * 5                   # one hold for each call, each settled, none left open
+    assert [call["config"]["http_options"]["timeout"] for call in dispatched] == [AD.REQUEST_SECONDS * 1000] * 5
 
 
 def test_a_token_count_stall_is_retried_without_any_paid_call():
