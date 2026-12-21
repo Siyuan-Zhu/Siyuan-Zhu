@@ -1557,13 +1557,15 @@ def test_the_workflow_proves_the_tools_on_ubuntu():
     pull_request = before_push.split("\n  pull_request:\n")[1]
     push = push.split("\npermissions:")[0]
     wanted = ["tools/launch/**", "src/sound/**", "assets/**", "requirements.txt", "requirements-ci.lock", "tests/test_launch_tools.py",
-              "tests/test_player_browser/**", "tests/test_drawn_browser/**", ".github/workflows/launch_tools.yml"]
+              "tests/test_player_browser/**", "tests/test_drawn_browser/**", "tests/test_both_ways_browser/**", ".github/workflows/launch_tools.yml"]
     assert re.findall(r'      - "([^"]+)"', pull_request) == wanted and "branches" not in pull_request
     assert re.findall(r'      - "([^"]+)"', push) == wanted and re.match(r"    branches:\n      - main\n    paths:\n", push)
     for needed in ("tools/launch/**", "tests/test_launch_tools.py", "pull_request:", "push:", "ubuntu-24.04", '"3.11"', "apache2 brotli libraqm0 libfribidi0 libharfbuzz0b",
                    "systemctl stop apache2", "pip install -r requirements.txt", "make_first.py doctor", "pytest tests/test_launch_tools.py", "contents: read",
                    "CHROME: /usr/bin/google-chrome", 'node-version: "22"', "node tests/test_player_browser/check.mjs",
-                   "python -m tests.test_drawn_browser.make_site drawn-site", "node tests/test_drawn_browser/p0.mjs drawn-site"):
+                   "python -m tests.test_drawn_browser.make_site drawn-site", "node tests/test_drawn_browser/p0.mjs drawn-site",
+                   "python -m tests.test_both_ways_browser.make_site both-site", "node tests/test_both_ways_browser/check.mjs both-site",
+                   "node tests/test_both_ways_browser/check.mjs drawn-site", "node tests/test_both_ways_browser/check.mjs player-site"):
         assert needed in text, needed
     assert "secrets." not in text and "SOUND_REQUIRE_SHAPING" not in text
 

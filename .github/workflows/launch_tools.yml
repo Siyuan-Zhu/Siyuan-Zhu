@@ -11,6 +11,7 @@ on:
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
+      - "tests/test_both_ways_browser/**"
       - ".github/workflows/launch_tools.yml"
   push:
     branches:
@@ -24,6 +25,7 @@ on:
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
+      - "tests/test_both_ways_browser/**"
       - ".github/workflows/launch_tools.yml"
 
 permissions:
@@ -96,3 +98,43 @@ jobs:
         run: |
           python -m tests.test_drawn_browser.make_site drawn-site
           node tests/test_drawn_browser/p0.mjs drawn-site
+
+  both_ways:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libraqm0 libfribidi0 libharfbuzz0b
+      - run: pip install -r requirements.txt
+      - name: Every reacting part follows the music both ways, on the photograph pages of every template and space
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_both_ways_browser.make_site both-site
+          node tests/test_both_ways_browser/check.mjs both-site
+      - name: The same on the drawn pages and their nights without music
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_drawn_browser.make_site drawn-site
+          node tests/test_both_ways_browser/check.mjs drawn-site
+      - name: The same on the player's own page
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_player_browser.make_site player-site
+          node tests/test_both_ways_browser/check.mjs player-site
