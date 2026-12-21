@@ -125,7 +125,7 @@ const visit = async (day, {width = 1440, height = 900, calm = false} = {}, use) 
 
 // Two readings of one place agree: the numbers within a little (the piece plays on between them), the words exactly.
 const near = (a, b, most) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= most);
-const colourNear = (a, b) => { if (a === b) return true; const x = (a || '').match(/-?[\d.]+/g) || [], y = (b || '').match(/-?[\d.]+/g) || [], most = a.startsWith('rgb') ? 3 : .012;
+const colourNear = (a, b) => { if (a === b) return true; if (typeof a !== 'string' || typeof b !== 'string') return false; const x = (a || '').match(/-?[\d.]+/g) || [], y = (b || '').match(/-?[\d.]+/g) || [], most = a.startsWith('rgb') ? 3 : .012;
   return x.length === y.length && x.every((value, i) => Math.abs(value - y[i]) <= most); };
 const RULES = {p: (a, b) => near(a, b, .015), lv: (a, b) => near(a, b, .03), reach: (a, b) => near(a, b, .02), now: (a, b) => near(a, b, 1), time: (a, b) => near(a, b, 1),
   state: (a, b) => a === b, bar: (a, b) => a === b, theme: (a, b) => a === b, dot: (a, b) => near(a, b, .05), title: colourNear, ground: colourNear, moving: (a, b) => a === b,
@@ -133,6 +133,8 @@ const RULES = {p: (a, b) => near(a, b, .015), lv: (a, b) => near(a, b, .03), rea
 // The place of the picture and the drawn colour are PR 237's (bar.js reach, drawn.js); they are named so in a failure.
 const OWNED = {reach: 'reach, PR 237', colour: 'drawn colour, PR 237'};
 const same = (name, a, b, skip = []) => {
+  // A reading that did not happen (the read threw, or the page has no bar) is a failure, never two empty readings that agree.
+  if ([a, b].some((each) => !each || typeof each !== 'object' || each.at === null || each.p === null || each.state === null)) return check(name + ' (no reading)', false, {a, b});
   const off = Object.keys(RULES).filter((key) => !skip.includes(key) && !RULES[key](a[key], b[key])).map((key) => OWNED[key] || key);
   check(name + (off.length ? ' (' + off.join('; ') + ' differ)' : ''), !off.length, {a, b});
 };
@@ -161,7 +163,8 @@ for (const day of days) {
     const start = await page.read();
     await page.press();
     const played = await page.until('document.querySelector("audio").currentTime > .3', 15000);
-    await wait(1200);
+    // Read past the drawing's opening (its first 4 s move fast), as after the new press below.
+    await page.until('document.querySelector("audio").currentTime > 5', 15000);
     const firstPress = await page.read();
     check(kind + ': the page is ready and plays', ready && played, start);
     for (const part of [.1, .5]) {
@@ -190,8 +193,7 @@ for (const day of days) {
     // The picture may stay whole until the next press (PR 237); its place is checked after that press.
     same(kind + ', after the end: as before the first press', await page.read(), start, ['reach', 'colour']);
     await page.press();
-    await page.until('document.querySelector("audio").currentTime > .3', 15000);
-    await wait(1200);
+    await page.until('document.querySelector("audio").currentTime > 5', 15000);
     const again = await page.read();
     same(kind + ', after the end and a new press: as after the first press', again, firstPress);
     check(kind + ': the end came', ended, again);
