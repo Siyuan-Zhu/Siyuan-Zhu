@@ -162,7 +162,10 @@ def test_the_weight_of_a_first_visit_does_not_count_the_picture(tmp_path):
     template = re.search(r'<template id="art">.*?</template>', html)[0]
     without = html.replace(template, "")
     out = tmp_path / "site"
-    assert _weight(html, out, "", b"") - _weight(without, out, "", b"") == len(template.encode("utf-8"))
+    (sent, on_disk), (sent_without, on_disk_without) = _weight(html, out, {}), _weight(without, out, {})
+    # The four files are not counted: the page grows only by the template's own markup (packed as text when sent).
+    assert on_disk - on_disk_without == len(template.encode("utf-8"))
+    assert 0 <= sent - sent_without <= len(template.encode("utf-8"))
 
 
 def test_the_host_and_the_launch_tools_let_the_four_files_go_up():
