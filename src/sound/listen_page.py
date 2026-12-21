@@ -431,6 +431,13 @@ def _credits_html(night: Night, privacy_link: bool | None = None) -> str:
             f'<div class="way"><a id="back" href="{EDITION}">Back to the edition</a>{privacy}</div></footer>')
 
 
+def _privacy_body(lines: Sequence[str]) -> str:
+    """Set as a night page without its picture: the companies as the credits, one item each, then what they see as the phrase, one piece a sentence."""
+    companies = "".join(f"<li>{escape(line)}</li>" for line in lines[:-1])
+    said = " ".join(f"<span>{escape(sentence)}</span>" for sentence in re.split(r"(?<=\.)\s+", lines[-1]))
+    return f'<ul class="src" role="list">{companies}</ul><p class="say">{said}</p>'
+
+
 def privacy_html(files: Mapping[str, str], music: bool) -> str:
     """The privacy page: plain, with no photograph and no bar, and the way back: to the front page, or with privacy.js to the night it was opened from."""
     preload = f'<link rel="preload" href="{files[SMALL_FONT]}" as="font" type="font/woff2" crossorigin>\n'
@@ -445,7 +452,7 @@ def privacy_html(files: Mapping[str, str], music: bool) -> str:
 <link rel="canonical" href="{SITE}{PRIVACY_PATH}">
 <link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
-<main><h1>Privacy</h1><p>{"<br>".join(escape(line) for line in PRIVACY_LINES[music])}</p></main>
+<main><h1>Privacy</h1>{_privacy_body(PRIVACY_LINES[music])}</main>
 <footer><div class="way"><a id="back" href="/">Back to the edition</a></div></footer>
 <i id="end" hidden></i>
 <script src="{files['privacy.js']}" defer></script>
@@ -762,7 +769,7 @@ def _privacy_faults(base: str, fetch: Fetch, music: bool) -> list[str]:
     # The whole text of the page under its heading, each line apart.
     main = re.search(r"<main>(.*?)</main>", page.body.decode("utf-8", "replace"), re.S)
     text = re.sub(r"<h1>.*?</h1>", "", main[1], flags=re.S) if main else ""
-    lines = [" ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in re.split(r"<br\s*/?>|</p>", text)]
+    lines = [" ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in re.split(r"<br\s*/?>|</li>|</p>", text)]
     lines = [unescape(line) for line in lines if line]
     if lines != list(PRIVACY_LINES[music]):
         faults.append(f"{PRIVACY_PATH}: the privacy text is not the one for a site {'with' if music else 'without'} music")

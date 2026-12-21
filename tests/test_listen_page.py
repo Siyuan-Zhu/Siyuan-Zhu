@@ -1227,12 +1227,28 @@ PRIVACY_WITH_MUSIC = " ".join(PRIVACY_LINES_WITH_MUSIC)
 PRIVACY_WITHOUT_MUSIC = " ".join(PRIVACY_LINES_WITHOUT_MUSIC)
 
 
+# Set as a night page without its picture (the owner's pick, 20 Dec 2026, 22:36: "P3: night page, no picture"): the companies stand as the credits,
+# one item each, and what they see as the phrase, one piece for each sentence.
 @pytest.mark.parametrize("music", [True, False])
 def test_the_privacy_text_is_one_line_for_each_company_and_one_for_what_they_see(music, tmp_path, plates):
     build_site([night() if music else silent()], plates, tmp_path / "site")
     html = (tmp_path / "site/privacy/index.html").read_text("utf-8")
-    written = re.search(r"<p>(.*?)</p>", html, re.S)[1]
-    assert [line.strip() for line in written.split("<br>")] == list(PRIVACY_LINES_WITH_MUSIC if music else PRIVACY_LINES_WITHOUT_MUSIC)
+    body = re.search(r"<main>(.*?)</main>", html, re.S)[1]
+    assert re.fullmatch(r'<h1>Privacy</h1><ul class="src" role="list">(<li>[^<]+</li>)+</ul><p class="say"><span>[^<]+</span> <span>[^<]+</span></p>', body), body
+    lines = PRIVACY_LINES_WITH_MUSIC if music else PRIVACY_LINES_WITHOUT_MUSIC
+    assert re.findall(r"<li>([^<]+)</li>", body) == list(lines[:-1])
+    assert re.findall(r"<span>([^<]+)</span>", body) == ["Each sees your IP address.", "The site counts nothing."]
+    assert re.search(r'<footer><div class="way"><a id="back" href="/">Back to the edition</a></div></footer>', html)
+
+
+def test_the_privacy_page_is_laid_out_as_a_night_page_without_its_picture(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    css = next((tmp_path / "site/a").glob("page.*.css")).read_text("utf-8")
+    note = "\n".join(line for line in css.splitlines() if '[data-layout="note"]' in line)
+    assert '"date" auto "say" auto "src" auto "way" auto' in note
+    assert re.search(r'\[data-layout="note"\] \.say\{[^}]*font:400 var\(--phrase\)/1\.28 Corm', note)
+    assert re.search(r'\[data-layout="note"\] \.src\{[^}]*text-transform:uppercase', note)
+    assert "34em" not in note  # the one plain column is gone
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -1273,7 +1289,8 @@ def test_the_command_links_the_privacy_page_on_music_nights_unless_told(music, t
 
 def privacy_text(site):
     html = (site / "privacy/index.html").read_text("utf-8")
-    return " ".join(re.sub(r"<[^>]+>", " ", re.search(r"<p>(.*?)</p>", html, re.S)[1]).split()), html
+    body = re.sub(r"<h1>.*?</h1>", "", re.search(r"<main>(.*?)</main>", html, re.S)[1], flags=re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", body).split()), html
 
 
 def test_the_privacy_page_says_the_text_with_music_when_any_page_has_music(tmp_path, plates):
@@ -1315,7 +1332,7 @@ def test_the_check_of_a_built_site_opens_the_privacy_page_and_names_one_that_is_
 def test_the_check_names_a_privacy_page_whose_text_does_not_match_the_music_of_the_site(built):
     base = "https://readmeproject.app"
     page = built / "privacy/index.html"
-    page.write_text(page.read_text("utf-8").replace("<br>Music · Jamendo", ""), "utf-8")
+    page.write_text(page.read_text("utf-8").replace("<li>Music · Jamendo</li>", ""), "utf-8")
     result = check_site(base, ["2030-02-04", "2030-02-03"], served(built))
     assert any("privacy" in failure.lower() and "music" in failure for failure in result.failures)
 
@@ -1329,9 +1346,10 @@ def test_the_check_names_a_page_of_ours_that_sets_a_cookie(built, path):
     assert any(failure.startswith(path) and "Set-Cookie" in failure for failure in result.failures)
 
 
-def test_the_privacy_page_keeps_its_way_back_at_the_start_of_the_line():
+def test_the_privacy_page_keeps_its_way_back_under_the_companies_on_the_centre_line():
     outside, _ = _split_media(STYLE)
-    assert '[data-layout="note"] footer{display:block;width:min(34em,100%);' in outside
+    footer, way = _css_rule(outside, '[data-layout="note"] footer'), _css_rule(outside, '[data-layout="note"] .way')
+    assert "grid-area:way" in footer and "text-align:center" in footer and "justify-content:center" in way
 
 
 # The fault seen in the keys check (Chrome, and Firefox on GitHub): a press on Pause that came a few milliseconds after a press on Play was undone
@@ -1441,13 +1459,12 @@ def test_the_privacy_link_is_set_quieter_than_the_rest_of_the_footer_and_stays_e
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_privacy_page_reads_quietly_and_still_passes_the_contrast_floor(scheme):
     css = (ASSETS / "page.css").read_text("utf-8")
-    heading, text = _css_rule(css, '[data-layout="note"] h1'), _css_rule(css, '[data-layout="note"] p')
-    for rule in (heading, text):
-        assert "color:var(--quiet)" in rule and re.search(r"font:400 ", rule)
-    assert float(re.search(r"font:400 ([\d.]+)px", heading)[1]) <= 17 and float(re.search(r"font:400 ([\d.]+)px", text)[1]) <= 15
+    # "Privacy" and the companies in the quiet colour, as the date and the credits; the sentence in ink, as the phrase.
+    heading, companies, said = (_css_rule(css, f'[data-layout="note"] {part}') for part in ("h1", ".src", ".say"))
+    assert "color:var(--quiet)" in heading and "color:var(--quiet)" in companies and "color:var(--ink)" in said
     block = css if scheme == "light" else re.search(r"prefers-color-scheme:dark\)\{:root\{([^}]*)\}", css)[1]
-    colours = dict(re.findall(r"--(bg|quiet):(#[0-9a-f]{6})", block))
-    assert _contrast(colours["quiet"], colours["bg"]) >= 4.5
+    colours = dict(re.findall(r"--(bg|quiet|ink):(#[0-9a-f]{6})", block))
+    assert _contrast(colours["quiet"], colours["bg"]) >= 4.5 and _contrast(colours["ink"], colours["bg"]) >= 4.5
 
 
 # The facts that the bar gives the browser's media controls on the first play (bar.js), from what the page already shows
