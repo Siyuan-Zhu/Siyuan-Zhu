@@ -542,7 +542,7 @@ def note_on(found: dict[str, bytes], day: str, music: bool) -> bool:
     from html import unescape
     notes = [part.split("\n")[0] for part in (HERE / "PRIVACY-NOTE.md").read_text("utf-8").split("\n> ")[1:]]
     said = " ".join(unescape(re.sub(r"<[^>]+>", " ", found.get("privacy/index.html", b"").decode("utf-8"))).split())
-    return (not music or 'href="/privacy/"' in found[f"{day}/index.html"].decode("utf-8")) and notes[0 if music else 1] in said
+    return (not music or 'href="/privacy/' in found[f"{day}/index.html"].decode("utf-8")) and notes[0 if music else 1] in said
 
 
 def make(options: argparse.Namespace) -> str:

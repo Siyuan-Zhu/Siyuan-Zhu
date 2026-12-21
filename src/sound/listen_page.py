@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 import datetime
 import gzip
 import hashlib
-from html import escape
+from html import escape, unescape
 import json
 from pathlib import Path
 import re
@@ -421,7 +421,8 @@ def _music_credit(raw: Mapping[str, object]) -> str:
 def _credits_html(night: Night, privacy_link: bool | None = None) -> str:
     music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
     # On a night with music, by the owner's word (19 Dec 2026, 18:12), for Jamendo's API terms 3.1; the privacy page is always on the site.
-    privacy = f'<a id="privacy" href="{PRIVACY_PATH}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
+    # The link carries the night, so that the privacy page can lead back to it (privacy.js).
+    privacy = f'<a id="privacy" href="{PRIVACY_PATH}?from={night.date}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
     photograph = (f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a> · '
                   f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>')
     # One wording on every template. The music comes last, so that the place kept for it falls at the foot of the credits.
@@ -431,7 +432,7 @@ def _credits_html(night: Night, privacy_link: bool | None = None) -> str:
 
 
 def privacy_html(files: Mapping[str, str], music: bool) -> str:
-    """The privacy page: plain, with no photograph, no bar and no script, and the way back."""
+    """The privacy page: plain, with no photograph and no bar, and the way back: to the front page, or with privacy.js to the night it was opened from."""
     preload = f'<link rel="preload" href="{files[SMALL_FONT]}" as="font" type="font/woff2" crossorigin>\n'
     return f"""<!doctype html>
 <html lang="en" data-layout="note">
@@ -445,8 +446,9 @@ def privacy_html(files: Mapping[str, str], music: bool) -> str:
 <link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <main><h1>Privacy</h1><p>{"<br>".join(escape(line) for line in PRIVACY_LINES[music])}</p></main>
-<footer><div class="way"><a id="back" href="{EDITION}">Back to the edition</a></div></footer>
+<footer><div class="way"><a id="back" href="/">Back to the edition</a></div></footer>
 <i id="end" hidden></i>
+<script src="{files['privacy.js']}" defer></script>
 </html>
 """
 
@@ -552,7 +554,7 @@ def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
         publish(name, (assets / "fonts" / name).read_bytes())
         css = css.replace(f"url(fonts/{name})", f"url({files[name]})")
     publish("page.css", css.encode("utf-8"))
-    for name in ("space.css", "picture.js", "bar.js", "icon.svg", *(("drawn.css", "drawn.js", "engraving.js") if drawn else ())):
+    for name in ("space.css", "picture.js", "bar.js", "privacy.js", "icon.svg", *(("drawn.css", "drawn.js", "engraving.js") if drawn else ())):
         data = (assets / name).read_bytes()
         if name.endswith(".js"):  # lines that are only a comment stay in the source, not in what each visitor loads
             data = "\n".join(line for line in data.decode("utf-8").splitlines() if not re.match(r"\s*//", line)).encode("utf-8") + b"\n"
@@ -757,8 +759,11 @@ def _privacy_faults(base: str, fetch: Fetch, music: bool) -> list[str]:
     if page.status != 200:
         return [f"{PRIVACY_PATH}: the page answers {page.status}"]
     faults = _page_faults(PRIVACY_PATH, page)
-    written = re.search(r"<p>(.*?)</p>", page.body.decode("utf-8", "replace"), re.S)
-    lines = [" ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in re.split(r"<br\s*/?>", written[1])] if written else []
+    # The whole text of the page under its heading, each line apart.
+    main = re.search(r"<main>(.*?)</main>", page.body.decode("utf-8", "replace"), re.S)
+    text = re.sub(r"<h1>.*?</h1>", "", main[1], flags=re.S) if main else ""
+    lines = [" ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in re.split(r"<br\s*/?>|</p>", text)]
+    lines = [unescape(line) for line in lines if line]
     if lines != list(PRIVACY_LINES[music]):
         faults.append(f"{PRIVACY_PATH}: the privacy text is not the one for a site {'with' if music else 'without'} music")
     return faults
