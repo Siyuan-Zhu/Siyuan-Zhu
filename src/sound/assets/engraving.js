@@ -1,5 +1,6 @@
 /* engraving(canvas, options): the drawn picture. It knows nothing about the page around it.
    options.file, options.ink   the two files that engrave.py makes
+   options.progress()          called for each chunk of the two files that arrives, so that a page can tell a slow line from a stopped one
    options.night               the night they must belong to. Required: the file must be sealed by engrave.py (its version, length, checksums and night)
    options.place(w, h)         where the 1350 x 900 sheet stands in the canvas, in CSS px: {s: scale, x, y}. Default: cover, centred
    options.weight(x, y)        0 to 1 at a place of the canvas, in CSS px: thins the strokes down to a hairline; at 0 they end. With options.loose each ends a little before or after its neighbour. Default: 1
@@ -13,7 +14,7 @@ cv.setAttribute('aria-hidden', 'true'); cv.removeAttribute('role'); cv.removeAtt
 const W = 1350, H = 900, SUB = 4, VERSION = 1, HEAD = 40, REST = .84, cx = cv.getContext('2d') /* not {alpha: false}: that is black until the first stroke */, hash = i => (i * .6180339887) % 1;
 if (!cx) throw Error('no canvas'); if (!o || !o.night) throw Error('no night');
 /* Both files are checked before a line is drawn: seal, version, night, length and checksum (engrave.py, seal()), then the shape of the drawing itself. A cut, wrong or foreign file is an error, never a wrong picture. */
-const get = u => fetch(u).then(r => { if (!r.ok) throw Error('missing ' + u); return r.arrayBuffer() }), crc = b => { const t = crc.t ||= Uint32Array.from({length: 256}, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ i >>> 1 : i >>> 1; return i }); let c = -1; for (const x of new Uint8Array(b)) c = t[(c ^ x) & 255] ^ c >>> 8; return ~c >>> 0 };
+const get = u => fetch(u).then(async r => { if (!r.ok) throw Error('missing ' + u); const rd = r.body.getReader(), part = []; for (let c; !(c = await rd.read()).done;) { part.push(c.value); o.progress?.() } return new Blob(part).arrayBuffer() }), crc = b => { const t = crc.t ||= Uint32Array.from({length: 256}, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ i >>> 1 : i >>> 1; return i }); let c = -1; for (const x of new Uint8Array(b)) c = t[(c ^ x) & 255] ^ c >>> 8; return ~c >>> 0 };
 /* A page sends the drawing packed (gzip); a host or a browser may have unpacked it on the way. */
 const plain = b => { const [a, z] = new Uint8Array(b); return a === 0x1F && z === 0x8B ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b };
 const [file, picture] = await Promise.all([get(o.file).then(plain), get(o.ink)]), text = (a, b) => new TextDecoder().decode(new Uint8Array(file, a, b)).replace(/\0+$/, '');
