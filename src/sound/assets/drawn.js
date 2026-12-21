@@ -14,11 +14,13 @@
   state.layout = 'drawn';
   state.in = 'wait';
   for (const {meta} of bars) meta.content = meta.dataset.play = ground;
-  let figure, photograph, canvas, engraving, late = 0, given = false;
+  let figure, photograph, canvas, engraving, late = 0, given = false, painted = false;
 
-  // The one way back: the photograph page, as the server sent it. The photograph is asked for only now.
+  // The one way back: the photograph page, as the server sent it. The photograph is asked for only now. Only before the drawing has painted anything:
+  // after that a failure keeps what is drawn, however far it came, and frozen says why.
   const back = (why) => {
     if (given) return;
+    if (painted) { state.frozen ??= why; return; }
     given = true;
     clearTimeout(late);
     if (figure) { for (const each of figure.querySelectorAll('canvas')) each.remove(); figure.removeAttribute('role'); figure.removeAttribute('aria-label'); }
@@ -28,8 +30,9 @@
     document.dispatchEvent(new Event('photograph'));
     dispatchEvent(new Event('resize'));
   };
-  // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting.
-  late = setTimeout(() => back('late'), 9000);
+  // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting. Until then the ground and the words stand
+  // in their drawn places, the drawing's area empty. A drawing that has begun to paint by then is never given up (back).
+  late = setTimeout(() => back('late'), 20000);
 
   // The strokes were cut for the word's own face. Letters of another one, when that face is late or never comes, need a place cleared for them.
   const own = () => {
@@ -217,6 +220,7 @@
     measure();
     // Words that a slow line has shown already do not come a second time.
     state.in = performance.now() - began < 700 ? 'cut' : 'late';
+    painted = true;
     await (calm.matches || document.hidden ? made.layout() : made.arrive(2200));
     if (given) return;
     engraving = made;

@@ -117,11 +117,12 @@ test('on a drawn page whose drawing is laid out already, the bar comes in with t
 });
 
 // drawn.js with an engraving whose plate is cut when the test says so.
-const drawing = async () => {
+// engrave: what window.engraving gives (default: the drawing at once). broken: its layout() fails (a canvas lost after the paint).
+const drawing = async ({engrave, broken} = {}) => {
   const at = page();
   const calls = {layout: 0}, cut = {};
-  const made = {layout: async () => { calls.layout++; return made; }, arrive: () => new Promise((done) => { cut.done = () => done(made); }), colour() {}};
-  at.run(DRAWN, {window: {addEventListener() {}, engraving: async () => made}});
+  const made = {layout: async () => { calls.layout++; if (broken) throw Error('canvas'); return made; }, arrive: () => new Promise((done, no) => { cut.done = () => done(made); cut.fail = () => no(Error('canvas')); }), colour() {}};
+  at.run(DRAWN, {window: {addEventListener() {}, engraving: engrave || (async () => made)}});
   at.ready();
   await at.pass();
   return {at, calls, cut};
@@ -159,4 +160,58 @@ test('a bar that goes (the recording answered with an error) while the plate is 
   assert.equal(at.dataset.layout, 'drawn');
   assert.notEqual(at.dataset.room, 'wait');
   assert.equal(at.dataset.fallback, undefined);
+});
+
+test('on a drawn page whose drawing never finishes, the bar comes in anyway, by 20 s at the latest', async () => {
+  const at = page();
+  Object.assign(at.dataset, {layout: 'drawn', in: 'cut'});
+  at.run(BAR);
+  await at.pass(6000);
+  assert.notEqual(at.dataset.sound, 'here', 'the bar came in at 5 s, in the middle of the cut');
+  await at.pass(14500);
+  assert.equal(at.dataset.sound, 'here', 'the bar never came in');
+});
+
+test('a drawing that has begun to paint and then fails (its canvas is lost) is kept as it is: never the photograph', async () => {
+  const {at, cut} = await drawing({broken: true});
+  cut.done();
+  await at.pass();
+  assert.equal(at.dataset.in, 'done');
+  // The bar comes after the drawing; the drawing makes room for it and its canvas fails.
+  at.dataset.sound = 'here';
+  await at.pass();
+  assert.equal(at.dataset.picture, undefined, 'the painted drawing was swapped for the photograph');
+  assert.equal(at.dataset.fallback, undefined);
+  assert.equal(at.dataset.layout, 'drawn');
+  assert.ok(at.dataset.frozen, 'the page says why the drawing stands still');
+});
+
+test('a drawing that fails in the middle of its cut is kept as it is, and the bar comes in', async () => {
+  const {at, cut} = await drawing();
+  cut.fail();
+  await at.pass();
+  assert.equal(at.dataset.picture, undefined, 'the drawing in its cut was swapped for the photograph');
+  assert.equal(at.dataset.layout, 'drawn');
+  assert.ok(at.dataset.frozen);
+  at.run(BAR);
+  await at.pass(6000);
+  assert.equal(at.dataset.sound, 'here', 'the bar waits for a drawing that will never be done');
+});
+
+test('a drawing that is slow but comes is never given up for the photograph before 20 s; with nothing painted at 20 s the photograph comes', async () => {
+  let give;
+  const {at, cut} = await drawing({engrave: () => new Promise((done) => { give = done; })});
+  await at.pass(15000);
+  assert.equal(at.dataset.fallback, undefined, 'given up at ' + Math.round(15) + ' s or before');
+  assert.equal(at.dataset.layout, 'drawn');
+  await at.pass(5500);
+  assert.equal(at.dataset.picture, 'photograph');
+  assert.equal(at.dataset.fallback, 'late');
+  assert.ok(give && cut);
+});
+
+test('a drawing whose files fail before anything is painted gives the photograph back, with the reason', async () => {
+  const {at} = await drawing({engrave: async () => { throw Error('missing /2030-02-03/drawing.bin'); }});
+  assert.equal(at.dataset.picture, 'photograph');
+  assert.equal(at.dataset.fallback, 'missing');
 });

@@ -231,13 +231,16 @@
   // It does not wait for the recording: on a slow line its metadata can take 12 s. A press before then starts the sound when it comes.
   // So it waits for the pictures (in or given up), and not for the window's load event, which waits for the recording's metadata too.
   // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
-  // On a drawn page it also waits for the drawing: laid out (data-in="done") or given back as the photograph (data-fallback), as drawn.js says. So a bar
-  // that comes or goes never meets a drawing in the middle of its cut. The photograph that the drawing stands in for is not asked for, so it is not waited for.
+  // On a drawn page it also waits for the drawing: laid out (data-in="done"), given back as the photograph (data-fallback) or stopped where it is
+  // (data-frozen), as drawn.js says, and 20 s at the most: the bar always comes. So a bar that comes or goes does not meet a drawing in the middle of its
+  // cut. The photograph that the drawing stands in for is not asked for, so it is not waited for.
   const drawn = root.dataset.layout === 'drawn';
-  const settled = () => root.dataset.layout !== 'drawn' || root.dataset.in === 'done' || root.dataset.fallback !== undefined;
+  let waited = false;
+  const settled = () => waited || root.dataset.layout !== 'drawn' || root.dataset.in === 'done' || root.dataset.fallback !== undefined || root.dataset.frozen !== undefined;
   let due = false;
   const open = () => { due = true; if (settled()) requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }); };
-  if (drawn) new MutationObserver(() => { if (due) open(); }).observe(root, {attributeFilter: ['data-in', 'data-fallback', 'data-layout']});
+  if (drawn) new MutationObserver(() => { if (due) open(); }).observe(root, {attributeFilter: ['data-in', 'data-fallback', 'data-frozen', 'data-layout']});
+  if (drawn) setTimeout(() => { waited = true; open(); }, 20000);
   const pictures = [...document.images].filter((image) => !image.complete && !(drawn && image.closest('figure')) && image.getBoundingClientRect().top < innerHeight);
   Promise.all(pictures.map((image) => new Promise((done) => { image.addEventListener('load', done, {once: true}); image.addEventListener('error', done, {once: true}); }))).then(open);
   setTimeout(open, 5000);
