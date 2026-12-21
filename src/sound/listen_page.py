@@ -571,10 +571,20 @@ def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
     return files
 
 
-def _weight(html: str, out: Path, night_css: str, template: bytes) -> int:
-    """What a first visit to the page loads from us, without the photograph and the music: the page, its style, script and fonts."""
-    paths = {address for address in re.findall(r'(?:href|src)="(/a/[^"]+)"', html)}
-    return len(html.encode("utf-8")) + len(night_css.encode("utf-8")) + len(template) + sum((out / path[1:]).stat().st_size for path in paths)
+TEXT_ENDINGS = (".html", ".css", ".js", ".svg")  # what the host compresses on the way
+
+
+def sent_size(name: str, data: bytes) -> int:
+    """The bytes of one file as they travel: text compressed (gzip -9 stands in for the host's brotli and is a little larger), other files whole."""
+    return len(gzip.compress(data, 9, mtime=0)) if name.endswith(TEXT_ENDINGS) else len(data)
+
+
+def _weight(html: str, out: Path, night_files: Mapping[str, bytes]) -> tuple[int, int]:
+    """What a first visit to the page loads from us, without the photograph and the music: the page, its style, script, fonts and the night's own
+    files. Gives the bytes as sent and the bytes on disk."""
+    shared = {path: (out / path[1:]).read_bytes() for path in set(re.findall(r'(?:href|src)="(/a/[^"]+)"', html))}
+    files = {"index.html": html.encode("utf-8"), **night_files, **shared}
+    return sum(sent_size(name, data) for name, data in files.items()), sum(len(data) for data in files.values())
 
 
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
@@ -584,17 +594,18 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
         folder.mkdir()
-        picture, template, marks = pictures[str(night.date)], b"", {}
+        picture, own, marks = pictures[str(night.date)], {}, {}
         if picture.name:
             given = templates[str(night.date)]
             # A drawing is two thirds of its page; packed it loses a third to a half of that. engraving.js unpacks it before it checks it.
             template = gzip.compress(given.data, 9, mtime=0) if picture.layout else given.data
             marks[picture.name] = _marked(picture.name, template)
             (folder / marks[picture.name]).write_bytes(template)
+            own[picture.name] = template
             if picture.companion:
                 marks[picture.companion] = _marked(picture.companion, given.ink)
                 (folder / marks[picture.companion]).write_bytes(given.ink)
-                template += given.ink
+                own[picture.companion] = given.ink
         seen = facts.get(str(night.date))
         # A drawn page has the whole photograph as its way back.
         space = DEFAULT_SPACE if picture.layout else pick_space(night, spaces.get(str(night.date)), seen)
@@ -611,7 +622,8 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
                 shutil.copyfile(plate, folder / marks[name])
         if night is ordered[0]:
             (out / "index.html").write_text(html, "utf-8")
-        notes[str(night.date)] = {"template": picture.name or "photograph", "space": space, "reason": picture.reason, "bytes": _weight(html, out, css, template),
+        sent, on_disk = _weight(html, out, own | {"night.css": css.encode("utf-8")})
+        notes[str(night.date)] = {"template": picture.name or "photograph", "space": space, "reason": picture.reason, "bytes": sent, "disk_bytes": on_disk,
                                   "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                                   "seconds": round(time.perf_counter() - began, 3)}
     (out / ".htaccess").write_text((assets / "htaccess").read_text("utf-8").replace("{policy}", _policy(ordered)), "utf-8")
