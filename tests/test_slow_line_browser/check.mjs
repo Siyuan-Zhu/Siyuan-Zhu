@@ -4,7 +4,8 @@
 // The line is 1.6 Mbit/s down with 150 ms of delay, the CPU is 4 times slower, the phone is 390 by 844 at 3 pixels to the point.
 // Each load has its own browser context and no cache. The server packs text as the host does: brotli, else gzip.
 // A third page is the heaviest night padded to 600 kB as sent, so that the check binds at the limit that the build will have.
-// t_word is when .word has a box and its face is loaded, read in the first frame after both hold. A page passes when the median of 5 loads is at most 2000 ms.
+// t_word is when the text of .word has a box and its face is loaded, read in the first frame after both hold. The text's own box counts: a drawn page
+// sets the word's line height to 0, so the element has no height while its letters show. A page passes when the median of 5 loads is at most 2000 ms.
 // Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0. Its profile is deleted at the end.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -69,9 +70,13 @@ ws.onmessage = ({data}) => {
 const watch = `(() => { const look = () => {
   const word = document.querySelector('.word');
   if (word) {
-    const style = getComputedStyle(word), box = word.getBoundingClientRect(), family = style.fontFamily.split(',')[0].trim().replaceAll('"', '').replaceAll("'", '');
+    const style = getComputedStyle(word), text = document.createRange(), family = style.fontFamily.split(',')[0].trim().replaceAll('"', '').replaceAll("'", '');
     const loaded = [...document.fonts].some((face) => face.status === 'loaded' && face.family.replaceAll('"', '').replaceAll("'", '') === family && face.style === style.fontStyle);
-    if (box.width > 0 && box.height > 0 && loaded) { window.tWord = performance.now(); return; }
+    text.selectNodeContents(word);
+    const box = text.getBoundingClientRect();
+    // A word set in the colour of the ground shows only through the strokes round it: then it counts once the drawing has begun to paint.
+    const ground = getComputedStyle(document.body).backgroundColor, shown = style.color !== ground || ['cut', 'late', 'done'].includes(document.documentElement.dataset.in);
+    if (box.width > 0 && box.height > 0 && style.visibility === 'visible' && Number(style.opacity) >= .9 && shown && loaded) { window.tWord = performance.now(); return; }
   }
   requestAnimationFrame(look); };
   requestAnimationFrame(look); })();`;
