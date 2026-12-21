@@ -159,6 +159,16 @@ def test_the_measured_part_makes_a_record_the_page_accepts(template: str, option
     assert " ".join(line.text for line in shown.phrase_lines) == GLOSS
 
 
+@pytest.mark.parametrize("template", ["S1_ENTRY", "S1_FRAME"])
+def test_the_part_carries_the_bar_style_the_plan_holds(template: str) -> None:
+    plan = _plan(template)
+    assert plan.bar_style is None
+    assert _measure(plan, _photo_for(template), WORD, GLOSS, DATE, CREDIT)["bar_style"] is None
+    for style in ("frame", "track"):
+        part = _measure(replace(plan, bar_style=style), _photo_for(template), WORD, GLOSS, DATE, CREDIT)
+        assert part["bar_style"] == style and read_night(_record(template, part)).bar_style == style
+
+
 def test_off_photo_box_and_height_are_the_ones_the_layout_drew() -> None:
     plan = _plan("S1_SLEEVE")
     part = _measure(plan, _warm_photo(), WORD, GLOSS, DATE, CREDIT)
