@@ -22,20 +22,20 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Commensality",
   "media_provenance": {
-    "allowance_exception": false,
-    "asset_id": "pn1nCFB3l3Y",
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON D810",
+    "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
     "source_statement_sha256": "",
     "basis": "camera_reported",
-    "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
-    "provider": "unsplash",
-    "camera_make": "NIKON CORPORATION",
-    "classification": "PHOTOGRAPHY",
-    "camera_model": "NIKON D810",
     "source_claim": {
-      "process": "unknown",
       "kind": "none",
-      "statement": ""
+      "statement": "",
+      "process": "unknown"
     },
+    "asset_id": "pn1nCFB3l3Y",
+    "provider": "unsplash",
+    "allowance_exception": false,
+    "classification": "PHOTOGRAPHY",
     "version": 1
   },
   "analysis": {
@@ -77,8 +77,8 @@
     ],
     "commissioned_thesis": "As the calendar narrows to the final in-person Sunday before Christmas, the day's strongest pulse is an intentional turn toward physical presence and open-handed hospitality. Across local congregational life, the emphasis is less on polished spectacle than on pulling up another chair: welcoming neighbors, embracing the lively restlessness of children, sharing warm winter refreshments, and already looking ahead to opening private homes for small gatherings in the new year. Commensality\u2014the ancient practice of eating and belonging at the same table\u2014captures this quiet insistence that community is sustained by shared rooms, unhurried company, and the willingness to make space for the next guest.",
     "critic_scores": {
-      "composite": 0.865,
-      "semantic_alignment": 0.85
+      "semantic_alignment": 0.85,
+      "composite": 0.865
     },
     "date": "2026-12-20",
     "fallback_webp_path": "assets/pulse/2026-12-20.webp",
@@ -120,21 +120,25 @@
     "window_hours": 96,
     "word": "Commensality",
     "media_provenance": {
-      "version": 1,
       "basis": "camera_reported",
+      "version": 1,
+      "source_statement_sha256": "",
+      "camera_make": "NIKON CORPORATION",
       "classification": "PHOTOGRAPHY",
-      "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
-      "asset_id": "pn1nCFB3l3Y",
-      "allowance_exception": false,
       "camera_model": "NIKON D810",
       "source_claim": {
         "kind": "none",
         "process": "unknown",
         "statement": ""
       },
-      "source_statement_sha256": "",
       "provider": "unsplash",
-      "camera_make": "NIKON CORPORATION"
+      "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
+      "asset_id": "pn1nCFB3l3Y",
+      "allowance_exception": false
     }
+  },
+  "listening_page": {
+    "date": "2026-12-20",
+    "verified_at": "2026-12-21T03:22:36+00:00"
   }
 }
