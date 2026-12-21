@@ -3,6 +3,9 @@
 No network: every test gives a fake fetch that answers by address.
 """
 from html import escape
+import socket
+import ssl
+import urllib.error
 
 import pytest
 
@@ -411,3 +414,23 @@ def test_the_workflow_hands_the_date_and_the_link_rule_through_the_environment(m
     check = load_check()
     code = check.main([], fetch=fetcher(MUSIC), read_readme=lambda: readme(link=False), sleep=lambda s: None)
     assert code == 0 and DAY in capsys.readouterr().out
+
+
+
+# 21 Dec: the link run from GitHub said only "the page did not answer (URLError)" while the page answered 200 from the Mac. The class of
+# the wrapped fault and its errno tell a refused or reset connection, a name lookup, a timeout and a TLS failure apart.
+
+@pytest.mark.parametrize("raised, said", [
+    (lambda: urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer")), "URLError ConnectionResetError errno 104"),
+    (lambda: urllib.error.URLError(socket.gaierror(-3, "Temporary failure in name resolution")), "URLError gaierror errno -3"),
+    (lambda: urllib.error.URLError(ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")),
+     "URLError SSLCertVerificationError errno 1"),
+    (lambda: urllib.error.URLError("timed out"), "URLError timed out"),
+    (lambda: TimeoutError("The read operation timed out"), "TimeoutError"),
+    (lambda: urllib.error.URLError("https://readmeproject.app/secret path"), "URLError"),
+])
+def test_a_page_that_does_not_answer_says_how(raised, said):
+    def fetch(url, headers, limit=0):
+        raise raised()
+    page = verify_page("2026-12-21", "Interstice", fetch)
+    assert (page.state, page.reason) == ("missing", f"the page did not answer ({said})")
