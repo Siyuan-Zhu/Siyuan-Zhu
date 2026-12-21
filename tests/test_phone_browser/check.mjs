@@ -68,7 +68,8 @@ ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) {
 const names = ['', 'no sideways overflow', 'the word, the phrase and the play button are above the fold on a phone on its side', 'the plate (the picture, or the word over it) starts within 48 px of the top',
   'the bar is no further above the credits than 2.618 phrases', 'every link and button of the footer and the bar is at least 24 px high', 'every text of the footer and the bar has contrast 4.5',
   'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)',
-  'when the recording does not come, the bar and the music credit leave and the other credit stands at the start or on the centre line'];
+  'when the recording does not come, the bar and the music credit leave and the other credit stands at the start or on the centre line',
+  'bar 1 is drawn the way the night names (frame: the track 3 px under the group, track: one row)'];
 const tally = names.map(() => ({ok: 0, fail: 0}));
 const check = (number, page, ok, got) => { tally[number][ok ? 'ok' : 'fail']++; if (!ok) console.log('FAIL ' + number + ' ' + page + ': ' + names[number] + '  got ' + JSON.stringify(got)); };
 
@@ -159,6 +160,7 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
     && (upright.has(size) && m.rest.centred ? Math.abs(m.rest.centre) <= 3 : Math.abs(m.rest.start) <= 3 || Math.abs(m.rest.centre) <= 3), {musicShown: m.musicShown, soundHidden: m.soundHidden, rest: m.rest});
   if (size === '390x844') check(3, page, m.picture <= 48, m.picture);
   if (upright.has(size) && m.gap !== null) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
+  if (night.line) check(10, page, m.line === night.line && (night.line === 'frame' ? m.rows === 2 && m.rowGap === '3px' : m.rows === 1), {line: m.line, rows: m.rows, rowGap: m.rowGap, want: night.line});
   if (upright.has(size)) check(8, page, m.phone === night.phone && m.columns === (night.phone === 'label' ? 1 : 2) && m.face === 'Corm', {phone: m.phone, columns: m.columns, face: m.face, want: night.phone});
   const small = m.targets.filter(([, h]) => h < 24);
   check(5, page, m.targets.length > 0 && !small.length, small.length ? small : 'no links or buttons');
