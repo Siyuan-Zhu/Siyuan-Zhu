@@ -15,7 +15,7 @@ from PIL import ImageFont
 
 from src.sound import drawn
 from src.sound.edition import FONTS as EDITION_FONTS
-from src.sound.listen_page import PRIVACY_LINES, build_site
+from src.sound.listen_page import ASSETS, PRIVACY_LINES, _publish_assets, build_site
 from tests import listen_records
 from tests.shaping import SHAPED
 
@@ -287,7 +287,7 @@ def _nights():
     for day, template in enumerate(listen_records.TEMPLATES, start=1):
         records.append(listen_records.night(template, f"2030-03-{day:02d}"))
     quiet = listen_records.night("S1_PLATE", "2030-03-20") | {"piece": None, "recording": None}
-    return records + [quiet, _accented()]
+    return records + [quiet, _accented(), _beyond()]
 
 
 def _accented():
@@ -302,13 +302,26 @@ def _accented():
     return record
 
 
+BEYOND = "2030-03-22"
+
+
+def _beyond():
+    """An invented night with characters outside the fixed set: the page takes them from the whole font."""
+    record = listen_records.night("S1_SLEEVE", BEYOND)
+    record["phrase"] = "A light kept for €5 and a ™."
+    record["lines"]["phrase"] = record["lines"]["phrase"][:1]
+    record["lines"]["phrase"][0]["text"] = record["phrase"]
+    record["piece"]["title"] = "Light at €5™"
+    return record
+
+
 def _kept_nights():
     return sorted((ROOT / "data" / "listen").glob("????-??-??.json"))
 
 
-def page_texts(site, faces):
-    """For every page of a built site: the characters each file must hold."""
-    shipped = {path.name: path.read_text("utf-8") for path in (site / "a").glob("*.js")}
+def page_texts(site, faces, scripts=()):
+    """For every page of a built site: the characters each file must hold. scripts: more shipped scripts to read, such as those of a drawn page."""
+    shipped = {path.name: path.read_text("utf-8") for path in (*(site / "a").glob("*.js"), *scripts)}
     styles = "".join(path.read_text("utf-8") for path in (*(site / "a").glob("*.css"), *site.glob("*/night.*.css")))
     from_scripts = {}
     for script in shipped.values():
@@ -351,22 +364,34 @@ def built(tmp_path_factory):
     assert len(report.nights) == len(records)
     quiet = build_site([record for record in records if not record["piece"]][:1], plates, tmp_path / "quiet")
     assert not quiet.left_out, quiet.left_out
-    return tmp_path, report
+    # The scripts of a drawn page, as the site ships them.
+    (tmp_path / "drawn").mkdir()
+    drawn_files = _publish_assets(tmp_path / "drawn", ASSETS, drawn=True)
+    return tmp_path, report, [tmp_path / "drawn" / drawn_files[name][1:] for name in ("drawn.js", "engraving.js")]
 
 
 def _missing(face, chars, TTFont, cache={}):
-    """The characters that the file cannot draw: not in its cmap, and not made of letter and marks that are."""
-    if face not in cache:
-        cache[face] = set(TTFont(FONTS / face).getBestCmap())
-    cmap = cache[face]
-    return sorted(c for c in chars if ord(c) not in cmap and not all(ord(d) in cmap for d in unicodedata.normalize("NFD", c)))
+    """The characters that the page cannot draw: not in the cmap of the file it takes them from (the cut for the fixed set, else the whole
+    font), and not made of a letter and marks that are."""
+    def cmap(name):
+        if name not in cache:
+            cache[name] = set(TTFont(FONTS / name).getBestCmap())
+        return cache[name]
+
+    stem = face.removesuffix(".woff2")
+    lost = []
+    for c in chars:
+        name = face if stem == "marcellus" or ord(c) in _kept(stem) else f"{stem}-all.woff2"
+        if ord(c) not in cmap(name) and not all(ord(d) in cmap(name) for d in unicodedata.normalize("NFD", c)):
+            lost.append(c)
+    return sorted(lost)
 
 
 def test_every_character_a_page_can_show_is_in_the_file_that_the_page_loads_for_it(built):
     TTFont = _fonttools()
-    folder, report = built
+    folder, report, scripts = built
     faces = _faces()
-    texts = page_texts(folder / "site", faces) | {f"quiet/{page}": need for page, need in page_texts(folder / "quiet", faces).items()}
+    texts = page_texts(folder / "site", faces, scripts) | {f"quiet/{page}": need for page, need in page_texts(folder / "quiet", faces).items()}
     assert "privacy/index.html" in texts and "quiet/privacy/index.html" in texts and len(texts) >= len(report.nights) + 3
     assert all(set(PRIVACY_LINES[music][-1]) <= texts[page][faces[("Corm", False)]] for page, music in (("privacy/index.html", True), ("quiet/privacy/index.html", False)))
     wrong, outside = {}, {}
@@ -378,13 +403,21 @@ def test_every_character_a_page_can_show_is_in_the_file_that_the_page_loads_for_
             if stem != "marcellus" and (beyond := sorted(c for c in chars if ord(c) not in _kept(stem))):
                 outside[f"{page} {face}"] = "".join(beyond)
     assert not wrong, f"characters that no loaded file can draw: {wrong}"
-    assert not outside, f"characters that would load a whole font: {outside}"
+    # Only the invented night that goes beyond the set loads a whole font, and only for the faces that set those characters.
+    assert outside == {f"{BEYOND}/index.html corm.woff2": "€™", f"{BEYOND}/index.html darker.woff2": "€™"}, outside
+
+
+def test_a_character_that_no_file_has_is_caught(built):
+    TTFont = _fonttools()
+    assert _missing("darker.woff2", {"′", "A"}, TTFont) == ["′"], "Darker has no primes, even whole"
+    assert _missing("corm.woff2", {"€", "′", "Ĉ"}, TTFont) == []
+    assert _missing("instr.woff2", {chr(0x0E01)}, TTFont) == [chr(0x0E01)]
 
 
 def test_the_text_that_a_script_writes_is_seen_by_the_check(built):
     """The bar's clock writes primes in Corm and the way back writes a date in Darker: both must reach the check."""
     faces = _faces()
-    texts = page_texts(built[0] / "site", faces)
+    texts = page_texts(built[0] / "site", faces, built[2])
     night = next(need for page, need in texts.items() if page.startswith("2030-03-01"))
     assert {"′", "″"} <= night[faces[("Corm", False)]]
     assert set("December") <= night[faces[("Darker", False)]] and "B" in night[faces[("Darker", False)]]

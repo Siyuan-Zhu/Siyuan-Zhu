@@ -13,12 +13,14 @@ const folder = process.argv[2], chrome = process.env.CHROME || '/Applications/Go
 if (!folder) { console.error('usage: node check.mjs FOLDER'); process.exit(2); }
 if (!fs.existsSync(chrome)) { console.log((process.env.CHROME ? 'FAIL' : 'SKIP') + ': no Chrome at ' + chrome); process.exit(process.env.CHROME ? 1 : 0); }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const site = path.join(folder, 'site'), nights = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
+const site = path.join(folder, 'site'), {nights, beyond} = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
 const kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2'};
 // A pixel counts as different when one of its channels moves by more than NOISE of 255; at most SHARE of the pixels of a part may.
 const NOISE = 48, SHARE = 0.002;
 
 // Before the cut: no rule for a cut file, and the whole font for every character.
+// No web font at all: the control that shows the check can tell faces apart.
+const none = (css) => css.replace(/@font-face\{[^}]*\}/g, '');
 const whole = (css) => css.replace(/@font-face\{[^}]*url\(\/a\/(?![\w-]*-all\.)(?!marcellus)[\w-]+\.[0-9a-f]{10}\.woff2\)[^}]*\}/g, '').replace(/;unicode-range:[^}]+\}/g, '}');
 let mode = 'cut';
 const server = http.createServer((request, response) => {
@@ -30,8 +32,8 @@ const server = http.createServer((request, response) => {
   let data = fs.readFileSync(name);
   if (name.endsWith('.html')) data = Buffer.from(data.toString().replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo.jpg'));
   // Before the cut the page preloaded the whole files: here it preloads none, so that only what the style sheet asks for comes.
-  if (mode === 'whole' && name.endsWith('.html')) data = Buffer.from(data.toString().replace(/<link rel="preload"[^>]*as="font"[^>]*>\n?/g, ''));
-  if (mode === 'whole' && /\/page\.[0-9a-f]{10}\.css$/.test(address)) data = Buffer.from(whole(data.toString()));
+  if (mode !== 'cut' && name.endsWith('.html')) data = Buffer.from(data.toString().replace(/<link rel="preload"[^>]*as="font"[^>]*>\n?/g, ''));
+  if (mode !== 'cut' && /\/page\.[0-9a-f]{10}\.css$/.test(address)) data = Buffer.from((mode === 'whole' ? whole : none)(data.toString()));
   return give(data, kinds[path.extname(name)] || 'application/octet-stream');
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -85,8 +87,8 @@ const compare = async (a, b) => {
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId;
   const expression = '(async () => { const read = async (data) => { const image = new Image(); image.src = "data:image/png;base64," + data; await image.decode(); const c = new OffscreenCanvas(image.width, image.height); const g = c.getContext("2d"); g.drawImage(image, 0, 0); return g.getImageData(0, 0, image.width, image.height); };' +
     'const [x, y] = await Promise.all([read(' + JSON.stringify(a) + '), read(' + JSON.stringify(b) + ')]); if (x.width !== y.width || x.height !== y.height) return {size: [x.width, x.height, y.width, y.height]};' +
-    'let most = 0, over = 0, any = 0; for (let i = 0; i < x.data.length; i += 4) { let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(x.data[i + k] - y.data[i + k])); most = Math.max(most, d); if (d) any++; if (d > ' + NOISE + ') over++; }' +
-    'return {pixels: x.width * x.height, most, any, over}; })()';
+    'let most = 0, over = 0, any = 0, ink = 0; for (let i = 0; i < x.data.length; i += 4) { let d = 0, e = 0; for (let k = 0; k < 3; k++) { d = Math.max(d, Math.abs(x.data[i + k] - y.data[i + k])); e = Math.max(e, Math.abs(x.data[i + k] - x.data[k])); } most = Math.max(most, d); if (d) any++; if (d > ' + NOISE + ') over++; if (e > ' + NOISE + ') ink++; }' +
+    'return {pixels: x.width * x.height, most, any, over, ink}; })()';
   const r = await raw('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true}, session);
   await raw('Target.disposeBrowserContext', {browserContextId});
   return r.result.value;
@@ -100,15 +102,26 @@ for (const night of nights) {
     mode = 'whole';
     const before = await shoot(night, width);
     if (width === 1280) console.log('     fonts ' + night + ' ' + cut.fonts.join(' '));
-    check(night + ' at ' + width + ': the cut page loads only cut files (and Marcellus)', cut.fonts.length > 0 && cut.fonts.every((name) => !name.endsWith('-all')), cut.fonts);
+    if (beyond.includes(night)) check(night + ' at ' + width + ': a character outside the set loads the whole font of its face', cut.fonts.includes('corm-all') && cut.fonts.includes('corm'), cut.fonts);
+    else check(night + ' at ' + width + ': the cut page loads only cut files (and Marcellus)', cut.fonts.length > 0 && cut.fonts.every((name) => !name.endsWith('-all')), cut.fonts);
     check(night + ' at ' + width + ': the page before the cut loads only whole files', before.fonts.length > 0 && before.fonts.every((name) => name.endsWith('-all') || name === 'marcellus'), before.fonts);
     for (const part of ['.word', '.phrase']) {
       const seen = await compare(cut.parts[part].png, before.parts[part].png);
       most = Math.max(most, seen.most || 0);
       check(night + ' at ' + width + ' ' + part + ': same box', JSON.stringify(cut.parts[part].box) === JSON.stringify(before.parts[part].box), [cut.parts[part].box, before.parts[part].box]);
       check(night + ' at ' + width + ' ' + part + ': same pixels but for anti-aliasing (' + JSON.stringify(seen) + ')', !seen.size && seen.over <= seen.pixels * SHARE, seen);
+      check(night + ' at ' + width + ' ' + part + ': the picture holds letters', seen.ink >= 50, seen);
     }
   }
+}
+// The control: without the web fonts the same night must look different, or the comparison above could not see a font.
+mode = 'cut';
+const control = await shoot(nights[0], 1280);
+mode = 'none';
+const bare = await shoot(nights[0], 1280);
+for (const part of ['.word', '.phrase']) {
+  const seen = await compare(control.parts[part].png, bare.parts[part].png);
+  check(nights[0] + ' ' + part + ': without the web fonts the picture differs (' + JSON.stringify(seen) + ')', !!seen.size || seen.over > seen.pixels * SHARE, seen);
 }
 console.log('greatest difference of a channel: ' + most + ' of 255; allowed: ' + (SHARE * 100) + '% of pixels beyond ' + NOISE);
 console.log(failed ? failed + ' FAILED' : 'all passed');
