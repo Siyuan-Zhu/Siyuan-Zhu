@@ -244,7 +244,7 @@
 
   // The bar comes in last, from the length of the piece (data-seconds): when the pictures are in or given up, or after 5 s.
   // It does not wait for the recording: on a slow line its metadata can take 12 s. A press before then starts the sound when it comes.
-  // So it waits for the pictures (in or given up), and not for the window's load event, which waits for the recording's metadata too.
+  // So it waits for the pictures (in or given up), and not for the window's load event.
   // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
   // On a drawn page it also waits for the drawing: laid out (data-in="done"), given back as the photograph (data-fallback) or stopped where it is
   // (data-frozen), as drawn.js says, and 20 s at the most: the bar always comes. So a bar that comes or goes does not meet a drawing in the middle of its
@@ -267,10 +267,26 @@
   arrived = !audio.error && audio.readyState >= 1;
   audio.addEventListener('error', gone);
   if (audio.error) gone();
-  // A browser that offers nothing before a press (Safari on an iPhone, in low power mode) gets one audio.load() after the page has loaded.
+  // The page asks for nothing (preload="none") until the word is painted, so that the recording does not take the line from the word's face and the
+  // drawing. Then it asks for the metadata once, in the first frame in which the word shows (opacity above 0) in its own face, loaded;
+  // it never waits for the drawing, and asks 1.5 s after load at the latest. A press before then starts the recording at once.
+  // A browser that does not start on preload="metadata" (Safari on an iPhone, in low power mode) gets one audio.load() then.
   // The bar is there either way; a press starts the recording. Nothing is fetched by range and nothing is guessed. No real iPhone was tried.
   let asked = false;
   // Never while a download runs (a slow line) or after a press: load() would start the download again and drop the play.
-  const ask = () => { if (asked || arrived || started || audio.error || audio.readyState >= 1 || audio.networkState === audio.NETWORK_LOADING) return; asked = true; audio.load(); };
+  const ask = () => {
+    if (asked || arrived || started || audio.error || audio.readyState >= 1 || audio.networkState === audio.NETWORK_LOADING) return;
+    asked = true;
+    audio.preload = 'metadata';
+    if (audio.networkState !== audio.NETWORK_LOADING) audio.load();
+  };
+  const word = $('.word'), plain = (name) => name.replace(/["']/g, '').trim();
+  const painted = () => {
+    const style = getComputedStyle(word), family = plain(style.fontFamily.split(',')[0]);
+    return style.visibility === 'visible' && Number(style.opacity) > 0
+      && [...document.fonts].some((face) => face.status === 'loaded' && face.style === style.fontStyle && plain(face.family) === family);
+  };
+  const look = () => { if (asked || started) return; if (painted()) ask(); else requestAnimationFrame(look); };
+  if (word) requestAnimationFrame(look);
   if (document.readyState === 'complete') setTimeout(ask, 1500); else addEventListener('load', () => setTimeout(ask, 1500), {once: true});
 })();

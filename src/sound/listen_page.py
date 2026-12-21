@@ -407,9 +407,9 @@ def _sound_html(night: Night, bar: int, art: Sequence[str] = ()) -> str:
         f'aria-valuemax="{night.seconds}" aria-valuenow="0" aria-valuetext="0 seconds of {_spoken(night.seconds)}">'
         '<i class="line"></i><i class="dot"></i></div>'
         f'<span class="time" aria-hidden="true" data-full="{length}">{length}</span></div>'
-        # The page's own player, without controls and never seen: the bar drives it. It asks for the beginning of the recording only,
-        # and the bar comes in when the browser has it.
-        f'<audio class="plain" preload="metadata" src="{escape(night.audio)}"></audio>'
+        # The page's own player, without controls and never seen: the bar drives it. It asks for nothing until bar.js asks for the beginning
+        # of the recording, once the word is painted.
+        f'<audio class="plain" preload="none" src="{escape(night.audio)}"></audio>'
         # The picture for the media controls (artwork.py), set by bar.js on the first play. Inside a template no browser loads it before then.
         + (f'<template id="art"><img alt="" srcset="{", ".join(art)}"></template>' if art else "")
         + '</section>'
