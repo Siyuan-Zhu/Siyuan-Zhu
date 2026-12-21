@@ -126,6 +126,63 @@ def test_a_kept_glyph_has_the_same_outline_in_the_cut_and_the_whole_font(name, f
         assert cut["hmtx"][cut_map[char]][0] == whole["hmtx"][whole_map[char]][0], f"{name}: {hex(char)} advance differs"
 
 
+HINTING = ("fpgm", "cvt ", "prep", "gasp", "hdmx", "LTSH", "VDMX")
+
+
+@pytest.mark.parametrize("name,family,italic,weight", CUT)
+def test_the_cut_keeps_the_hinting_of_the_whole_font(name, family, italic, weight):
+    """Windows renders with TrueType hints: the cut keeps every hinting table and each kept glyph's instructions as the whole font has them."""
+    TTFont = _fonttools()
+    whole, cut = TTFont(FONTS / f"{name}-all.woff2"), TTFont(FONTS / f"{name}.woff2")
+    for table in HINTING:
+        if table in whole:
+            assert table in cut, f"{name}: the cut lost {table!r}"
+            # hdmx, LTSH and VDMX hold one entry for each glyph, so they shrink with the cut; the others must stay byte for byte.
+            if table not in {"hdmx", "LTSH", "VDMX"}:
+                assert cut[table].compile(cut) == whole[table].compile(whole), f"{name}: {table!r} differs"
+    whole_map, cut_map = whole.getBestCmap(), cut.getBestCmap()
+
+    def program(font, glyph):
+        found = font["glyf"][glyph]
+        return found.program.getBytecode() if hasattr(found, "program") else b""
+
+    instructed = 0
+    for char in sorted(cut_map):
+        kept = program(cut, cut_map[char])
+        assert kept == program(whole, whole_map[char]), f"{name}: {hex(char)} has other instructions"
+        instructed += bool(kept)
+    assert instructed == sum(bool(program(whole, whole_map[char])) for char in cut_map)
+
+
+@pytest.mark.parametrize("name", ["instr", "instr-italic", "caslon", "gloock"])
+def test_freetype_with_hints_draws_the_cut_as_the_whole_font(name, tmp_path):
+    """As Windows draws them: hinted, at a small and a large size, every pixel and every advance the same."""
+    TTFont = _fonttools()
+    try:
+        import freetype
+    except ImportError:
+        if os.environ.get("CI"):
+            pytest.fail("freetype-py is missing in CI, so the hinted cut is not drawn")
+        pytest.skip("no freetype-py here; CI draws the hinted cut")
+
+    def drawn_as(tail, size):
+        font = TTFont(FONTS / f"{name}{tail}.woff2")
+        font.flavor = None
+        plain = tmp_path / f"{name}{tail}.ttf"
+        font.save(plain)
+        face = freetype.Face(str(plain))
+        face.set_pixel_sizes(0, size)
+        found = []
+        for char in "Lantern Proscenium AVWa fi “Ĉeĥio” — déjà":
+            face.load_char(char, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_TARGET_NORMAL)
+            glyph = face.glyph
+            found.append((char, glyph.advance.x, glyph.bitmap_left, glyph.bitmap_top, glyph.bitmap.width, glyph.bitmap.rows, bytes(glyph.bitmap.buffer)))
+        return found
+
+    for size in (13, 40):
+        assert drawn_as("", size) == drawn_as("-all", size), f"{name} at {size} px"
+
+
 def _features(font):
     return {record.FeatureTag for table in ("GSUB", "GPOS") if table in font for record in font[table].table.FeatureList.FeatureRecord}
 
@@ -182,7 +239,7 @@ def test_a_kept_character_has_the_same_advance_and_ink_in_the_cut_and_the_whole_
         if unicodedata.category(chr(char)) in {"Cc", "Cf", "Zl", "Zp", "Mn"}:
             continue  # nothing to see alone: a control, a format mark, a line break or a mark without its letter
         assert cut.getlength(chr(char)) == whole.getlength(chr(char)), hex(char)
-        # The cut drops hinting, so the ink may differ by a unit of a thousand where the whole font's hinting rounds it.
+        # Measured without hinting at 1000 px, the ink may differ by a unit of a thousand where a font rounds it.
         assert all(abs(a - b) <= 2 for a, b in zip(cut.getbbox(chr(char), anchor="ls"), whole.getbbox(chr(char), anchor="ls"))), hex(char)
 
 

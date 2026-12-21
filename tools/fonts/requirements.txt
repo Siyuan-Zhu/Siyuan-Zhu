@@ -1,3 +1,4 @@
-# Only CI installs these, to cut the fonts. The nightly build on the Mac does not need them.
+# Only CI installs these, to cut the fonts and draw them hinted in the tests. The nightly build on the Mac does not need them.
 fonttools==4.55.3
 brotli==1.1.0
+freetype-py==2.5.1

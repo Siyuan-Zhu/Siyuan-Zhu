@@ -31,7 +31,7 @@ def cut(source: Path, target: Path, ranges: list[tuple[int, int]]) -> None:
 
     options = subset.Options()
     options.layout_features = ["*"]
-    options.hinting = False
+    options.hinting = True  # Windows draws with the TrueType hints
     options.flavor = "woff2"
     options.name_IDs = ["*"]
     options.notdef_outline = True
