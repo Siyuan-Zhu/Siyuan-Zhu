@@ -128,8 +128,16 @@ def test_switching_off_with_no_edition_date_names_the_night_on_the_readme(output
     assert output.read() == {"changed": "true", "check": "true", "date": "2026-12-19"}
 
 
+def without_the_field(root):
+    """The edition as it is on a night before the link is checked; the repository's own copy may already carry the field."""
+    state = edition(root)
+    state.pop("listening_page", None)
+    (root / "data/zeitgeist_state.json").write_text(json.dumps(state, indent=2) + "\n")
+    return state
+
+
 def test_the_json_store_sets_and_clears_only_the_field(profile):
-    store, state = JsonFileStateStore(profile), edition(profile)
+    store, state = JsonFileStateStore(profile), without_the_field(profile)
     field = {"date": state["date"][:10], "verified_at": "2026-12-20T10:30:00+00:00"}
     assert store.set_listening_page(field, publication_id=state["publication_id"]) is True
     assert edition(profile) == {**state, "listening_page": field}
