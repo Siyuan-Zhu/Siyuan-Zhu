@@ -38,13 +38,10 @@ from src.sound.space import (
 SITE = "https://readmeproject.app"
 EDITION = "https://github.com/Siyuan-Zhu"
 PRIVACY_PATH = "/privacy/"
-# The statement that the terms of the music source ask for, with music while any page of the site has music.
-PRIVACY_TEXT = {
-    True: ("We do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
-           "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
-           "Each of them can see your IP address and which browser you use."),
-    False: ("We do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
-            "Unsplash for the photograph. Each of them can see your IP address and which browser you use."),
+# The statement that the terms of the music source ask for, one line each, with music while any page of the site has music.
+PRIVACY_LINES = {
+    True: ("Page · Hostinger", "Photograph · Unsplash", "Music · Jamendo", "Each sees your IP address. The site counts nothing."),
+    False: ("Page · Hostinger", "Photograph · Unsplash", "Each sees your IP address. The site counts nothing."),
 }
 ASSETS = Path(__file__).parent / "assets"
 # Candidates for the photograph: a phone at density 2 (390 wide), the plate at density 1, a phone at density 3 (1170), the widest layout at density 1, density 2.
@@ -397,9 +394,11 @@ def _sound_html(night: Night, bar: int) -> str:
     italic = " data-italic" if night.phrase_lines[0].italic else ""
     shape = f' data-shape="{" ".join(str(round(value * 100)) for value in night.shape)}"' if night.shape else ""
     name, length = f"“{title}” {night.piece['credit']} {maker}", _clock(night.seconds)
+    # What the browser's media controls show after the first play (bar.js): the piece, its maker, and the word with the date as in the tab.
+    media = f' data-title="{title}" data-artist="{maker}" data-album="{escape(night.word)} · {_date_text(night.date)}"'
     return (
         '<section class="sound" aria-label="Music for this edition">'
-        f'<div class="bar" data-state="ready" data-seconds="{night.seconds}"{shape}>'
+        f'<div class="bar" data-state="ready" data-seconds="{night.seconds}"{shape}{media}>'
         f'<button class="mark" type="button" aria-label="Play {name}" data-name="{name}">{_mark_svg(bar)}</button>'
         f'<p class="title"{italic}>{title}</p>'
         '<div class="track" role="slider" tabindex="0" aria-label="Position in the piece" aria-valuemin="0" '
@@ -445,7 +444,7 @@ def privacy_html(files: Mapping[str, str], music: bool) -> str:
 <link rel="canonical" href="{SITE}{PRIVACY_PATH}">
 <link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
 {preload}<link rel="stylesheet" href="{files['page.css']}">
-<main><h1>Privacy</h1><p>{PRIVACY_TEXT[music]}</p></main>
+<main><h1>Privacy</h1><p>{"<br>".join(escape(line) for line in PRIVACY_LINES[music])}</p></main>
 <footer><div class="way"><a id="back" href="{EDITION}">Back to the edition</a></div></footer>
 <i id="end" hidden></i>
 </html>
@@ -759,7 +758,8 @@ def _privacy_faults(base: str, fetch: Fetch, music: bool) -> list[str]:
         return [f"{PRIVACY_PATH}: the page answers {page.status}"]
     faults = _page_faults(PRIVACY_PATH, page)
     written = re.search(r"<p>(.*?)</p>", page.body.decode("utf-8", "replace"), re.S)
-    if not written or " ".join(re.sub(r"<[^>]+>", " ", written[1]).split()) != PRIVACY_TEXT[music]:
+    lines = [" ".join(re.sub(r"<[^>]+>", " ", line).split()) for line in re.split(r"<br\s*/?>", written[1])] if written else []
+    if lines != list(PRIVACY_LINES[music]):
         faults.append(f"{PRIVACY_PATH}: the privacy text is not the one for a site {'with' if music else 'without'} music")
     return faults
 

@@ -8,6 +8,16 @@
   said.setAttribute('role', 'status');
   bar.append(said);
   const total = Number(bar.dataset.seconds);
+  // The browser's media controls (a lock screen, a headset) name the piece from the first play on, with what the bar holds. Nothing before it,
+  // and nothing in a browser without them.
+  let told = false;
+  const tell = () => {
+    if (told) return;
+    told = true;
+    if (typeof navigator !== 'object' || !('mediaSession' in navigator) || !window.MediaMetadata) return;
+    const {title, artist, album} = bar.dataset;
+    navigator.mediaSession.metadata = new window.MediaMetadata({title, artist, album});
+  };
   const shape = (bar.dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
   const chrome = document.querySelectorAll('meta[name=theme-color]');
   // The three states of the sound: ready, plays, paused. Once the time has moved in this play the state is "plays" until the reader stops it, the browser
@@ -85,6 +95,7 @@
   // A press, a try again by itself, and the end of the tries: the sound stops, the bar stays, the mark shows play.
   const start = () => {
     wanted = started = true;
+    tell();
     stillSince = pressedAt = now();
     // The bar shows Pause when the time moves in this play, not from the last one. "Has not moved" is never recent: the clock counts from the page's start.
     lastMove = -Infinity;

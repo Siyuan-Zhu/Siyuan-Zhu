@@ -1221,11 +1221,18 @@ def test_the_figure_keeps_the_photograph_s_shape_before_the_photograph_has_come(
 
 # The privacy statement (Jamendo's API terms, 3.1: a transparent privacy policy that informs the users)
 
-PRIVACY_WITH_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
-                      "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
-                      "Each of them can see your IP address and which browser you use.")
-PRIVACY_WITHOUT_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
-                         "Unsplash for the photograph. Each of them can see your IP address and which browser you use.")
+PRIVACY_LINES_WITH_MUSIC = ("Page · Hostinger", "Photograph · Unsplash", "Music · Jamendo", "Each sees your IP address. The site counts nothing.")
+PRIVACY_LINES_WITHOUT_MUSIC = ("Page · Hostinger", "Photograph · Unsplash", "Each sees your IP address. The site counts nothing.")
+PRIVACY_WITH_MUSIC = " ".join(PRIVACY_LINES_WITH_MUSIC)
+PRIVACY_WITHOUT_MUSIC = " ".join(PRIVACY_LINES_WITHOUT_MUSIC)
+
+
+@pytest.mark.parametrize("music", [True, False])
+def test_the_privacy_text_is_one_line_for_each_company_and_one_for_what_they_see(music, tmp_path, plates):
+    build_site([night() if music else silent()], plates, tmp_path / "site")
+    html = (tmp_path / "site/privacy/index.html").read_text("utf-8")
+    written = re.search(r"<p>(.*?)</p>", html, re.S)[1]
+    assert [line.strip() for line in written.split("<br>")] == list(PRIVACY_LINES_WITH_MUSIC if music else PRIVACY_LINES_WITHOUT_MUSIC)
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -1304,7 +1311,7 @@ def test_the_check_of_a_built_site_opens_the_privacy_page_and_names_one_that_is_
 def test_the_check_names_a_privacy_page_whose_text_does_not_match_the_music_of_the_site(built):
     base = "https://readmeproject.app"
     page = built / "privacy/index.html"
-    page.write_text(page.read_text("utf-8").replace(PRIVACY_WITH_MUSIC, PRIVACY_WITHOUT_MUSIC), "utf-8")
+    page.write_text(page.read_text("utf-8").replace("<br>Music · Jamendo", ""), "utf-8")
     result = check_site(base, ["2030-02-04", "2030-02-03"], served(built))
     assert any("privacy" in failure.lower() and "music" in failure for failure in result.failures)
 
@@ -1437,3 +1444,28 @@ def test_the_privacy_page_reads_quietly_and_still_passes_the_contrast_floor(sche
     block = css if scheme == "light" else re.search(r"prefers-color-scheme:dark\)\{:root\{([^}]*)\}", css)[1]
     colours = dict(re.findall(r"--(bg|quiet):(#[0-9a-f]{6})", block))
     assert _contrast(colours["quiet"], colours["bg"]) >= 4.5
+
+
+# The facts that the bar gives the browser's media controls on the first play (bar.js), from what the page already shows
+
+
+def test_the_bar_holds_the_title_the_maker_and_the_word_with_the_date_for_the_media_controls():
+    html = night_html(read_night(night()), Files(), True)
+    shown = read_night(night())
+    (bar,) = Page(html).classed("bar")
+    assert bar["data-title"] == str(shown.piece["title"]) and bar["data-artist"] == str(shown.piece["maker"])
+    assert bar["data-album"] == re.search(r"<title>(.*?)</title>", html)[1]
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_night_without_music_gives_the_media_controls_nothing(template):
+    html = night_html(read_night(silent(template)), Files(), False)
+    assert "data-album" not in html and "data-artist" not in html and "bar.js" not in html
+
+
+def test_the_media_facts_are_not_addresses_and_name_no_artwork(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    html = (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
+    (bar,) = Page(html).classed("bar")
+    assert not any(value.startswith(("/", "http")) for name, value in bar.items() if name in ("data-title", "data-artist", "data-album"))
+    assert "artwork" not in html
