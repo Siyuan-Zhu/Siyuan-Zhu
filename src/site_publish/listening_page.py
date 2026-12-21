@@ -39,6 +39,7 @@ Fetch = Callable[..., Answer]   # fetch(url, headers, limit=MAX_BYTES)
 class Page:
     state: str   # "music", "quiet", "missing" or "wrong"
     reason: str
+    answered: bool = True   # False only when the page request got no HTTP answer at all: that says nothing about the page
 
 
 def valid_date(text: str) -> str:
@@ -154,7 +155,7 @@ def verify_page(date: str, word: str, fetch: Fetch = fetch_once) -> Page:
     try:
         answer = fetch(address, {}, limit=MAX_BYTES)
     except FAULTS as error:
-        return Page("missing", f"the page did not answer ({_how(error)})")
+        return Page("missing", f"the page did not answer ({_how(error)})", answered=False)
     if answer.status != 200:
         return Page("missing", f"the page answers {answer.status}")
     if len(answer.body) > MAX_BYTES:

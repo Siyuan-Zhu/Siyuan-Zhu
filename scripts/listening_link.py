@@ -34,18 +34,33 @@ NIGHT_LINK = re.compile(r"readmeproject\.app/[0-9]{4}-[0-9]{2}-[0-9]{2}/")
 TRIES, PAUSE = 3, 10   # a page that does not answer is asked again before its link comes off
 
 
-def _outputs(changed: bool, check: bool, date: str, red: bool = False) -> None:
+def _outputs(changed: bool, check: bool, date: str, red: bool = False, unseen: bool = False) -> None:
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
         with open(path, "a", encoding="utf-8") as out:
             out.write(f"changed={'true' if changed else 'false'}\ncheck={'true' if check else 'false'}\ndate={date}\n")
             if red:
                 out.write("red=true\n")
+            if unseen:   # the link stands without GitHub seeing the page: the workflow does not read it from here
+                out.write("unseen=true\n")
 
 
 def _night_links(text: str) -> tuple[str, ...]:
     from scripts.check_published import readme_facts   # the repo root is on sys.path (above)
     return tuple(link for link in readme_facts(text).links if NIGHT_LINK.search(link))
+
+
+def _proof(value: str | None) -> tuple[str | None, str]:
+    """The Mac job's proof (the sha256 of the page its green check proved on the host), and a note when it is not taken. GitHub
+    cannot check the sha against anything, so the owner's dispatch is what is trusted; the sha records what the Mac checked."""
+    if not value:
+        return None, ""
+    if not re.fullmatch(r"[0-9a-f]{64}", value):
+        return None, " · proof ignored: not a sha256"
+    actor, owner = os.environ.get("GITHUB_TRIGGERING_ACTOR"), os.environ.get("GITHUB_REPOSITORY_OWNER")
+    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or not actor or actor != owner:
+        return None, " · proof ignored: not dispatched by the owner"
+    return value, ""
 
 
 def _verify(date, word, fetch, pause):
@@ -64,6 +79,7 @@ def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | No
     # a workflow passes both through the environment (SWITCH, NIGHT), so no shell variable is written in the workflow
     parser.add_argument("--switch", choices=("on", "off"), default="on" if os.environ.get("SWITCH") == "on" else "off")
     parser.add_argument("--date", default=os.environ.get("NIGHT") or None)
+    parser.add_argument("--proof", default=os.environ.get("PROOF") or None)   # the Mac job's dispatch passes it (input proof)
     args = parser.parse_args(argv)
     now = now or datetime.datetime.now(datetime.timezone.utc)
     if store is None:
@@ -109,6 +125,25 @@ def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | No
                                              "linked in state, not on the README: rebuild" if changed else "already linked"))
         _outputs(changed, True, date)
         return 0
+    if not page.answered:   # no HTTP answer at all from here: it says nothing about the page (21 Dec, GitHub's runners)
+        how = page.reason.removeprefix("the page did not answer ")
+        proof, note = _proof(args.proof)
+        if linked_here:
+            changed = on_readme != (page_url(date),)
+            print(f"[listening-link] {date} kept: GitHub got no answer {how}" + (" · rebuild" if changed else ""))
+            _outputs(changed, False, date, unseen=True)
+            return 0
+        if proof:
+            record = {"date": date, "verified_at": now.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")}
+            if not store.set_listening_page(record, publication_id=publication):
+                print(f"[listening-link] {date} the edition moved on: no link")
+                _outputs(False, False, date)
+                return 0
+            print(f"[listening-link] {date} linked on the Mac's check {proof[:12]}: GitHub got no answer {how}")
+            _outputs(True, False, date, unseen=True)
+            return 0
+    else:
+        note = ""
     dropped = bool(current) and store.set_listening_page(None, publication_id=publication)
     changed = dropped or bool(on_readme)
     gone = " · link removed" if changed else ""
@@ -121,7 +156,7 @@ def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | No
         print(f"[listening-link] {date} no listening page by 11:25 ET ({page.reason}): no link{gone} · red")
         _outputs(changed, False, date, red=True)
         return 0
-    print(f"[listening-link] {date} waiting: {page.reason}{gone}")
+    print(f"[listening-link] {date} waiting: {page.reason}{gone}{note}")
     _outputs(changed, False, date)
     return 0
 

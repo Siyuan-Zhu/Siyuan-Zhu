@@ -434,3 +434,14 @@ def test_a_page_that_does_not_answer_says_how(raised, said):
         raise raised()
     page = verify_page("2026-12-21", "Interstice", fetch)
     assert (page.state, page.reason) == ("missing", f"the page did not answer ({said})")
+
+
+
+def test_answered_is_false_only_when_the_page_request_got_no_answer():
+    def raising(url, headers, limit=0):
+        raise urllib.error.URLError(ConnectionResetError(104, "reset"))
+    def status(code):
+        return lambda url, headers, limit=0: Answer(code, {}, b"")
+    assert verify_page("2026-12-21", "Interstice", raising).answered is False
+    assert verify_page("2026-12-21", "Interstice", status(404)).answered is True
+    assert verify_page("2026-12-21", "Interstice", status(403)).answered is True
