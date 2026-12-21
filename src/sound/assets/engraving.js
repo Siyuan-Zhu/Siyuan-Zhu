@@ -75,14 +75,16 @@ const shape = () => {
     Object.assign(s, {on, c0, c1, room, thin});
   });
   alone();
+  const many = new Float32Array(FW * FH) /* the room that the colour takes in each cell of the soft area: for the table of the colour shown */;
   for (const s of S) {
     const {n: q, on, c0, c1, room, thin} = s; if (!s.seen) { s.a = s.b = null; continue }
     const e0 = widths(s, c0, room, on, thin), e1 = widths(s, c1, room, on, thin), side = () => ({l: new Float32Array(2 * q), r: new Float32Array(2 * q), on, tint: new Uint8Array(q)}); s.a = side(); s.b = side();
     for (let j = 0; j < q; j++) {
       const a = Math.max(0, j - 1), b = Math.min(q - 1, j + 1); let vx = s.X[b] - s.X[a], vy = s.Y[b] - s.Y[a]; const v = Math.hypot(vx, vy) || 1; vx /= v; vy /= v; const X = s.X[j] * k + ox, Y = s.Y[j] * k + oy;
+      if (on[j]) { const x = s.X[j] / W * FW | 0, y = s.Y[j] / H * FH | 0; if (x >= 0 && y >= 0 && x < FW && y < FH) many[y * FW + x] += (s.L[j] + s.R[j]) * Math.max(e0[j], e1[j]) * k * k * v / (b - a || 1) }
       for (let [t, e] of [[s.a, e0[j]], [s.b, e1[j]]]) { const wide = (s.L[j] + s.R[j]) * e * k; t.tint[j] = wide >= FINE ? 33 : Math.round(wide / FINE * 32); if (wide > 0 && wide < FINE) e *= FINE / wide; const l = s.L[j] * e * k, r = s.R[j] * e * k; t.l[2 * j] = X - vy * l; t.l[2 * j + 1] = Y + vx * l; t.r[2 * j] = X + vy * r; t.r[2 * j + 1] = Y - vx * r }
     }
-  } return {k, ox, oy} };
+  } table(many); return {k, ox, oy} };
 const fillAll = (c, key, from, to) => { const p = pots(); for (let i = from; i < to; i++) if (S[i].seen) inked(p, S[i][key], 0, S[i].n - 1); pour(c, p) };
 const breathe = () => new Promise(r => setTimeout(r));
 /* The two whole states, drawn a few strokes at a time so that nothing on the page waits for them. */
@@ -99,12 +101,14 @@ const FW = 90, FH = 60, EDGE = .30, turn = (() => { let a = new Float32Array(FW 
   a = blur(blur(a)); b = blur(blur(b)); const v = a.map((x, i) => x / (b[i] + .01)), o = [...v.keys()].sort((i, j) => v[i] - v[j]), r = new Float32Array(v.length); o.forEach((i, k) => r[i] = k / v.length); const c = o[0] % FW, d = o[0] / FW | 0, far = r.map((x, i) => .3 * x + .7 * Math.hypot(i % FW - c, (i / FW | 0) - d) / 70), rk = [...far.keys()].sort((i, j) => far[i] - far[j]); rk.forEach((i, k) => r[i] = k / v.length); return blur(r) })();
 /* The colour of one cell of the soft area when its front stands at f, from 0 to 1. */
 const edge = (f, i) => { const q = Math.max(0, Math.min(1, (f * (1 + EDGE) - turn[i]) / EDGE)); return q * q * (3 - 2 * q) };
-/* p is the share of the strokes that has its colour. The soft edge alone would show 2 % of them at p = .1 and nearly all at .9, so the front stands
-   where that share lies behind it: a table of the colour shown for each place of the front, read backwards. 0 and 1 stay exact. */
-const front = (() => { const many = new Float32Array(FW * FH), K = 200, shown = new Float64Array(K + 1); let all = 0, asked = 0, given = 0;
-  for (const s of S) for (let j = 0; j < s.n; j += 2) { const x = s.X[j] / W * FW | 0, y = s.Y[j] / H * FH | 0; if (x >= 0 && y >= 0 && x < FW && y < FH) { many[y * FW + x]++; all++ } }
-  for (let k = 1; k <= K; k++) { let sum = 0; for (let i = 0; i < many.length; i++) if (many[i]) sum += many[i] * edge(k / K, i); shown[k] = k === K ? 1 : sum / (all || 1) }
-  return p => { if (p <= 0) return 0; if (p >= 1) return 1; if (p !== asked) { let k = 0; while (k < K - 1 && shown[k + 1] < p) k++; asked = p; given = (k + Math.min(1, (p - shown[k]) / (shown[k + 1] - shown[k] || 1))) / K } return given } })();
+/* p is the share of the drawn strokes, by the room their colour takes on the canvas, that has its colour. The soft edge alone would show 2 % of it at
+   p = .1 and nearly all at .9, so the front stands where that share lies behind it: a table of the colour shown for each place of the front, read
+   backwards. Each layout makes it anew from the strokes that it draws (table(many), many: that room in each cell); strokes cut off by the page do not
+   count. 0 and 1 stay exact. */
+const K = 128; let shown = null, asked = -1, given = 0;
+const table = many => { const cells = []; let all = 0; for (let i = 0; i < many.length; i++) if (many[i] > 0) { cells.push(i); all += many[i] }
+  shown = new Float64Array(K + 1); for (let k = 1; k < K; k++) { let sum = 0; for (const i of cells) sum += many[i] * edge(k / K, i); shown[k] = all ? sum / all : k / K } shown[K] = 1; asked = -1 };
+const front = p => { if (p <= 0) return 0; if (p >= 1 || !shown) return Math.min(1, p); if (p !== asked) { let k = 0; while (k < K - 1 && shown[k + 1] < p) k++; asked = p; given = (k + Math.min(1, (p - shown[k]) / (shown[k + 1] - shown[k] || 1))) / K } return given };
 /* The colour of one cell of the soft area at p. */
 const amount = (p, i) => edge(front(p), i);
 // colour amount: end
@@ -121,7 +125,7 @@ const me = {
     size(); const T = shape(), st = getComputedStyle(cv), turn = arriving = performance.now(), colour = st.color; cx.fillStyle = st.backgroundColor; cx.fillRect(0, 0, cv.width, cv.height); for (const s of S) s.cut = 0; let t0 = 0;
     const made = build(T, false), cut = new Promise((done, no) => { const step = t => { try { if (arriving !== turn) return done(); t0 ||= t; const u = (t - t0) / ms, p = pots(); let left = false;
       for (const s of S) { if (!s.seen || s.cut >= s.n - 1) continue; const L = .16 + .12 * Math.min(1, s.n / 160), v = Math.min(1, Math.max(0, (u - s.lay * (1 - L)) / L)), e = Math.round((1 - (1 - v) * (1 - v)) * (s.n - 1)); if (e > s.cut) { inked(p, s.a, s.cut, e); s.cut = e } if (e < s.n - 1) left = true }
-      cx.fillStyle = colour; pour(cx, p); left ? requestAnimationFrame(step) : done() } catch (e) { no(e) } }; requestAnimationFrame(step) });
+      cx.fillStyle = colour; pour(cx, p); left ? requestAnimationFrame(step) : done() } catch (e) { arriving = 0; no(e) } }; requestAnimationFrame(step) });
     const [, whole] = await Promise.all([cut, made]); if (whole && arriving === turn) { arriving = 0; show() } return me },
   /* Brings the picture to p. A change of less than a thousandth is not painted. */
   colour(p) { p = Math.max(0, Math.min(1, p)); if (!ink || arriving) { P = p; return } if (p === P || (Math.abs(p - P) < .0008 && p > 0 && p < 1)) return; P = p; show() }

@@ -23,10 +23,16 @@ const strokes = (order) => {
     return {n: 9, start, X: Float32Array.from({length: 9}, (_, j) => x + 3 * j), Y: new Float32Array(9).fill(y)};
   });
 };
-// The share of the strokes that has its colour at p: each sample of a stroke counts once, with the colour of its cell of the soft area.
+// The share of the drawn strokes that has its colour at p: each sample of a drawn stroke counts once, with the colour of its cell of the soft area.
+// The page does not draw them all: none in a block of lettering near the place where the colour begins, none beyond the right edge of a narrow screen.
+// The layout gives the table the room of the strokes that it draws, cell by cell (table(many)).
+const drawnOnly = (s) => !(s.X[0] < 640 && s.Y[0] < 460) && s.X[0] < 1180;
 const sheet = (order) => {
-  const S = strokes(order), {amount, FW, FH} = new Function('S', 'W', 'H', amounts + '\nreturn {amount, FW, FH};')(S, W, H);
-  const cells = S.flatMap((s) => Array.from(s.X, (x, j) => (s.Y[j] / H * FH | 0) * FW + Math.min(FW - 1, x / W * FW | 0)));
+  const S = strokes(order), {amount, table, FW, FH} = new Function('S', 'W', 'H', amounts + "\nreturn {amount, FW, FH, table: typeof table === 'function' ? table : null};")(S, W, H);
+  const cells = S.filter(drawnOnly).flatMap((s) => Array.from(s.X, (x, j) => (s.Y[j] / H * FH | 0) * FW + Math.min(FW - 1, x / W * FW | 0)));
+  const many = new Float32Array(FW * FH);
+  for (const cell of cells) many[cell]++;
+  if (table) table(many);
   return (p) => p <= 0 ? 0 : p >= 1 ? 1 : cells.reduce((sum, cell) => sum + amount(p, cell), 0) / cells.length;
 };
 

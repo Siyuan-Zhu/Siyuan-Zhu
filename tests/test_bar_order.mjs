@@ -61,7 +61,9 @@ const page = (images = []) => {
     }
   };
   const ready = () => { for (const listener of listeners.DOMContentLoaded || []) listener(); };
-  return {root, dataset, run, pass, ready, audio};
+  // An event on the document, as bar.js sends it.
+  const emit = (type, detail) => { for (const listener of listeners[type] || []) listener({type, detail}); };
+  return {root, dataset, run, pass, ready, audio, emit};
 };
 
 test('on a drawn page the bar waits for the drawing: not when the pictures are in, not at 5 s, but once the drawing is laid out', async () => {
@@ -120,8 +122,8 @@ test('on a drawn page whose drawing is laid out already, the bar comes in with t
 // engrave: what window.engraving gives (default: the drawing at once). broken: its layout() fails (a canvas lost after the paint).
 const drawing = async ({engrave, broken} = {}) => {
   const at = page();
-  const calls = {layout: 0}, cut = {};
-  const made = {layout: async () => { calls.layout++; if (broken) throw Error('canvas'); return made; }, arrive: () => new Promise((done, no) => { cut.done = () => done(made); cut.fail = () => no(Error('canvas')); }), colour() {}};
+  const calls = {layout: 0, colour: []}, cut = {};
+  const made = {layout: async () => { calls.layout++; if (broken) throw Error('canvas'); return made; }, arrive: () => new Promise((done, no) => { cut.done = () => done(made); cut.fail = () => no(Error('canvas')); }), colour: (p) => calls.colour.push(p)};
   at.run(DRAWN, {window: {addEventListener() {}, engraving: engrave || (async () => made)}});
   at.ready();
   await at.pass();
@@ -173,7 +175,7 @@ test('on a drawn page whose drawing never finishes, the bar comes in anyway, by 
 });
 
 test('a drawing that has begun to paint and then fails (its canvas is lost) is kept as it is: never the photograph', async () => {
-  const {at, cut} = await drawing({broken: true});
+  const {at, cut, calls} = await drawing({broken: true});
   cut.done();
   await at.pass();
   assert.equal(at.dataset.in, 'done');
@@ -184,15 +186,23 @@ test('a drawing that has begun to paint and then fails (its canvas is lost) is k
   assert.equal(at.dataset.fallback, undefined);
   assert.equal(at.dataset.layout, 'drawn');
   assert.ok(at.dataset.frozen, 'the page says why the drawing stands still');
+  // The colour still follows the music with what the drawing can show.
+  const before = calls.colour.length;
+  at.emit('reach', {reach: .5});
+  await at.pass(2000);
+  assert.ok(calls.colour.length > before && calls.colour[calls.colour.length - 1] > 0, 'the colour stopped following the music: ' + calls.colour.slice(-3));
 });
 
 test('a drawing that fails in the middle of its cut is kept as it is, and the bar comes in', async () => {
-  const {at, cut} = await drawing();
+  const {at, cut, calls} = await drawing();
   cut.fail();
   await at.pass();
   assert.equal(at.dataset.picture, undefined, 'the drawing in its cut was swapped for the photograph');
   assert.equal(at.dataset.layout, 'drawn');
   assert.ok(at.dataset.frozen);
+  at.emit('reach', {reach: .5});
+  await at.pass(2000);
+  assert.ok(calls.colour.length && calls.colour[calls.colour.length - 1] > 0, 'the colour does not follow the music after the failure: ' + calls.colour.slice(-3));
   at.run(BAR);
   await at.pass(6000);
   assert.equal(at.dataset.sound, 'here', 'the bar waits for a drawing that will never be done');

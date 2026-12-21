@@ -193,7 +193,7 @@
     }
     if (state.room === 'wait') state.room = 'open';
   };
-  const changed = () => { if (!given && engraving) try { refit(); } catch { back('canvas'); } };
+  const changed = () => { if (!given && engraving && !state.frozen) try { refit(); } catch { back('canvas'); } };
   new MutationObserver(() => {
     if (given || state.sound !== 'here' || state.in === 'wait') return;
     state.room = 'wait';
@@ -221,7 +221,8 @@
     // Words that a slow line has shown already do not come a second time.
     state.in = performance.now() - began < 700 ? 'cut' : 'late';
     painted = true;
-    await (calm.matches || document.hidden ? made.layout() : made.arrive(2200));
+    // A failure in the cut keeps what is drawn (back), and the colour goes on following the music with what the drawing can still show.
+    try { await (calm.matches || document.hidden ? made.layout() : made.arrive(2200)); } catch (error) { engraving = made; follow(); throw error; }
     if (given) return;
     engraving = made;
     state.in = 'done';
@@ -229,7 +230,7 @@
     refit();
     document.fonts.addEventListener('loadingdone', changed);
     let wait = 0, width = innerWidth, height = innerHeight;
-    const again = () => { try { measure(); made.layout().catch(() => back('canvas')); } catch { back('canvas'); } };
+    const again = () => { if (state.frozen) return; try { measure(); made.layout().catch(() => back('canvas')); } catch { back('canvas'); } };
     addEventListener('resize', () => {
       clearTimeout(wait);
       wait = setTimeout(() => {
