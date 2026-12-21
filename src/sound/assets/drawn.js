@@ -33,7 +33,7 @@
   };
   // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting. Until then the ground and the words stand
   // in their drawn places, the drawing's area empty. Before the first paint the drawing is given up only when it stops arriving: 8 s without a new byte of the
-  // drawing file (engraving.js calls alive for each chunk) or without a resource of the page that has finished. Never while bytes come.
+  // drawing file (engraving.js calls alive for each chunk), or, until the drawing is asked for, without a resource of the page that has finished. Never while bytes come.
   const alive = () => { fed = performance.now(); };
   const stop = () => { clearTimeout(late); seen?.disconnect(); };
   const guard = () => { late = setTimeout(() => performance.now() - fed < 8000 ? guard() : back('late'), Math.max(50, fed + 8000 - performance.now())); };
@@ -217,6 +217,9 @@
     figure.setAttribute('role', 'img');
     figure.setAttribute('aria-label', 'An engraving of ' + photograph.alt.replace(/^The /, 'the '));
     figure.prepend(canvas);
+    // From here only the drawing's own bytes count: other requests that a loaded page makes say nothing about the drawing.
+    seen?.disconnect();
+    alive();
     const [made] = await Promise.all([
       window.engraving(canvas, {file: figure.dataset.file, ink: figure.dataset.ink, night: figure.dataset.night, loose: state.drawing === 'under' || state.drawing === 'inside',
         place: (width) => ({s: width / 1350, x: 0, y: 0}), weight: (x, y) => weigh(x, y), progress: alive}),

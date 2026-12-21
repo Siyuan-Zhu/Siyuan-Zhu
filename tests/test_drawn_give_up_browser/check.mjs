@@ -61,7 +61,8 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
 // One load in its own context, watched every 100 ms until the page has ended (drawn, or given back) or the time is up. Gives what it saw, with times in seconds
 // from the start of the load and from the last byte that the server wrote.
 const load = async (mode, limit) => {
-  how = mode;
+  // busy: the stall, while the page keeps finishing other requests every 1.5 s. Those must not keep a stopped drawing waiting.
+  how = mode === 'busy' ? 'stall' : mode;
   lastByte = 0;
   const {browserContextId} = await raw('Target.createBrowserContext'), {targetId} = await raw('Target.createTarget', {url: 'about:blank', browserContextId});
   const {sessionId} = await raw('Target.attachToTarget', {targetId, flatten: true});
@@ -70,7 +71,9 @@ const load = async (mode, limit) => {
   const start = Date.now(), seen = {};
   await raw('Page.navigate', {url: origin + '/' + night + '/'}, sessionId);
   const read = async () => (await raw('Runtime.evaluate', {expression: '({picture: document.documentElement.dataset.picture, in: document.documentElement.dataset.in, fallback: document.documentElement.dataset.fallback})', returnByValue: true}, sessionId)).result?.value;
+  let other = 0;
   for (let now = Date.now(); now - start < limit; now = Date.now()) {
+    if (mode === 'busy' && now - other > 1500) { other = now; await raw('Runtime.evaluate', {expression: "fetch('./?other=' + Date.now()).catch(() => {})"}, sessionId); }
     const state = await read();
     if (state?.fallback) { seen.fallback = state.fallback; seen.at = now; Object.assign(seen, state); break; }
     if (['done', 'late', 'cut'].includes(state?.in)) { Object.assign(seen, state); seen.at = now; break; }
@@ -87,6 +90,8 @@ const steady = await load('steady', 60000);
 check('a slow, steady drawing file (about 25 s) is drawn, never given back', steady.fallback === undefined && steady.picture === 'template' && ['done', 'late', 'cut'].includes(steady.in), steady);
 const stall = await load('stall', 40000);
 check('a drawing file that stops half way is given back as "late", 8 to 12 s after its last byte', stall.fallback === 'late' && stall.sinceLast >= 8 && stall.sinceLast <= 12, stall);
+const busy = await load('busy', 40000);
+check('a drawing file that stops half way while other requests keep finishing is still given back as "late", 8 to 12 s after its last byte', busy.fallback === 'late' && busy.sinceLast >= 8 && busy.sinceLast <= 12, busy);
 const missing = await load('missing', 20000);
 check('a drawing file that is not there (404) is given back within 2 s, and not as "late"', !!missing.fallback && missing.fallback !== 'late' && missing.after <= 2.5, missing);
 console.log(failed ? 'FAILED ' + failed : 'ALL OK');
