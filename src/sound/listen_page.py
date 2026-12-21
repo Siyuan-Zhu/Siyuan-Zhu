@@ -554,7 +554,10 @@ def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
         css = css.replace(f"url(fonts/{name})", f"url({files[name]})")
     publish("page.css", css.encode("utf-8"))
     for name in ("space.css", "picture.js", "bar.js", "icon.svg", *(("drawn.css", "drawn.js", "engraving.js") if drawn else ())):
-        publish(name, (assets / name).read_bytes())
+        data = (assets / name).read_bytes()
+        if name.endswith(".js"):  # lines that are only a comment stay in the source, not in what each visitor loads
+            data = "\n".join(line for line in data.decode("utf-8").splitlines() if not re.match(r"\s*//", line)).encode("utf-8") + b"\n"
+        publish(name, data)
     for path in sorted((assets / "fonts").glob("OFL-*.txt")):
         shutil.copyfile(path, out / "fonts" / path.name)
     return files
