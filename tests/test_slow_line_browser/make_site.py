@@ -37,6 +37,8 @@ def pad(site: Path, night: str) -> int:
     (site / PAD / "index.html").write_text(inject(page, '<link rel="preload" as="font" type="font/woff2" crossorigin href="/a/pad.woff2">'), "utf-8")
     (site / "a" / "pad.woff2").write_bytes(b"")
     base = as_sent(site, site / PAD / "index.html")
+    if base > LIMIT:
+        raise SystemExit(f"the page already weighs {base} bytes as sent, over {LIMIT}")
     (site / "a" / "pad.woff2").write_bytes(os.urandom(LIMIT - base))
     return as_sent(site, site / PAD / "index.html")
 

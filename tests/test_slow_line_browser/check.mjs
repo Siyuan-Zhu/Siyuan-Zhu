@@ -29,8 +29,16 @@ const pack = (name) => {
   if (!['.html', '.css', '.js', '.svg'].includes(path.extname(name))) return {data};
   return {data, br: zlib.brotliCompressSync(data), gzip: zlib.gzipSync(data, {level: 9})};
 };
+// /ground/ is the front page with its word in the colour of the ground and a drawing that never comes: the word must never count there.
+const held = [];
 const server = http.createServer((request, response) => {
   const address = request.url.split('?')[0];
+  if (address.startsWith('/hold/')) return held.push(response);
+  if (address === '/a/ground.css') { response.writeHead(200, {'content-type': 'text/css'}); return response.end('html,html[data-state]{background:rgb(1,2,3)!important}.word{color:rgb(1,2,3)!important;opacity:1!important;animation:none!important;visibility:visible!important}'); }
+  if (address === '/ground/') {
+    const page = fs.readFileSync(path.join(site, 'index.html'), 'utf8').replace('<meta charset="utf-8">', '<meta charset="utf-8"><link rel="stylesheet" href="/a/ground.css">').replace(/data-file="\/[^"]+"/, 'data-file="/hold/drawing.bin"');
+    response.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy}); return response.end(page);
+  }
   let name = path.join(site, address);
   if (fs.existsSync(name) && fs.statSync(name).isDirectory()) name = path.join(name, 'index.html');
   if (!fs.existsSync(name)) { response.writeHead(404, {'content-type': 'text/plain'}); return response.end('no'); }
@@ -66,7 +74,7 @@ ws.onmessage = ({data}) => {
   if (message.method === 'Network.loadingFinished') page.finished.push({stamp: params.timestamp, bytes: params.encodedDataLength});
 };
 
-// Runs before the page: in each frame it looks for a box of .word and a loaded face of its family and style, and keeps the time of the first frame in which both hold.
+// Runs before the page: in each frame it looks for the box of the text of .word, shown, and a loaded face of its family and style, and keeps the time of the first frame in which all hold.
 const watch = `(() => { const look = () => {
   const word = document.querySelector('.word');
   if (word) {
@@ -74,13 +82,13 @@ const watch = `(() => { const look = () => {
     const loaded = [...document.fonts].some((face) => face.status === 'loaded' && face.family.replaceAll('"', '').replaceAll("'", '') === family && face.style === style.fontStyle);
     text.selectNodeContents(word);
     const box = text.getBoundingClientRect();
-    // A word set in the colour of the ground shows only through the strokes round it: then it counts once the drawing has begun to paint.
-    const ground = getComputedStyle(document.body).backgroundColor, shown = style.color !== ground || ['cut', 'late', 'done'].includes(document.documentElement.dataset.in);
+    // The ground is painted on html. A word set in the colour of the ground shows only through the strokes round it: then it counts once the drawing has begun to paint.
+    const ground = getComputedStyle(document.documentElement).backgroundColor, shown = style.color !== ground || ['cut', 'late', 'done'].includes(document.documentElement.dataset.in);
     if (box.width > 0 && box.height > 0 && style.visibility === 'visible' && Number(style.opacity) >= .9 && shown && loaded) { window.tWord = performance.now(); return; }
   }
   requestAnimationFrame(look); };
   requestAnimationFrame(look); })();`;
-const load = async (address) => {
+const load = async (address, longest = 30000) => {
   const browserContextId = (await raw('Target.createBrowserContext')).browserContextId, targetId = (await raw('Target.createTarget', {url: 'about:blank', browserContextId})).targetId;
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, page = {finished: []}, send = (method, params) => raw(method, params, session);
   pages.set(session, page);
@@ -93,7 +101,7 @@ const load = async (address) => {
   await send('Page.navigate', {url: origin + address});
   const ask = async (expression) => (await send('Runtime.evaluate', {expression, returnByValue: true})).result?.value;
   let t;
-  for (let spent = 0; spent < 30000 && t === undefined; spent += 50) { await wait(50); t = await ask('window.tWord'); }
+  for (let spent = 0; spent < longest && t === undefined; spent += 50) { await wait(50); t = await ask('window.tWord'); }
   const origin0 = t === undefined ? undefined : await ask('performance.timeOrigin');
   pages.delete(session);
   await raw('Target.disposeBrowserContext', {browserContextId});
@@ -103,6 +111,11 @@ const load = async (address) => {
   const bytes_word = page.finished.filter((one) => sent + (one.stamp - stamp) * 1000 <= readable).reduce((sum, one) => sum + one.bytes, 0);
   return {t_word: Math.round(t), bytes_word};
 };
+// The rule for a word in the colour of the ground must hold it back while the drawing has not begun.
+const ground = await load('/ground/', 6000);
+console.log(JSON.stringify({page: 'ground', expect: 'never', ...ground}));
+for (const response of held) response.destroy();
+if (ground.t_word !== null) { console.log('FAIL a word in the colour of the ground counted before the drawing began'); finish(1); }
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 let failed = 0;
 for (const [name, address] of [['night', '/' + heavy + '/'], ['front', '/'], ['padded', '/' + padded + '/']]) {
