@@ -93,9 +93,7 @@ def judge(date: str, readme: Readme, page, expect_link: bool) -> tuple[bool, str
         return False, said + " (wrong address)", site
     if page.state in ("missing", "wrong"):
         return False, said + (" (dead link)" if linked else ""), site
-    if page.state == "quiet":
-        return (not linked), said + (" (a link on a night without music)" if linked else ", quiet night: no link by rule"), site
-    if not linked:
+    if not linked:   # a night with or without music is linked alike (David, 20 Dec)
         return (not expect_link), said + (" (switch off)" if not expect_link else " (no link to the listening page)"), site
     return True, said, site
 
@@ -117,7 +115,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 def _done(readme: Readme, date: str, page) -> bool:
-    return readme.date == date and (page.state == "quiet" or readme.links == (page_url(date),))
+    return readme.date == date and readme.links == (page_url(date),)
 
 
 def main(argv=None, *, fetch=fetch_once, read_readme=read_readme_from_github, sleep=time.sleep) -> int:

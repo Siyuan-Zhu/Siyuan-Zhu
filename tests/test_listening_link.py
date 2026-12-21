@@ -441,6 +441,26 @@ def test_github_renders_the_rebuilt_readme_before_it_is_published():
     assert "steps.link.outputs.changed == 'true'" in step and "GITHUB_TOKEN: " + chr(36) + "{{ github.token }}" in step and "--if-linked" in step
 
 
+def test_a_failed_render_check_takes_the_field_back_so_no_other_writer_publishes_it():
+    """The field is written before GitHub renders the README; another writer (a vote, a game move) would publish it unchecked."""
+    text = workflow()
+    render = text.split("scripts/check_readme_render.py", 1)[0].rsplit("- name:", 1)[1]
+    assert "id: render" in render
+    after = text.split("scripts/check_readme_render.py", 1)[1]
+    step = after.split("- name:", 2)[1]
+    assert "failure() && steps.render.outcome == 'failure'" in step and 'SWITCH: "off"' in step and "scripts/listening_link.py" in step
+    assert text.index("scripts/check_readme_render.py") < text.index(step) < text.index("scripts/publish_readme.py")
+
+
+def test_switching_off_takes_back_a_field_written_this_run(store, output):
+    from scripts import listening_link
+    assert writer(store, "--switch", "on") == 0 and store.load_pulse_state()["listening_page"]["date"] == "2026-12-20"
+    linked = f'<a href="{SITE}/2026-12-20/" title="x"><picture></picture></a>'
+    assert listening_link.main(["--switch", "off"], store=store, fetch=fetcher("2026-12-20", "Commensality", "music"), readme=linked,
+                               now=datetime.fromisoformat("2026-12-20T15:00:00+00:00")) == 0
+    assert "listening_page" not in store.load_pulse_state()
+
+
 def test_the_workflow_rebuilds_only_when_the_field_changed():
     text = workflow()
     build = text.split("scripts/build_readme.py", 1)[0].rsplit("- name:", 1)[1]

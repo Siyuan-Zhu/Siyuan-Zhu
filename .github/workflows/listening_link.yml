@@ -61,11 +61,18 @@ jobs:
         if: steps.link.outputs.changed == 'true'
         run: python3 scripts/build_readme.py
       - name: Check the plate as GitHub renders it
+        id: render
         if: steps.link.outputs.changed == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           NIGHT_CHECKED: ${{ steps.link.outputs.date }}
         run: python3 scripts/check_readme_render.py --if-linked
+      - name: Take the link back when GitHub dropped it
+        # the field is already in canonical state; left there, the next README writer would publish a plate GitHub broke
+        if: failure() && steps.render.outcome == 'failure'
+        env:
+          SWITCH: "off"
+        run: python3 scripts/listening_link.py
       - name: Publish the README
         if: steps.link.outputs.changed == 'true'
         run: |
