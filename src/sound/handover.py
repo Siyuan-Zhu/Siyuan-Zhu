@@ -64,8 +64,12 @@ class Refused(ValueError):
         self.reason = reason
 
 
+# Keys that came later: a half stored or a record published before them has none, and still passes.
+OPTIONAL_KEYS = frozenset({"bar_style"})
+
+
 def _exact(value: object, names: set[str] | frozenset[str], where: str) -> Mapping:
-    if not isinstance(value, dict) or set(value) != set(names):
+    if not isinstance(value, dict) or not set(names) - OPTIONAL_KEYS <= set(value) <= set(names):
         raise ValueError(f"{where} must hold exactly the expected keys")
     return value
 
@@ -203,7 +207,7 @@ def _build(root: Path, day: str, half: Mapping, entry: Mapping, without_music: b
     lines = _exact(half["lines"], {"word", "phrase"}, "lines")
     values = feed_values(entry)
     record = {
-        "schema_version": 1, "date": day, "word": values["word"], "phrase": values["phrase"], **{key: half[key] for key in HALF_KEYS},
+        "schema_version": 1, "date": day, "word": values["word"], "phrase": values["phrase"], **{key: half[key] for key in HALF_KEYS if key in half},
         "lines": {"word": {**_exact(lines["word"], LINE_KEYS - {"text"}, "the word's line"), "text": values["word"]},
                   "phrase": list(_phrase_lines(lines["phrase"], values["phrase"]))},
         "photo": {"src": half["src"], **{name: values[name] for name in ("name", "profile", "page")}},

@@ -188,10 +188,15 @@ def test_a_style_of_bar_one_that_is_not_frame_or_track_is_refused(junk, tmp_path
     assert_refused(make_root(tmp_path), "record_refused", store_with({**half_of(), "bar_style": junk}))
 
 
-def test_a_half_without_the_style_is_refused(tmp_path):
+def test_a_half_and_a_record_from_before_the_style_still_pass_without_it(tmp_path):
+    # Halves stored and records published before bar_style existed have no such key. They must still join, check and build.
     half = half_of()
     del half["bar_style"]
-    assert_refused(make_root(tmp_path), "record_refused", store_with(half))
+    root = make_root(tmp_path)
+    answer = handover.join(DAY, store_with(half), root)
+    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
+    assert "bar_style" not in record and read_night(record).bar_style is None
+    assert handover.check_record(record).bar_style is None
 
 
 @pytest.mark.parametrize("template", listen_records.TEMPLATES)
@@ -1308,7 +1313,7 @@ def halves_with_something_missing():
     for key in whole:
         if key not in {"written_at", "reason"}:
             yield "document without " + key, {name: value for name, value in whole.items() if name != key}
-    for key in whole["half"]:
+    for key in sorted(set(whole["half"]) - handover.OPTIONAL_KEYS):  # an optional key may be missing: the half from before it
         yield "half without " + key, {**whole, "half": {name: value for name, value in whole["half"].items() if name != key}}
     for key in whole["half"]["lines"]["word"]:
         cut_short = json.loads(json.dumps(whole))
