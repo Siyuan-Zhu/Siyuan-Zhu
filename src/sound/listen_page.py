@@ -54,6 +54,11 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "October", "November", "December")
 # Bar 3 draws the recording's loudness, 2 is a plain line, 1 sets everything on one line.
 BARS = {"S1_PLATE": 3, "S1_WALL": 3, "S1_BLEED": 3, "S1_SLEEVE": 2, "S1_ENTRY": 1, "S1_FRAME": 1, "S1_SUBTITLE": 1, "S1_CAESURA": 1}
+# On a phone the credits are set as a label or as a contents entry (page.css, data-phone), and bar 1 is drawn as a frame or as a track (data-line).
+# Both of each are in use, in turn. The night's date picks, so a page built twice is the same. The pick is a coin of the date's own (its SHA-256), not its
+# ordinal: the edition turns colour, device and voice on cycles of 2 and 4 nights, and a way that followed one of them would always come with the same look.
+CREDIT_WAYS = ("label", "entry")
+LINE_WAYS = ("frame", "track")
 # Line heights of the word and the phrase in page.css.
 WORD_RATIO, PHRASE_RATIO = 1.04, 1.28
 WAITING_GROUNDS = ("#1c1c1c", "#f2f2f2")
@@ -465,6 +470,12 @@ def privacy_html(files: Mapping[str, str], music: bool) -> str:
 """
 
 
+def turns(date: datetime.date) -> tuple[str, str]:
+    """The way of the credits on a phone and the way of bar 1 for the night of this date."""
+    coin = hashlib.sha256(date.isoformat().encode("ascii")).digest()
+    return CREDIT_WAYS[coin[0] % 2], LINE_WAYS[coin[1] % 2]
+
+
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
                facts: PhotoFacts | None = None, marks: Mapping[str, str] | None = None, privacy_link: bool | None = None) -> str:
     """The whole page. files gives each asset's published path, marks each night file's name with the mark of its content (else the plain name).
@@ -476,8 +487,10 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
     bar = (3 if layout else BARS[night.template]) if music else 0
     bar = 2 if bar == 3 and not night.shape else bar
     state = {"space": space, "place": page_place(night), "side": side, "template": night.template, "bar": bar, "state": "ready",
-             "credits": "centre" if side == "centre" else "edges",
+             "credits": "centre" if side == "centre" else "edges", "phone": turns(night.date)[0],
              "picture": "template" if picture.name else "photograph"}
+    if bar == 1:
+        state["line"] = turns(night.date)[1]
     if picture.reason:
         state["fallback"] = picture.reason
     if layout:
