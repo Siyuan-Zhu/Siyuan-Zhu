@@ -735,7 +735,7 @@ def test_space_and_enter_are_the_play_control_s_alone_and_arrows_move_5_s():
     assert not re.search(r"document\.addEventListener\('key", SCRIPT)
 
 
-# The plug for a template's own file (point 3) and the furthest place reached (point 4)
+# The plug for a template's own file (point 3) and the place of the music (point 4)
 
 KIND = TemplateKind(name="drawing.svg", version=2, longest=2000)
 DRAWING = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 8"><rect width="12" height="8" fill="#888"/></svg>'
@@ -817,16 +817,17 @@ def test_the_run_record_has_the_template_the_reason_the_time_and_the_weight_and_
         assert word not in json.dumps(report.pictures)
 
 
-def test_the_picture_follows_the_furthest_place_reached_and_takes_nothing_away():
-    assert "reach = Math.max(reach, part)" in SCRIPT and "root.style.setProperty('--reach'" in SCRIPT
+def test_the_picture_follows_the_place_of_the_music_back_and_forth_and_stays_whole_after_the_end():
+    # A seek back takes the picture back; at the end the page goes back to 0 by itself, and the picture stays whole until the next press or seek.
+    assert "Math.max(reach" not in SCRIPT and "if (started) reach = part" in SCRIPT and "root.style.setProperty('--reach'" in SCRIPT
     assert "new CustomEvent('reach'" in SCRIPT and "follow(1)" in SCRIPT
     for name in ("visibilitychange", "resize", "orientationchange", "pageshow"):
         assert f"'{name}'" in SCRIPT
     assert ":root{--reach:0;" in STYLE
 
 
-def test_with_reduced_motion_the_picture_moves_in_8_steps_and_nothing_grows_or_slides():
-    assert "calm.matches && reach < 1 ? Math.floor(reach * 8) / 8 : reach" in SCRIPT
+def test_with_reduced_motion_the_picture_follows_the_same_place_and_nothing_grows_or_slides():
+    assert "Math.floor(reach * 8)" not in SCRIPT
     _, blocks = _split_media(STYLE)
     reduced = " ".join(body for query, body in blocks if "prefers-reduced-motion:reduce" in query.replace(" ", ""))
     assert ".mark:active{transform:none}" in reduced

@@ -38,16 +38,16 @@
     const middle = part * (shape.length - 1), near = shape.slice(Math.max(0, Math.floor(middle) - 2), Math.ceil(middle) + 3);
     return near.reduce((sum, value) => sum + value, 0) / near.length;
   };
-  // The picture follows the furthest place that the reader reached: a jump back or the end takes nothing away. With reduced motion it moves in 8 steps.
+  // The picture follows the place of the music, back as well as forth, the same with reduced motion. At the end the page goes back to 0 by itself
+  // (started is false then): the picture stays whole until the next press or seek.
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
   let reach = 0, shown = 0;
   const follow = (part = Math.min(1, audio.currentTime / total)) => {
-    reach = Math.max(reach, part);
-    const next = calm.matches && reach < 1 ? Math.floor(reach * 8) / 8 : reach;
-    if (next === shown) return;
-    shown = next;
-    root.style.setProperty('--reach', next.toFixed(4));
-    document.dispatchEvent(new CustomEvent('reach', {detail: {reach: next}}));
+    if (started) reach = part;
+    if (reach === shown) return;
+    shown = reach;
+    root.style.setProperty('--reach', reach.toFixed(4));
+    document.dispatchEvent(new CustomEvent('reach', {detail: {reach}}));
   };
   const paint = () => {
     const at = audio.currentTime, part = Math.min(1, at / total), second = Math.floor(at);

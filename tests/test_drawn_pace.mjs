@@ -8,7 +8,7 @@ import test from 'node:test';
 const source = fs.readFileSync(new URL('../src/sound/assets/drawn.js', import.meta.url), 'utf8');
 const block = /\/\/ pace: begin[\s\S]*?\/\/ pace: end/.exec(source);
 assert.ok(block, 'drawn.js has no block between "pace: begin" and "pace: end"');
-const {share, still, PACES, PACE} = new Function(block[0] + '\nreturn {share, still, PACES, PACE};')();
+const {share, PACES, PACE} = new Function(block[0] + '\nreturn {share, PACES, PACE};')();
 
 const SECONDS = 185, TIMES = [0, 1.5, 4, 30, 90, SECONDS];
 // An invented loudness: quiet at the start, loud in the middle, quiet again at the end, one value in 100 for each part of the piece.
@@ -21,8 +21,6 @@ test('the switch knows five paces, and the prototype\'s is the one that it gives
   assert.equal(PACE, 'prototype');
   for (const t of [...TIMES, 2, 60]) close(share(undefined, t / SECONDS, SECONDS, SHAPE), at('prototype', t), 'no name at ' + t + ' s');
   for (const t of [...TIMES, 2, 60]) close(share('something else', t / SECONDS, SECONDS, SHAPE), at('prototype', t), 'an unknown name at ' + t + ' s');
-  assert.equal(still(undefined, 0, true), 1, 'no name, reduced motion, once it plays');
-  assert.equal(still('something else', .125, false), 1, 'an unknown name, reduced motion, after a jump');
 });
 
 test('press (until 20 December): the formula that the page had before the switch, unchanged', () => {
@@ -98,11 +96,50 @@ test('prototype without a loudness it can use: the opening, then even steps to 1
   }
 });
 
-test('reduced motion: press, even, answer and music the share of the time; the prototype the whole colour once the piece has started', () => {
-  for (const name of ['press', 'even', 'answer', 'music']) for (const reach of [0, .125, .5, 1]) assert.equal(still(name, reach, true), reach, name + ' at ' + reach);
-  assert.equal(still('prototype', 0, false), 0, 'before the press');
-  assert.equal(still('prototype', 0, true), 1, 'once it plays');
-  assert.equal(still('prototype', .125, false), 1, 'after a jump');
+// The page round the pace (between "colour: begin" and "colour: end"): the place that bar.js sends becomes the colour of the drawing. Run here with a
+// bar of SECONDS and LOUD, a drawing that notes each colour it is given, frames that come when they are called for, and reduced motion on or off.
+const round = /\/\/ colour: begin[\s\S]*?\/\/ colour: end/.exec(source);
+assert.ok(round, 'drawn.js has no block between "colour: begin" and "colour: end"');
+const sheet = (calm, pace) => {
+  const heard = {}, frames = [], painted = [];
+  let clock = 0;
+  const document = {addEventListener: (type, listener) => { (heard[type] ||= []).push(listener); }};
+  const bar = {dataset: {seconds: String(SECONDS), shape: SHAPE.join(' ')}};
+  const engraving = {colour: (p) => painted.push(p)};
+  // The page finds the bar with a function whose name is one character, char code 36.
+  const names = ['document', 'calm', 'pace', String.fromCharCode(36), 'engraving', 'requestAnimationFrame', 'performance'];
+  new Function(...names, block[0] + '\n' + round[0])(document, {matches: calm}, pace, () => bar, engraving, (step) => frames.push(step), {now: () => clock});
+  // The reader is at this second of the piece: what the drawing shows once the frames have run, and how many frames it took.
+  return (seconds) => {
+    const before = painted.length;
+    for (const listener of heard.reach) listener({detail: {reach: seconds / SECONDS}});
+    for (let i = 0; i < 1000 && frames.length; i++) { clock += 16; frames.shift()(clock); }
+    return {colour: painted[painted.length - 1], frames: painted.length - before};
+  };
+};
+
+test('reduced motion: the same share of the drawing at the same point in the music as in normal play, for every pace', () => {
+  for (const name of PACES) {
+    const moving = sheet(false, name), calm = sheet(true, name);
+    for (const t of [20, 60, 120]) close(calm(t).colour, moving(t).colour, name + ' at ' + t + ' s, reduced motion against normal play');
+  }
+});
+
+test('reduced motion: the colour moves with the music, and each step appears at once, without easing', () => {
+  const calm = sheet(true, 'prototype');
+  const early = calm(20), later = calm(60);
+  close(early.colour, share('prototype', 20 / SECONDS, SECONDS, LOUD), 'reduced motion at 20 s');
+  close(later.colour, share('prototype', 60 / SECONDS, SECONDS, LOUD), 'reduced motion at 60 s');
+  assert.ok(early.colour > 0 && later.colour > early.colour && later.colour < 1, 'the colour moves with the music: ' + early.colour + ' then ' + later.colour);
+  assert.equal(later.frames, 1, 'one frame, no easing');
+});
+
+test('a seek back takes the colour back to the share of that place, with and without reduced motion', () => {
+  for (const calm of [false, true]) for (const name of PACES) {
+    const at = sheet(calm, name);
+    at(60);
+    close(at(10).colour, share(name, 10 / SECONDS, SECONDS, LOUD), name + (calm ? ', reduced motion' : '') + ': at 10 s after 60 s');
+  }
 });
 
 test('every pace: 0 at the start, exactly 1 at the end, never back, never a jump', () => {

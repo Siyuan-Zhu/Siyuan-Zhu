@@ -100,13 +100,14 @@ const watch = `(() => { const seen = window.seen = {intervals: new Set(), loads:
 let failed = 0;
 const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  got ' + JSON.stringify(got))); if (!ok) failed++; };
 
-/* One test: a fresh context, the recording in the given mode, and a way to ask the page. Each test has 40 s. */
-const test = async (name, mode, use, delay = 0) => {
+/* One test: a fresh context, the recording in the given mode, and a way to ask the page. Each test has 40 s. media: as for Emulation.setEmulatedMedia. */
+const test = async (name, mode, use, delay = 0, media = []) => {
   Object.assign(line, {mode, delay, asked: [], given: false});
   const browserContextId = (await raw('Target.createBrowserContext')).browserContextId, targetId = (await raw('Target.createTarget', {url: 'about:blank', browserContextId})).targetId;
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session);
   for (const domain of ['Runtime', 'Page', 'Network']) await send(domain + '.enable');
   await send('Network.setCacheDisabled', {cacheDisabled: true});
+  if (media.length) await send('Emulation.setEmulatedMedia', {features: media});
   await send('Page.addScriptToEvaluateOnNewDocument', {source: watch});
   const page = {
     ask: async (expression, userGesture = false) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture}); return r.exceptionDetails ? 'EXCEPTION ' + JSON.stringify(r.exceptionDetails).slice(0, 300) : r.result.value; },
@@ -297,6 +298,25 @@ await test('a retry that works, then a pause from outside', 'cut', async (page) 
   const now = await page.ask(state);
   check('a retry that works, then a pause from outside: one reload, the piece plays on from there, and the pause holds', played && broke && resumed && now.paused && now.loads.length === 1 && now.intervals === 0 && await page.ask(play), now);
 });
+
+// The picture follows the place of the music (--reach and the event reach), the same with reduced motion: a seek back takes it back, the end leaves it
+// whole while the page goes back to 0 by itself, and a new press starts it again from there.
+for (const calm of [false, true]) await test('the place of the music' + (calm ? ', less motion' : ''), 'normal', async (page) => {
+  const name = 'the place of the music' + (calm ? ', less motion' : ''), reach = 'Number(document.documentElement.style.getPropertyValue("--reach"))';
+  const go = (second) => page.ask('(() => { const audio = document.querySelector("audio"); audio.currentTime = ' + second + '; return new Promise((done) => audio.addEventListener("seeked", () => setTimeout(() => done(audio.currentTime), 300), {once: true})); })()');
+  await page.until(here, 10000);
+  await page.press();
+  const played = await page.until(moved, 8000);
+  const late = await go(50), there = await page.ask(reach), early = await go(10), back = await page.ask(reach);
+  check(name + ': at 50 s the place of 50 s, and after a seek back to 10 s the place of 10 s', played && Math.abs(there - late / seconds) < .02 && Math.abs(back - early / seconds) < .02, [late, there, early, back]);
+  await go(seconds - .5);
+  const ended = await page.until('document.querySelector("audio").paused && document.querySelector("audio").currentTime === 0', 8000);
+  await wait(500);
+  const whole = await page.ask(reach);
+  await page.press();
+  const again = await page.until(moved, 8000), start = await page.ask(reach);
+  check(name + ': whole at the end, and a new press starts from the beginning', ended && whole === 1 && again && start < .05, [ended, whole, again, start]);
+}, 0, calm ? [{name: 'prefers-reduced-motion', value: 'reduce'}] : []);
 
 console.log(failed ? 'FAILED ' + failed : 'ALL OK');
 finish(failed ? 1 : 0);
