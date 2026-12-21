@@ -59,13 +59,13 @@ def test_the_four_windows_are_named():
 def test_a_long_sentence_with_a_tall_photograph_refuses_the_whole_photograph_and_another_layout_wins(tmp_path, plates, monkeypatch):  # noqa: F811
     given = with_words(LONG, TALL)
     assert "1280x720" in fold.below(read_night(given))
-    said = composed(tmp_path, plates, given, named(WHOLE, WINDOW), monkeypatch)
-    assert said["pick"] == WINDOW
+    said = composed(tmp_path, plates, given, named(WHOLE, EDGE), monkeypatch)
+    assert said["pick"] == EDGE
     assert said["refused"] == {WHOLE: {"code": "whole_below_fold", "windows": fold.below(read_night(given))}}
-    # With music, a drawing under the picture is taken before the whole window, and the drawings in the picture before both.
-    assert fixed_choice(named(UNDER, WHOLE, WINDOW), True, {WHOLE}).name == UNDER
-    assert fixed_choice(named(SKY, UNDER, WHOLE), True, {WHOLE}).name == SKY
-    assert fixed_choice(named(UNDER, WHOLE, EDGE), True, {WHOLE}).name == EDGE
+    # A drawing under the picture is taken before the edge, and the drawings in the picture before both; the whole window is never taken.
+    assert fixed_choice(named(UNDER, WHOLE, WINDOW), {WHOLE}).name == UNDER
+    assert fixed_choice(named(SKY, UNDER, WHOLE), {WHOLE}).name == SKY
+    assert fixed_choice(named(WHOLE, EDGE), {WHOLE}).name == EDGE
 
 
 def test_a_short_sentence_with_a_wide_photograph_keeps_the_whole_photograph(tmp_path, plates, monkeypatch):  # noqa: F811
@@ -80,9 +80,9 @@ def test_the_floor_of_the_whole_photograph_is_unchanged():
 
 
 def test_when_every_other_layout_is_refused_the_night_keeps_the_whole_photograph_as_today(tmp_path, plates, monkeypatch):  # noqa: F811
-    # Without music the fixed rule takes no drawing, and without facts no space but the whole photograph is possible.
+    # The fixed rule never takes the whole window, so with only the whole photograph and the window, the whole photograph is the way back.
     given = with_words(LONG, TALL, music=False)
-    said = composed(tmp_path, plates, given, named(SKY, UNDER, WHOLE), monkeypatch)
+    said = composed(tmp_path, plates, given, named(WHOLE, WINDOW), monkeypatch)
     assert said["pick"] == WHOLE and said["refused"][WHOLE]["code"] == "whole_below_fold"
     assert "nothing else can be taken" in said["reason"]
 
