@@ -1,5 +1,4 @@
 """The listening page's fonts are cut once to one fixed set of characters (tools/fonts/cut.py, checked in CI); the whole font stays beside the cut for any other character."""
-import datetime
 import hashlib
 import importlib.util
 import json
@@ -335,8 +334,10 @@ def page_texts(site, faces):
     return found
 
 
-def _build_every_night(tmp_path):
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
     """The site of every night, and a site of a night without music only: its privacy page has the text for a site without music."""
+    tmp_path = tmp_path_factory.mktemp("fonts")
     records = _nights()
     plates = tmp_path / "plates"
     _plates(plates, records)
@@ -350,7 +351,7 @@ def _build_every_night(tmp_path):
     assert len(report.nights) == len(records)
     quiet = build_site([record for record in records if not record["piece"]][:1], plates, tmp_path / "quiet")
     assert not quiet.left_out, quiet.left_out
-    return tmp_path / "site", report
+    return tmp_path, report
 
 
 def _missing(face, chars, TTFont, cache={}):
@@ -361,11 +362,11 @@ def _missing(face, chars, TTFont, cache={}):
     return sorted(c for c in chars if ord(c) not in cmap and not all(ord(d) in cmap for d in unicodedata.normalize("NFD", c)))
 
 
-def test_every_character_a_page_can_show_is_in_the_file_that_the_page_loads_for_it(tmp_path):
+def test_every_character_a_page_can_show_is_in_the_file_that_the_page_loads_for_it(built):
     TTFont = _fonttools()
-    site, report = _build_every_night(tmp_path)
+    folder, report = built
     faces = _faces()
-    texts = page_texts(site, faces) | {f"quiet/{page}": need for page, need in page_texts(tmp_path / "quiet", faces).items()}
+    texts = page_texts(folder / "site", faces) | {f"quiet/{page}": need for page, need in page_texts(folder / "quiet", faces).items()}
     assert "privacy/index.html" in texts and "quiet/privacy/index.html" in texts and len(texts) >= len(report.nights) + 3
     assert all(set(PRIVACY_LINES[music][-1]) <= texts[page][faces[("Corm", False)]] for page, music in (("privacy/index.html", True), ("quiet/privacy/index.html", False)))
     wrong, outside = {}, {}
@@ -380,21 +381,19 @@ def test_every_character_a_page_can_show_is_in_the_file_that_the_page_loads_for_
     assert not outside, f"characters that would load a whole font: {outside}"
 
 
-def test_the_text_that_a_script_writes_is_seen_by_the_check(tmp_path):
-    """The bar's clock writes primes in Corm and the way back writes a month in Darker: both must reach the check."""
-    _fonttools()
-    site, _ = _build_every_night(tmp_path)
+def test_the_text_that_a_script_writes_is_seen_by_the_check(built):
+    """The bar's clock writes primes in Corm and the way back writes a date in Darker: both must reach the check."""
     faces = _faces()
-    texts = page_texts(site, faces)
+    texts = page_texts(built[0] / "site", faces)
     night = next(need for page, need in texts.items() if page.startswith("2030-03-01"))
     assert {"′", "″"} <= night[faces[("Corm", False)]]
     assert set("December") <= night[faces[("Darker", False)]] and "B" in night[faces[("Darker", False)]]
     assert {"′", "″"}.isdisjoint(night[faces[("Darker", False)]]), "the clock is set in Corm, and Darker has no primes"
 
 
-def test_two_nights_load_the_same_font_files(tmp_path):
+def test_two_nights_load_the_same_font_files(built):
     """The cut is the same file every night, so a returning reader has it already."""
-    site, report = _build_every_night(tmp_path)
+    site, report = built[0] / "site", built[1]
     pages = [site / day / "index.html" for day in report.nights[:2]]
     fonts = [sorted(re.findall(r'href="(/a/[\w.-]+\.woff2)"', page.read_text("utf-8"))) for page in pages]
     assert fonts[0] and set(fonts[0]) & set(fonts[1])
