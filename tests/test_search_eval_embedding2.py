@@ -424,7 +424,8 @@ class FlakyHeld(se.MemoryHeld):
         super().put(key, data)
 
 
-def test_a_failed_done_save_after_paying_is_tried_again_so_the_batch_is_never_paid_twice():
+def test_a_failed_done_save_after_paying_is_tried_again_so_the_batch_is_never_paid_twice(monkeypatch):
+    monkeypatch.setattr(se, "RETRY_PAUSE_SECONDS", 0)
     w = world()
     w.store = FlakyHeld(lambda key, data: key.startswith(se.BATCH_KIND) and b'"done"' in data, times=2)
     first = run(w)
@@ -491,6 +492,75 @@ def test_purge_lists_first_and_deletes_only_with_the_flag_and_the_listed_count()
     assert len(w.store.data) == count
     se.purge(w.store, apply=True, count=count)
     assert w.store.data == {}
+
+
+def test_the_purge_command_lists_by_default_and_deletes_only_with_apply_and_the_count(monkeypatch, capsys):
+    held = se.MemoryHeld()
+    for key in (se.META_ID, se.night_id("2026-11-20-g1")):
+        se.save(held, key, {"x": 1})
+    se.save(held, se.STARTS_ID, {"run-1": {"spent": "0.01", "calls": 1}})
+    monkeypatch.setattr("src.state_store.get_state_store", lambda **kw: object())
+    monkeypatch.setattr(se, "held_for", lambda state: held)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    assert se.main(["purge"]) == 0 and len(held.data) == 3
+    assert se.main(["purge", "--apply"]) == 2 and len(held.data) == 3
+    assert se.main(["purge", "--apply", "--count", "2"]) == 2 and len(held.data) == 3
+    assert se.main(["purge", "--apply", "--count", "3"]) == 0 and held.data == {}
+    se.save(held, se.META_ID, {"x": 1})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert se.main(["purge"]) == 2 and se.main(["purge", "--apply", "--count", "1"]) == 2 and len(held.data) == 1
+
+
+def test_purge_shows_what_is_forgotten_and_lists_again_after_deleting():
+    w = world()
+    run(w)
+    spent, count = se.spent_so_far(w.store), len(w.store.data)
+    listing = se.purge(w.store, apply=False, count=None)
+    assert any(f"spent={spent}" in line and f"collection={se.COLLECTION} documents={count}" in line for line in listing)
+    done = se.purge(w.store, apply=True, count=count)
+    assert any(f"deleted={count}" in line and "remaining=0" in line for line in done)
+
+
+def test_purge_names_the_collection_with_the_store_prefix():
+    client = _RecordingFirestoreClient()
+    state = FirestoreStateStore(client=client, project_id="test-proj", canonical_only=True, collection_prefix="sandbox_")
+    held = se.held_for(state)
+    se.save(held, se.META_ID, {"x": 1})
+    assert any("collection=sandbox_search_eval_embedding2 documents=1" in line for line in se.purge(held, apply=False, count=None))
+
+
+def test_the_run_command_starts_the_deadline_clock_at_the_start_of_the_process(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(se, "_real", lambda days: (se.MemoryHeld(), [], None, None, {}, None, None, None))
+    monkeypatch.setattr(se, "run", lambda *a, **kw: seen.update(kw) or ["x"])
+    se._run_main("0.25", "2026-11-24-g1")
+    assert seen["began"] is se.PROCESS_STARTED
+
+
+def test_a_third_failed_done_save_stops_with_the_cost_counted_and_the_batch_pending(monkeypatch):
+    monkeypatch.setattr(se, "RETRY_PAUSE_SECONDS", 0)
+    w = world()
+    w.store = FlakyHeld(lambda key, data: key.startswith(se.BATCH_KIND) and b'"done"' in data, times=3)
+    lines = run(w)
+    assert w.store.failed == 3 and any("calls=1" in line and "stopped=unstored" in line for line in lines)
+    assert se.spent_so_far(w.store) > 0
+    assert [se.load(w.store, key)["status"] for key in w.store.data if key.startswith(se.BATCH_KIND)] == ["pending"]
+
+
+def test_an_oversize_record_is_not_tried_again(monkeypatch):
+    monkeypatch.setattr(se, "RECORD_BYTES", 10_000)  # a query batch fits; a batch of twelve titles does not
+    tries = []
+    real_save = se.save
+
+    def save(held, key, record):
+        if record.get("status") == "done":
+            tries.append(key)
+        return real_save(held, key, record)
+
+    monkeypatch.setattr(se, "save", save)
+    lines = run(world())
+    assert any("stopped=record_size" in line for line in lines)
+    assert len(tries) == len(set(tries))
 
 
 def test_purge_refuses_inside_actions(monkeypatch):

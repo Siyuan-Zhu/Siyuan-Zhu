@@ -85,6 +85,7 @@ RATE_PER_MILLION = Decimal("0.20")  # the only embedding-2 input rate the guard'
 DEADLINE_MINUTES = 60  # from the start of the process; the job has 90, for setup, the last batch and the finish
 CALL_TIMEOUT_SECONDS = 60  # a hung call ends as stopped=provider, so the deadline holds
 DONE_TRIES = 3  # the vectors of a paid batch: tried three times, so a passing store failure does not mean paying twice
+RETRY_PAUSE_SECONDS = 0.5  # times the try number, between those tries
 MAIN_REF = "refs/heads/main"
 HOLD_BYTES, FOLD_MARGIN = 1600, Decimal("1.5")  # ledger_fold: a plain hold takes about 1.5 kB
 BATCH_KIND, NIGHT_KIND = "search_eval_e2_batch", "search_eval_e2_night"
@@ -94,7 +95,7 @@ STARTS_ID = "search_eval_e2_starts"
 COLLECTION = "search_eval_embedding2"
 RECORD_BYTES = 1_000_000  # under Firestore's 1 MiB document
 VECTOR_TYPE, SCORE_TYPE, CLASH_TYPE = "<f2", "<f4", "|u1"  # vectors at half precision; scores at single, so near titles do not tie
-SCORE_COLUMNS = 6  # e0, e1, artist, tags, bge, bge_c, and the clash column at one byte
+SCORE_COLUMNS = 6  # six float columns (e0, e1, artist, tags, bge, bge_c); the clash column adds one byte a title
 PRACTICE_ID = re.compile(r"(\d{4}-\d\d-\d\d)-g[1-9]\d?", re.ASCII)
 MOST_NIGHTS = 40
 
@@ -238,7 +239,7 @@ def load(held: Any, key: str) -> Optional[Dict[str, Any]]:
 def save(held: Any, key: str, record: Mapping[str, Any]) -> None:
     data = json.dumps(record, separators=(",", ":"), default=str).encode("utf-8")
     if len(data) > RECORD_BYTES:
-        raise Stop("unstored")
+        raise Stop("record_size")  # the same every time: never tried again
     try:
         held.put(key, data)
     except Exception:
@@ -609,10 +610,10 @@ def _ask(client: Any, timed: _Timed, budget: Budget, held: Any, batch: Batch, ru
         try:
             save(held, batch_id(batch), done)
             break
-        except Stop:
-            if attempt == DONE_TRIES - 1:
+        except Stop as stop:
+            if str(stop) != "unstored" or attempt == DONE_TRIES - 1:
                 raise
-            time.sleep(0.5 * (attempt + 1) if not isinstance(held, MemoryHeld) else 0)
+            time.sleep(RETRY_PAUSE_SECONDS * (attempt + 1))
     return unpack(packed).astype("float32")  # the stored precision, as a later start reads it
 
 
@@ -889,14 +890,21 @@ def purge(held: Any, *, apply: bool, count: Optional[int]) -> List[str]:
     for key in keys:
         kind = key.split(":", 1)[0]
         kinds[kind] = kinds.get(kind, 0) + 1
-    out = [LINE + f"collection={COLLECTION} documents={len(keys)} " + " ".join(f"{k}={n}" for k, n in sorted(kinds.items()))]
+    out = [LINE + f"collection={collection_name(held)} documents={len(keys)} spent={spent_so_far(held)} "
+           + " ".join(f"{k}={n}" for k, n in sorted(kinds.items()))]
     if not apply:
         return out + [LINE + f"dry=1 to delete: purge --apply --count {len(keys)}"]
     if count != len(keys):
         return out + [LINE + "refused=count"]
     for key in keys:
         held.delete(key)
-    return out + [LINE + f"deleted={len(keys)}"]
+    return out + [LINE + f"deleted={len(keys)} remaining={len(held.keys())}"]  # listed again: a listing can end early
+
+
+def collection_name(held: Any) -> str:
+    """The collection as the store names it, with the store's prefix."""
+    state = getattr(held, "_state", None)
+    return state._col(COLLECTION) if state is not None else COLLECTION
 
 
 def _run_key() -> str:
