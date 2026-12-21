@@ -12,6 +12,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_both_ways_browser/**"
+      - "tests/test_audio_request_browser/**"
       - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
   push:
@@ -27,6 +28,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_both_ways_browser/**"
+      - "tests/test_audio_request_browser/**"
       - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
 
@@ -156,3 +158,8 @@ jobs:
         run: |
           python -m tests.test_player_browser.make_site player-site
           node tests/test_both_ways_browser/check.mjs player-site
+      - name: The recording is asked for at the word's first paint, on a drawn night and a photograph night
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node tests/test_audio_request_browser/check.mjs drawn-site player-site

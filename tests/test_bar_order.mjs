@@ -34,12 +34,12 @@ const page = (images = []) => {
   const script = {dataset: {ground: '#111'}};
   const document = {
     documentElement: root, images, readyState: 'loading', activeElement: null, hidden: false, get currentScript() { return script; },
-    fonts: Object.assign([], {ready: Promise.resolve(), addEventListener() {}}),
+    fonts: Object.assign([{family: 'Face', style: 'normal', status: 'loaded'}], {ready: Promise.resolve(), addEventListener() {}}),
     querySelector: (selector) => elements[selector] || null, querySelectorAll: () => [], createElement: () => element(),
     createRange: () => ({selectNodeContents() {}, getClientRects: () => [box], getBoundingClientRect: () => box}),
     addEventListener: (type, listener) => { (listeners[type] ||= []).push(listener); }, dispatchEvent() {},
   };
-  const style = {getPropertyValue: (name) => ({'--drawn': '1', '--size': '1', '--wide': '0'})[name] || '', colorScheme: 'dark', fontFamily: 'Face', fontStyle: 'normal', fontSize: '40px'};
+  const style = {getPropertyValue: (name) => ({'--drawn': '1', '--size': '1', '--wide': '0'})[name] || '', colorScheme: 'dark', fontFamily: 'Face', fontStyle: 'normal', fontSize: '40px', opacity: '1', visibility: 'visible'};
   const globals = {
     document, window: {addEventListener() {}}, performance: {now: () => clock}, matchMedia: (query) => ({matches: !!(result.calm && query.includes('reduce')), addEventListener() {}}), getComputedStyle: () => style,
     requestAnimationFrame: (step) => frames.push(step), cancelAnimationFrame() {}, setTimeout: (run, ms = 0) => timers.push({run, at: clock + ms}), clearTimeout() {},

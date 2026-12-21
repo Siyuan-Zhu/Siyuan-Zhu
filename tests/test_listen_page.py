@@ -80,7 +80,7 @@ def test_the_page_is_whole_without_a_script(template):
     assert len(built.all("h1")) == 1
     audio, = built.all("audio")
     assert audio["src"] == "https://prod-1.storage.jamendo.com/?trackid=1000001&format=mp32"
-    assert "controls" not in audio and "autoplay" not in audio and audio["preload"] == "metadata"
+    assert "controls" not in audio and "autoplay" not in audio and audio["preload"] == "none"
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -624,9 +624,9 @@ def test_the_bar_and_the_music_credit_keep_their_place_and_are_hidden_until_the_
     assert "display:none" not in outside.split("html:not([data-sound=here]) .sound")[1].split("}")[0]
 
 
-def test_the_player_is_not_seen_and_asks_for_the_beginning_of_the_recording_only():
+def test_the_player_is_not_seen_and_asks_for_nothing_until_the_script_asks_for_the_beginning_of_the_recording():
     audio, = page(night()).all("audio")
-    assert audio["preload"] == "metadata" and "controls" not in audio and "autoplay" not in audio
+    assert audio["preload"] == "none" and "controls" not in audio and "autoplay" not in audio
     assert "plain" not in re.sub(r"class=\"plain\"", "", STYLE.replace(".plain", "")) and "@keyframes plain" not in STYLE
 
 
