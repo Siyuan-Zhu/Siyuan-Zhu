@@ -132,6 +132,20 @@ def _sound(answer: Answer) -> bool:
     return answer.status in (200, 206) and answer.headers.get("content-type", "").startswith("audio/") and bool(answer.body)
 
 
+def _how(error: BaseException) -> str:
+    """How a request got no answer, for the log: the fault's class; for a fault that wraps another (a URLError), that one's class and
+    errno, or its reason when it is a few plain words. Never an address, a body or a free message."""
+    said = [type(error).__name__]
+    inner = getattr(error, "reason", None)
+    if isinstance(inner, BaseException):
+        said.append(type(inner).__name__)
+        if isinstance(getattr(inner, "errno", None), int):
+            said.append(f"errno {inner.errno}")
+    elif isinstance(inner, str) and re.fullmatch(r"[a-z ]{1,40}", inner):
+        said.append(inner)
+    return " ".join(said)
+
+
 def verify_page(date: str, word: str, fetch: Fetch = fetch_once) -> Page:
     """music: the page for date, with word, and sound that answers. quiet: the page for date without music. Else missing or wrong."""
     address = page_url(date)
@@ -140,7 +154,7 @@ def verify_page(date: str, word: str, fetch: Fetch = fetch_once) -> Page:
     try:
         answer = fetch(address, {}, limit=MAX_BYTES)
     except FAULTS as error:
-        return Page("missing", f"the page did not answer ({type(error).__name__})")
+        return Page("missing", f"the page did not answer ({_how(error)})")
     if answer.status != 200:
         return Page("missing", f"the page answers {answer.status}")
     if len(answer.body) > MAX_BYTES:
@@ -163,7 +177,7 @@ def verify_page(date: str, word: str, fetch: Fetch = fetch_once) -> Page:
     try:
         heard = fetch(parts.audio[0], {"Range": "bytes=0-1023"}, limit=SOUND_BYTES)
     except FAULTS as error:
-        return Page("wrong", f"the music does not answer with sound ({type(error).__name__})")
+        return Page("wrong", f"the music does not answer with sound ({_how(error)})")
     if not _sound(heard):
         return Page("wrong", f"the music does not answer with sound ({heard.status})")
     return Page("music", "the page and its music answer")
