@@ -11,6 +11,7 @@ on:
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
+      - "tests/test_slow_line_browser/**"
       - "tests/test_both_ways_browser/**"
       - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
@@ -26,6 +27,7 @@ on:
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
+      - "tests/test_slow_line_browser/**"
       - "tests/test_both_ways_browser/**"
       - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
@@ -116,6 +118,16 @@ jobs:
           python -m tests.test_drawn_browser.artwork_parity make drawn-site
           node tests/test_drawn_browser/artwork_parity.mjs drawn-site
           python -m tests.test_drawn_browser.artwork_parity compare drawn-site
+      # This step does not fail the job until it has been seen to pass on the runner: a 4 times slower CPU is harsher on 2 vCPUs than on a Mac.
+      - name: The word of the night page is readable within 2 s on the slow line
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_slow_line_browser.make_site slow-site
+          node tests/test_slow_line_browser/check.mjs slow-site
 
   both_ways:
     runs-on: ubuntu-24.04
