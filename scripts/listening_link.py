@@ -78,7 +78,8 @@ def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | No
     if args.switch == "off":   # needs no date: whatever link there is comes off
         removed = bool(current) and store.set_listening_page(None, publication_id=publication)
         changed = removed or bool(on_readme)
-        label = args.date or edition or "-"
+        named = [NIGHT_LINK.search(link).group(0).split("/")[1] for link in on_readme]   # the night the README links, when no edition is named
+        label = args.date or edition or (named[0] if named else "-")
         print(f"[listening-link] {label} switch off: " + ("link removed" if changed else "no link, nothing to do"))
         _outputs(changed, changed, label if changed else "")
         return 0

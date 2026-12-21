@@ -111,6 +111,23 @@ def test_another_writer_s_rebuild_keeps_the_link(profile):
 
 # the stores
 
+def test_the_memory_store_writes_nothing_for_another_edition():
+    s = InMemoryStateStore()
+    s._pulse_state = {"publication_id": "a" * 20, "date": "2026-12-20", "word": "x"}
+    assert s.set_listening_page({"date": "2026-12-20", "verified_at": "t"}, publication_id="b" * 20) is False
+    assert "listening_page" not in s.load_pulse_state()
+
+
+def test_switching_off_with_no_edition_date_names_the_night_on_the_readme(output):
+    from scripts import listening_link
+    s = InMemoryStateStore()
+    s._pulse_state = {"publication_id": "a" * 20, "word": "x"}
+    readme = f'<a href="{SITE}/2026-12-19/" title="x"><picture></picture></a>'
+    assert listening_link.main(["--switch", "off"], store=s, fetch=fetcher("2026-12-19", "x", "music"), readme=readme,
+                               now=datetime.fromisoformat("2026-12-20T15:00:00+00:00")) == 0
+    assert output.read() == {"changed": "true", "check": "true", "date": "2026-12-19"}
+
+
 def test_the_json_store_sets_and_clears_only_the_field(profile):
     store, state = JsonFileStateStore(profile), edition(profile)
     field = {"date": state["date"][:10], "verified_at": "2026-12-20T10:30:00+00:00"}

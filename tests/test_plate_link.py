@@ -113,3 +113,11 @@ def test_the_workflow_hands_the_date_through_the_environment(tmp_path, monkeypat
     monkeypatch.setattr(check_readme_render, "REPO_ROOT", tmp_path)
     assert check_readme_render.main(["--if-linked"], fetch=lambda text, token, repo: GITHUB) == 0
     assert DAY in capsys.readouterr().out
+
+
+def test_a_bad_date_is_a_red_line_not_a_traceback(tmp_path, capsys):
+    from scripts import check_readme_render
+    readme = tmp_path / "README.md"
+    readme.write_text(APPROVED, encoding="utf-8")
+    assert check_readme_render.main(["-", str(readme), "--if-linked"], fetch=lambda *a: GITHUB) == 1
+    assert "not a date" in capsys.readouterr().out

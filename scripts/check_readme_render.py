@@ -97,6 +97,11 @@ def main(argv=None, *, fetch=render) -> int:
         print("usage: check_readme_render.py DATE [README] [--if-linked]")
         return 2
     date, readme = words[0], Path(words[1]) if len(words) > 1 else REPO_ROOT / "README.md"
+    try:
+        valid_date(date)
+    except ValueError:
+        print(f"[readme-render] {date[:20]!r} is not a date: nothing checked")
+        return 1
     text = readme.read_text(encoding="utf-8")
     if "--if-linked" in argv and f'href="{page_url(valid_date(date))}"' not in text:
         print(f"[readme-render] {date} the README does not link to the night's page: nothing to check")

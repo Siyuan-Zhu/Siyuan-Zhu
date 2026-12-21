@@ -1,7 +1,7 @@
 name: Listening page link
 
-# Adds the README's link to that night's listening page on readmeproject.app once the page is up with its music, then reads both
-# surfaces. The Mac job dispatches it after its own green check; the hourly runs (05:25 to 11:25 ET in winter, 04:25 to 10:25 in
+# Adds the README's link to that night's listening page on readmeproject.app once the page answers, with or without music, then reads both
+# surfaces. The Mac job dispatches it after its own green check; the hourly runs (05:25 to 11:25 ET in winter, 06:25 to 12:25 in
 # summer) are the backup. The switch is the repository variable LISTENING_LINK: on adds the link, anything else removes it.
 on:
   schedule:
