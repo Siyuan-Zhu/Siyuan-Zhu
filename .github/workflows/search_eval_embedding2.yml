@@ -58,6 +58,8 @@ jobs:
         # date) is today's in New York. From midnight until the edition lands, that check alone refuses a run. Once the
         # edition is on main, a run may start at any hour before 22:00. A feed that cannot be read refuses too. The checkout
         # is the commit of the dispatch, so a run that was started before the edition and waited for it refuses: start it again.
+        # It also does not start before 12:30. Until then the README link to the night's page (listening_link.yml) may need this
+        # queue, and a run here would hold it for up to 90 minutes.
         shell: python
         run: |
           import datetime
@@ -67,6 +69,8 @@ jobs:
           now = datetime.datetime.now(ZoneInfo("America/New_York"))
           if now.hour >= 22:
               sys.exit("refused: it is 22:00 or later in New York")
+          if (now.hour, now.minute) < (12, 30):
+              sys.exit("refused: before 12:30 in New York, while the README link to the night's page may still need this queue")
           try:
               with open("data/pulse_feed.json", encoding="utf-8") as feed:
                   newest = max(entry["date"] for entry in json.load(feed)["entries"])
