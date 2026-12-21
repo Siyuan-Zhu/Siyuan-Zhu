@@ -23,20 +23,20 @@
   "word": "Interstice",
   "media_provenance": {
     "source_statement_sha256": "",
-    "source_claim": {
-      "process": "unknown",
-      "kind": "none",
-      "statement": ""
-    },
-    "basis": "camera_reported",
-    "source_url": "https://unsplash.com/photos/RPKL0dboK64",
-    "version": 1,
-    "allowance_exception": false,
-    "provider": "unsplash",
-    "classification": "PHOTOGRAPHY",
     "camera_model": "ILCE-7RM3A",
     "camera_make": "SONY",
-    "asset_id": "RPKL0dboK64"
+    "provider": "unsplash",
+    "classification": "PHOTOGRAPHY",
+    "basis": "camera_reported",
+    "allowance_exception": false,
+    "source_url": "https://unsplash.com/photos/RPKL0dboK64",
+    "version": 1,
+    "asset_id": "RPKL0dboK64",
+    "source_claim": {
+      "kind": "none",
+      "process": "unknown",
+      "statement": ""
+    }
   },
   "analysis": {
     "arousal": 52.2,
@@ -123,21 +123,21 @@
     "window_hours": 96,
     "word": "Interstice",
     "media_provenance": {
-      "allowance_exception": false,
-      "source_claim": {
-        "kind": "none",
-        "process": "unknown",
-        "statement": ""
-      },
       "camera_make": "SONY",
-      "asset_id": "RPKL0dboK64",
+      "source_url": "https://unsplash.com/photos/RPKL0dboK64",
+      "source_claim": {
+        "process": "unknown",
+        "statement": "",
+        "kind": "none"
+      },
+      "version": 1,
+      "camera_model": "ILCE-7RM3A",
       "basis": "camera_reported",
       "source_statement_sha256": "",
-      "classification": "PHOTOGRAPHY",
+      "asset_id": "RPKL0dboK64",
+      "allowance_exception": false,
       "provider": "unsplash",
-      "version": 1,
-      "source_url": "https://unsplash.com/photos/RPKL0dboK64",
-      "camera_model": "ILCE-7RM3A"
+      "classification": "PHOTOGRAPHY"
     }
   }
 }

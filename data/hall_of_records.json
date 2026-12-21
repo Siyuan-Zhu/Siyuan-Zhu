@@ -1,46 +1,46 @@
 {
-  "active_stakes": {},
   "players": {
     "Siyuan-Zhu": {
       "last_played_at": "2026-11-16T17:48:47Z",
       "elo": 794,
+      "draws": 0,
       "finishes": 0,
       "wins": 0,
-      "draws": 0,
       "losses": 2
     }
   },
-  "recent_rounds": [
-    {
-      "mode": "VS_BOT",
-      "settled_at": "2026-11-16T17:48:47Z",
-      "winner": "bot",
-      "house_delta": 3,
-      "moves_count": 28,
-      "round_id": 2,
-      "deltas": {
-        "Siyuan-Zhu": -3
-      },
-      "finisher": "House-Bot"
-    },
-    {
-      "settled_at": "2026-11-06T05:50:38Z",
-      "winner": "bot",
-      "mode": "VS_BOT",
-      "house_delta": 3,
-      "moves_count": 24,
-      "round_id": 1,
-      "deltas": {
-        "Siyuan-Zhu": -3
-      },
-      "finisher": "House-Bot"
-    }
-  ],
-  "state_version": 2,
   "active_game_key": "connect4",
+  "state_version": 2,
+  "active_stakes": {},
+  "past_rounds": [],
   "bot_elo": 1206,
   "current_round_log": [],
   "schema_version": "1.0",
   "round_id": 1,
-  "past_rounds": []
+  "recent_rounds": [
+    {
+      "moves_count": 28,
+      "round_id": 2,
+      "settled_at": "2026-11-16T17:48:47Z",
+      "house_delta": 3,
+      "finisher": "House-Bot",
+      "deltas": {
+        "Siyuan-Zhu": -3
+      },
+      "mode": "VS_BOT",
+      "winner": "bot"
+    },
+    {
+      "moves_count": 24,
+      "deltas": {
+        "Siyuan-Zhu": -3
+      },
+      "finisher": "House-Bot",
+      "settled_at": "2026-11-06T05:50:38Z",
+      "house_delta": 3,
+      "mode": "VS_BOT",
+      "winner": "bot",
+      "round_id": 1
+    }
+  ]
 }
