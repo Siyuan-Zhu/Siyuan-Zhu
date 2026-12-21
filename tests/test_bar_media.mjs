@@ -7,7 +7,9 @@ import test from 'node:test';
 
 const BAR = fs.readFileSync(new URL('../src/sound/assets/bar.js', import.meta.url), 'utf8');
 
-const page = ({session = true} = {}) => {
+const ART = '/2026-12-20/art-64.0123456789.webp 64w, /2026-12-20/art-128.0123456789.webp 128w, /2026-12-20/art-256.0123456789.webp 256w, /2026-12-20/art-512.0123456789.webp 512w';
+
+const page = ({session = true, art = null, picture = 'template', fallback} = {}) => {
   const element = (more = {}) => Object.assign({
     dataset: {}, style: {setProperty() {}}, textContent: '', clientWidth: 100, scrollWidth: 100, addEventListener() {}, setAttribute() {}, removeAttribute() {},
     toggleAttribute() {}, getAttribute: () => null, append() {}, setPointerCapture() {}, getBoundingClientRect: () => ({left: 0, width: 100, top: 0}),
@@ -18,7 +20,9 @@ const page = ({session = true} = {}) => {
   const bar = element({dataset: {seconds: '185', title: 'Slow Water', artist: 'Ana Lee', album: 'Commensality · 20 December 2026'}});
   const elements = {'.sound': element(), '.bar': bar, '.plain': audio, '.track': element(), '.time': element(), '.title': element(),
     '.mark': element({dataset: {name: 'the piece'}, addEventListener: (type, listener) => { (markListeners[type] ||= []).push(listener); }})};
-  const root = {dataset: {}, style: {setProperty() {}}, classList: {add() {}}};
+  // The picture for the media controls, in a template that the browser does not load: <template id="art"><img alt="" srcset="..."></template>.
+  if (art !== null) elements['#art'] = {content: {querySelector: (selector) => selector === 'img' ? {getAttribute: (name) => name === 'srcset' ? art : null} : null}};
+  const root = {dataset: {picture, ...(fallback ? {fallback} : {})}, style: {setProperty() {}}, classList: {add() {}}};
   const document = {documentElement: root, images: [], readyState: 'loading', activeElement: null, fonts: {ready: Promise.resolve()},
     querySelector: (selector) => elements[selector] || null, querySelectorAll: () => [], createElement: () => element(), addEventListener() {}, dispatchEvent() {}};
   const mediaSession = {metadata: null};
@@ -66,6 +70,32 @@ test('a play from a media key counts as the first play', () => {
 
 test('a browser without a media session gets nothing, and the bar still plays', () => {
   const at = page({session: false});
+  assert.doesNotThrow(() => at.press());
+  assert.equal(at.told.length, 0);
+});
+
+test('on a drawn night the first press also gives the four squares of the drawing, from the template', () => {
+  const at = page({art: ART});
+  assert.equal(at.mediaSession.metadata, null, 'nothing before the first play');
+  at.press();
+  assert.deepEqual(at.mediaSession.metadata.artwork, [64, 128, 256, 512].map((size) => ({src: '/2026-12-20/art-' + size + '.0123456789.webp', sizes: size + 'x' + size, type: 'image/webp'})));
+});
+
+test('a page without the template (a photograph night) names the piece with no picture', () => {
+  const at = page();
+  at.press();
+  assert.equal(at.told.length, 1);
+  assert.equal(at.mediaSession.metadata.artwork, undefined);
+});
+
+test('a drawn page that has given the photograph back sends no picture of the drawing', () => {
+  const at = page({art: ART, picture: 'photograph', fallback: 'late'});
+  at.press();
+  assert.equal(at.mediaSession.metadata.artwork, undefined);
+});
+
+test('a browser without a media session gets no picture either, and the bar still plays', () => {
+  const at = page({session: false, art: ART});
   assert.doesNotThrow(() => at.press());
   assert.equal(at.told.length, 0);
 });

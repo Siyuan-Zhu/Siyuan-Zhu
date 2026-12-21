@@ -150,6 +150,8 @@ DRAWN_LAYOUTS = {"under": "under", "inside": "inside", "left free": "free", "in 
 WORD_UNDER = {"paper": "17vw", "night": "84px"}
 LAYOUT_NUMBERS = {"x": 1350, "base": 900, "size": 400, "width": 1350, "cap": 400, "left": 1350, "block": 1350, "bearing": 1, "middle": 1}
 THEMES = {"paper": "light", "night": "dark"}
+# The squares of a drawn night for the browser's media controls, by size in px, as named in the night's folder.
+ART = {size: f"art-{size}.webp" for size in (64, 128, 256, 512)}
 
 
 SEAL_HEAD = 40
@@ -389,7 +391,7 @@ def _mark_svg(bar: int) -> str:
     return f'<svg viewBox="0 0 11 12" aria-hidden="true">{play}{pause}</svg>'
 
 
-def _sound_html(night: Night, bar: int) -> str:
+def _sound_html(night: Night, bar: int, art: Sequence[str] = ()) -> str:
     title, maker = escape(str(night.piece["title"])), escape(str(night.piece["maker"]))
     italic = " data-italic" if night.phrase_lines[0].italic else ""
     shape = f' data-shape="{" ".join(str(round(value * 100)) for value in night.shape)}"' if night.shape else ""
@@ -407,7 +409,10 @@ def _sound_html(night: Night, bar: int) -> str:
         f'<span class="time" aria-hidden="true" data-full="{length}">{length}</span></div>'
         # The page's own player, without controls and never seen: the bar drives it. It asks for the beginning of the recording only,
         # and the bar comes in when the browser has it.
-        f'<audio class="plain" preload="metadata" src="{escape(night.audio)}"></audio></section>'
+        f'<audio class="plain" preload="metadata" src="{escape(night.audio)}"></audio>'
+        # The picture for the media controls (artwork.py), set by bar.js on the first play. Inside a template no browser loads it before then.
+        + (f'<template id="art"><img alt="" srcset="{", ".join(art)}"></template>' if art else "")
+        + '</section>'
     )
 
 
@@ -482,7 +487,8 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
     # The tab and a search result name the word and the date only: the piece is named by the bar, and the bar may not come.
     title = f"{word} · {_date_text(night.date)}"
     upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
-    sound = _sound_html(night, bar) if music else ""
+    art = [f"{folder}{escape(marks[name])} {size}w" for size, name in ART.items() if name in marks]
+    sound = _sound_html(night, bar, art if len(art) == len(ART) else ()) if music else ""
     fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2], SMALL_FONT))
     preload = "".join(f'<link rel="preload" href="{files[name]}" as="font" type="font/woff2" crossorigin>\n' for name in fonts)
     theme = "".join(
@@ -571,6 +577,24 @@ def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
     return files
 
 
+def _artwork(night: Night, given: SealedFiles, layout: Mapping[str, object], facts: PhotoFacts | None, folder: Path) -> dict[str, str]:
+    """The four squares of the drawing for the media controls, written into the night's folder, by name with the mark of their content.
+    A drawing that cannot be painted gives none, and the night is built without them."""
+    from src.sound import artwork
+
+    colours = night.colours[THEMES[str(layout["ground"])]]
+    try:
+        made = artwork.squares(given.data, colours["bg"], colours["ink"], layout["ground"] == "night", str(layout["kind"]), facts,
+                               (night.photo_width, night.photo_height))
+    except Exception:  # whatever it is, the night has its page; the job reads one word
+        print(f"artwork {night.date}: failed", file=sys.stderr)
+        return {}
+    marks = {ART[size]: _marked(ART[size], data) for size, data in made.items()}
+    for size, data in made.items():
+        (folder / marks[ART[size]]).write_bytes(data)
+    return marks
+
+
 TEXT_ENDINGS = (".html", ".css", ".js", ".svg")  # what the host compresses on the way
 
 
@@ -614,6 +638,8 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         (folder / marks["night.css"]).write_bytes(css.encode("utf-8"))
         both = {"plate.webp": plates / f"{night.date}.webp", "plate-dark.webp": dark}
         marks |= {name: _marked(name, plate.read_bytes()) for name, plate in both.items() if plate.is_file()}
+        if picture.layout and night.piece:
+            marks |= _artwork(night, templates[str(night.date)], picture.layout, seen, folder)
         html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link)
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.

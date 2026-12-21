@@ -16,7 +16,11 @@
     told = true;
     if (typeof navigator !== 'object' || !('mediaSession' in navigator) || !window.MediaMetadata) return;
     const {title, artist, album} = bar.dataset;
-    navigator.mediaSession.metadata = new window.MediaMetadata({title, artist, album});
+    // On a drawn night, a square of the drawing at four sizes (a template that no browser loads before now); none once the page shows the photograph.
+    const art = $('#art'), picture = art && root.dataset.picture !== 'photograph' && art.content.querySelector('img');
+    const artwork = picture ? (picture.getAttribute('srcset') || '').split(',').map((part) => part.trim().split(/\s+/)).filter(([src, wide]) => src && /^\d+w$/.test(wide || ''))
+      .map(([src, wide]) => ({src, sizes: parseInt(wide, 10) + 'x' + parseInt(wide, 10), type: 'image/webp'})) : [];
+    navigator.mediaSession.metadata = new window.MediaMetadata(artwork.length ? {title, artist, album, artwork} : {title, artist, album});
   };
   const shape = (bar.dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
   const chrome = document.querySelectorAll('meta[name=theme-color]');
