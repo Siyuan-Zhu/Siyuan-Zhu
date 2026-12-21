@@ -1,11 +1,20 @@
 """Keep unit/integration fixtures isolated from the runner's real Issue event."""
+import os
+
 import pytest
 
-from tests import shaping
+from tests import _shard, shaping
 
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "needs_shaping: needs raqm; fails instead of skipping when SOUND_REQUIRE_SHAPING=1")
+
+
+def pytest_collection_modifyitems(config, items):
+    kept, dropped = _shard.split(items, os.environ)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
 
 
 def pytest_runtest_setup(item):

@@ -17,7 +17,28 @@ permissions:
 
 jobs:
   acceptance:
+    needs: [shard]
+    if: always()
     runs-on: ubuntu-latest
+    steps:
+      - name: Every shard passed
+        run: test "${{ needs.shard.result }}" = success
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Measure bounded search on legal fixtures without services
+        run: python3 scripts/benchmark_game_search.py
+
+  # The suite split by file into balanced shards (tests/_shard.py); "acceptance" above is the one check the merge gate reads.
+  shard:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,7 +48,7 @@ jobs:
       - name: Install the libraries that shape letters (the drawn page is measured with them)
         run: sudo apt-get update && sudo apt-get install -y libraqm0 libfribidi0 libharfbuzz0b
       - run: pip install -r requirements.txt
-      - name: Run deterministic acceptance suite
+      - name: Run deterministic acceptance suite (this shard's files)
         env:
           SOUND_REQUIRE_SHAPING: "1"
           STATE_STORE_BACKEND: json
@@ -35,10 +56,8 @@ jobs:
           ZEITGEIST_LIVE_LLM: "0"
           ZEITGEIST_LIVE_UNSPLASH: "0"
           PYTHONDONTWRITEBYTECODE: "1"
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
           pytest -q
           git diff --exit-code
-
-
-      - name: Measure bounded search on legal fixtures without services
-        run: python3 scripts/benchmark_game_search.py
