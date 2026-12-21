@@ -237,7 +237,7 @@ def test_every_file_a_page_names_is_in_the_folder_and_nothing_else_is(tmp_path, 
     named = set()
     for path in [*out.rglob("*.html"), *out.rglob("*.css")]:
         text = path.read_text("utf-8")
-        named |= set(re.findall(r'(?:href|src|srcset)="(/[^"]+[^"/])"', text)) | set(re.findall(r"url\((/[^)]+)\)", text))
+        named |= set(re.findall(r'(?:href|src|srcset)="(/[^"?]*[^"/?])"', text)) | set(re.findall(r"url\((/[^)]+)\)", text))
     files = {"/" + str(path.relative_to(out)) for path in out.rglob("*") if path.is_file()}
     assert named <= files
     unnamed = {name for name in files - named if not name.startswith("/fonts/OFL-") and not name.endswith("index.html")}
@@ -442,10 +442,10 @@ TRACK = "https://www.jamendo.com/track/1000001"
 LICENCE = "https://creativecommons.org/licenses/by/3.0/"
 
 
-def expected_links(music):
+def expected_links(music, date="2030-02-03"):
     """Every link of a page, in order, the same on every template. Only a night with music has a link to a recording's source or a licence,
     and to the privacy page (the owner, 19 Dec 2026, 18:12: "Show on music nights", for Jamendo's API terms 3.1)."""
-    return [PROFILE, PHOTO_PAGE] + ([TRACK, LICENCE] if music else []) + [EDITION_LINK] + (["/privacy/"] if music else [])
+    return [PROFILE, PHOTO_PAGE] + ([TRACK, LICENCE] if music else []) + [EDITION_LINK] + ([f"/privacy/?from={date}"] if music else [])
 
 
 # What each page says besides the night's own words, which are shown here as {word}, {title} and so on.
@@ -505,9 +505,9 @@ def test_the_site_sells_nothing_offers_nothing_and_counts_nobody(tmp_path, plate
         assert {urlsplit(address).netloc for address in re.findall(r"https?://[^\s\"'<>);]+", text)} <= OUTSIDE, path
     for record in records:
         built = Page((tmp_path / "site" / record["date"] / "index.html").read_text("utf-8"))
-        assert [attributes["href"] for attributes in built.all("a")] == expected_links(bool(record["piece"]))
+        assert [attributes["href"] for attributes in built.all("a")] == expected_links(bool(record["piece"]), record["date"])
     front = Page((tmp_path / "site/index.html").read_text("utf-8"))
-    assert [attributes["href"] for attributes in front.all("a")] == expected_links(bool(records[-1]["piece"]))
+    assert [attributes["href"] for attributes in front.all("a")] == expected_links(bool(records[-1]["piece"]), records[-1]["date"])
 
 
 def test_a_front_page_without_music_still_allows_the_recording_of_an_older_night(tmp_path, plates):
@@ -1221,11 +1221,34 @@ def test_the_figure_keeps_the_photograph_s_shape_before_the_photograph_has_come(
 
 # The privacy statement (Jamendo's API terms, 3.1: a transparent privacy policy that informs the users)
 
-PRIVACY_WITH_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
-                      "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
-                      "Each of them can see your IP address and which browser you use.")
-PRIVACY_WITHOUT_MUSIC = ("We do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
-                         "Unsplash for the photograph. Each of them can see your IP address and which browser you use.")
+PRIVACY_LINES_WITH_MUSIC = ("Page · Hostinger", "Photograph · Unsplash", "Music · Jamendo", "Each sees your IP address. The site counts nothing.")
+PRIVACY_LINES_WITHOUT_MUSIC = ("Page · Hostinger", "Photograph · Unsplash", "Each sees your IP address. The site counts nothing.")
+PRIVACY_WITH_MUSIC = " ".join(PRIVACY_LINES_WITH_MUSIC)
+PRIVACY_WITHOUT_MUSIC = " ".join(PRIVACY_LINES_WITHOUT_MUSIC)
+
+
+# Set as a night page without its picture (the owner's pick, 20 Dec 2026, 22:36: "P3: night page, no picture"): the companies stand as the credits,
+# one item each, and what they see as the phrase, one piece for each sentence.
+@pytest.mark.parametrize("music", [True, False])
+def test_the_privacy_text_is_one_line_for_each_company_and_one_for_what_they_see(music, tmp_path, plates):
+    build_site([night() if music else silent()], plates, tmp_path / "site")
+    html = (tmp_path / "site/privacy/index.html").read_text("utf-8")
+    body = re.search(r"<main>(.*?)</main>", html, re.S)[1]
+    assert re.fullmatch(r'<h1>Privacy</h1><ul class="src" role="list">(<li>[^<]+</li>)+</ul><p class="say"><span>[^<]+</span> <span>[^<]+</span></p>', body), body
+    lines = PRIVACY_LINES_WITH_MUSIC if music else PRIVACY_LINES_WITHOUT_MUSIC
+    assert re.findall(r"<li>([^<]+)</li>", body) == list(lines[:-1])
+    assert re.findall(r"<span>([^<]+)</span>", body) == ["Each sees your IP address.", "The site counts nothing."]
+    assert re.search(r'<footer><div class="way"><a id="back" href="/">Back to the edition</a></div></footer>', html)
+
+
+def test_the_privacy_page_is_laid_out_as_a_night_page_without_its_picture(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    css = next((tmp_path / "site/a").glob("page.*.css")).read_text("utf-8")
+    note = "\n".join(line for line in css.splitlines() if '[data-layout="note"]' in line)
+    assert '"date" auto "say" auto "src" auto "way" auto' in note
+    assert re.search(r'\[data-layout="note"\] \.say\{[^}]*font:400 var\(--phrase\)/1\.28 Corm', note)
+    assert re.search(r'\[data-layout="note"\] \.src\{[^}]*text-transform:uppercase', note)
+    assert "34em" not in note  # the one plain column is gone
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -1240,7 +1263,7 @@ def test_a_night_without_music_names_no_privacy_link_unless_the_builder_is_asked
 def test_asked_for_it_every_page_has_a_quiet_privacy_link_beside_the_way_back(template):
     footer = re.search(r"<footer>(.*?)</footer>", night_html(read_night(silent(template)), Files(), False, privacy_link=True), re.S)[1]
     way = re.search(r'<div class="way">(.*?)</div>', footer, re.S)[1]
-    assert re.fullmatch(r'<a id="back" href="[^"]+">Back to the edition</a><a id="privacy" href="/privacy/">Privacy</a>', way)
+    assert re.fullmatch(r'<a id="back" href="[^"]+">Back to the edition</a><a id="privacy" href="/privacy/\?from=2030-02-03">Privacy</a>', way)
     assert "Photograph:" in footer and footer.index("Photograph:") < footer.index('class="way"')
 
 
@@ -1251,7 +1274,7 @@ def test_the_privacy_page_stays_on_the_site_and_the_link_follows_the_music_unles
     page = (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
     linked = music if privacy_link is None else privacy_link
     assert (tmp_path / "site/privacy/index.html").is_file()
-    assert ('href="/privacy/"' in page) is linked and ('href="/privacy/"' in (tmp_path / "site/index.html").read_text("utf-8")) is linked
+    assert ('href="/privacy/?from=2030-02-03"' in page) is linked and ('href="/privacy/?from=2030-02-03"' in (tmp_path / "site/index.html").read_text("utf-8")) is linked
 
 
 @pytest.mark.parametrize("music", [True, False])
@@ -1261,12 +1284,13 @@ def test_the_command_links_the_privacy_page_on_music_nights_unless_told(music, t
     (records / "2030-02-03.json").write_text(json.dumps(night() if music else silent()))
     for name, extra, linked in (("plain", [], music), ("always", ["--privacy-link", "always"], True), ("never", ["--privacy-link", "never"], False)):
         assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / name), *extra]) == 0
-        assert ('href="/privacy/"' in (tmp_path / name / "2030-02-03/index.html").read_text("utf-8")) is linked
+        assert ('href="/privacy/?from=2030-02-03"' in (tmp_path / name / "2030-02-03/index.html").read_text("utf-8")) is linked
 
 
 def privacy_text(site):
     html = (site / "privacy/index.html").read_text("utf-8")
-    return " ".join(re.sub(r"<[^>]+>", " ", re.search(r"<p>(.*?)</p>", html, re.S)[1]).split()), html
+    body = re.sub(r"<h1>.*?</h1>", "", re.search(r"<main>(.*?)</main>", html, re.S)[1], flags=re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", body).split()), html
 
 
 def test_the_privacy_page_says_the_text_with_music_when_any_page_has_music(tmp_path, plates):
@@ -1283,13 +1307,17 @@ def test_the_privacy_page_says_the_text_without_music_when_no_page_has_music(tmp
     assert privacy_text(tmp_path / "gone")[0] == PRIVACY_WITHOUT_MUSIC
 
 
-def test_the_privacy_page_is_plain_with_no_photograph_no_bar_no_script_and_the_way_back(tmp_path, plates):
+def test_the_privacy_page_is_plain_with_no_photograph_no_bar_one_small_script_and_the_way_back(tmp_path, plates):
     build_site([night()], plates, tmp_path / "site")
     html = privacy_text(tmp_path / "site")[1]
     built = Page(html)
-    assert not built.all("img") and not built.all("audio") and not built.all("script") and not built.all("button")
+    assert not built.all("img") and not built.all("audio") and not built.all("button")
+    # One script of our own, which only finds the way back to the night the page was opened from (privacy.js); no script in the page itself.
+    (script,) = built.all("script")
+    assert re.fullmatch(r"/a/privacy\.[0-9a-f]{10}\.js", script["src"]) and (tmp_path / "site" / script["src"][1:]).is_file()
+    assert "<script>" not in html
     assert built.all("html")[0]["data-layout"] == "note" and built.all("html")[0].get("data-picture") is None
-    assert [link["href"] for link in built.all("a")] == [EDITION_LINK]
+    assert [link["href"] for link in built.all("a")] == ["/"]
     assert '<i id="end" hidden></i>' in html and "Back to the edition" in html
 
 
@@ -1304,7 +1332,7 @@ def test_the_check_of_a_built_site_opens_the_privacy_page_and_names_one_that_is_
 def test_the_check_names_a_privacy_page_whose_text_does_not_match_the_music_of_the_site(built):
     base = "https://readmeproject.app"
     page = built / "privacy/index.html"
-    page.write_text(page.read_text("utf-8").replace(PRIVACY_WITH_MUSIC, PRIVACY_WITHOUT_MUSIC), "utf-8")
+    page.write_text(page.read_text("utf-8").replace("<li>Music · Jamendo</li>", ""), "utf-8")
     result = check_site(base, ["2030-02-04", "2030-02-03"], served(built))
     assert any("privacy" in failure.lower() and "music" in failure for failure in result.failures)
 
@@ -1318,9 +1346,10 @@ def test_the_check_names_a_page_of_ours_that_sets_a_cookie(built, path):
     assert any(failure.startswith(path) and "Set-Cookie" in failure for failure in result.failures)
 
 
-def test_the_privacy_page_keeps_its_way_back_at_the_start_of_the_line():
+def test_the_privacy_page_keeps_its_way_back_under_the_companies_on_the_centre_line():
     outside, _ = _split_media(STYLE)
-    assert '[data-layout="note"] footer{display:block;width:min(34em,100%);' in outside
+    footer, way = _css_rule(outside, '[data-layout="note"] footer'), _css_rule(outside, '[data-layout="note"] .way')
+    assert "grid-area:way" in footer and "text-align:center" in footer and "justify-content:center" in way
 
 
 # The fault seen in the keys check (Chrome, and Firefox on GitHub): a press on Pause that came a few milliseconds after a press on Play was undone
@@ -1430,10 +1459,42 @@ def test_the_privacy_link_is_set_quieter_than_the_rest_of_the_footer_and_stays_e
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_privacy_page_reads_quietly_and_still_passes_the_contrast_floor(scheme):
     css = (ASSETS / "page.css").read_text("utf-8")
-    heading, text = _css_rule(css, '[data-layout="note"] h1'), _css_rule(css, '[data-layout="note"] p')
-    for rule in (heading, text):
-        assert "color:var(--quiet)" in rule and re.search(r"font:400 ", rule)
-    assert float(re.search(r"font:400 ([\d.]+)px", heading)[1]) <= 17 and float(re.search(r"font:400 ([\d.]+)px", text)[1]) <= 15
+    # "Privacy" and the companies in the quiet colour, as the date and the credits; the sentence in ink, as the phrase.
+    heading, companies, said = (_css_rule(css, f'[data-layout="note"] {part}') for part in ("h1", ".src", ".say"))
+    assert "color:var(--quiet)" in heading and "color:var(--quiet)" in companies and "color:var(--ink)" in said
     block = css if scheme == "light" else re.search(r"prefers-color-scheme:dark\)\{:root\{([^}]*)\}", css)[1]
-    colours = dict(re.findall(r"--(bg|quiet):(#[0-9a-f]{6})", block))
-    assert _contrast(colours["quiet"], colours["bg"]) >= 4.5
+    colours = dict(re.findall(r"--(bg|quiet|ink):(#[0-9a-f]{6})", block))
+    assert _contrast(colours["quiet"], colours["bg"]) >= 4.5 and _contrast(colours["ink"], colours["bg"]) >= 4.5
+
+
+# The facts that the bar gives the browser's media controls on the first play (bar.js), from what the page already shows
+
+
+def test_the_bar_holds_the_title_the_maker_and_the_word_with_the_date_for_the_media_controls():
+    html = night_html(read_night(night()), Files(), True)
+    shown = read_night(night())
+    (bar,) = Page(html).classed("bar")
+    assert bar["data-title"] == str(shown.piece["title"]) and bar["data-artist"] == str(shown.piece["maker"])
+    assert bar["data-album"] == re.search(r"<title>(.*?)</title>", html)[1]
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_night_without_music_gives_the_media_controls_nothing(template):
+    html = night_html(read_night(silent(template)), Files(), False)
+    assert "data-album" not in html and "data-artist" not in html and "bar.js" not in html
+
+
+def test_the_media_facts_are_not_addresses_and_name_no_artwork(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    html = (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
+    (bar,) = Page(html).classed("bar")
+    assert not any(value.startswith(("/", "http")) for name, value in bar.items() if name in ("data-title", "data-artist", "data-album"))
+    assert "artwork" not in html
+
+
+def test_the_check_reads_the_whole_privacy_text_and_not_only_its_first_paragraph(built):
+    base = "https://readmeproject.app"
+    page = built / "privacy/index.html"
+    page.write_text(page.read_text("utf-8").replace("</p></main>", "</p><p>We count you.</p></main>"), "utf-8")
+    result = check_site(base, ["2030-02-04", "2030-02-03"], served(built))
+    assert any("privacy text" in failure for failure in result.failures)

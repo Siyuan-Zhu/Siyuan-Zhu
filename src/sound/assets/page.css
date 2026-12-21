@@ -129,11 +129,29 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
 [data-credits="centre"] .fdate{margin-bottom:calc(var(--phrase)*.382)}
 .way{display:flex;flex-wrap:wrap;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px)}
 [data-credits="centre"] .way{justify-content:center;margin-top:calc(var(--phrase)*.618)}
-/* The privacy page (its own layout, "note"): the common colours, one column of text. */
-[data-layout="note"] main{display:block;align-self:start;width:min(34em,100%);justify-self:center;margin-top:clamp(40px,12vh,120px)}
-[data-layout="note"] h1{margin:0 0 1em;font:400 16px/1.3 Darker,system-ui,sans-serif;letter-spacing:.07em;color:var(--quiet)}
-[data-layout="note"] p{margin:0;font:400 15px/1.65 Darker,system-ui,sans-serif;color:var(--quiet)}
-[data-layout="note"] footer{display:block;width:min(34em,100%);margin-top:clamp(28px,6vh,56px);justify-self:center;align-self:start}
+/* The privacy page (its own layout, "note"): a night page with its photograph taken away. "Privacy" is set as the date, the sentence
+   as the phrase in the plate's place, the sources as the credits; gaps are the phrase times .618, 1 or 2.618. The sources come first in the
+   document; the grid shows them under the sentence. */
+[data-layout="note"] body{--plw:min(var(--cw),1040px);grid-template:"." 1fr "date" auto "say" auto "src" auto "way" auto "." 1.618fr/minmax(0,1fr);justify-items:center;text-align:center}
+/* On a phone the night page's plate starts 2.618 phrases from the top; so does this one. */
+@media (max-width:760px){[data-layout="note"] body{grid-template:"." calc(var(--phrase)*2.618) "date" auto "say" auto "src" auto "way" auto "." 1fr/minmax(0,1fr)}}
+[data-layout="note"] main{display:contents}
+/* The date's place above the plate, on the plate's centre line. The negative end margin takes off the tracking after the last letter, so the word is centred on its letters. */
+[data-layout="note"] h1{grid-area:date;max-width:100%;margin:0 -.13em var(--phrase) 0;font:500 var(--small)/1 Darker,system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--quiet);text-box:trim-both cap alphabetic}
+/* The phrase's face, size and leading, in ink. Each sentence keeps to one piece: one line where both fit, a line each where they do not. */
+[data-layout="note"] .say{grid-area:say;max-width:100%;margin:0;font:400 var(--phrase)/1.28 Corm,Georgia,serif;color:var(--ink);text-wrap:balance;text-box:trim-both cap alphabetic}
+[data-layout="note"] .say span{display:inline-block;max-width:100%}
+/* The credits' row: the footer's small capitals, gaps and wrapping, 2.618 phrases under the plate as on the night page. */
+[data-layout="note"] .src{grid-area:src;max-width:100%;margin:calc(var(--phrase)*2.618) 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;justify-content:center;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px);font:500 13px/1.5 Darker,system-ui,sans-serif;font-feature-settings:"lnum";letter-spacing:.07em;text-transform:uppercase;color:var(--quiet)}
+[data-layout="note"] .src li{max-width:100%;overflow-wrap:anywhere}
+/* On a phone (the site's 760 px) the sentence takes two balanced lines, broken after "address.": 14em holds either sentence (about 10em each in Cormorant, 12.5em in the Georgia fallback) but not both (19.7em). */
+@media (max-width:760px){[data-layout="note"] .say{max-width:min(100%,14em)}}
+/* The source lines stand one per line, centred, wherever they would not all fit on one row with room to spare: below 480 px for three lines (they need 412 px), below 360 px for two (285 px). No line is left alone on a second row. */
+@media (max-width:479px){[data-layout="note"] .src:has(li:nth-child(3)){flex-direction:column;align-items:center}}
+@media (max-width:359px){[data-layout="note"] .src{flex-direction:column;align-items:center}}
+/* The way back where a centred night page has it: under the credits, .618 phrases down. */
+[data-layout="note"] footer{grid-area:way;display:block;width:var(--plw);max-width:100%;margin:0;align-self:auto;text-align:center}
+[data-layout="note"] .way{justify-content:center;margin-top:calc(var(--phrase)*.618)}
 @media (max-width:760px){footer{display:grid;justify-content:start;row-gap:calc(var(--phrase)*.618)}}
 [data-credits="centre"][data-bar="1"] .bar{min-width:0}
 

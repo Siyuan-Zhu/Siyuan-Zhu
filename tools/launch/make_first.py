@@ -537,12 +537,17 @@ def check_music(page: dict[str, bytes], quiet: dict[str, bytes], record: dict) -
                 raise Refused(f"the page without music still holds: {gone}")
 
 
+# The privacy page's lines, one after another, with and without music (the owner approved them on 20 Dec 2026).
+NOTES = {True: "Page · Hostinger Photograph · Unsplash Music · Jamendo Each sees your IP address. The site counts nothing.",
+         False: "Page · Hostinger Photograph · Unsplash Each sees your IP address. The site counts nothing."}
+
+
 def note_on(found: dict[str, bytes], day: str, music: bool) -> bool:
     """A page with music links to /privacy/ (the owner, 19 Dec 2026, 18:12; Jamendo API terms 3.1), and that page says the note that is true for it."""
     from html import unescape
-    notes = [part.split("\n")[0] for part in (HERE / "PRIVACY-NOTE.md").read_text("utf-8").split("\n> ")[1:]]
+    notes = [NOTES[True], NOTES[False]]
     said = " ".join(unescape(re.sub(r"<[^>]+>", " ", found.get("privacy/index.html", b"").decode("utf-8"))).split())
-    return (not music or 'href="/privacy/"' in found[f"{day}/index.html"].decode("utf-8")) and notes[0 if music else 1] in said
+    return (not music or 'href="/privacy/' in found[f"{day}/index.html"].decode("utf-8")) and notes[0 if music else 1] in said
 
 
 def make(options: argparse.Namespace) -> str:
@@ -637,7 +642,7 @@ def make(options: argparse.Namespace) -> str:
     if "/photo-0000000000000-" in facts["photograph"]:
         lines.append("NOT READY TO GO PUBLIC: the photograph's address is invented, this is a rehearsal")
     if not facts["note_on_page"]:
-        lines.append("NOT READY TO GO PUBLIC: the page with music has no link to /privacy/, or that page lacks the note of PRIVACY-NOTE.md")
+        lines.append("NOT READY TO GO PUBLIC: the page with music has no link to /privacy/, or that page lacks the approved note")
     return "\n".join(lines + said)
 
 
