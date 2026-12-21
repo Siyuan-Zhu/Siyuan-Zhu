@@ -13,12 +13,20 @@ from pathlib import Path
 
 FONTS = Path(__file__).resolve().parent.parent.parent / "src" / "sound" / "assets" / "fonts"
 NAMES = ("corm", "corm-italic", "darker", "instr", "instr-italic", "caslon", "gloock")
-# Change this list, KEPT in tests/test_listen_fonts.py and the unicode-range rules of src/sound/assets/page.css together.
-# Basic Latin, Latin-1 Supplement (it holds the middle dot), then quotes, dashes, ellipsis, primes, thin and narrow spaces, bullet.
-KEPT = [(0x20, 0x7E), (0xA0, 0xFF)] + [(c, c) for c in (0x2018, 0x2019, 0x201C, 0x201D, 0x2013, 0x2014, 0x2026, 0x2032, 0x2033, 0x2009, 0x202F, 0x2022)]
+# One fixed set, the same file every night: Basic Latin, Latin-1 Supplement (it holds the middle dot), Latin Extended-A, General Punctuation
+# (quotes, dashes, primes, spaces, ellipsis, bullet). page.css loads the cut for these and the whole font for any other character:
+# change its unicode-range rules with this list (tests/test_listen_fonts.py checks both).
+KEPT = [(0x20, 0x7E), (0xA0, 0x17F), (0x2000, 0x206F)]
+# These fonts draw some Extended-A letters, such as the C with a circumflex, from the letter and a combining mark, so their cut keeps the marks.
+MARKED = {"darker", "instr", "instr-italic", "gloock"}
+MARKS = (0x300, 0x36F)
 
 
-def cut(source: Path, target: Path) -> None:
+def kept(name: str) -> list[tuple[int, int]]:
+    return sorted([*KEPT, MARKS] if name in MARKED else KEPT)
+
+
+def cut(source: Path, target: Path, ranges: list[tuple[int, int]]) -> None:
     from fontTools import subset
 
     options = subset.Options()
@@ -30,7 +38,7 @@ def cut(source: Path, target: Path) -> None:
     options.recalc_timestamp = False
     font = subset.load_font(str(source), options)
     subsetter = subset.Subsetter(options)
-    subsetter.populate(unicodes=[c for low, high in KEPT for c in range(low, high + 1)])
+    subsetter.populate(unicodes=[c for low, high in ranges for c in range(low, high + 1)])
     subsetter.subset(font)
     subset.save_font(font, str(target), options)
 
@@ -42,7 +50,7 @@ def main(out: Path | None = None) -> None:
             sys.exit(f"whole font missing: {whole.name}")
         target = (out or FONTS) / f"{name}.woff2"
         target.parent.mkdir(parents=True, exist_ok=True)
-        cut(whole, target)
+        cut(whole, target, kept(name))
         print(f"{name}: {whole.stat().st_size} -> {target.stat().st_size}")
 
 
