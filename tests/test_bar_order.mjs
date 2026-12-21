@@ -229,16 +229,22 @@ test('with reduced motion, a layout that fails before anything is painted gives 
   assert.equal(at.dataset.frozen, undefined);
 });
 
-test('a drawing that is slow but comes is never given up for the photograph before 20 s; with nothing painted at 20 s the photograph comes', async () => {
-  let give;
-  const {at, cut} = await drawing({engrave: () => new Promise((done) => { give = done; })});
-  await at.pass(15000);
-  assert.equal(at.dataset.fallback, undefined, 'given up at ' + Math.round(15) + ' s or before');
+test('a drawing that is slow but sends bytes is never given up for the photograph; with no new byte for 8 s the photograph comes', async () => {
+  let alive;
+  const {at, cut} = await drawing({engrave: (canvas, options) => new Promise(() => { alive = options.progress; })});
+  // Six steps of 5 s, 30 s in all (well past the old wall of 20 s), each with a new chunk of the drawing file.
+  for (let step = 0; step < 6; step++) {
+    await at.pass(5000);
+    alive();
+  }
+  assert.equal(at.dataset.fallback, undefined, 'given up while bytes came');
   assert.equal(at.dataset.layout, 'drawn');
-  await at.pass(5500);
+  await at.pass(7500);
+  assert.equal(at.dataset.fallback, undefined, 'given up before 8 s without a byte');
+  await at.pass(1000);
   assert.equal(at.dataset.picture, 'photograph');
   assert.equal(at.dataset.fallback, 'late');
-  assert.ok(give && cut);
+  assert.ok(alive && cut);
 });
 
 test('a drawing whose files fail before anything is painted gives the photograph back, with the reason', async () => {

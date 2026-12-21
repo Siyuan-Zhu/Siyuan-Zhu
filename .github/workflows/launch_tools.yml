@@ -12,6 +12,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
+      - "tests/test_drawn_give_up_browser/**"
       - "tests/test_both_ways_browser/**"
       - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
@@ -28,6 +29,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
+      - "tests/test_drawn_give_up_browser/**"
       - "tests/test_both_ways_browser/**"
       - "tests/test_fonts_browser/**"
       - ".github/workflows/launch_tools.yml"
@@ -128,6 +130,16 @@ jobs:
         run: |
           python -m tests.test_slow_line_browser.make_site slow-site
           node tests/test_slow_line_browser/check.mjs slow-site
+      # This step does not fail the job until it has been seen to pass on the runner: it waits on real time (25 s and 8 s stretches).
+      - name: The drawn page gives up only when the drawing file fails or stops arriving
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_drawn_browser.make_site give-up-site
+          node tests/test_drawn_give_up_browser/check.mjs give-up-site
 
   both_ways:
     runs-on: ubuntu-24.04

@@ -14,7 +14,7 @@
   state.layout = 'drawn';
   state.in = 'wait';
   for (const {meta} of bars) meta.content = meta.dataset.play = ground;
-  let figure, photograph, canvas, engraving, late = 0, given = false, painted = false;
+  let figure, photograph, canvas, engraving, late = 0, given = false, painted = false, fed = began, seen;
 
   // The one way back: the photograph page, as the server sent it. The photograph is asked for only now. Only before the drawing has painted anything:
   // after that a failure keeps what is drawn, however far it came, and frozen says why.
@@ -23,7 +23,7 @@
     // A bar that waits for room (data-room "wait" hides it) gets it now: no refit will come.
     if (painted) { state.frozen ??= why; if (state.room === 'wait') state.room = 'open'; return; }
     given = true;
-    clearTimeout(late);
+    stop();
     if (figure) { for (const each of figure.querySelectorAll('canvas')) each.remove(); figure.removeAttribute('role'); figure.removeAttribute('aria-label'); }
     for (const {meta, content, play} of bars) { Object.assign(meta.dataset, {play, rest: content}); meta.content = state.state === 'plays' ? play : content; }
     for (const name of ['in', 'layout', 'room', 'face']) delete state[name];
@@ -32,8 +32,13 @@
     dispatchEvent(new Event('resize'));
   };
   // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting. Until then the ground and the words stand
-  // in their drawn places, the drawing's area empty. A drawing that has begun to paint by then is never given up (back).
-  late = setTimeout(() => back('late'), 20000);
+  // in their drawn places, the drawing's area empty. Before the first paint the drawing is given up only when it stops arriving: 8 s without a new byte of the
+  // drawing file (engraving.js calls alive for each chunk), or, until the drawing is asked for, without a resource of the page that has finished. Never while bytes come.
+  const alive = () => { fed = performance.now(); };
+  const stop = () => { clearTimeout(late); seen?.disconnect(); };
+  const guard = () => { late = setTimeout(() => performance.now() - fed < 8000 ? guard() : back('late'), Math.max(50, fed + 8000 - performance.now())); };
+  try { seen = new PerformanceObserver(alive); seen.observe({type: 'resource', buffered: true}); } catch {}
+  guard();
 
   // The strokes were cut for the word's own face. Letters of another one, when that face is late or never comes, need a place cleared for them.
   const own = () => {
@@ -212,13 +217,16 @@
     figure.setAttribute('role', 'img');
     figure.setAttribute('aria-label', 'An engraving of ' + photograph.alt.replace(/^The /, 'the '));
     figure.prepend(canvas);
+    // From here only the drawing's own bytes count: other requests that a loaded page makes say nothing about the drawing.
+    seen?.disconnect();
+    alive();
     const [made] = await Promise.all([
       window.engraving(canvas, {file: figure.dataset.file, ink: figure.dataset.ink, night: figure.dataset.night, loose: state.drawing === 'under' || state.drawing === 'inside',
-        place: (width) => ({s: width / 1350, x: 0, y: 0}), weight: (x, y) => weigh(x, y)}),
+        place: (width) => ({s: width / 1350, x: 0, y: 0}), weight: (x, y) => weigh(x, y), progress: alive}),
       Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 1200))]),
     ]);
     if (given) return;
-    clearTimeout(late);
+    stop();
     measure();
     // Words that a slow line has shown already do not come a second time.
     state.in = performance.now() - began < 700 ? 'cut' : 'late';
