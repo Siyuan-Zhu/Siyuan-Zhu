@@ -74,6 +74,10 @@ VOCAB_MIN_ROWS = 20
 CLASH_PERCENTILE = 25
 BOOTSTRAP, SEED = 2000, 11
 LEAST_GAIN = 0.10
+# The floor, written before the run: no verdict when more than 3 evenings or more than 10 of the 41 passing titles drop out.
+MOST_NIGHTS_LOST, MOST_PASSING_LOST, PASS_EXPECTED = 3, 10, 41
+NOTE = ("the labelled titles were chosen from bge-built shortlists, which favours B and Bc: "
+        "a 'not worth building' may reflect that selection")
 MAX_CAP = Decimal("0.25")
 ROOM_SHARE = Decimal("0.8")
 RATE_PER_MILLION = Decimal("0.20")  # the only embedding-2 input rate the guard's policy check admits
@@ -350,6 +354,7 @@ def measures(nights: Mapping[str, Sequence[Tuple[bool, float, Optional[int]]]], 
     """recall@50, recall@200 and MRR over passing titles, and analyse.py's within-night AUC, over these days (repeats count)."""
     conc = pairs = 0.0
     ranks: List[float] = []
+    every: List[float] = []
     n_fail = 0
     for day in days:
         passed = [x for x in nights[day] if x[0]]
@@ -360,8 +365,11 @@ def measures(nights: Mapping[str, Sequence[Tuple[bool, float, Optional[int]]]], 
                 pairs += 1
                 conc += 1 if p[1] > f[1] else 0.5 if p[1] == f[1] else 0
         ranks += [math.inf if p[2] is None else p[2] for p in passed]
+        every += [math.inf if x[2] is None else x[2] for x in nights[day]]
     r = np.array(ranks, dtype="float64") if ranks else np.array([np.nan])
+    a = np.array(every, dtype="float64") if every else np.array([np.nan])
     return {"r50": float(np.mean(r <= 50)), "r200": float(np.mean(r <= 200)), "mrr": float(np.mean(1 / r)),
+            "r200_all": float(np.mean(a <= 200)),
             "auc": conc / pairs if pairs else math.nan, "median_rank": float(np.median(r)), "n_pass": len(ranks), "n_fail": n_fail}
 
 
@@ -408,6 +416,15 @@ def decide(vs_b: Mapping[str, Mapping[str, Any]], vs_e0: Mapping[str, Mapping[st
     if passing:
         return {"verdict": "worth building", "build": max(passing, key=lambda arm: vs_b[arm]["r200"])}
     return {"verdict": "not worth building", "build": None}
+
+
+def floor(*, nights_planned: int, nights_used: int, passing_scored: int, expected_pass: int = PASS_EXPECTED) -> Optional[str]:
+    """Why there is no verdict, or None: more than 3 evenings lost, or more than 10 of the expected passing titles."""
+    if nights_planned - nights_used > MOST_NIGHTS_LOST:
+        return f"nights_lost={nights_planned - nights_used}"
+    if expected_pass - passing_scored > MOST_PASSING_LOST:
+        return f"passing_lost={expected_pass - passing_scored}"
+    return None
 
 
 # the ledger
@@ -685,7 +702,8 @@ def run(held: Any, rows: Sequence[Mapping[str, Any]], bge_rows: Any, bge_embed: 
 # the local score
 
 
-def score(held: Any, labels: Sequence[Mapping[str, Any]], lines: Mapping[str, str]) -> Dict[str, Any]:
+def score(held: Any, labels: Sequence[Mapping[str, Any]], lines: Mapping[str, str], *,
+          expected_pass: int = PASS_EXPECTED) -> Dict[str, Any]:
     """Every arm's measures and intervals, and the verdict, from the stored records and the private labels."""
     meta = load(held, META_ID)
     if not isinstance(meta, dict) or meta.get("complete") is not True:
@@ -724,8 +742,11 @@ def score(held: Any, labels: Sequence[Mapping[str, Any]], lines: Mapping[str, st
     vs_b = {arm: compare(per_arm[arm], per_arm["B"], days) for arm in ARMS if arm not in ("B", "Bc")}
     vs_e0 = {arm: compare(per_arm[arm], per_arm["E0"], days) for arm in SECONDARY}
     vs_bc = {arm: compare(per_arm[arm], per_arm["Bc"], days) for arm in ("E0", *SECONDARY)}
+    why = floor(nights_planned=len(meta["nights"]), nights_used=counts["used"], passing_scored=pairs["pass"], expected_pass=expected_pass)
+    decision = {"verdict": "no verdict", "build": None, "why": why} if why else decide(vs_b, vs_e0, vs_bc)
+    decision["note"] = NOTE
     return {"nights": counts, "pairs": pairs, "arms": {arm: measures(per_arm[arm], days) for arm in ARMS}, "vs_B": vs_b,
-            "vs_E0": vs_e0, "vs_Bc": vs_bc, "decision": decide(vs_b, vs_e0, vs_bc), "cost": meta.get("cost"), "index_bytes": meta.get("index_bytes"),
+            "vs_E0": vs_e0, "vs_Bc": vs_bc, "decision": decision, "cost": meta.get("cost"), "index_bytes": meta.get("index_bytes"),
             "latency": meta.get("latency"), "coverage": meta.get("coverage"), "ledger": meta.get("ledger")}
 
 
@@ -733,7 +754,8 @@ def score_lines(result: Mapping[str, Any]) -> List[str]:
     out = [LINE + f"nights_used={result['nights']['used']} line_differs={result['nights']['line_differs']} pairs={result['pairs']['matched']} "
            f"pass={result['pairs']['pass']} fail={result['pairs']['fail']} unmatched={result['pairs']['unmatched']}"]
     for arm, m in result["arms"].items():
-        line = f"{arm:4} r50={m['r50']:.3f} r200={m['r200']:.3f} mrr={m['mrr']:.4f} auc={m['auc']:.3f} median_rank={m['median_rank']:.0f}"
+        line = (f"{arm:4} r50={m['r50']:.3f} r200={m['r200']:.3f} mrr={m['mrr']:.4f} median_rank={m['median_rank']:.0f} "
+                f"[diagnostic r200_all={m['r200_all']:.3f} auc={m['auc']:.3f}]")
         t = result["vs_B"].get(arm)
         if t:
             line += f" | vs B r200 {t['r200']:+.3f} 95% {t['ci']['r200']['95']} 99% {t['ci']['r200']['99']} mrr {t['mrr']:+.4f}"
@@ -743,7 +765,8 @@ def score_lines(result: Mapping[str, Any]) -> List[str]:
     for arm, t in result["vs_Bc"].items():
         out.append(LINE + f"{arm:4} vs Bc r200 {t['r200']:+.3f} 95% {t['ci']['r200']['95']}")
     d = result["decision"]
-    return out + [LINE + f"verdict={d['verdict'].replace(' ', '_')} build={d['build']}"]
+    return out + [LINE + f"verdict={d['verdict'].replace(' ', '_')} build={d['build']}" + (f" why={d['why']}" if d.get("why") else ""),
+                  LINE + "note: " + d["note"]]
 
 
 # commands
@@ -877,7 +900,7 @@ def _fake_main() -> List[str]:
                 ledger=lambda: w.guard.ledger.document)
     if not any(line.startswith(LINE + "complete=1") for line in lines):
         return lines
-    return lines + score_lines(score(w.store, w.labels, w.lines))
+    return lines + score_lines(score(w.store, w.labels, w.lines, expected_pass=sum(l["pass"] for l in w.labels)))
 
 
 def _score_main(labels_path: str, lines_path: str, out_dir: str) -> List[str]:

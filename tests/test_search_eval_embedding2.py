@@ -148,6 +148,18 @@ def test_measures_give_recall_mrr_and_within_night_auc():
     assert m["n_pass"] == 3 and m["n_fail"] == 2
 
 
+def test_recall_is_pooled_over_passing_titles_across_nights_as_analyse_does():
+    nights = {"d1": [(True, 0.9, 1), (True, 0.8, 2), (True, 0.7, 3)], "d2": [(True, 0.1, 900)]}
+    assert se.measures(nights, ["d1", "d2"])["r200"] == pytest.approx(3 / 4)  # a mean of nights would give 1/2
+    assert se.measures(nights, ["d2", "d2", "d1"])["r200"] == pytest.approx(3 / 5)  # a resampled night counts each time
+
+
+def test_recall_over_all_labelled_titles_counts_passing_and_failing_alike():
+    nights = {"d1": [(True, 0.9, 1), (False, 0.8, 150), (False, 0.1, 900)], "d2": [(True, 0.1, 400)]}
+    m = se.measures(nights, ["d1", "d2"])
+    assert m["r200_all"] == pytest.approx(2 / 4) and m["r200"] == pytest.approx(1 / 2)
+
+
 def test_the_paired_bootstrap_of_an_arm_against_itself_is_zero_and_is_seeded():
     nights = {f"d{n}": [(True, 0.5, n + 1), (False, 0.1, 400)] for n in range(5)}
     ci = se.paired_interval(nights, nights, sorted(nights))
@@ -431,7 +443,27 @@ def test_the_local_score_joins_labels_checks_each_line_and_gives_every_arm_a_row
     assert result["nights"] == {"used": 1, "line_differs": 1, "missing": 0}
     assert result["pairs"] == {"matched": 2, "unmatched": 1, "pass": 1, "fail": 1}
     assert set(result["arms"]) == {"B", "Bc", "E0", "E1", "E2w", "E2r", "E3"}
+    assert all("r200_all" in m and "auc" in m for m in result["arms"].values())
+    assert result["decision"]["verdict"] == "no verdict"  # 1 of 2 nights and most passing titles dropped: under the floor
+    loose = se.score(w.store, labels, lines, expected_pass=1)
+    assert loose["decision"]["verdict"] in ("worth building", "not worth building")  # 1 night and no passing title lost
+
+
+def test_the_floor_gives_no_verdict_when_too_many_nights_or_passing_titles_drop_out():
+    assert se.floor(nights_planned=22, nights_used=19, passing_scored=31) is None
+    assert se.floor(nights_planned=22, nights_used=18, passing_scored=41) == "nights_lost=4"
+    assert se.floor(nights_planned=22, nights_used=22, passing_scored=30) == "passing_lost=11"
+    assert se.floor(nights_planned=22, nights_used=22, passing_scored=50) is None
+
+
+def test_the_score_gives_a_verdict_only_above_the_floor():
+    w = world()
+    run(w)
+    labels = [labelled(day, f"Title {n}", n % 2 == 0) for day in LINES for n in range(6)]
+    result = se.score(w.store, labels, dict(LINES), expected_pass=6)
     assert result["decision"]["verdict"] in ("worth building", "not worth building")
+    assert se.score(w.store, labels, dict(LINES), expected_pass=17)["decision"]["verdict"] == "no verdict"
+    assert "selection" in result["decision"]["note"]
 
 
 # commands, workflow, words
