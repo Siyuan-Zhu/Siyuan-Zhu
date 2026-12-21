@@ -8,9 +8,9 @@
 // and the bar always comes.
 // colour: the piece plays (muted) and the reader moves the slider to 0, 25, 50, 75 and 100 % and then back to 10 %. At each place the colour of the
 // drawing must be that of the prototype pace for the place of the music: more at each step forward, less after the step back. Desktop and phone, with and
-// without reduced motion. How much colour the sheet shows for a share is proved in tests/test_drawn_colour.mjs: the share of saturated pixels here
-// depends on how coloured each part of the photograph is, so it is checked for direction only, and the drawing is checked to be asked for the share
-// of the prototype pace at the place of the music.
+// without reduced motion. The share of the sheet in colour is measured in pixels (pixels, below) and must be within 10 % of the curve's value; the
+// share of saturated pixels (amount) depends on how coloured each part of the photograph is, so it is checked for direction only. Any error that the
+// page throws, or that a check meets, fails the load.
 // Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, except in CI, where it fails.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -81,7 +81,9 @@ await new Promise((done) => { ws.onopen = done; });
 let id = 0;
 const open = new Map();
 const raw = (method, params = {}, sessionId) => new Promise((done) => { open.set(++id, done); ws.send(JSON.stringify({id, method, params, sessionId})); });
-ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) { open.get(message.id)(message.result || message.error); open.delete(message.id); } };
+// Errors that a page throws, by session: each one fails the load in which it came.
+const thrown = new Map();
+ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) { open.get(message.id)(message.result || message.error); open.delete(message.id); } else if (message.method === 'Runtime.exceptionThrown' && thrown.has(message.sessionId)) thrown.get(message.sessionId).push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text); };
 let failed = 0;
 const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  got ' + JSON.stringify(got))); if (!ok) failed++; };
 
@@ -105,14 +107,16 @@ const watch = `(() => { const seen = window.seen = {watching: false};
 const NETWORKS = {'slow 4G': {latency: 562.5, downloadThroughput: 180000, uploadThroughput: 84375}, 'slow 3G': {latency: 2000, downloadThroughput: 50000, uploadThroughput: 50000}};
 const visit = async (day, {width = 1440, height = 900, media, reload, cpu, network, early} = {}, use) => {
   const browserContextId = (await raw('Target.createBrowserContext')).browserContextId, targetId = (await raw('Target.createTarget', {url: 'about:blank', browserContextId})).targetId;
-  const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session), page = {send};
+  const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session), page = {send, errors: []};
+  thrown.set(session, page.errors);
   for (const domain of ['Runtime', 'Network', 'Page']) await send(domain + '.enable');
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
   if (media) await send('Emulation.setEmulatedMedia', {features: media});
   await send('Page.addScriptToEvaluateOnNewDocument', {source: watch});
   if (cpu) await send('Emulation.setCPUThrottlingRate', {rate: cpu});
   if (network) { await send('Network.setCacheDisabled', {cacheDisabled: true}); await send('Network.emulateNetworkConditions', {offline: false, ...NETWORKS[network]}); }
-  page.ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture: true}); return r.exceptionDetails ? 'EXCEPTION ' + JSON.stringify(r.exceptionDetails).slice(0, 300) : r.result.value; };
+  // An expression that throws gives null, and the error fails the load (see the end of visit): no check compares the text of an error.
+  page.ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture: true}); if (r.exceptionDetails) { page.errors.push('in a check: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text).slice(0, 200)); return null; } return r.result ? r.result.value : null; };
   page.until = async (expression, ms = 30000) => { for (let spent = 0; spent < ms; spent += 100) { if (await page.ask('!!(' + expression + ')') === true) return true; await wait(100); } return false; };
   await send('Page.navigate', {url: origin + '/' + day + '/'});
   if (reload) { await page.until('document.documentElement.dataset.in === "done"'); await send('Page.reload', {}); await wait(200); }
@@ -121,6 +125,8 @@ const visit = async (day, {width = 1440, height = 900, media, reload, cpu, netwo
   page.watching = await page.until('window.seen && window.seen.watching === true', 10000);
   check('the watcher runs on ' + day + (cpu ? ', cpu ' + cpu + 'x' : '') + (network ? ', ' + network : ''), page.watching, await page.ask('window.seen ?? null'));
   await use(page);
+  check('no error on the page of ' + day + (cpu ? ', cpu ' + cpu + 'x' : '') + (network ? ', ' + network : '') + ' or in its checks', page.errors.length === 0, page.errors.slice(0, 3));
+  thrown.delete(session);
   await raw('Target.disposeBrowserContext', {browserContextId});
 };
 
@@ -201,6 +207,15 @@ for (let i = 0; i < 10; i++) await visit(days[i % days.length], {cpu: 6, network
 const amount = `(() => { const canvas = document.querySelector('figure canvas'), d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data; let seen = 0, coloured = 0;
   for (let y = 0; y < canvas.height; y += 4) for (let x = 0; x < canvas.width; x += 4) { const i = 4 * (y * canvas.width + x); seen++; if (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 45) coloured++; }
   return coloured / seen; })()`;
+// The colour that the sheet shows, in pixels: the canvas now, with the drawing at 0 (ink) and at 1 (all its colour) read in the same moment and then put
+// back. Of every pixel that the colour changes (by 24 or more over the three channels), how far it has changed, from 0 to 1; the mean of that over
+// those pixels is the share of the sheet in colour. reach and p are read in the same moment.
+const pixels = `(() => { const made = window.seen.made, canvas = document.querySelector('figure canvas'), c = canvas.getContext('2d'), p = made.p, reach = window.seen.reach ?? null;
+  const read = () => c.getImageData(0, 0, canvas.width, canvas.height).data, now = read(); made.colour(0); const ink = read(); made.colour(1); const full = read(); made.colour(p);
+  let room = 0, moved = 0;
+  for (let i = 0; i < now.length; i += 4) { const whole = Math.abs(full[i] - ink[i]) + Math.abs(full[i + 1] - ink[i + 1]) + Math.abs(full[i + 2] - ink[i + 2]); if (whole < 24) continue;
+    room++; moved += Math.min(1, (Math.abs(now[i] - ink[i]) + Math.abs(now[i + 1] - ink[i + 1]) + Math.abs(now[i + 2] - ink[i + 2])) / whole); }
+  return {p, reach, shown: room ? moved / room : null}; })()`;
 // A press on the slider at this share of its width, as a reader's mouse makes it.
 const slide = async (page, part) => {
   const box = await page.ask('(() => { const track = document.querySelector(".track"); track.scrollIntoView({block: "center"}); const box = track.getBoundingClientRect(); return [box.left, box.top, box.width, box.height]; })()');
@@ -219,15 +234,19 @@ for (const calm of [false, true]) for (const [width, height] of [[1440, 900], [3
     await slide(page, part);
     // The colour eases for well under a second; 2.5 s lets it settle at the new place (the piece plays on meanwhile, so the place is read again after).
     await wait(2500);
-    const reach = await page.ask('window.seen.reach ?? null'), p = await page.ask('window.seen.made ? window.seen.made.p : null'), colour = await page.ask(amount);
-    got.push({part, reach, p, curve: reach === null ? null : share('prototype', reach, seconds, shape), colour});
+    const colour = await page.ask(amount), seen = await page.ask(pixels) || {}, reach = seen.reach ?? null;
+    got.push({part, reach, p: seen.p ?? null, shown: seen.shown ?? null, curve: reach === null ? null : share('prototype', reach, seconds, shape), colour});
   }
   const colours = got.map((each) => each.colour);
   check(name + ': the place of the music follows the slider, back as well as forth', ready && played && got.every((each) => each.reach !== null && Math.abs(each.reach - each.part) < .03), got);
-  check(name + ': the colour rises with each step forward, the share of the sheet strictly', colours.slice(1, 5).every((each, i) => each >= colours[i]) && colours[4] > colours[0] + .01 && got.slice(1, 5).every((each, i) => each.p > got[i].p), got);
-  check(name + ': the colour drops after the step back to 10 %', colours[5] < colours[4] - .01 && colours[5] < colours[2] && got[5].p < got[4].p - .2, got);
+  const numbers = got.every((each) => typeof each.colour === 'number' && typeof each.p === 'number' && typeof each.shown === 'number');
+  console.log('info ' + name + ': ' + got.map((each) => each.part + ' -> curve ' + each.curve?.toFixed(3) + ', shown ' + each.shown?.toFixed(3) + ', p ' + each.p?.toFixed(3)).join('; '));
+  check(name + ': the colour rises with each step forward, the share of the sheet strictly', numbers && colours.slice(1, 5).every((each, i) => each >= colours[i]) && colours[4] > colours[0] + .01 && got.slice(1, 5).every((each, i) => each.p > got[i].p), got);
+  check(name + ': the colour drops after the step back to 10 %', numbers && colours[5] < colours[4] - .01 && colours[5] < colours[2] && got[5].p < got[4].p - .2, got);
   // The drawing is asked for the prototype share at the place of the music (what that share looks like: tests/test_drawn_colour.mjs).
-  check(name + ': at each place the drawing is asked for the share of the prototype pace, within .03', got.every((each) => each.curve !== null && typeof each.p === 'number' && Math.abs(each.p - each.curve) <= .03), got);
+  check(name + ': at each place the drawing is asked for the share of the prototype pace, within .03', numbers && got.every((each) => each.curve !== null && Math.abs(each.p - each.curve) <= .03), got);
+  // The pixels: at 25, 50 and 75 % of the piece, and after the step back to 10 %, the share of the sheet in colour is within a tenth of the curve's value.
+  check(name + ': in pixels, the share of the sheet in colour is within 10 % of the prototype curve at 25, 50, 75 % and back at 10 %', numbers && [1, 2, 3, 5].every((i) => got[i].curve !== null && Math.abs(got[i].shown - got[i].curve) <= .1 * got[i].curve), got);
 });
 
 console.log(failed ? 'FAILED ' + failed : 'ALL OK');
