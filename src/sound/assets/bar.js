@@ -38,16 +38,16 @@
     const middle = part * (shape.length - 1), near = shape.slice(Math.max(0, Math.floor(middle) - 2), Math.ceil(middle) + 3);
     return near.reduce((sum, value) => sum + value, 0) / near.length;
   };
-  // The picture follows the furthest place that the reader reached: a jump back or the end takes nothing away. With reduced motion it moves in 8 steps.
+  // The picture follows the place of the music, back as well as forth, the same with reduced motion. At the end the page goes back to 0 by itself
+  // (started is false then): the picture stays whole until the next press or seek.
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
   let reach = 0, shown = 0;
   const follow = (part = Math.min(1, audio.currentTime / total)) => {
-    reach = Math.max(reach, part);
-    const next = calm.matches && reach < 1 ? Math.floor(reach * 8) / 8 : reach;
-    if (next === shown) return;
-    shown = next;
-    root.style.setProperty('--reach', next.toFixed(4));
-    document.dispatchEvent(new CustomEvent('reach', {detail: {reach: next}}));
+    if (started) reach = part;
+    if (reach === shown) return;
+    shown = reach;
+    root.style.setProperty('--reach', reach.toFixed(4));
+    document.dispatchEvent(new CustomEvent('reach', {detail: {reach}}));
   };
   const paint = () => {
     const at = audio.currentTime, part = Math.min(1, at / total), second = Math.floor(at);
@@ -231,8 +231,17 @@
   // It does not wait for the recording: on a slow line its metadata can take 12 s. A press before then starts the sound when it comes.
   // So it waits for the pictures (in or given up), and not for the window's load event, which waits for the recording's metadata too.
   // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
-  const open = () => requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; });
-  const pictures = [...document.images].filter((image) => !image.complete && image.getBoundingClientRect().top < innerHeight);
+  // On a drawn page it also waits for the drawing: laid out (data-in="done"), given back as the photograph (data-fallback) or stopped where it is
+  // (data-frozen), as drawn.js says, and 20 s at the most: the bar always comes. So a bar that comes or goes does not meet a drawing in the middle of its
+  // cut. The photograph that the drawing stands in for is not asked for, so it is not waited for.
+  const drawn = root.dataset.layout === 'drawn';
+  let waited = false;
+  const settled = () => waited || root.dataset.layout !== 'drawn' || root.dataset.in === 'done' || root.dataset.fallback !== undefined || root.dataset.frozen !== undefined;
+  let due = false;
+  const open = () => { due = true; if (settled()) requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }); };
+  if (drawn) new MutationObserver(() => { if (due) open(); }).observe(root, {attributeFilter: ['data-in', 'data-fallback', 'data-frozen', 'data-layout']});
+  if (drawn) setTimeout(() => { waited = true; open(); }, 20000);
+  const pictures = [...document.images].filter((image) => !image.complete && !(drawn && image.closest('figure')) && image.getBoundingClientRect().top < innerHeight);
   Promise.all(pictures.map((image) => new Promise((done) => { image.addEventListener('load', done, {once: true}); image.addEventListener('error', done, {once: true}); }))).then(open);
   setTimeout(open, 5000);
   // An answer counts when the browser has the recording's metadata or its first bytes: the events loadedmetadata, loadeddata, canplay and

@@ -14,11 +14,14 @@
   state.layout = 'drawn';
   state.in = 'wait';
   for (const {meta} of bars) meta.content = meta.dataset.play = ground;
-  let figure, photograph, canvas, engraving, late = 0, given = false;
+  let figure, photograph, canvas, engraving, late = 0, given = false, painted = false;
 
-  // The one way back: the photograph page, as the server sent it. The photograph is asked for only now.
+  // The one way back: the photograph page, as the server sent it. The photograph is asked for only now. Only before the drawing has painted anything:
+  // after that a failure keeps what is drawn, however far it came, and frozen says why.
   const back = (why) => {
     if (given) return;
+    // A bar that waits for room (data-room "wait" hides it) gets it now: no refit will come.
+    if (painted) { state.frozen ??= why; if (state.room === 'wait') state.room = 'open'; return; }
     given = true;
     clearTimeout(late);
     if (figure) { for (const each of figure.querySelectorAll('canvas')) each.remove(); figure.removeAttribute('role'); figure.removeAttribute('aria-label'); }
@@ -28,8 +31,9 @@
     document.dispatchEvent(new Event('photograph'));
     dispatchEvent(new Event('resize'));
   };
-  // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting.
-  late = setTimeout(() => back('late'), 9000);
+  // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting. Until then the ground and the words stand
+  // in their drawn places, the drawing's area empty. A drawing that has begun to paint by then is never given up (back).
+  late = setTimeout(() => back('late'), 20000);
 
   // The strokes were cut for the word's own face. Letters of another one, when that face is late or never comes, need a place cleared for them.
   const own = () => {
@@ -99,9 +103,8 @@
     note(foot, inside.map(([left, top, right, bottom]) => [left - sheet.left, top - sheet.top, right - sheet.left, bottom - sheet.top]));
   };
 
-  // The colour follows the furthest place that the reader reached (bar.js sends it). How fast it comes is the pace that the switch names (PACE, or
-  // data-pace on this script). With reduced motion, prototype shows the whole colour at once; the other paces follow the time, in the 8 steps that
-  // bar.js gives.
+  // The colour follows the place of the music (bar.js sends it), back as well as forth. How fast it comes is the pace that the switch names (PACE, or
+  // data-pace on this script). With reduced motion the share is the same; each change appears at once, without easing (step).
   // pace: begin
   // How much of the sheet has its colour when the reader has reached this share of the piece. Each pace gives 0 at the start and 1 at the end, and
   // never less for a later place. press (until 20 December): in the first 4 seconds more than a quarter of the sheet opens, so that the press is answered where
@@ -158,10 +161,8 @@
     }
     return .28 * (1 - (1 - Math.min(1, reach * seconds / 4)) ** 2) + .72 * reach;
   };
-  // With reduced motion the colour does not move with the piece. press, even, answer and music: the share of the time, in the 8 steps of bar.js (the first after an
-  // eighth of the piece). The prototype's way: the whole colour at once, as soon as the piece has started.
-  const still = (name, reach, started) => named(name) === 'prototype' ? (started || reach > 0 ? 1 : 0) : reach;
   // pace: end
+  // colour: begin
   const total = () => Number($('.bar').dataset.seconds);
   let loudness;
   const shape = () => loudness ??= ($('.bar').dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
@@ -175,16 +176,10 @@
   };
   const follow = () => { if (engraving && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
   document.addEventListener('reach', ({detail: {reach}}) => {
-    furthest = reach;
-    goal = calm.matches ? still(pace, reach, started) : share(pace, reach, total(), shape());
+    goal = share(pace, reach, total(), shape());
     follow();
   });
-  // Media events do not bubble; they are heard here on their way down.
-  let started = false, furthest = 0;
-  document.addEventListener('playing', () => {
-    started = true;
-    if (calm.matches) { goal = still(pace, furthest, started); follow(); }
-  }, true);
+  // colour: end
 
   // The bar or the type has come after the drawing was measured. The old drawing lies over the new one and goes slowly, and the bar comes into its place.
   const refit = () => {
@@ -199,9 +194,10 @@
     }
     if (state.room === 'wait') state.room = 'open';
   };
-  const changed = () => { if (!given && engraving) try { refit(); } catch { back('canvas'); } };
+  const changed = () => { if (!given && engraving && !state.frozen) try { refit(); } catch { back('canvas'); } };
   new MutationObserver(() => {
-    if (given || state.sound !== 'here' || state.in === 'wait') return;
+    // Only a drawing that is laid out makes room at once (refit); in its cut, or frozen, it never would, and the bar would stay hidden.
+    if (given || state.sound !== 'here' || state.in !== 'done' || state.frozen) return;
     state.room = 'wait';
     changed();
   }).observe(root, {attributeFilter: ['data-sound']});
@@ -226,7 +222,12 @@
     measure();
     // Words that a slow line has shown already do not come a second time.
     state.in = performance.now() - began < 700 ? 'cut' : 'late';
-    await (calm.matches || document.hidden ? made.layout() : made.arrive(2200));
+    // The cut paints from its first frame; a layout (reduced motion, a hidden tab) has painted only once it is done, and before that a failure is the photograph.
+    const quick = calm.matches || document.hidden;
+    painted = !quick;
+    // A failure in the cut keeps what is drawn (back), and the colour goes on following the music with what the drawing can still show.
+    try { await (quick ? made.layout() : made.arrive(2200)); } catch (error) { if (painted) { engraving = made; follow(); } throw error; }
+    painted = true;
     if (given) return;
     engraving = made;
     state.in = 'done';
@@ -234,7 +235,7 @@
     refit();
     document.fonts.addEventListener('loadingdone', changed);
     let wait = 0, width = innerWidth, height = innerHeight;
-    const again = () => { try { measure(); made.layout().catch(() => back('canvas')); } catch { back('canvas'); } };
+    const again = () => { if (state.frozen) return; try { measure(); made.layout().catch(() => back('canvas')); } catch { back('canvas'); } };
     addEventListener('resize', () => {
       clearTimeout(wait);
       wait = setTimeout(() => {
