@@ -11,11 +11,12 @@ import pytest
 from google.genai import types
 
 from scripts import search_eval_embedding2 as se
-from src.state_store import InMemoryStateStore
+from src.state_store import FirestoreStateStore, InMemoryStateStore
 from src.zeitgeist.spend_guard import SpendBlocked
 from src.zeitgeist import automatic_spend as auto
 from tests.test_automatic_guard import budget as automatic_budget
 from tests.test_embedding2_guard import embedding2_limits
+from tests.test_firestore_store import _RecordingFirestoreClient
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/search_eval_embedding2.yml"
@@ -408,6 +409,127 @@ def test_the_paid_records_live_only_in_the_firestore_store_and_the_run_needs_the
         se._real(["2026-11-24-g1"])
 
 
+class FlakyHeld(se.MemoryHeld):
+    """The run's collection, failing the first writes that match a test."""
+
+    def __init__(self, fails, times=1):
+        super().__init__()
+        self.fails, self.left, self.failed = fails, times, 0
+
+    def put(self, key, data):
+        if self.left and self.fails(key, data):
+            self.left -= 1
+            self.failed += 1
+            raise OSError("the write did not reach the store")
+        super().put(key, data)
+
+
+def test_a_failed_done_save_after_paying_is_tried_again_so_the_batch_is_never_paid_twice():
+    w = world()
+    w.store = FlakyHeld(lambda key, data: key.startswith(se.BATCH_KIND) and b'"done"' in data, times=2)
+    first = run(w)
+    assert w.store.failed == 2 and any(line.startswith(se.LINE + "complete=1") for line in first)
+    total = len(se.make_batches(se.make_plan(w.rows, w.lines)))
+    assert len(w.provider.embedded) == total
+    w.run_key = "run-2"
+    run(w)
+    assert len(w.provider.embedded) == total
+
+
+def test_a_failed_spend_save_before_the_call_leaves_no_phantom_call_and_pays_nothing():
+    w = world()
+    w.store = FlakyHeld(lambda key, data: key == se.STARTS_ID)
+    lines = run(w)
+    assert w.provider.embedded == [] and not w.guard.ledger.document.get("reservations")
+    assert any("calls=0" in line and "stopped=unstored" in line for line in lines)
+    assert se.spent_so_far(w.store) == 0 and se.load(w.store, se.STARTS_ID) is None
+
+
+def test_a_list_too_large_for_one_evening_record_is_refused_before_any_call(monkeypatch):
+    w = world()
+    monkeypatch.setattr(se, "RECORD_BYTES", 500)
+    lines = run(w)
+    assert w.provider.embedded == [] and any("refused=record_size" in line for line in lines)
+
+
+def test_a_restarted_run_and_a_run_in_one_start_store_the_same_scores():
+    once, twice = world(), world(deadline_minutes=0)
+    run(once)
+    run(twice)
+    twice.deadline_minutes, twice.run_key = 75, "run-2"
+    run(twice)
+    for day in LINES:
+        a, b = se.load(once.store, se.night_id(day))["components"], se.load(twice.store, se.night_id(day))["components"]
+        assert a == b, day
+
+
+def test_the_decision_reads_unrounded_differences():
+    arm = {"d1": [(True, 0.5, 10001), (False, 0.1, 20000)]}
+    base = {"d1": [(True, 0.5, 10000), (False, 0.1, 20000)]}
+    assert se.compare(arm, base, ["d1"])["mrr"] < 0
+
+
+def test_the_gemini_client_waits_at_most_a_minute_for_a_call():
+    client = se.gemini_client("not-a-key")
+    assert client._api_client._http_options.timeout == se.CALL_TIMEOUT_SECONDS * 1000 == 60000
+
+
+def test_run_refuses_unless_it_runs_from_main(monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/sound/embed-eval")
+    assert se.main(["run", "--cap", "0.25", "--nights", "2026-11-24-g1"]) == 2
+    assert se.LINE + "refused=ref" in capsys.readouterr().out
+
+
+def test_purge_lists_first_and_deletes_only_with_the_flag_and_the_listed_count():
+    w = world()
+    run(w)
+    count = len(w.store.data)
+    listing = se.purge(w.store, apply=False, count=None)
+    assert len(w.store.data) == count and any(f"documents={count}" in line for line in listing)
+    assert any("refused=count" in line for line in se.purge(w.store, apply=True, count=count - 1))
+    assert len(w.store.data) == count
+    se.purge(w.store, apply=True, count=count)
+    assert w.store.data == {}
+
+
+def test_purge_refuses_inside_actions(monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert se.main(["purge"]) == 2
+
+
+def test_the_paid_records_go_to_their_own_collection_and_are_no_run_records():
+    client = _RecordingFirestoreClient()
+    state = FirestoreStateStore(client=client, project_id="test-proj", canonical_only=True)
+    held = se.held_for(state)
+    se.save(held, se.META_ID, {"complete": False})
+    assert set(client.docs) == {f"search_eval_embedding2/{se.META_ID}"} and state.load_run_records() == []
+    assert se.load(held, se.META_ID) == {"complete": False}
+
+
+def test_a_start_on_a_changed_title_list_is_refused_before_it_pays():
+    w = world(deadline_minutes=0)
+    run(w)
+    paid = len(w.provider.embedded)
+    w.rows = w.rows + [row("A New Title", track(99, "M9", ["rock"], ["calm"]))]
+    w.bge_rows = fake_bge([r["title"] for r in w.rows])
+    w.deadline_minutes, w.run_key = 75, "run-2"
+    lines = run(w)
+    assert len(w.provider.embedded) == paid and any("refused=list_changed" in line for line in lines)
+
+
+def test_the_deadline_counts_from_the_start_of_the_process():
+    w = world()
+    lines = se.run(w.store, w.rows, w.bge_rows, fake_bge, w.lines, w.provider, w.guard, cap=w.cap, run_key=w.run_key,
+                   ledger=lambda: w.guard.ledger.document, began=se.time.monotonic() - (se.DEADLINE_MINUTES + 1) * 60)
+    assert len(w.provider.embedded) == 1 and any("stopped=deadline" in line for line in lines)
+
+
+def test_the_deadline_leaves_room_in_the_job_for_setup_the_last_batch_and_the_finish():
+    job = int(re.search(r"timeout-minutes: (\d+)", workflow()).group(1))
+    assert se.DEADLINE_MINUTES <= job - 25
+
+
 def test_the_run_refuses_when_the_month_ledger_lacks_room_for_its_holds():
     w = world()
     w.guard.ledger.document["padding"] = "x" * 1_000_000
@@ -454,6 +576,15 @@ def test_the_floor_gives_no_verdict_when_too_many_nights_or_passing_titles_drop_
     assert se.floor(nights_planned=22, nights_used=18, passing_scored=41) == "nights_lost=4"
     assert se.floor(nights_planned=22, nights_used=22, passing_scored=30) == "passing_lost=11"
     assert se.floor(nights_planned=22, nights_used=22, passing_scored=50) is None
+
+
+def test_the_floor_counts_lost_evenings_against_the_labelled_evenings_not_the_dispatched_ones():
+    w = world()
+    run(w)  # two evenings dispatched
+    labels = [labelled(day, f"Title {n}", n % 2 == 0) for day in LINES for n in range(6)]
+    labels += [labelled(f"2026-11-{d}-g1", "Title 1", True) for d in (10, 11, 12, 13)]  # four labelled evenings never dispatched
+    result = se.score(w.store, labels, dict(LINES), expected_pass=6)
+    assert result["decision"]["verdict"] == "no verdict" and result["decision"]["why"] == "nights_lost=4"
 
 
 def test_the_score_gives_a_verdict_only_above_the_floor():
@@ -518,6 +649,7 @@ def test_the_workflow_is_started_by_hand_by_the_owner_and_publishes_nothing():
     for banned in ("upload-artifact", "git push", "git commit", "--local-fake", "cache@"):
         assert banned not in body, banned
     assert "github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&" in body
+    assert "github.ref == 'refs/heads/main'" in body[body.index("    if: >-"):body.index("    runs-on:")]
 
 
 def test_the_workflow_mirrors_the_music_run_queue_env_gate_and_ledger_refresh():

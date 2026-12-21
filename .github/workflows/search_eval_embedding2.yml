@@ -4,7 +4,7 @@ name: Search Eval Embedding 2
 # It embeds the live title list and the practice evenings named in nights through the spend guard, within cap (0.25 at most,
 # summed over all starts), and keeps private documents in its own Firestore collection only: each paid batch's vectors, each
 # evening's score parts and one meta document.
-# A start stops before a new batch after 75 minutes; a later start continues from the stored batches and pays nothing twice.
+# A start stops before a new batch 60 minutes after the script starts; a later start continues from the stored batches and pays nothing twice.
 # Before paying it counts every text for free and refuses unless the count stays under four fifths of the cap, and it refuses
 # unless the month's spend ledger keeps room for its holds. The labels never reach the runner: the owner scores on his machine.
 # Publishes nothing: no commit, no push, no README, no artifact. The log carries numbers and fixed codes only.
@@ -34,7 +34,8 @@ jobs:
   search-eval-embedding2:
     if: >-
       github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
-      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
+      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu') &&
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

@@ -43,6 +43,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+PROCESS_STARTED = time.monotonic()
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -81,7 +82,10 @@ NOTE = ("the labelled titles were chosen from bge-built shortlists, which favour
 MAX_CAP = Decimal("0.25")
 ROOM_SHARE = Decimal("0.8")
 RATE_PER_MILLION = Decimal("0.20")  # the only embedding-2 input rate the guard's policy check admits
-DEADLINE_MINUTES = 75
+DEADLINE_MINUTES = 60  # from the start of the process; the job has 90, for setup, the last batch and the finish
+CALL_TIMEOUT_SECONDS = 60  # a hung call ends as stopped=provider, so the deadline holds
+DONE_TRIES = 3  # the vectors of a paid batch: tried three times, so a passing store failure does not mean paying twice
+MAIN_REF = "refs/heads/main"
 HOLD_BYTES, FOLD_MARGIN = 1600, Decimal("1.5")  # ledger_fold: a plain hold takes about 1.5 kB
 BATCH_KIND, NIGHT_KIND = "search_eval_e2_batch", "search_eval_e2_night"
 META_ID = "search_eval_e2_meta"
@@ -89,7 +93,8 @@ STARTS_ID = "search_eval_e2_starts"
 # Its own collection, read only by key: the run records are listed whole by the edition's readers, and these are large.
 COLLECTION = "search_eval_embedding2"
 RECORD_BYTES = 1_000_000  # under Firestore's 1 MiB document
-VECTOR_TYPE, SCORE_TYPE = "<f2", "<f4"  # vectors at half precision; scores at single, so near titles do not tie
+VECTOR_TYPE, SCORE_TYPE, CLASH_TYPE = "<f2", "<f4", "|u1"  # vectors at half precision; scores at single, so near titles do not tie
+SCORE_COLUMNS = 6  # e0, e1, artist, tags, bge, bge_c, and the clash column at one byte
 PRACTICE_ID = re.compile(r"(\d{4}-\d\d-\d\d)-g[1-9]\d?", re.ASCII)
 MOST_NIGHTS = 40
 
@@ -214,6 +219,9 @@ class MemoryHeld:
     def delete(self, key: str) -> None:
         self.data.pop(key, None)
 
+    def keys(self) -> List[str]:
+        return list(self.data)
+
 
 def held_for(state_store: Any) -> Any:
     """The run's collection on the edition's own Firestore store; any other store raises TypeError."""
@@ -235,6 +243,19 @@ def save(held: Any, key: str, record: Mapping[str, Any]) -> None:
         held.put(key, data)
     except Exception:
         raise Stop("unstored") from None
+
+
+def list_fingerprint(plan: Plan) -> str:
+    """The title list as the run reads it: every document text, in order."""
+    return sha("\n".join(f"{group}\t{text}" for group in GROUPS if group != "query" for text in plan.texts[group]))
+
+
+def record_bytes(rows: int) -> int:
+    """The most an evening's record (or the meta record) can take for this many titles, before paying: raw bytes, base64,
+    and a margin for zlib's worst case and the JSON around them."""
+    night = rows * (SCORE_COLUMNS * 4 + 1) * 4 // 3
+    meta = rows * 23  # a hashed key of 20 characters, quotes and a comma
+    return int(max(night, meta) * 1.02) + 4096
 
 
 def hashed_key(title: str) -> str:
@@ -384,14 +405,14 @@ def paired_interval(arm: Mapping[str, Any], base: Mapping[str, Any], days: Seque
         for m in METRICS:
             if not (math.isnan(a[m]) or math.isnan(b[m])):
                 diffs[m].append(a[m] - b[m])
-    return {m: {"95": [round(float(np.percentile(xs, 2.5)), 4), round(float(np.percentile(xs, 97.5)), 4)],
-                "99": [round(float(np.percentile(xs, 0.5)), 4), round(float(np.percentile(xs, 99.5)), 4)]}
+    return {m: {"95": [float(np.percentile(xs, 2.5)), float(np.percentile(xs, 97.5))],
+                "99": [float(np.percentile(xs, 0.5)), float(np.percentile(xs, 99.5))]}
             for m, xs in diffs.items() if xs}
 
 
 def compare(arm: Mapping[str, Any], base: Mapping[str, Any], days: Sequence[str]) -> Dict[str, Any]:
-    a, b = measures(arm, days), measures(base, days)
-    return {**{m: round(a[m] - b[m], 4) for m in METRICS if not (math.isnan(a[m]) or math.isnan(b[m]))},
+    a, b = measures(arm, days), measures(base, days)  # unrounded: the decision reads these; only the printing rounds
+    return {**{m: a[m] - b[m] for m in METRICS if not (math.isnan(a[m]) or math.isnan(b[m]))},
             "ci": paired_interval(arm, base, days)}
 
 
@@ -546,10 +567,11 @@ def _ask(client: Any, timed: _Timed, budget: Budget, held: Any, batch: Batch, ru
     counted: Dict[str, Any] = {}
 
     def before() -> None:
-        counted["tokens"] = int(budget._counted.get("admitted_input_tokens") or 0)
-        counted["cost"] = budget.last
-        start.update(spent=str(Decimal(start["spent"]) + budget.last), calls=start["calls"] + 1, written_at=_now())
-        _save_start(held, run_key, start)
+        tokens = int(budget._counted.get("admitted_input_tokens") or 0)
+        after = {**start, "spent": str(Decimal(start["spent"]) + budget.last), "calls": start["calls"] + 1, "written_at": _now()}
+        _save_start(held, run_key, after)  # stored first: this start's figures change only once the store has them
+        start.update(after)
+        counted.update(tokens=tokens, cost=budget.last)
         save(held, batch_id(batch), {"record_schema": 1, "kind": BATCH_KIND, "status": "pending", "group": batch.group,
                                        "count": len(batch.texts), "cost": str(budget.last), "tokens": counted["tokens"],
                                        "written_at": _now()})
@@ -579,10 +601,19 @@ def _ask(client: Any, timed: _Timed, budget: Budget, held: Any, batch: Batch, ru
         raise Stop("reply") from None
     if vectors.shape != (len(batch.texts), DIMENSIONS) or not np.all(np.isfinite(vectors)):
         raise Stop("reply")
-    save(held, batch_id(batch), {"record_schema": 1, "kind": BATCH_KIND, "status": "done", "group": batch.group,
-                                   "count": len(batch.texts), "cost": str(counted["cost"]), "tokens": counted["tokens"],
-                                   "seconds": round(timed.seconds or 0.0, 4), "vectors": pack(vectors), "written_at": _now()})
-    return vectors
+    packed = pack(vectors)
+    done = {"record_schema": 1, "kind": BATCH_KIND, "status": "done", "group": batch.group, "count": len(batch.texts),
+            "cost": str(counted["cost"]), "tokens": counted["tokens"], "seconds": round(timed.seconds or 0.0, 4), "vectors": packed,
+            "written_at": _now()}
+    for attempt in range(DONE_TRIES):
+        try:
+            save(held, batch_id(batch), done)
+            break
+        except Stop:
+            if attempt == DONE_TRIES - 1:
+                raise
+            time.sleep(0.5 * (attempt + 1) if not isinstance(held, MemoryHeld) else 0)
+    return unpack(packed).astype("float32")  # the stored precision, as a later start reads it
 
 
 def _coverage(rows: Sequence[Mapping[str, Any]], plan: Plan) -> Dict[str, Any]:
@@ -597,8 +628,9 @@ def _finish(held: Any, plan: Plan, rows: Sequence[Mapping[str, Any]], vectors: M
             bge_rows: Any, bge_embed: Callable[[Sequence[str]], Any], lines: Mapping[str, str], batches: Sequence[Batch]) -> Dict[str, Any]:
     found, seconds = components(plan, vectors, bge_rows, lambda line: np.asarray(bge_embed([line]))[0], lines)
     for day, parts in found.items():
+        packed = {name: pack(values, CLASH_TYPE if name == "clash" else SCORE_TYPE) for name, values in parts.items()}
         save(held, night_id(day), {"record_schema": 1, "kind": NIGHT_KIND, "date": day, "line_sha256": sha(lines[day]),
-                                   "components": {name: pack(values, SCORE_TYPE) for name, values in parts.items()}, "written_at": _now()})
+                                   "components": packed, "written_at": _now()})
     by_group = {g: {"tokens": 0, "spend": Decimal(0), "calls": 0} for g in GROUPS}
     for batch in batches:
         by_group[batch.group]["tokens"] += int(records[batch.id].get("tokens") or 0)
@@ -630,9 +662,10 @@ def _finish(held: Any, plan: Plan, rows: Sequence[Mapping[str, Any]], vectors: M
 def run(held: Any, rows: Sequence[Mapping[str, Any]], bge_rows: Any, bge_embed: Callable[[Sequence[str]], Any],
         lines: Mapping[str, Optional[str]], raw_client: Any, guard: Any, *, cap: Decimal, run_key: str,
         ledger: Callable[[], Mapping[str, Any]], deadline_minutes: float = DEADLINE_MINUTES,
-        clock: Callable[[], float] = time.monotonic) -> List[str]:
-    """The whole paid part on these rows and evenings. Returns the log lines: numbers and fixed codes only."""
-    began = clock()
+        clock: Callable[[], float] = time.monotonic, began: Optional[float] = None) -> List[str]:
+    """The whole paid part on these rows and evenings. Returns the log lines: numbers and fixed codes only. began is when the
+    deadline's clock started (the start of the process, in Actions)."""
+    began = clock() if began is None else began
     missing = sum(not line for line in lines.values())
     if missing:
         return [LINE + f"refused=missing count={missing}"]
@@ -646,6 +679,11 @@ def run(held: Any, rows: Sequence[Mapping[str, Any]], bge_rows: Any, bge_embed: 
             records[batch.id] = found
             vectors.update(zip(batch.texts, unpack(found["vectors"]).astype("float32")))
     pending = [b for b in batches if b.id not in records]
+    fingerprint = list_fingerprint(plan)
+    if any(s.get("list_sha256") not in (None, fingerprint) for s in starts(held).values()):
+        return [LINE + "refused=list_changed"]  # a rebuilt title list: the stored batches belong to another list
+    if record_bytes(len(rows)) > RECORD_BYTES:
+        return [LINE + f"refused=record_size rows={len(rows)} bytes={record_bytes(len(rows))} limit={RECORD_BYTES}"]
     spent_before = spent_so_far(held)
     out = [LINE + f"texts={sum(len(b.texts) for b in batches)} batches={len(batches)} pending={len(pending)} spent_before={spent_before:.6f}"]
     if pending:
@@ -666,7 +704,7 @@ def run(held: Any, rows: Sequence[Mapping[str, Any]], bge_rows: Any, bge_embed: 
         out.append(LINE + f"ledger_bytes_now={room['bytes_now']} ledger_bytes_after={room['bytes_after']} limit={room['bytes_limit']}")
         if not room["ok"]:
             return out + [LINE + "refused=ledger_room"]
-        start: Dict[str, Any] = {"spent": "0", "calls": 0, "written_at": _now()}
+        start: Dict[str, Any] = {"spent": "0", "calls": 0, "list_sha256": fingerprint, "written_at": _now()}
         budget, timed, calls, stopped = Budget(cap, spent_before), _Timed(raw_client), [], "none"
         client = guard_genai_client(timed, CappedGuard(guard, budget))
         try:
@@ -742,12 +780,17 @@ def score(held: Any, labels: Sequence[Mapping[str, Any]], lines: Mapping[str, st
     vs_b = {arm: compare(per_arm[arm], per_arm["B"], days) for arm in ARMS if arm not in ("B", "Bc")}
     vs_e0 = {arm: compare(per_arm[arm], per_arm["E0"], days) for arm in SECONDARY}
     vs_bc = {arm: compare(per_arm[arm], per_arm["Bc"], days) for arm in ("E0", *SECONDARY)}
-    why = floor(nights_planned=len(meta["nights"]), nights_used=counts["used"], passing_scored=pairs["pass"], expected_pass=expected_pass)
+    labelled_nights = {str(label["night"]) for label in labels}  # the spec's evenings, whatever was dispatched
+    why = floor(nights_planned=len(labelled_nights), nights_used=len(labelled_nights & set(nights)), passing_scored=pairs["pass"], expected_pass=expected_pass)
     decision = {"verdict": "no verdict", "build": None, "why": why} if why else decide(vs_b, vs_e0, vs_bc)
     decision["note"] = NOTE
     return {"nights": counts, "pairs": pairs, "arms": {arm: measures(per_arm[arm], days) for arm in ARMS}, "vs_B": vs_b,
             "vs_E0": vs_e0, "vs_Bc": vs_bc, "decision": decision, "cost": meta.get("cost"), "index_bytes": meta.get("index_bytes"),
             "latency": meta.get("latency"), "coverage": meta.get("coverage"), "ledger": meta.get("ledger")}
+
+
+def _ci(pair: Sequence[float]) -> str:
+    return f"[{pair[0]:+.4f}, {pair[1]:+.4f}]"
 
 
 def score_lines(result: Mapping[str, Any]) -> List[str]:
@@ -758,12 +801,12 @@ def score_lines(result: Mapping[str, Any]) -> List[str]:
                 f"[diagnostic r200_all={m['r200_all']:.3f} auc={m['auc']:.3f}]")
         t = result["vs_B"].get(arm)
         if t:
-            line += f" | vs B r200 {t['r200']:+.3f} 95% {t['ci']['r200']['95']} 99% {t['ci']['r200']['99']} mrr {t['mrr']:+.4f}"
+            line += f" | vs B r200 {t['r200']:+.3f} 95% {_ci(t['ci']['r200']['95'])} 99% {_ci(t['ci']['r200']['99'])} mrr {t['mrr']:+.4f}"
         out.append(LINE + line)
     for arm, t in result["vs_E0"].items():
-        out.append(LINE + f"{arm:4} vs E0 r200 {t['r200']:+.3f} 99% {t['ci']['r200']['99']}")
+        out.append(LINE + f"{arm:4} vs E0 r200 {t['r200']:+.3f} 99% {_ci(t['ci']['r200']['99'])}")
     for arm, t in result["vs_Bc"].items():
-        out.append(LINE + f"{arm:4} vs Bc r200 {t['r200']:+.3f} 95% {t['ci']['r200']['95']}")
+        out.append(LINE + f"{arm:4} vs Bc r200 {t['r200']:+.3f} 95% {_ci(t['ci']['r200']['95'])}")
     d = result["decision"]
     return out + [LINE + f"verdict={d['verdict'].replace(' ', '_')} build={d['build']}" + (f" why={d['why']}" if d.get("why") else ""),
                   LINE + "note: " + d["note"]]
@@ -799,7 +842,7 @@ def _real(days: Sequence[str]) -> Tuple[Any, ...]:
     from google import genai
 
     from scripts import replay_by_measure as rbm
-    from scripts.build_music_catalogue import COLLECTION, FirestoreStore, MODEL as BGE, ModelFilesError, fastembed_function
+    from scripts.build_music_catalogue import COLLECTION as CATALOGUE_COLLECTION, FirestoreStore, MODEL as BGE, ModelFilesError, fastembed_function
     from src.sound import catalogue, measured
     from src.state_store import _FirestoreRestClient, get_state_store
     from src.zeitgeist.automatic_spend import TARGET
@@ -818,7 +861,7 @@ def _real(days: Sequence[str]) -> Tuple[Any, ...]:
     except ModelFilesError:
         raise Stop("model") from None
     try:
-        made = catalogue.load(FirestoreStore(store, COLLECTION), today=datetime.now(timezone.utc).date(), model=BGE, revision=revision)
+        made = catalogue.load(FirestoreStore(store, CATALOGUE_COLLECTION), today=datetime.now(timezone.utc).date(), model=BGE, revision=revision)
     except catalogue.CatalogueError:
         raise Stop("catalogue") from None
     evenings = rbm.practice_evenings(store)
@@ -826,8 +869,34 @@ def _real(days: Sequence[str]) -> Tuple[Any, ...]:
     ledger_client = _FirestoreRestClient(TARGET["project_id"], TARGET["database_id"])
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     return (held, made.rows, made.vectors.astype("float32"), lambda texts: np.asarray(embed(list(texts))), lines,
-            genai.Client(api_key=key), get_spend_guard(credential_keys={"gemini": key}),
+            gemini_client(key), get_spend_guard(credential_keys={"gemini": key}),
             lambda: ledger_client.get_document(TARGET["collection"], month).to_dict())
+
+
+def gemini_client(key: str) -> Any:
+    """The raw Gemini client, waiting at most CALL_TIMEOUT_SECONDS for any one request."""
+    from google import genai
+    from google.genai import types
+
+    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=CALL_TIMEOUT_SECONDS * 1000))
+
+
+def purge(held: Any, *, apply: bool, count: Optional[int]) -> List[str]:
+    """The run's collection: listed by kind; deleted only with apply and the count the listing printed. Main runs it only
+    after the owner has confirmed, once the verdict is written."""
+    keys = sorted(held.keys())
+    kinds: Dict[str, int] = {}
+    for key in keys:
+        kind = key.split(":", 1)[0]
+        kinds[kind] = kinds.get(kind, 0) + 1
+    out = [LINE + f"collection={COLLECTION} documents={len(keys)} " + " ".join(f"{k}={n}" for k, n in sorted(kinds.items()))]
+    if not apply:
+        return out + [LINE + f"dry=1 to delete: purge --apply --count {len(keys)}"]
+    if count != len(keys):
+        return out + [LINE + "refused=count"]
+    for key in keys:
+        held.delete(key)
+    return out + [LINE + f"deleted={len(keys)}"]
 
 
 def _run_key() -> str:
@@ -846,7 +915,7 @@ def _run_main(cap_text: str, nights_text: str) -> List[str]:
         store, rows, bge_rows, bge_embed, lines, raw, guard, ledger = _real(days)
     except Stop as stop:
         return [LINE + f"refused={stop}"]
-    return run(store, rows, bge_rows, bge_embed, lines, raw, guard, cap=cap, run_key=_run_key(), ledger=ledger)
+    return run(store, rows, bge_rows, bge_embed, lines, raw, guard, cap=cap, run_key=_run_key(), ledger=ledger, began=PROCESS_STARTED)
 
 
 def fake_world() -> SimpleNamespace:
@@ -931,8 +1000,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     local.add_argument("--labels", required=True)
     local.add_argument("--lines", required=True)
     local.add_argument("--out", required=True)
+    gone = modes.add_parser("purge", help="list the run's collection; with --apply and the listed --count, delete it")
+    gone.add_argument("--apply", action="store_true")
+    gone.add_argument("--count", type=int, default=None)
     args = parser.parse_args(argv)
     actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    if args.mode == "purge":
+        if actions:
+            print(LINE + "refused=actions")
+            return 2
+        from src.state_store import get_state_store
+
+        lines = purge(held_for(get_state_store(repo_root=ROOT)), apply=args.apply, count=args.count)
+        print("\n".join(lines))
+        return 0 if not any("refused=" in line for line in lines) else 2
     if args.local_fake or args.mode == "score":
         if actions:
             print(LINE + "refused=actions")
@@ -945,6 +1026,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     if not actions:
         print(LINE + "refused=local")
+        return 2
+    if os.environ.get("GITHUB_REF") != MAIN_REF:
+        print(LINE + "refused=ref")
         return 2
     cap = args.cap if args.cap is not None else os.environ.get("SEARCH_EVAL_CAP", "")
     nights = args.nights if args.nights is not None else os.environ.get("SEARCH_EVAL_NIGHTS", "")
