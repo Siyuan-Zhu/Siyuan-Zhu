@@ -173,6 +173,27 @@ def test_a_matching_night_writes_the_record_and_both_plates(tmp_path):
     assert read_night(record).date.isoformat() == DAY
 
 
+@pytest.mark.parametrize("style", ["frame", "track", None])
+def test_a_picked_style_of_bar_one_goes_into_the_record_right_after_centred(style, tmp_path):
+    root = make_root(tmp_path, "S1_ENTRY")
+    answer = handover.join(DAY, store_with({**half_of("S1_ENTRY"), "bar_style": style}), root)
+    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
+    keys = list(record)
+    assert record["bar_style"] == style and keys[keys.index("centred") + 1] == "bar_style"
+    assert read_night(record).bar_style == style
+
+
+@pytest.mark.parametrize("junk", ["Frame", "", "slider", 1, True, ["track"], {"a": 1}])
+def test_a_style_of_bar_one_that_is_not_frame_or_track_is_refused(junk, tmp_path):
+    assert_refused(make_root(tmp_path), "record_refused", store_with({**half_of(), "bar_style": junk}))
+
+
+def test_a_half_without_the_style_is_refused(tmp_path):
+    half = half_of()
+    del half["bar_style"]
+    assert_refused(make_root(tmp_path), "record_refused", store_with(half))
+
+
 @pytest.mark.parametrize("template", listen_records.TEMPLATES)
 def test_every_template_gives_a_record_the_page_reader_accepts(template, tmp_path):
     root = make_root(tmp_path, template)

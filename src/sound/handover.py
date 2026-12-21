@@ -40,14 +40,14 @@ PLATES = (("assets/daily_pulse_light.webp", ""), ("assets/daily_pulse_dark.webp"
 LINE_KEYS = {"text", "align", "x", "base", "size", "tracking", "upper", "font", "weight", "lh", "asc", "desc", "cap"}
 COLOUR_KEYS = {"bg", "bg_play", "ink", "quiet", "accent", "word"}
 RECORD_KEYS = {
-    "schema_version", "date", "word", "phrase", "template", "centred", "height", "photo_width", "photo_height",
+    "schema_version", "date", "word", "phrase", "template", "centred", "bar_style", "height", "photo_width", "photo_height",
     "lines", "ink", "colours", "photo", "piece", "recording", "publication_id", "plates",
 }
 # The half's own values that go into the record as they are; src is the photograph's address.
-HALF_KEYS = {"template", "centred", "height", "photo_width", "photo_height", "ink", "colours"}
+HALF_KEYS = {"template", "centred", "bar_style", "height", "photo_width", "photo_height", "ink", "colours"}
 # The order of the keys in the public record, at every level.
 KEY_ORDER = (
-    "schema_version", "date", "word", "phrase", "stop", "template", "centred", "height", "photo_width", "photo_height",
+    "schema_version", "date", "word", "phrase", "stop", "template", "centred", "bar_style", "height", "photo_width", "photo_height",
     "lines", "text", "align", "x", "base", "size", "tracking", "upper", "font", "weight", "lh", "asc", "desc", "cap",
     "ink", "colours", "light", "dark", "bg", "bg_play", "quiet", "accent",
     "photo", "src", "name", "profile", "page",
@@ -77,7 +77,7 @@ def check_record(record: object) -> Night:
     writes, the export before it copies, and the page builder before it builds.
     """
     top = _exact(record, RECORD_KEYS, "the record")
-    night = read_night(record)
+    night = read_night(record)  # refuses a bar_style that is not null, "frame" or "track"
     if not isinstance(top["publication_id"], str) or not _PUBLICATION.fullmatch(top["publication_id"]):
         raise ValueError("publication_id must be 20 hexadecimal characters")
     if not all(isinstance(value, str) and _CHECKSUM.fullmatch(value)

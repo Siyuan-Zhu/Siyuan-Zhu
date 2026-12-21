@@ -46,7 +46,7 @@ def night(template="S1_PLATE", date="2030-02-03"):
     height, width, photo_height, word, phrase = copy.deepcopy(SETTINGS[template])
     return {
         "schema_version": 1, "date": date, "word": "Lantern", "phrase": "A light kept for whoever comes late.",
-        "template": template, "centred": False, "height": height,
+        "template": template, "centred": False, "bar_style": None, "height": height,
         "photo_width": width, "photo_height": photo_height, "lines": {"word": word, "phrase": phrase},
         "ink": {"word": "#ffffff", "phrase": "#fafafa", "stop": "#f0f0f0"} if template in {"S1_FRAME", "S1_SUBTITLE", "S1_CAESURA"} else None,
         "colours": copy.deepcopy(COLOURS),
@@ -64,7 +64,7 @@ def night(template="S1_PLATE", date="2030-02-03"):
 def half_of(template="S1_PLATE"):
     """What the edition keeps in private for this night: numbers, known values, colours and one address."""
     record = night(template)
-    half = {name: record[name] for name in ("template", "centred", "height", "photo_width", "photo_height", "lines", "ink", "colours")}
+    half = {name: record[name] for name in ("template", "centred", "bar_style", "height", "photo_width", "photo_height", "lines", "ink", "colours")}
     del half["lines"]["word"]["text"]
     for line in half["lines"]["phrase"]:
         line["words"] = len(line.pop("text").split())
