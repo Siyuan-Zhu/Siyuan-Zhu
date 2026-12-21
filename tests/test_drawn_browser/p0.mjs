@@ -1,12 +1,17 @@
 // The two P0 behaviours of the drawn page, in headless Chrome, on the site that make_site.py builds. Nothing leaves 127.0.0.1.
 //   python -m tests.test_drawn_browser.make_site FOLDER
 //   node tests/test_drawn_browser/p0.mjs FOLDER
-// race: the bar opens (data-sound="here") while the drawing file is still on its way, on a slow line and on a fast one with a warm cache. Each load must
-// stay drawn: after 12 s no photograph, no fallback, data-in "done" and a canvas in the figure.
+// race: the drawing file is late (2 to 3 s, and 6 s), or everything is there at once from a warm cache. Each load must end drawn (no photograph, no
+// fallback, data-in "done", a canvas in the figure), and on a drawn page the bar opens only once the drawing is laid out or given back (bar.js).
+// hard lines: a cold load on slow 4G, a missing drawing file, a drawing file with a broken seal, a missing ink picture, a press before the drawing is
+// done, 10 loads at 4x CPU and 10 at 6x CPU on slow 3G. Each ends drawn, or shows the photograph without ever having painted the drawing, never both;
+// and the bar always comes.
 // colour: the piece plays (muted) and the reader moves the slider to 0, 25, 50, 75 and 100 % and then back to 10 %. At each place the colour of the
 // drawing must be that of the prototype pace for the place of the music: more at each step forward, less after the step back. Desktop and phone, with and
-// without reduced motion.
-// Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0.
+// without reduced motion. How much colour the sheet shows for a share is proved in tests/test_drawn_colour.mjs: the share of saturated pixels here
+// depends on how coloured each part of the photograph is, so it is checked for direction only, and the drawing is checked to be asked for the share
+// of the prototype pace at the place of the music.
+// Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, except in CI, where it fails.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -15,7 +20,7 @@ import {spawn} from 'node:child_process';
 
 const folder = process.argv[2], chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 if (!folder) { console.error('usage: node p0.mjs FOLDER'); process.exit(2); }
-if (!fs.existsSync(chrome)) { console.log('SKIP: no Chrome at ' + chrome); process.exit(0); }
+if (!fs.existsSync(chrome)) { console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': no Chrome at ' + chrome); process.exit(process.env.CI ? 1 : 0); }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const site = path.join(folder, 'site'), nights = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
 const policy = fs.readFileSync(path.join(site, '.htaccess'), 'utf8').match(/Content-Security-Policy "([^"]+)"/)[1].replace('media-src ', "media-src 'self' ");
@@ -34,7 +39,8 @@ const silence = (seconds) => {
   return data;
 };
 // line.slow: how long the drawing file waits before its answer. line.cache: whether the files other than the pages may be kept by the browser.
-const line = {slow: 0, cache: false};
+// line.fail: 'drawing' (the drawing file is missing), 'seal' (one byte of it is changed), 'ink' (the ink picture is missing).
+const line = {slow: 0, cache: false, fail: null};
 let sound;
 const server = http.createServer(async (request, response) => {
   const address = request.url.split('?')[0], keep = line.cache ? {'cache-control': 'public, max-age=600'} : {'cache-control': 'no-store'};
@@ -55,6 +61,8 @@ const server = http.createServer(async (request, response) => {
     if (seconds) sound ||= silence(Number(seconds[1]));
     return give(Buffer.from(data), kinds['.html'], 200, {'cache-control': 'no-store'});
   }
+  if ((line.fail === 'drawing' && name.endsWith('.bin')) || (line.fail === 'ink' && name.endsWith('.webp'))) return give(Buffer.from('no'), 'text/plain', 404);
+  if (name.endsWith('.bin') && line.fail === 'seal') { data = Buffer.from(data); data[data.length - 6] ^= 0xff; }
   if (name.endsWith('.bin') && line.slow) await wait(line.slow);
   return give(data, kinds[path.extname(name)] || 'application/octet-stream', 200, keep);
 });
@@ -65,7 +73,7 @@ const profile = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'dra
 const child = spawn(chrome, ['--headless=new', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run', '--disable-background-networking',
   '--hide-scrollbars', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank'], {stdio: 'ignore'});
 const finish = (code) => { try { child.kill('SIGKILL'); } catch {} server.close(); try { fs.rmSync(profile, {recursive: true, force: true, maxRetries: 8, retryDelay: 150}); } catch {} process.exit(code); };
-setTimeout(() => { console.log('FAIL took more than 900 s'); finish(1); }, 900000);
+setTimeout(() => { console.log('FAIL took more than 1500 s'); finish(1); }, 1500000);
 let port;
 for (let i = 0; i < 600 && !port; i++) { await wait(100); try { port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
 const ws = new WebSocket((await (await fetch('http://127.0.0.1:' + port + '/json/version')).json()).webSocketDebuggerUrl);
@@ -77,67 +85,116 @@ ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) {
 let failed = 0;
 const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  got ' + JSON.stringify(got))); if (!ok) failed++; };
 
-// Runs before the page: when the bar opened and when the drawing came (ms of the page's clock), the last place that bar.js sent, and the drawing that
-// engraving.js made (its p is the share of the sheet that has its colour).
-const watch = `(() => { const seen = window.seen = {};
-  new MutationObserver(() => { const d = document.documentElement.dataset; if (d.sound === 'here' && !('sound' in seen)) seen.sound = performance.now(); if (d.in && d.in !== 'wait' && !('drawing' in seen)) seen.drawing = performance.now(); })
-    .observe(document.documentElement, {attributes: true, attributeFilter: ['data-sound', 'data-in']});
+// Runs before the page, when there is no root element yet: so it watches the document. When the bar opened, when the drawing began to paint (data-in
+// "cut" or "late": the shown-drawn mark), when it was done, when the page gave the photograph back (ms of the page's clock), the last place that bar.js
+// sent, and the drawing that engraving.js made (its p is the share of the sheet that has its colour). watching says that all of it is in place.
+const watch = `(() => { const seen = window.seen = {watching: false};
+  const note = () => { const root = document.documentElement; if (!root) return; const d = root.dataset, now = performance.now();
+    if (d.sound === 'here' && !('sound' in seen)) seen.sound = now;
+    if ((d.in === 'cut' || d.in === 'late') && !('painted' in seen)) seen.painted = now;
+    if (d.in === 'done' && !('done' in seen)) { seen.done = now; if (!('painted' in seen)) seen.painted = now; }
+    if (d.fallback !== undefined && !('fallback' in seen)) seen.fallback = now; };
+  new MutationObserver(note).observe(document, {attributes: true, subtree: true, attributeFilter: ['data-sound', 'data-in', 'data-fallback']});
   document.addEventListener('reach', ({detail}) => { seen.reach = detail.reach; });
   let made;
-  Object.defineProperty(window, 'engraving', {configurable: true, get: () => made, set: (make) => { made = async (...all) => { const drawing = await make(...all); seen.made = drawing; return drawing; }; }}); })();`;
+  if (!Object.getOwnPropertyDescriptor(window, 'engraving')) Object.defineProperty(window, 'engraving', {configurable: true, get: () => made, set: (make) => { made = async (...all) => { const drawing = await make(...all); seen.made = drawing; return drawing; }; }});
+  seen.watching = true; })();`;
 
 /* One page in its own context. reload: the same page once more in the same context, from the cache. */
-const visit = async (day, {width = 1440, height = 900, media, reload} = {}, use) => {
+// cpu: how many times slower the processor is. network: the conditions of DevTools' throttling, with the cache off.
+const NETWORKS = {'slow 4G': {latency: 562.5, downloadThroughput: 180000, uploadThroughput: 84375}, 'slow 3G': {latency: 2000, downloadThroughput: 50000, uploadThroughput: 50000}};
+const visit = async (day, {width = 1440, height = 900, media, reload, cpu, network, early} = {}, use) => {
   const browserContextId = (await raw('Target.createBrowserContext')).browserContextId, targetId = (await raw('Target.createTarget', {url: 'about:blank', browserContextId})).targetId;
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session), page = {send};
   for (const domain of ['Runtime', 'Network', 'Page']) await send(domain + '.enable');
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
   if (media) await send('Emulation.setEmulatedMedia', {features: media});
   await send('Page.addScriptToEvaluateOnNewDocument', {source: watch});
+  if (cpu) await send('Emulation.setCPUThrottlingRate', {rate: cpu});
+  if (network) { await send('Network.setCacheDisabled', {cacheDisabled: true}); await send('Network.emulateNetworkConditions', {offline: false, ...NETWORKS[network]}); }
   page.ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture: true}); return r.exceptionDetails ? 'EXCEPTION ' + JSON.stringify(r.exceptionDetails).slice(0, 300) : r.result.value; };
   page.until = async (expression, ms = 30000) => { for (let spent = 0; spent < ms; spent += 100) { if (await page.ask('!!(' + expression + ')') === true) return true; await wait(100); } return false; };
   await send('Page.navigate', {url: origin + '/' + day + '/'});
   if (reload) { await page.until('document.documentElement.dataset.in === "done"'); await send('Page.reload', {}); await wait(200); }
+  // A press on the play mark as soon as there is one: before the drawing is done.
+  if (early) { await page.until('document.querySelector(".mark") && window.seen && window.seen.watching', 10000); page.pressedIn = await page.ask('(() => { const d = document.documentElement.dataset.in ?? null; document.querySelector(".mark").click(); return d; })()'); }
+  page.watching = await page.until('window.seen && window.seen.watching === true', 10000);
+  check('the watcher runs on ' + day + (cpu ? ', cpu ' + cpu + 'x' : '') + (network ? ', ' + network : ''), page.watching, await page.ask('window.seen ?? null'));
   await use(page);
   await raw('Target.disposeBrowserContext', {browserContextId});
 };
 
-const drawnState = '(() => { const d = document.documentElement.dataset; return {picture: d.picture ?? null, fallback: d.fallback ?? null, in: d.in ?? null, sound: d.sound ?? null, canvas: document.querySelectorAll("figure canvas").length, seen: window.seen}; })()';
+const drawnState = '(() => { const d = document.documentElement.dataset; return {picture: d.picture ?? null, fallback: d.fallback ?? null, frozen: d.frozen ?? null, in: d.in ?? null, sound: d.sound ?? null, canvas: document.querySelectorAll("figure canvas").length, played: document.querySelector("audio").currentTime, seen: window.seen ?? null}; })()';
 const days = Object.keys(nights);
+// The page has decided: drawn and done, or the photograph; and the bar is in. A drawing never ends in the photograph once painted (drawn.js), so no
+// longer wait is needed to see a later swap; the bar comes by 20 s at the latest (bar.js).
+const decided = 'document.documentElement.dataset.sound === "here" && (document.documentElement.dataset.in === "done" || document.documentElement.dataset.fallback !== undefined)';
+const settle = async (page, ms = 60000) => { await page.until(decided, ms); await wait(1000); return page.ask(drawnState); };
+const drawnNow = (now) => now.picture !== 'photograph' && now.fallback === null && now.in === 'done' && now.canvas >= 1;
+const shown = (now) => now.seen && now.seen.painted !== undefined;
+// On a drawn page the bar opens once the drawing is done or given back, or at the 20 s bound.
+const ordered = (now) => now.seen && now.seen.sound !== undefined && (now.seen.sound >= Math.min(now.seen.done ?? Infinity, now.seen.fallback ?? Infinity) || now.seen.sound >= 19500);
+const told = (now) => 'bar at ' + Math.round(now.seen?.sound) + ' ms, painted at ' + Math.round(now.seen?.painted) + ' ms, done at ' + Math.round(now.seen?.done) + ' ms, photograph at ' + Math.round(now.seen?.fallback) + ' ms';
 
-// (a) The race. A slow line: the drawing file waits 2 to 3 s while the pictures are there at once, so the bar opens first. A fast line with a warm
-// cache: everything is there at once and the bar and the drawing come together.
+// (a) The race. A slow line: the drawing file waits 2 to 3 s while the pictures are there at once. A fast line with a warm cache: everything is there
+// at once.
 for (let i = 0; i < 10; i++) {
   const day = days[i % days.length], slow = 2000 + 100 * i;
   Object.assign(line, {slow, cache: false});
   await visit(day, {}, async (page) => {
-    await wait(12000);
-    const now = await page.ask(drawnState), name = 'race, slow drawing ' + slow + ' ms, load ' + (i + 1) + ' (' + nights[day] + ')';
-    console.log('info ' + name + ': bar at ' + Math.round(now.seen.sound) + ' ms, drawing at ' + Math.round(now.seen.drawing) + ' ms');
-    check(name + ': after 12 s the page is still drawn', now.picture !== 'photograph' && now.fallback === null && now.in === 'done' && now.canvas >= 1, now);
+    const now = await settle(page), name = 'race, slow drawing ' + slow + ' ms, load ' + (i + 1) + ' (' + nights[day] + ')';
+    console.log('info ' + name + ': ' + told(now));
+    check(name + ': the page ends drawn', drawnNow(now), now);
+    check(name + ': the bar opened once the drawing was done', ordered(now), now);
   });
 }
-// The bar opens at 5 s at the latest: a drawing 6 s late always comes after it.
+// A drawing 6 s late: the bar, which used to open at 5 s, now waits for it.
 for (let i = 0; i < 4; i++) {
   const day = days[i % days.length];
   Object.assign(line, {slow: 6000, cache: false});
   await visit(day, {}, async (page) => {
-    await wait(14000);
-    const now = await page.ask(drawnState), name = 'race, drawing 6 s late, load ' + (i + 1) + ' (' + nights[day] + ')';
-    check(name + ': the bar opened before the drawing came', now.seen.sound !== undefined && now.seen.drawing !== undefined && now.seen.sound < now.seen.drawing, now);
-    check(name + ': after 14 s the page is still drawn', now.picture !== 'photograph' && now.fallback === null && now.in === 'done' && now.canvas >= 1, now);
+    const now = await settle(page), name = 'race, drawing 6 s late, load ' + (i + 1) + ' (' + nights[day] + ')';
+    check(name + ': the bar opened after the drawing was done', now.seen && now.seen.done !== undefined && now.seen.sound >= now.seen.done, now);
+    check(name + ': the page ends drawn', drawnNow(now), now);
   });
 }
 for (let i = 0; i < 10; i++) {
   const day = days[i % days.length];
   Object.assign(line, {slow: 0, cache: true});
   await visit(day, {reload: true}, async (page) => {
-    await wait(12000);
-    const now = await page.ask(drawnState), name = 'race, fast line and warm cache, load ' + (i + 1) + ' (' + nights[day] + ')';
-    check(name + ': after 12 s the page is still drawn', now.picture !== 'photograph' && now.fallback === null && now.in === 'done' && now.canvas >= 1 && now.sound === 'here', now);
+    const now = await settle(page), name = 'race, fast line and warm cache, load ' + (i + 1) + ' (' + nights[day] + ')';
+    check(name + ': the page ends drawn and the bar is in', drawnNow(now) && now.sound === 'here', now);
   });
 }
-Object.assign(line, {slow: 0, cache: false});
+Object.assign(line, {slow: 0, cache: false, fail: null});
+
+// (b) Hard lines. Each load ends drawn, or in the photograph without the drawing ever having painted; never both, and the bar always comes.
+const either = (name, now) => {
+  console.log('info ' + name + ': ' + (drawnNow(now) ? 'drawn' : 'photograph (' + now.fallback + ')') + ', ' + told(now));
+  check(name + ': drawn, or the photograph without the drawing ever painted', drawnNow(now) ? !!now.seen && !now.seen.fallback : now.picture === 'photograph' && now.fallback !== null && !shown(now), now);
+  check(name + ': the bar came, after the page had decided', now.sound === 'here' && ordered(now), now);
+};
+for (let i = 0; i < 3; i++) await visit(days[i % days.length], {network: 'slow 4G'}, async (page) => either('slow 4G, cold, load ' + (i + 1), await settle(page, 90000)));
+for (const [fail, reason] of [['drawing', 'missing'], ['seal', null], ['ink', 'missing']]) {
+  line.fail = fail;
+  await visit(days[0], {}, async (page) => {
+    const now = await settle(page), name = 'a ' + {drawing: 'missing drawing file', seal: 'drawing file with a broken seal', ink: 'missing ink picture'}[fail];
+    check(name + ': the photograph, given before anything of the drawing painted', now.picture === 'photograph' && now.fallback !== null && (!reason || now.fallback === reason) && !shown(now) && now.canvas === 0, now);
+    check(name + ': the bar came', now.sound === 'here', now);
+  });
+}
+line.fail = null;
+line.slow = 3000;
+await visit(days[0], {early: true}, async (page) => {
+  const now = await settle(page), name = 'a press before the drawing is done';
+  await wait(1500);
+  const later = await page.ask(drawnState);
+  check(name + ': it came before the drawing was done', page.pressedIn !== 'done', page.pressedIn);
+  check(name + ': the page ends drawn, the bar opened after the drawing, and the piece plays', drawnNow(now) && ordered(now) && later.played > 0, later);
+});
+line.slow = 0;
+for (let i = 0; i < 10; i++) await visit(days[i % days.length], {cpu: 4}, async (page) => either('cpu 4x, load ' + (i + 1), await settle(page)));
+for (let i = 0; i < 10; i++) await visit(days[i % days.length], {cpu: 6, network: 'slow 3G'}, async (page) => either('cpu 6x and slow 3G, load ' + (i + 1), await settle(page, 120000)));
 
 // (b) The colour both ways. The colour amount: of every 4th pixel in each direction of the canvas, the share whose saturation (largest channel less
 // smallest) is above 45 of 255. Ink and ground are grey; only the photograph's colour passes.
@@ -162,14 +219,15 @@ for (const calm of [false, true]) for (const [width, height] of [[1440, 900], [3
     await slide(page, part);
     // The colour eases for well under a second; 2.5 s lets it settle at the new place (the piece plays on meanwhile, so the place is read again after).
     await wait(2500);
-    const reach = await page.ask('window.seen.reach ?? null'), p = await page.ask('window.seen.made.p'), colour = await page.ask(amount);
+    const reach = await page.ask('window.seen.reach ?? null'), p = await page.ask('window.seen.made ? window.seen.made.p : null'), colour = await page.ask(amount);
     got.push({part, reach, p, curve: reach === null ? null : share('prototype', reach, seconds, shape), colour});
   }
   const colours = got.map((each) => each.colour);
   check(name + ': the place of the music follows the slider, back as well as forth', ready && played && got.every((each) => each.reach !== null && Math.abs(each.reach - each.part) < .03), got);
   check(name + ': the colour rises with each step forward, the share of the sheet strictly', colours.slice(1, 5).every((each, i) => each >= colours[i]) && colours[4] > colours[0] + .01 && got.slice(1, 5).every((each, i) => each.p > got[i].p), got);
   check(name + ': the colour drops after the step back to 10 %', colours[5] < colours[4] - .01 && colours[5] < colours[2] && got[5].p < got[4].p - .2, got);
-  check(name + ': at each place the share of the sheet in colour is within 10 % of the prototype curve', got.every((each) => each.curve !== null && Math.abs(each.p - each.curve) <= .1), got);
+  // The drawing is asked for the prototype share at the place of the music (what that share looks like: tests/test_drawn_colour.mjs).
+  check(name + ': at each place the drawing is asked for the share of the prototype pace, within .03', got.every((each) => each.curve !== null && typeof each.p === 'number' && Math.abs(each.p - each.curve) <= .03), got);
 });
 
 console.log(failed ? 'FAILED ' + failed : 'ALL OK');
