@@ -1,4 +1,4 @@
-"""Builds the nights that check.mjs measures: one night with music for each template, and two nights without. python -m tests.test_phone_browser.make_site FOLDER"""
+"""Builds the nights that check.mjs measures: nights with music for each template (one for each way of the credits; with bar 1, one for each pair of ways), and two nights without. python -m tests.test_phone_browser.make_site FOLDER"""
 from __future__ import annotations
 
 import datetime
@@ -9,18 +9,31 @@ from pathlib import Path
 
 from PIL import Image
 
-from src.sound.listen_page import build_site
+from src.sound.listen_page import BARS, build_site, turns
 from tests import listen_records
 
 FIRST = datetime.date(2030, 3, 1)
 # The two nights without music: (template, date).
-QUIET = (("S1_PLATE", "2030-03-09"), ("S1_FRAME", "2030-03-10"))
+QUIET = (("S1_PLATE", "2030-07-01"), ("S1_FRAME", "2030-07-02"))
 
 
 def nights() -> list[tuple[str, str, bool]]:
     """(date, template, music) in the order that the page's tests read them."""
-    music = [((FIRST + datetime.timedelta(days=step)).isoformat(), template, True) for step, template in enumerate(listen_records.TEMPLATES)]
+    music, day = [], FIRST
+    for template in listen_records.TEMPLATES:
+        pairs = (("label", "frame"), ("entry", "track"), ("label", "track"), ("entry", "frame")) if BARS[template] == 1 else (("label", "frame"), ("entry", "track"))
+        for wanted in pairs:
+            while turns(day) != wanted:
+                day += datetime.timedelta(days=1)
+            music.append((day.isoformat(), template, True))
+            day += datetime.timedelta(days=1)
     return music + [(date, template, False) for template, date in QUIET]
+
+
+def expected(date: str, template: str, music: bool) -> dict:
+    """The way of the credits and, on a night with bar 1, the way of the bar, as the page must name them."""
+    credits, line = turns(datetime.date.fromisoformat(date))
+    return {"phone": credits, "line": line if music and BARS[template] == 1 else None}
 
 
 if __name__ == "__main__":
@@ -39,4 +52,4 @@ if __name__ == "__main__":
         records.append(record)
     report = build_site(records, plates, folder / "site", without_music=[date for _, date in QUIET])
     assert not report.left_out, report.left_out
-    (folder / "nights.json").write_text(json.dumps([{"date": date, "template": template, "music": music} for date, template, music in nights()]))
+    (folder / "nights.json").write_text(json.dumps([{"date": date, "template": template, "music": music, **expected(date, template, music)} for date, template, music in nights()]))

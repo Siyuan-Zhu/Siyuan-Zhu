@@ -20,8 +20,8 @@ const policy = fs.readFileSync(path.join(site, '.htaccess'), 'utf8').match(/Cont
 const kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2'};
 
 // Every size is a phone except the desktop. A phone gets mobile emulation and two device pixels to a CSS pixel.
-const sizes = [['390x844', 390, 844, true], ['320x568', 320, 568, true], ['844x390', 844, 390, true], ['667x375', 667, 375, true], ['1440x900', 1440, 900, false]];
-const upright = new Set(['390x844', '320x568']), sideways = new Set(['844x390', '667x375']);
+const sizes = [['390x844', 390, 844, true], ['320x568', 320, 568, true], ['744x1133', 744, 1133, true], ['844x390', 844, 390, true], ['667x375', 667, 375, true], ['1440x900', 1440, 900, false]];
+const upright = new Set(['390x844', '320x568', '744x1133']), sideways = new Set(['844x390', '667x375']);
 
 // Silence as 16-bit stereo WAV, as long as the page says the piece is, so that the bar comes in as it does for a visitor.
 const RATE = 44100, BYTES = RATE * 4, seconds = 223;
@@ -51,7 +51,7 @@ const profile = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'pho
 const child = spawn(chrome, ['--headless=new', '--mute-audio', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run', '--disable-background-networking',
   ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank'], {stdio: 'ignore'});
 const finish = (code) => { try { child.kill('SIGKILL'); } catch {} server.close(); try { fs.rmSync(profile, {recursive: true, force: true, maxRetries: 8, retryDelay: 150}); } catch {} process.exit(code); };
-setTimeout(() => { console.log('FAIL took more than 300 s'); finish(1); }, 300000);
+setTimeout(() => { console.log('FAIL took more than 600 s'); finish(1); }, 600000);
 let port;
 for (let i = 0; i < 600 && !port; i++) { await wait(100); try { port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
 const ws = new WebSocket((await (await fetch('http://127.0.0.1:' + port + '/json/version')).json()).webSocketDebuggerUrl);
@@ -62,9 +62,9 @@ const raw = (method, params = {}, sessionId) => new Promise((done) => { waiting.
 ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) { waiting.get(message.id)(message.result || message.error); waiting.delete(message.id); } };
 
 // One count for each of the seven checks: how many pages passed and how many failed. A failure prints a line of its own.
-const names = ['', 'no sideways overflow', 'the word, the phrase and the play button are above the fold on a phone on its side', 'the picture starts within 48 px of the top',
+const names = ['', 'no sideways overflow', 'the word, the phrase and the play button are above the fold on a phone on its side', 'the plate (the picture, or the word over it) starts within 48 px of the top',
   'the bar is no further above the credits than 2.618 phrases', 'every link and button of the footer and the bar is at least 24 px high', 'every text of the footer and the bar has contrast 4.5',
-  'the desktop picture is the same as in the hashes'];
+  'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)'];
 const tally = names.map(() => ({ok: 0, fail: 0}));
 const check = (number, page, ok, got) => { tally[number][ok ? 'ok' : 'fail']++; if (!ok) console.log('FAIL ' + number + ' ' + page + ': ' + names[number] + '  got ' + JSON.stringify(got)); };
 
@@ -73,8 +73,9 @@ const measure = () => {
   const $ = (selector) => document.querySelector(selector), all = (selector) => [...document.querySelectorAll(selector)];
   const rect = (element) => { const box = element.getBoundingClientRect(); return {top: box.top + scrollY, bottom: box.bottom + scrollY, height: box.height, width: box.width}; };
   const bar = $('.bar'), mark = $('button.mark'), footer = $('footer'), phrase = $('.phrase');
-  const parts = {overflow: [document.documentElement.scrollWidth, innerWidth], hasBar: !!bar, picture: rect($('figure')).top, word: rect($('.word')).bottom, phrase: rect(phrase).bottom,
-    mark: mark ? rect(mark).bottom : null, size: parseFloat(getComputedStyle(phrase).fontSize), gap: bar ? rect(footer).top - rect(bar).bottom : null, height: innerHeight};
+  const parts = {overflow: [document.documentElement.scrollWidth, innerWidth], hasBar: !!bar, picture: Math.min(rect($('figure')).top, rect($('.word')).top), word: rect($('.word')).bottom, phrase: rect(phrase).bottom,
+    mark: mark ? rect(mark).bottom : null, phone: document.documentElement.dataset.phone || null, line: document.documentElement.dataset.line || null,
+    columns: getComputedStyle(footer).display === 'grid' ? getComputedStyle(footer).gridTemplateColumns.split(' ').length : 0, face: getComputedStyle(footer).fontFamily.split(',')[0].trim(), rows: bar ? getComputedStyle(bar).gridTemplateRows.split(' ').length : null, rowGap: bar ? getComputedStyle(bar).rowGap : null, size: parseFloat(getComputedStyle(phrase).fontSize), gap: bar ? rect(footer).top - rect(bar).bottom : null, height: innerHeight};
   // The height of what a finger can press. Where the box itself is under 24 px, the press area is the run of points above and below its middle that still
   // land on the element (elementFromPoint), as with a ::before or padding that stretches it.
   parts.targets = all('footer a, footer button, .bar button, .bar a').filter((element) => element.getClientRects().length).map((element) => {
@@ -141,6 +142,7 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
   if (sideways.has(size) && m.mark !== null) check(2, page, Math.max(m.word, m.phrase, m.mark) <= m.height, {word: m.word, phrase: m.phrase, mark: m.mark, height: m.height});
   if (size === '390x844') check(3, page, m.picture <= 48, m.picture);
   if (upright.has(size) && m.gap !== null) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
+  if (upright.has(size)) check(8, page, m.phone === night.phone && m.columns === (night.phone === 'label' ? 1 : 2) && m.face === 'Corm', {phone: m.phone, columns: m.columns, face: m.face, want: night.phone});
   const small = m.targets.filter(([, h]) => h < 24);
   check(5, page, m.targets.length > 0 && !small.length, small.length ? small : 'no links or buttons');
   const weak = m.texts.map((text) => ({...text, ratio: Math.round(contrast(text) * 100) / 100})).filter((text) => text.ratio < 4.5);
