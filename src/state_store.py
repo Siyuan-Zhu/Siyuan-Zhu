@@ -3310,6 +3310,25 @@ def _rebuild_publication(root: Path, source: Path, store: FirestoreStateStore, *
         raise PublicationConflict("Canonical state advanced while rendering; rebuild")
 
 
+def _keep_unchanged_json(root: Path, paths) -> None:
+    """Put back each JSON file whose content equals the one at HEAD: the canonical store's map order is not the last writer's, and a
+    commit of key order alone moves main under every open branch (21 Dec). Equal means equal when dumped with sorted keys, so 1, 1.0
+    and true stay different."""
+    def same(a: bytes, b: bytes) -> bool:
+        try:
+            return json.dumps(json.loads(a), sort_keys=True) == json.dumps(json.loads(b), sort_keys=True)
+        except ValueError:
+            return False
+    for path in paths:
+        target = Path(root) / path
+        if not path.endswith(".json") or not target.is_file():
+            continue
+        before = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=str(root), capture_output=True, check=False)
+        now = target.read_bytes()
+        if before.returncode == 0 and before.stdout != now and same(before.stdout, now):
+            target.write_bytes(before.stdout)
+
+
 def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
                            attempts: int, sleep_fn: Any, *, expected_publication_id: str | None = None) -> bool:
     """Build atop fetched remote HEAD, never rebase conflicting generated snapshots."""
@@ -3349,6 +3368,7 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
                     print(f"Canonical Git publication blocked ({type(exc).__name__}); retained source unchanged.")
                     return False
                 paths = [p for p in _public_publication_paths(checkout) if (checkout / p).is_file()]
+                _keep_unchanged_json(checkout, paths)
                 if run(["add", "--", *paths], cwd=checkout).returncode != 0:
                     return False
                 staged = run(["diff", "--cached", "--name-only", "-z"], cwd=checkout, capture_output=True, text=True)
