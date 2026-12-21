@@ -1,12 +1,20 @@
 /* The listening page. First what is the same on every night, then one part for each layout. A night's own numbers and colours come from its night.css. */
-@font-face{font-family:Corm;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;font-display:swap}
-@font-face{font-family:Corm;src:url(fonts/corm-italic.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap}
-@font-face{font-family:Darker;src:url(fonts/darker.woff2) format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:Instr;src:url(fonts/instr.woff2) format("woff2");font-display:swap}
-@font-face{font-family:Instr;src:url(fonts/instr-italic.woff2) format("woff2");font-style:italic;font-display:swap}
-@font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap}
+/* Each cut font has two rules: the whole font for the characters outside the cut, then the cut. The ranges are those of KEPT in tools/fonts/cut.py and tests/test_listen_fonts.py: change all three together. */
+@font-face{font-family:Corm;src:url(fonts/corm-all.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+100-2008,U+200A-2012,U+2015-2017,U+201A-201B,U+201E-2021,U+2023-2025,U+2027-202E,U+2030-2031,U+2034-10FFFF}
+@font-face{font-family:Corm;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2009,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+202F,U+2032-2033}
+@font-face{font-family:Corm;src:url(fonts/corm-italic-all.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+100-2008,U+200A-2012,U+2015-2017,U+201A-201B,U+201E-2021,U+2023-2025,U+2027-202E,U+2030-2031,U+2034-10FFFF}
+@font-face{font-family:Corm;src:url(fonts/corm-italic.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2009,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+202F,U+2032-2033}
+@font-face{font-family:Darker;src:url(fonts/darker-all.woff2) format("woff2");font-weight:500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+100-2008,U+200A-2012,U+2015-2017,U+201A-201B,U+201E-2021,U+2023-2025,U+2027-202E,U+2030-2031,U+2034-10FFFF}
+@font-face{font-family:Darker;src:url(fonts/darker.woff2) format("woff2");font-weight:500;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2009,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+202F,U+2032-2033}
+@font-face{font-family:Instr;src:url(fonts/instr-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+100-2008,U+200A-2012,U+2015-2017,U+201A-201B,U+201E-2021,U+2023-2025,U+2027-202E,U+2030-2031,U+2034-10FFFF}
+@font-face{font-family:Instr;src:url(fonts/instr.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2009,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+202F,U+2032-2033}
+@font-face{font-family:Instr;src:url(fonts/instr-italic-all.woff2) format("woff2");font-style:italic;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+100-2008,U+200A-2012,U+2015-2017,U+201A-201B,U+201E-2021,U+2023-2025,U+2027-202E,U+2030-2031,U+2034-10FFFF}
+@font-face{font-family:Instr;src:url(fonts/instr-italic.woff2) format("woff2");font-style:italic;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2009,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+202F,U+2032-2033}
+@font-face{font-family:Caslon;src:url(fonts/caslon-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+100-2008,U+200A-2012,U+2015-2017,U+201A-201B,U+201E-2021,U+2023-2025,U+2027-202E,U+2030-2031,U+2034-10FFFF}
+@font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2009,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+202F,U+2032-2033}
 @font-face{font-family:Marc;src:url(fonts/marcellus.woff2) format("woff2");font-display:swap}
-@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Gloock;src:url(fonts/gloock-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+100-2008,U+200A-2012,U+2015-2017,U+201A-201B,U+201E-2021,U+2023-2025,U+2027-202E,U+2030-2031,U+2034-10FFFF}
+@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+2009,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+202F,U+2032-2033}
 /* --reach: the place of the music, 0 to 1 (the script sets it; a template's own picture may follow it). */
 :root{--reach:0;--bg:#f7f7f7;--bg2:#e8e8e8;--ink:#1c1c1c;--quiet:#5f5f5f;--accent:#5f5f5f;--word:var(--ink);--ar:1.5;
   --edge:clamp(20px,4.4vw,72px);--pad:max(var(--edge),calc((100vw - 1480px)/2));--cw:calc(100vw - 2*var(--pad));

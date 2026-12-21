@@ -39,6 +39,13 @@ FONTS = {
     "caslond": ("Caslon", False, "caslon.woff2"), "marc": ("Marc", False, "marcellus.woff2"),
     "gloock": ("Gloock", False, "gloock.woff2"),
 }
+
+
+def whole_font(file: str) -> str:
+    """The file that the drawing measures with: a browser takes a character outside the cut from the whole font (<name>-all.woff2). Marcellus is not cut."""
+    return file if file == "marcellus.woff2" else file.replace(".woff2", "-all.woff2")
+
+
 COLOURS = {"bg", "bg_play", "ink", "quiet", "accent", "word"}
 
 _HEX = re.compile(r"#[0-9a-f]{6}")

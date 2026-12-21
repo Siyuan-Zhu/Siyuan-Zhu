@@ -5,7 +5,7 @@ import re
 from PIL import Image, ImageFont
 import pytest
 
-from src.sound.edition import FONTS, contrast, read_night
+from src.sound.edition import FONTS, contrast, read_night, whole_font
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
 from src.sound.space import (
     CLEAR, DEFAULT_SPACE, FRAMES, SEEN_LEAST, SPACES, PhotoFacts, allowed, ems, hold, page_place, page_side, pick_space, tones, veil,
@@ -85,7 +85,7 @@ def test_what_must_be_seen_stays_in_the_frame_at_every_crop(space, ratio):
 
 @pytest.mark.parametrize("font", sorted(FONTS))
 def test_no_word_is_wider_than_its_estimate(font):
-    face = ImageFont.truetype(str(ASSETS / "fonts" / FONTS[font][2]), 200)
+    face = ImageFont.truetype(str(ASSETS / "fonts" / whole_font(FONTS[font][2])), 200)
     for word in ("Harvest", "Mmmm", "WWW", "Lantern", "Illimitable", "Candlemaker", "Watercolour", "Counterrevolutionary", "Orchard", "O", "Çédille", "Wirrwarr", "Jamboree"):
         for text, upper in ((word, False), (word.upper(), True)):
             real = face.getlength(text) / 200

@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
 
 from src.sound import engrave
-from src.sound.edition import FONTS, Night
+from src.sound.edition import FONTS, Night, whole_font
 from src.sound.engrave import H, W, blur, smooth
 from src.sound.listen_page import ASSETS, drawn_files, is_centred, lettering_of
 
@@ -84,7 +84,7 @@ def can_shape() -> bool:
 
 @lru_cache(maxsize=32)
 def _font(key: str, weight: int, size: int) -> ImageFont.FreeTypeFont:
-    font = ImageFont.truetype(str(ASSETS / "fonts" / FONTS[key][2]), size,
+    font = ImageFont.truetype(str(ASSETS / "fonts" / whole_font(FONTS[key][2])), size,
                               layout_engine=ImageFont.Layout.RAQM if can_shape() else ImageFont.Layout.BASIC)
     if key.startswith("corm"):
         font.set_variation_by_axes([weight])

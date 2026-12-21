@@ -671,8 +671,10 @@ def doctor(environ: Mapping[str, str], repo: Path, public: bool, brotli_fallback
     else:
         item("raqm", "the letters can be measured" if drawn.can_shape() else None, RAQM_FIX)
         fonts = fonts_dir or importlib.import_module("src.sound.listen_page").ASSETS / "fonts"
-        missing = sorted({font[2] for font in edition.FONTS.values() if not (fonts / font[2]).is_file()})
-        item("fonts", f"{len(edition.FONTS)} fonts in src/sound/assets/fonts" if not missing else None, f"src/sound/assets/fonts lacks {', '.join(missing)}: check out the whole repository")
+        listed = importlib.import_module("src.sound.listen_page").ASSETS / "page.css"  # the stylesheet names the cut fonts and the whole ones
+        wanted = {font[2] for font in edition.FONTS.values()} | set(re.findall(r"url\(fonts/([\w-]+\.woff2)\)", listed.read_text("utf-8")))
+        missing = sorted(name for name in wanted if not (fonts / name).is_file())
+        item("fonts", f"{len(wanted)} font files in src/sound/assets/fonts" if not missing else None, f"src/sound/assets/fonts lacks {', '.join(missing)}: check out the whole repository")
     import check_live
     import local_server
     brotli = check_live.find_brotli(environ.get("PATH"), check_live.BROTLI_FALLBACK if brotli_fallback is None else brotli_fallback)

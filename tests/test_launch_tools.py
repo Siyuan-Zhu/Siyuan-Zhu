@@ -1428,6 +1428,17 @@ def test_doctor_says_when_the_letters_or_the_fonts_are_missing(monkeypatch, tmp_
     assert check_lines(make_first.doctor({}, ROOT, public=False)[0])["fonts"].startswith("OK")
 
 
+def test_doctor_says_when_a_whole_font_that_the_stylesheet_names_is_missing(tmp_path):
+    import make_first
+    fonts = ROOT / "src" / "sound" / "assets" / "fonts"
+    for path in fonts.glob("*.woff2"):
+        shutil.copyfile(path, tmp_path / path.name)
+    assert check_lines(make_first.doctor({}, ROOT, public=False, fonts_dir=tmp_path)[0])["fonts"].startswith("OK")
+    (tmp_path / "corm-all.woff2").unlink()
+    found = check_lines(make_first.doctor({}, ROOT, public=False, fonts_dir=tmp_path)[0])
+    assert found["fonts"].startswith("FIX") and "corm-all.woff2" in found["fonts"]
+
+
 def test_doctor_from_the_command_line():
     done = raw(str(HERE / "make_first.py"), "doctor", "--public", env=tool_env(PRIVATE_WORDS_FILE=None, APACHE_BIN="/nonexistent", PATH=os.defpath))
     assert done.returncode == 2 and "FIX SITE_HIDDEN_PATH" in done.stdout and "FIX PRIVATE_WORDS_FILE" in done.stdout and "FIX apache" in done.stdout, done.stdout + done.stderr
