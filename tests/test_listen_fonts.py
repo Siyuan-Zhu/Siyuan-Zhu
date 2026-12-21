@@ -66,7 +66,8 @@ def _ranges(text):
 
 
 def _pair(name):
-    rules = [rule for rule in _rules() if f"url(fonts/{name}.woff2)" in rule or f"url(fonts/{name}-all.woff2)" in rule]
+    # EntryLabel (page.css) borrows the cut Cormorant for one character, the colon of the credits' labels on a phone: it is not a face of its own.
+    rules = [rule for rule in _rules() if (f"url(fonts/{name}.woff2)" in rule or f"url(fonts/{name}-all.woff2)" in rule) and "font-family:EntryLabel" not in rule]
     assert len(rules) == 2, f"{name}: {len(rules)} @font-face rules, two are needed"
     return rules
 
