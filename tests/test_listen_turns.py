@@ -76,3 +76,12 @@ def test_each_way_of_the_credits_is_for_phones_and_its_own_nights_only():
     for block in found:
         for listed in selectors(block):
             assert all("[data-phone=" in one for one in parts(listed)), listed
+
+
+def test_each_way_of_bar_one_touches_bar_one_only():
+    found = [block for block in blocks(STYLE) if "data-line" in block]
+    for way in ("frame", "track"):
+        assert any(f'[data-line="{way}"]' in block for block in found)
+    for block in found:
+        for listed in selectors(block):
+            assert all('[data-bar="1"]' in one and "[data-line=" in one for one in parts(listed)), listed

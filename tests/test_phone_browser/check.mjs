@@ -64,7 +64,8 @@ ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) {
 // One count for each of the seven checks: how many pages passed and how many failed. A failure prints a line of its own.
 const names = ['', 'no sideways overflow', 'the word, the phrase and the play button are above the fold on a phone on its side', 'the plate (the picture, or the word over it) starts within 48 px of the top',
   'the bar is no further above the credits than 2.618 phrases', 'every link and button of the footer and the bar is at least 24 px high', 'every text of the footer and the bar has contrast 4.5',
-  'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)'];
+  'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)',
+  'bar 1 is drawn the way the night names (frame: the track 3 px under the group, track: one row)'];
 const tally = names.map(() => ({ok: 0, fail: 0}));
 const check = (number, page, ok, got) => { tally[number][ok ? 'ok' : 'fail']++; if (!ok) console.log('FAIL ' + number + ' ' + page + ': ' + names[number] + '  got ' + JSON.stringify(got)); };
 
@@ -142,6 +143,7 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
   if (sideways.has(size) && m.mark !== null) check(2, page, Math.max(m.word, m.phrase, m.mark) <= m.height, {word: m.word, phrase: m.phrase, mark: m.mark, height: m.height});
   if (size === '390x844') check(3, page, m.picture <= 48, m.picture);
   if (upright.has(size) && m.gap !== null) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
+  if (night.line) check(9, page, m.line === night.line && (night.line === 'frame' ? m.rows === 2 && m.rowGap === '3px' : m.rows === 1), {line: m.line, rows: m.rows, rowGap: m.rowGap, want: night.line});
   if (upright.has(size)) check(8, page, m.phone === night.phone && m.columns === (night.phone === 'label' ? 1 : 2) && m.face === 'Corm', {phone: m.phone, columns: m.columns, face: m.face, want: night.phone});
   const small = m.targets.filter(([, h]) => h < 24);
   check(5, page, m.targets.length > 0 && !small.length, small.length ? small : 'no links or buttons');
