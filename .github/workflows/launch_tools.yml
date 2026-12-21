@@ -10,6 +10,7 @@ on:
       - "requirements-ci.lock"
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
+      - "tests/test_phone_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
       - "tests/test_drawn_give_up_browser/**"
@@ -27,6 +28,7 @@ on:
       - "requirements-ci.lock"
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
+      - "tests/test_phone_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
       - "tests/test_drawn_give_up_browser/**"
@@ -88,6 +90,14 @@ jobs:
         run: |
           python -m tests.test_fonts_browser.make_site fonts-site
           node tests/test_fonts_browser/check.mjs fonts-site
+      - name: Measure the listening page on phones and on a desktop in headless Chrome
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_phone_browser.make_site phone-site
+          node tests/test_phone_browser/check.mjs phone-site
 
   drawn:
     runs-on: ubuntu-24.04
