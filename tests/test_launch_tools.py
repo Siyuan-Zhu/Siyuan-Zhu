@@ -644,8 +644,8 @@ def test_the_note_is_looked_for_at_privacy():
 def test_a_page_with_music_links_the_privacy_note_by_itself(made):
     facts = seals(made)
     assert facts["note_on_page"] is True
-    assert 'href="/privacy/"' in (made / "PAGE" / DAY / "index.html").read_text("utf-8")
-    assert 'href="/privacy/"' not in (made / "QUIET" / DAY / "index.html").read_text("utf-8")
+    assert f'href="/privacy/?from={DAY}"' in (made / "PAGE" / DAY / "index.html").read_text("utf-8")
+    assert 'href="/privacy/' not in (made / "QUIET" / DAY / "index.html").read_text("utf-8")
 
 
 def test_the_client_id_comes_from_its_file_and_is_not_shown(monkeypatch, tmp_path, capsys):
