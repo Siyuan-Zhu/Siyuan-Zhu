@@ -45,7 +45,8 @@ def publish(root, private):
 
 
 def link_of(day):
-    return f' · <a href="{SITE}/{day}/">Listen</a></sub>'
+    """The plate opens the night's page: the link around the picture, with the hover text (David, mockup-1220-a1)."""
+    return f'<a href="{SITE}/{day}/" title="'
 
 
 def test_without_the_field_nothing_changes(profile):
@@ -59,6 +60,9 @@ def test_the_field_for_the_edition_s_date_gives_one_link(profile):
     day = state["date"][:10]
     text = publish(profile, {**state, "listening_page": {"date": day, "verified_at": "2026-12-20T10:30:00+00:00"}})
     assert text.count("readmeproject.app") == 1 and link_of(day) in text
+    plate = text.split(link_of(day), 1)[1].split("</a>", 1)[0]
+    assert "<picture>" in plate and "daily_pulse_dark.webp" in plate and "daily_pulse_light.webp" in plate and "#gh-" not in plate
+    assert ">Listen<" not in text
     for variant in (profile / "variants").glob("*.md"):
         assert variant.read_text().count(f"{SITE}/{day}/") == 1
 
@@ -266,10 +270,10 @@ def test_a_link_in_state_but_not_on_the_readme_is_rebuilt(store, output, capsys)
     assert output.read() == {"changed": "true", "check": "true", "date": "2026-12-20"} and "rebuild" in capsys.readouterr().out
 
 
-def test_a_quiet_night_gets_no_link(store, output, capsys):
-    assert writer(store, "--switch", "on", state="quiet") == 0
-    assert "listening_page" not in store.load_pulse_state() and "no link by rule" in capsys.readouterr().out
-    assert output.read()["check"] == "true"
+def test_a_night_without_music_is_linked_too(store, output, capsys):
+    assert writer(store, "--switch", "on", state="quiet") == 0   # David, 20 Dec: the plate links every night its page answers
+    assert store.load_pulse_state()["listening_page"]["date"] == "2026-12-20" and "linked" in capsys.readouterr().out
+    assert output.read() == {"changed": "true", "check": "true", "date": "2026-12-20"}
 
 
 def test_no_page_before_the_deadline_waits_green(store, output, capsys):
@@ -355,6 +359,19 @@ def test_a_date_that_is_not_the_edition_s_writes_nothing(store, output, capsys):
     assert "listening_page" not in store.load_pulse_state() and "not 2026-12-19" in capsys.readouterr().out
 
 
+def test_the_switch_and_the_date_come_from_the_environment_in_a_workflow(store, output, monkeypatch):
+    from scripts import listening_link
+    monkeypatch.setenv("SWITCH", "on")
+    monkeypatch.setenv("NIGHT", "")
+    assert listening_link.main([], store=store, fetch=fetcher("2026-12-20", "Commensality", "music"), readme="<sub>votes</sub>",
+                               pause=lambda s: None, now=datetime.fromisoformat("2026-12-20T15:00:00+00:00")) == 0
+    assert store.load_pulse_state()["listening_page"]["date"] == "2026-12-20"
+    monkeypatch.setenv("SWITCH", "anything else")
+    assert listening_link.main([], store=store, fetch=fetcher("2026-12-20", "Commensality", "music"), readme="<sub>votes</sub>",
+                               pause=lambda s: None, now=datetime.fromisoformat("2026-12-20T15:00:00+00:00")) == 0
+    assert "listening_page" not in store.load_pulse_state()   # only "on" turns it on
+
+
 def test_a_bad_date_is_refused(store, output):
     assert writer(store, "--switch", "on", "--date", "2026-12-20/../x") == 1
     assert "listening_page" not in store.load_pulse_state()
@@ -382,7 +399,7 @@ def test_the_workflow_is_a_readme_writer_like_the_others():
 
 def test_the_workflow_is_valid_yaml_for_github():
     import re
-    plain = re.compile(r"^\s*(?:-\s+)?[A-Za-z_-]+:\s+(?P<value>[^|>'\"\s].*)$")
+    plain = re.compile(r"^\s*(?:-\s+)?[A-Za-z_-]+:\s+(?P<value>[^|>'\"\s].*)\Z")
     for number, line in enumerate(workflow().splitlines(), 1):
         if line.lstrip().startswith("#"):
             continue
@@ -397,7 +414,14 @@ def test_the_workflow_fails_only_after_the_readme_is_rebuilt():
 
 def test_the_workflow_passes_the_date_through_the_environment():
     check = workflow().split("Read both surfaces", 1)[1]
-    assert "steps.link.outputs.date }}\"" not in check and "NIGHT_CHECKED: ${{ steps.link.outputs.date }}" in check
+    assert "steps.link.outputs.date }}\"" not in check and "NIGHT_CHECKED: " + chr(36) + "{{ steps.link.outputs.date }}" in check
+
+
+def test_github_renders_the_rebuilt_readme_before_it_is_published():
+    text = workflow()
+    assert text.index("scripts/build_readme.py") < text.index("scripts/check_readme_render.py") < text.index("scripts/publish_readme.py")
+    step = text.split("scripts/check_readme_render.py", 1)[0].rsplit("- name:", 1)[1] + text.split("scripts/check_readme_render.py", 1)[1].split("- name:", 1)[0]
+    assert "steps.link.outputs.changed == 'true'" in step and "GITHUB_TOKEN: " + chr(36) + "{{ github.token }}" in step and "--if-linked" in step
 
 
 def test_the_workflow_rebuilds_only_when_the_field_changed():

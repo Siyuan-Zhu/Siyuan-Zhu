@@ -60,10 +60,15 @@ def write_typography(root):
             path.write_bytes(raw)
     manifest.write_text(json.dumps({"input_sha256": signature, "files": hashes},sort_keys=True,indent=2)+"\n")
 
-def picture(kind, prefix, alt, width=740, *, version=None):
+def picture(kind, prefix, alt, width=740, *, version=None, opens=None, title=""):
     from html import escape
     version = input_signature()[:12] if version is None else version
-    # GitHub's theme-only fragments follow its saved theme even when it differs
-    # from the OS preference; picture media queries follow the OS instead.
+    if opens:
+        # A link hides by the end of its own address, so a link around each themed image would show both.
+        # One link around one picture: GitHub wraps it in themed-picture and shows the reader's GitHub theme.
+        return (f'<a href="{escape(opens,quote=True)}" title="{escape(title,quote=True)}"><picture>'
+                f'<source media="(prefers-color-scheme: dark)" srcset="{prefix}/{kind}_dark.webp?v={version}">'
+                f'<img src="{prefix}/{kind}_light.webp?v={version}" width="{width}" alt="{escape(alt,quote=True)}"></picture></a>')
+    # GitHub's theme-only fragments follow its saved theme even when it differs from the OS preference.
     return (f'<img src="{prefix}/{kind}_light.webp?v={version}#gh-light-mode-only" width="{width}" alt="{escape(alt,quote=True)}">'
             f'<img src="{prefix}/{kind}_dark.webp?v={version}#gh-dark-mode-only" width="{width}" alt="{escape(alt,quote=True)}">')

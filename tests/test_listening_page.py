@@ -381,3 +381,11 @@ def test_a_strange_repository_name_is_refused(monkeypatch):
     monkeypatch.setenv("TARGET_REPO_SLUG", "a/b/../c")
     with pytest.raises(ValueError):
         check.read_readme_from_github()
+
+
+def test_the_workflow_hands_the_date_and_the_link_rule_through_the_environment(monkeypatch, capsys):
+    monkeypatch.setenv("NIGHT_CHECKED", DAY)
+    monkeypatch.setenv("EXPECT_LINK", "no")
+    check = load_check()
+    code = check.main([], fetch=fetcher(MUSIC), read_readme=lambda: readme(link=False), sleep=lambda s: None)
+    assert code == 0 and DAY in capsys.readouterr().out

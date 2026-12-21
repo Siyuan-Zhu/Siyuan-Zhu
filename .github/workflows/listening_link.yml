@@ -44,6 +44,7 @@ jobs:
       GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
       NIGHT: ${{ inputs.date }}
       SWITCH: ${{ vars.LISTENING_LINK == 'on' && 'on' || 'off' }}
+      EXPECT_LINK: ${{ vars.LISTENING_LINK == 'on' && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,10 +56,16 @@ jobs:
         run: python3 scripts/check_runtime_configuration.py --visitor
       - name: Add or remove the link in canonical state
         id: link
-        run: python3 scripts/listening_link.py --switch "$SWITCH" ${NIGHT:+--date "$NIGHT"}
+        run: python3 scripts/listening_link.py
       - name: Rebuild the README from canonical state
         if: steps.link.outputs.changed == 'true'
         run: python3 scripts/build_readme.py
+      - name: Check the plate as GitHub renders it
+        if: steps.link.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NIGHT_CHECKED: ${{ steps.link.outputs.date }}
+        run: python3 scripts/check_readme_render.py --if-linked
       - name: Publish the README
         if: steps.link.outputs.changed == 'true'
         run: |
@@ -67,7 +74,7 @@ jobs:
         if: steps.link.outputs.check == 'true' || steps.link.outputs.changed == 'true'
         env:
           NIGHT_CHECKED: ${{ steps.link.outputs.date }}
-        run: python3 scripts/check_published.py "$NIGHT_CHECKED" --wait 120 --expect-link "$([ "$SWITCH" = on ] && echo yes || echo no)"
+        run: python3 scripts/check_published.py --wait 120
       - name: Red when the page did not come by 11:25 ET
         if: steps.link.outputs.red == 'true'
         run: exit 1

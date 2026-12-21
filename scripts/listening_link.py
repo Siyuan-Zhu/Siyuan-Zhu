@@ -3,8 +3,8 @@
 
   listening_link.py --switch on|off [--date DATE]
 
-With the switch on, it writes listening_page = {date, verified_at} on the current pulse when the page for the edition's date is up
-with its music (src/site_publish/listening_page.py). A night without music gets no link. With the switch off, it removes a link
+With the switch on, it writes listening_page = {date, verified_at} on the current pulse when the page for the edition's date is up,
+with or without music (src/site_publish/listening_page.py); the README plate then opens that page. With the switch off, it removes a link
 that is there. It never writes for a date that is not the edition's, and the store writes only if the pulse is still that edition.
 No page by 11:25 ET on the day is red (output red=true; the workflow fails after rebuilding the README); before that it waits. One line out; in a workflow it also sets the outputs
 changed (true when the field changed: rebuild the README), check (true when check_published should run) and date.
@@ -61,8 +61,9 @@ def _verify(date, word, fetch, pause):
 def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | None = None, readme: str | None = None,
          pause=time.sleep) -> int:
     parser = argparse.ArgumentParser(description="Add or remove the README link to that night's listening page.")
-    parser.add_argument("--switch", choices=("on", "off"), required=True)
-    parser.add_argument("--date")
+    # a workflow passes both through the environment (SWITCH, NIGHT), so no shell variable is written in the workflow
+    parser.add_argument("--switch", choices=("on", "off"), default="on" if os.environ.get("SWITCH") == "on" else "off")
+    parser.add_argument("--date", default=os.environ.get("NIGHT") or None)
     args = parser.parse_args(argv)
     now = now or datetime.datetime.now(datetime.timezone.utc)
     if store is None:
@@ -91,9 +92,9 @@ def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | No
         print(f"[listening-link] {date} the edition is {edition or 'none'}, not {date}: no link")
         _outputs(False, False, date)
         return 0
-    page = _verify(date, word, fetch, pause)   # every run: a link stays only while its page answers with its music
+    page = _verify(date, word, fetch, pause)   # every run: a link stays only while its page answers
     linked_here = isinstance(current, dict) and current.get("date") == date
-    if page.state == "music":
+    if page.state in ("music", "quiet"):   # David, 20 Dec: the plate opens the night's page every night it answers
         wrote = False
         if not linked_here:
             record = {"date": date, "verified_at": now.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")}
@@ -103,17 +104,13 @@ def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | No
                 _outputs(False, False, date)
                 return 0
         changed = wrote or on_readme != (page_url(date),)
-        print(f"[listening-link] {date} " + ("linked: the page and its music answer" if wrote else
+        print(f"[listening-link] {date} " + ("linked: the page answers" if wrote else
                                              "linked in state, not on the README: rebuild" if changed else "already linked"))
         _outputs(changed, True, date)
         return 0
     dropped = bool(current) and store.set_listening_page(None, publication_id=publication)
     changed = dropped or bool(on_readme)
     gone = " · link removed" if changed else ""
-    if page.state == "quiet":
-        print(f"[listening-link] {date} a night without music: no link by rule{gone}")
-        _outputs(changed, True, date)
-        return 0
     deadline = datetime.datetime.combine(datetime.date.fromisoformat(date), DEADLINE, EASTERN)
     if now.astimezone(EASTERN).date() > deadline.date():
         print(f"[listening-link] {date} an earlier night without a page ({page.reason}): no link; it was red on its day{gone}")

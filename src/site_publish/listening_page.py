@@ -53,9 +53,6 @@ def page_url(date: str) -> str:
     return f"{SITE}/{valid_date(date)}/"
 
 
-LISTEN_WORD = "Listen"   # the link's word on the README; David has the last say on it
-
-
 def public_listening_page(value) -> dict | None:
     """The README link's field as the public projection keeps it: exactly {date, verified_at}, both checked; else None (no link).
     A bad field never raises, so it can't block a README writer."""
@@ -72,12 +69,18 @@ def public_listening_page(value) -> dict | None:
     return {"date": date, "verified_at": verified}
 
 
-def listening_link_html(field, edition_date: str) -> str:
-    """The credit line's link to the night's page, only when the field is for the edition shown; else nothing."""
+def plate_link(field, edition_date: str) -> str | None:
+    """The night's page the README plate opens, only when the field is for the edition shown; else None (the plate links nowhere)."""
     kept = public_listening_page(field)
     if kept is None or kept["date"] != edition_date:
-        return ""
-    return f' · <a href="{page_url(kept["date"])}">{LISTEN_WORD}</a>'
+        return None
+    return page_url(kept["date"])
+
+
+def plate_title(word: str, date: str) -> str:
+    """The plate's hover text: the word and the date written out, as "Commensality · 20 December 2026"."""
+    day = datetime.date.fromisoformat(valid_date(date))
+    return f"{word} · {day.day} {day.strftime('%B')} {day.year}"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

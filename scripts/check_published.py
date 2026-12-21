@@ -122,13 +122,16 @@ def _done(readme: Readme, date: str, page) -> bool:
 
 def main(argv=None, *, fetch=fetch_once, read_readme=read_readme_from_github, sleep=time.sleep) -> int:
     parser = _Parser(description="One line: is the night on the README and on readmeproject.app?")
-    parser.add_argument("date")
+    parser.add_argument("date", nargs="?", default=os.environ.get("NIGHT_CHECKED") or None)   # a workflow passes it through the environment
     parser.add_argument("--wait", type=_seconds, default=0)
-    parser.add_argument("--expect-link", choices=("yes", "no"), default="yes")
+    parser.add_argument("--expect-link", choices=("yes", "no"), default=os.environ.get("EXPECT_LINK") or "yes")
     try:
         args = parser.parse_args(argv)
     except _Refused:
         print("[published] ? readme: not asked · site: not asked (bad arguments) · red")
+        return 1
+    if not args.date:
+        print("[published] ? readme: not asked · site: not asked (no date) · red")
         return 1
     try:
         date = valid_date(args.date)
