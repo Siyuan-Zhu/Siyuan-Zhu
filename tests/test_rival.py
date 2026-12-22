@@ -553,7 +553,7 @@ def _env(path, step):
 def test_the_rival_gets_every_setting_that_shapes_an_edition_and_no_key_it_could_buy_with():
     nightly = _env(WORKFLOWS / "daily_zeitgeist.yml", "Run Daily Zeitgeist Pipeline & Rebuild README")
     own = _env(RUN, "Rival edition from the night's stored posts")
-    assert own.pop("RIVAL_MAX_USD") and own.pop("ZEITGEIST_LIVE_COLLECT") == '"0"'
+    assert own.pop("RIVAL_MAX_USD") and own.pop("RIVAL") and own.pop("ZEITGEIST_LIVE_COLLECT") == '"0"'
     assert own == {name: value for name, value in nightly.items()
                    if name not in NOT_FOR_A_RIVAL | {"ZEITGEIST_LIVE_COLLECT"}}
     assert NOT_FOR_A_RIVAL <= set(nightly)

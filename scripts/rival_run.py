@@ -4,10 +4,11 @@
     RIVAL_MAX_USD=1.00 python scripts/rival_run.py --rival feeds_only
 
 It runs after the public edition is out. The posts come from that night's private evidence archive; a rival's own rule
-then says which of them it may read. feeds_only reads every post except those from Instagram. Nothing is collected:
-no feed is read again and no account is asked. The same engine then makes a whole edition in a temporary folder,
-with its own last nights in place of the public ones, so that it neither repeats itself nor avoids a word only the
-public edition used.
+then says which of them it may read, and its engine makes a whole edition in a temporary folder. feeds_only reads
+every post except those from Instagram and uses the edition's own engine. small_edition reads every post and uses
+src/small_edition, with the edition's own picture. Nothing is collected: no feed is read again and no account is asked.
+A rival has its own last nights in place of the public ones, so that it neither repeats itself nor avoids a word only
+the public edition used.
 
 It publishes nothing. Every write of the engine to the store is refused. What is kept is private, and
 src/zeitgeist/rival.py keeps it. A night is claimed before its first paid call and tried once, whatever becomes of it.
@@ -29,7 +30,7 @@ import threading
 from calendar import monthrange
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
@@ -41,11 +42,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.compare_notice import CapReached, _money, _store, nights, used_usd
+from src.small_edition.library import Library
+from src.small_edition.night import small_edition
+from src.small_edition.picture import draw
 from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import embedding_migration as em
 from src.zeitgeist import rival, run_record, spend_guard
 from src.zeitgeist import visual_router as vr
-from src.zeitgeist.model_choice import resolve_run_models
+from src.zeitgeist.model_choice import activate, resolve_run_models
 from src.zeitgeist.publication_commit import PublicationWorkspace
 
 MAX_USD = Decimal("1.50")
@@ -54,6 +58,7 @@ PUBLIC_NIGHT_USD = Decimal("0.60")
 # Each rival, by what it may read of the night's posts.
 RIVALS: Mapping[str, Callable[[Mapping[str, Any]], bool]] = {
     "feeds_only": lambda row: not run_record.is_instagram_item(row),
+    "small_edition": lambda row: True,
 }
 
 PHOTOGRAPH = "PHOTOGRAPHY"
@@ -73,6 +78,10 @@ class OtherPicture(RuntimeError):
 
 class SpareModel(RuntimeError):
     """The engine made the rival with its spare model, as it does when the first one gives up."""
+
+
+class NoPhotograph(RuntimeError):
+    """No photograph carried the rival's word."""
 
 
 class NightCap:
@@ -237,15 +246,24 @@ def load_night(store: Any, name: str, day: str, root: Path) -> Night:
                  parts["published"][0]["entry"])
 
 
+@contextmanager
+def private_copy(root: Path) -> Iterator[Path]:
+    """The checkout in a temporary folder, without the public pictures: they must never pass for the rival's."""
+    workspace = PublicationWorkspace(root)
+    try:
+        for plate in rival.PLATES.values():
+            (workspace.path / plate).unlink()
+        yield workspace.path
+    finally:
+        workspace.close()
+
+
 def make(store: Any, name: str, night: Night, *, root: Path, cap: NightCap,
          stage: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """The rival edition as its reader sees it, and its record."""
     view = NightStore(store, night.rows, rival.nights(store, name), night.day)
-    workspace = PublicationWorkspace(root)
-    try:
-        for plate in rival.PLATES.values():  # the public pictures must never pass for the rival's
-            (workspace.path / plate).unlink()
-        engine = pipeline.ZeitgeistADKOrchestrator(workspace.path, state_store=view)
+    with private_copy(root) as copy:
+        engine = pipeline.ZeitgeistADKOrchestrator(copy, state_store=view)
         engine.stored_night = True
         with under_cap(cap):
             engine._run_staged(night.day, live_collect=False, now_epoch=night.clock, **stage)
@@ -256,7 +274,7 @@ def make(store: Any, name: str, night: Night, *, root: Path, cap: NightCap,
         grouped = engine._run_record_inputs["embedding_run"]
         if grouped.fallback or grouped.cutoffs is None:
             raise RuntimeError("not grouped as an edition is")
-        entry = {key: value for key, value in engine.last_published_pulse.to_feed_entry().items() if key != "image_data_uri"}
+        entry = _entry(engine.last_published_pulse)
         if (night.public["visual_medium"] == PHOTOGRAPH) != (entry["visual_medium"] == PHOTOGRAPH):
             raise OtherPicture
         if not pipeline._write_pending_run_record(view, engine):
@@ -264,9 +282,42 @@ def make(store: Any, name: str, night: Night, *, root: Path, cap: NightCap,
         record = {**view.record, "entry": entry, "layout": engine.last_published_pulse.curatorial_archetype,
                   "posts": len(night.rows), "left_out": night.left_out}
         record["models"]["embedding"] = em.EMBED_2  # the engine names it only when it makes the vectors itself
-        return rival.seen_edition(entry, workspace.path), record
-    finally:
-        workspace.close()
+        return rival.seen_edition(entry, copy), record
+
+
+def make_small(store: Any, name: str, night: Night, *, root: Path, cap: NightCap,
+               stage: Mapping[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The same for the small edition, which has no stages of its own to set."""
+    from google import genai
+
+    if night.public["visual_medium"] != PHOTOGRAPH:  # a small edition always has a photograph
+        raise OtherPicture
+    view = NightStore(store, night.rows, rival.nights(store, name), night.day)
+    history = view.load_pulse_feed_history(days=30)
+    models = resolve_run_models(pipeline.load_orbit_config(root / "config" / "orbit_sources.json"))
+    library, key = Library(os.environ["UNSPLASH_ACCESS_KEY"].strip()), os.environ["GEMINI_API_KEY"].strip()
+    with private_copy(root) as copy, under_cap(cap), activate(models):
+        items = pipeline.collect_96h_signals(copy, date_iso=night.day, store=view, live_collect=False, now_epoch=night.clock,
+                                             offline_demo=False)
+        made = small_edition(
+            items, datetime.fromtimestamp(night.clock, timezone.utc), writer=models.director, judge=models.judge,
+            client=spend_guard.guard_genai_client(genai.Client(api_key=key), credential_key=key),
+            used_words=[str(entry.get("artwork_title") or entry.get("word")) for entry in history],
+            used_photos=vr._photo_history_ids(history), search=library.search, evidence=library.evidence)
+        if made is None:
+            raise NoPhotograph
+        drawn = draw(made, copy, night.day, view.load_pulse_state()["archetype_history_30d"])
+        if cap.stopped:
+            raise CapReached(cap.stopped)
+        entry = _entry(drawn)
+        record = {**made.private_record(), "entry": entry, "layout": drawn.curatorial_archetype,
+                  "posts": len(night.rows), "left_out": night.left_out,
+                  "models": {role: models.current(role) for role in ("director", "judge", "art_director", "embedding")}}
+        return rival.seen_edition(entry, copy), record
+
+
+def _entry(pulse: Any) -> Dict[str, Any]:
+    return {key: value for key, value in pulse.to_feed_entry().items() if key != "image_data_uri"}
 
 
 def room(guard: Any, max_usd: Decimal, day: str) -> bool:
@@ -303,7 +354,8 @@ def run_night(store: Any, guard: Any, name: str, day: str, *, root: Path, max_us
     cap = NightCap(max_usd, [models.current(role) for role in ("director", "judge", "art_director")])
     reason = "none"
     try:
-        seen, record = make(store, name, night, root=root, cap=cap, stage=stage)
+        maker = make_small if name == "small_edition" else make
+        seen, record = maker(store, name, night, root=root, cap=cap, stage=stage)
         rival.keep(store, name, day, rival=seen, public=rival.seen_edition(night.public, root),
                    record={**record, "cost_usd": str(cap.spent), "calls": cap.calls})
     except Exception as error:

@@ -4,7 +4,8 @@ name: Rival Run
 # Publishes nothing: no commit, no push, no README, no artifact. Its state writes: one private rival record and its
 # archive documents, the spend ledger refresh through maintain_spend_control.py --apply, and the spend holds its paid
 # calls write. It runs by hand, or by itself after each finished nightly run once the repository variable
-# ZEITGEIST_RIVAL_MAX_USD holds the most one night may cost; without that variable it does nothing by itself.
+# ZEITGEIST_RIVAL_MAX_USD holds the most one night may cost; without that variable it does nothing by itself. By itself
+# it makes the rival named in the variable ZEITGEIST_RIVAL, or feeds_only.
 # The rival's step gets no key for Instagram or for image generation. The spend refresh reads prices from every
 # provider, so it alone gets those. A night already tried is skipped before any paid call.
 # The log carries counts and codes only.
@@ -19,6 +20,11 @@ on:
         description: "The most this one night may cost, in dollars (1.50 at most)"
         type: string
         required: true
+      rival:
+        description: "Which rival"
+        type: choice
+        options: [feeds_only, small_edition]
+        default: feeds_only
 
 concurrency:
   group: readme-state-writer
@@ -104,4 +110,5 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
           ZEITGEIST_LIVE_COLLECT: "0"
           RIVAL_MAX_USD: ${{ inputs.max_usd || vars.ZEITGEIST_RIVAL_MAX_USD }}
-        run: python3 scripts/rival_run.py --rival feeds_only
+          RIVAL: ${{ inputs.rival || vars.ZEITGEIST_RIVAL || 'feeds_only' }}
+        run: python3 scripts/rival_run.py --rival "$RIVAL"
