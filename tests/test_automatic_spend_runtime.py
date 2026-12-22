@@ -192,6 +192,82 @@ def test_unknown_unapplied_handoff_stays_pending_and_never_redispatches(monkeypa
     assert len(wire.posts) == before_posts and wire.observations == before_observations
 
 
+def stuck_month(monkeypatch, *, lost=True):
+    """The first night of a month whose change of month was sent and lost, or arrived without an answer."""
+    now = datetime(2026,11,1,0,1,tzinfo=timezone.utc)
+    wire, sha, observe, observation = setup(monkeypatch, now)
+    setattr(wire, "unknown_before_post" if lost else "unknown_post", 2)
+    with monkeypatch.context() as cut:
+        if not lost:
+            cut.setattr(runtime.accounting, "reconcile_month_handoff", lambda *a: (_ for _ in ()).throw(SpendBlocked("stopped")))
+        with pytest.raises(SpendBlocked): run(wire, sha, observe, now)
+    return wire, sha, observation
+
+
+def plan_for_another_month(wire):
+    """A plan whose own checksum holds and that is for December, under November's name."""
+    plan = wire.docs["handoff_2026-11"]["plan"]
+    plan["destination_month"] = "2026-12"
+    plan["record_sha256"] = auto.digest({key: value for key, value in plan.items() if key != "record_sha256"})
+
+
+def free(wire, sha, apply=True, now=datetime(2026,11,1,9,tzinfo=timezone.utc)):
+    return runtime.free_stuck_month(wire.store, expected_policy_sha=sha, now=now, apply=apply)
+
+
+def test_a_lost_change_of_month_is_freed_and_the_next_start_opens_the_month_once(monkeypatch):
+    wire, sha, observation = stuck_month(monkeypatch)
+    before = copy.deepcopy(wire.docs)
+    free(wire, sha, apply=False)
+    assert wire.docs == before
+    free(wire, sha)
+    assert {key for key in wire.docs if wire.docs[key] != before[key]} == {"handoff_2026-11"}
+    note = wire.docs["handoff_2026-11"]
+    assert note["status"] == "known_rejected" and note["rejected_plan_history"][0]["reason"] == "proved_never_applied"
+    later = datetime(2026,11,1,9,5,tzinfo=timezone.utc)
+    def observe(policy, now):
+        fresh = copy.deepcopy(observation)
+        for part in (fresh, *fresh["price_snapshots"].values()):
+            part["observed_at"] = later.isoformat()
+        return fresh
+    assert run(wire, sha, observe, later).status == "handed_off"
+    assert run(wire, sha, observe, later).status == "refreshed"
+    held = [record for record in before["2026-10"]["reservations"].values() if record["status"] != "settled"]
+    assert len(wire.docs["2026-11"]["reservations"]) == len(held)
+
+
+def test_a_change_of_month_that_arrived_is_left_to_the_engine(monkeypatch):
+    wire, sha, _ = stuck_month(monkeypatch, lost=False)
+    assert "2026-11" in wire.docs and wire.docs["handoff_2026-11"]["status"] == "pending"
+    before = copy.deepcopy(wire.docs)
+    with pytest.raises(SpendBlocked, match="changed since"): free(wire, sha)
+    assert wire.docs == before
+
+
+@pytest.mark.parametrize("spoil,why", [
+    (lambda wire: wire.versions.update({"2026-10": 2}), "changed since"),
+    (lambda wire: wire.docs["2026-10"].update(cash_spent_before_ledger_usd="1"), "changed since"),
+    (lambda wire: wire.docs.update({"2026-11": {"month": "2026-11"}}) or wire.versions.update({"2026-11": 1}), "changed since"),
+    (lambda wire: plan_for_another_month(wire), "changed since"),
+    (lambda wire: wire.docs["handoff_2026-11"]["plan"].update(destination_month="2026-12"), "digest mismatch"),
+    (lambda wire: wire.docs["handoff_2026-11"].update(policy_sha256="a"*64), "Invalid"),
+    (lambda wire: wire.docs["handoff_2026-11"].update(status="complete"), "No change of month"),
+    (lambda wire: wire.docs.pop("handoff_2026-11"), "No change of month"),
+])
+def test_without_the_whole_proof_nothing_is_freed(monkeypatch, spoil, why):
+    wire, sha, _ = stuck_month(monkeypatch)
+    spoil(wire)
+    before = copy.deepcopy(wire.docs)
+    with pytest.raises(SpendBlocked, match=why): free(wire, sha)
+    assert wire.docs == before
+
+
+def test_a_change_of_month_sent_minutes_ago_is_not_freed(monkeypatch):
+    wire, sha, _ = stuck_month(monkeypatch)
+    with pytest.raises(SpendBlocked, match="still be on its way"):
+        free(wire, sha, now=datetime(2026,11,1,0,14,tzinfo=timezone.utc))
+
+
 def test_definitive_handoff_conflict_replans_on_next_invocation_and_keeps_concurrent_hold(monkeypatch):
     now = datetime(2026,11,1,0,1,tzinfo=timezone.utc)
     wire, sha, observe, observation = setup(monkeypatch, now)

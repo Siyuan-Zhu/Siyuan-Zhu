@@ -36,7 +36,6 @@ _KEEP_MOST = 8
 @dataclass(frozen=True)
 class Described:
     facts: space.PhotoFacts
-    heart: tuple[Box, ...]
     direction: str
     strength: str
     mood: tuple[str, ...]
@@ -154,5 +153,5 @@ def described(reply: Mapping, picture) -> Described | None:
     tones = _tones(picture)
     if tones is None:
         return None
-    facts = space.PhotoFacts(focus=got["focus"], keep=got["keep"], tones=tones)
-    return Described(facts, got["heart"], got["direction"], got["strength"], got["mood"], got["resonance"], got["confidence"])
+    facts = space.PhotoFacts(focus=got["focus"], keep=got["keep"], heart=got["heart"], tones=tones)
+    return Described(facts, got["direction"], got["strength"], got["mood"], got["resonance"], got["confidence"])

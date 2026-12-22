@@ -1,11 +1,15 @@
 name: Listening page link
 
 # Adds the README's link to that night's listening page on readmeproject.app once the page answers, with or without music, then reads both
-# surfaces. The Mac job dispatches it after its own green check; the hourly runs (05:25 to 11:25 ET in winter, 06:25 to 12:25 in
+# surfaces. The Mac job dispatches it after its own green check, and a green Site publish starts it; the hourly runs (05:25 to 11:25 ET in winter, 06:25 to 12:25 in
 # summer) are the backup. The switch is the repository variable LISTENING_LINK: on adds the link, anything else removes it.
 on:
   schedule:
     - cron: "25 10-16 * * *"
+  workflow_run:
+    workflows: ["Site publish"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       date:
@@ -22,7 +26,9 @@ permissions:
 
 jobs:
   link:
-    if: github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu'
+    if: >-
+      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu') &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     concurrency:
       group: readme-state-writer
       cancel-in-progress: false

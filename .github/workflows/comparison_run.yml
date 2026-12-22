@@ -7,7 +7,10 @@ name: Comparison Run
 # against its fixed list. With notice_max_usd set, scripts/compare_notice.py then asks the new word instructions on the
 # past nights of its first test, up to that many dollars, and stores one private record per call. With listen_max_usd
 # set, scripts/neon_listens.py then asks Gemini 4 Neon the listening questions stored by its load mode, up to that many
-# dollars (2 at most over all its starts), and stores one private record per call. With lead_max_usd set,
+# dollars (2 at most over all its starts), and stores one private record per call. With facts_max_usd set,
+# scripts/photo_facts_trial.py asks Gemini to mark what must stay whole in the photographs of the nights in facts_plan,
+# up to that many dollars (0.50 in all starts together, counted from the stored records; it refuses unless the store is Firestore),
+# stores one private record per night, and prints numbers, dates and fixed words only. With lead_max_usd set,
 # scripts/compare_lead.py asks the Director and the photo judge about the past nights in lead_plan again, each with its
 # themes in the order the plan gives, up to that many dollars, and stores one private record per night and order. With reflect set to "true"
 # the reflector then runs on the newest record of the named arm and stores its numbers on that record. The log carries
@@ -65,6 +68,16 @@ on:
         type: string
         required: false
         default: ""
+      facts_plan:
+        description: "Past nights for the photograph-facts trial, as DATE=ID separated by commas; empty skips it"
+        type: string
+        required: false
+        default: ""
+      facts_max_usd:
+        description: "Ask Gemini to mark the photographs, up to this many dollars (0.50 at most); empty skips it"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: readme-state-writer
@@ -81,13 +94,16 @@ jobs:
       github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
       (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '') && 60 || 25 }}
+    timeout-minutes: ${{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '' || inputs.facts_max_usd != '') && 60 || 25 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - name: Refuse the photograph-facts trial outside the public repository
+        if: github.repository != 'Siyuan-Zhu/Siyuan-Zhu' && (inputs.facts_max_usd != '' || inputs.facts_plan != '')
+        run: echo "[photo_facts_trial] refused, only the public repository may spend its 0.50 dollars" && exit 1
       - name: Comparison arms of the private run
         env:
           ZEITGEIST_REVIEW_HOLD_DATE: "2026-11-05"
@@ -154,6 +170,8 @@ jobs:
           LISTEN_MAX_USD: ${{ inputs.listen_max_usd }}
           LEAD_PLAN: ${{ inputs.lead_plan }}
           LEAD_MAX_USD: ${{ inputs.lead_max_usd }}
+          FACTS_PLAN: ${{ inputs.facts_plan }}
+          FACTS_MAX_USD: ${{ inputs.facts_max_usd }}
         shell: python
         run: |
           import os
@@ -174,6 +192,10 @@ jobs:
               listen = [sys.executable, "scripts/neon_listens.py", "run", "--max-usd", os.environ.get("LISTEN_MAX_USD", "").strip()]
               listen_code = subprocess.run(listen).returncode
               code = code or listen_code
+          if os.environ.get("FACTS_MAX_USD", "").strip() or os.environ.get("FACTS_PLAN", "").strip():
+              facts = [sys.executable, "scripts/photo_facts_trial.py", "run", "--plan", os.environ.get("FACTS_PLAN", "").strip(), "--max-usd", os.environ.get("FACTS_MAX_USD", "").strip()]
+              facts_code = subprocess.run(facts).returncode
+              code = code or facts_code
           if os.environ.get("LEAD_MAX_USD", "").strip():
               lead = [sys.executable, "scripts/compare_lead.py", "--plan", os.environ.get("LEAD_PLAN", "").strip(), "--max-usd", os.environ.get("LEAD_MAX_USD", "").strip()]
               lead_code = subprocess.run(lead).returncode

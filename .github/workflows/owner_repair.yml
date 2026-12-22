@@ -7,7 +7,7 @@ on:
       action:
         description: Reviewed tool to run
         type: choice
-        options: [none, check-credentials, "plan:retry-today", "apply:retry-today"]
+        options: [none, check-credentials, "plan:retry-today", "apply:retry-today", "plan:free-month", "apply:free-month"]
         default: none
       plan_code:
         description: Code from the plan email (apply only)

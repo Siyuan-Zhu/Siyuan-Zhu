@@ -25,7 +25,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
-from typing import Any, Mapping, Protocol, runtime_checkable
+from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -3310,8 +3310,28 @@ def _rebuild_publication(root: Path, source: Path, store: FirestoreStateStore, *
         raise PublicationConflict("Canonical state advanced while rendering; rebuild")
 
 
+def _keep_unchanged_json(root: Path, paths) -> None:
+    """Put back each JSON file whose content equals the one at HEAD: the canonical store's map order is not the last writer's, and a
+    commit of key order alone moves main under every open branch (21 Dec). Equal means equal when dumped with sorted keys, so 1, 1.0
+    and true stay different."""
+    def same(a: bytes, b: bytes) -> bool:
+        try:
+            return json.dumps(json.loads(a), sort_keys=True) == json.dumps(json.loads(b), sort_keys=True)
+        except ValueError:
+            return False
+    for path in paths:
+        target = Path(root) / path
+        if not path.endswith(".json") or not target.is_file():
+            continue
+        before = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=str(root), capture_output=True, check=False)
+        now = target.read_bytes()
+        if before.returncode == 0 and before.stdout != now and same(before.stdout, now):
+            target.write_bytes(before.stdout)
+
+
 def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
-                           attempts: int, sleep_fn: Any, *, expected_publication_id: str | None = None) -> bool:
+                           attempts: int, sleep_fn: Any, *, expected_publication_id: str | None = None,
+                           remove: Sequence[str] = ()) -> bool:
     """Build atop fetched remote HEAD, never rebase conflicting generated snapshots."""
     branch = (os.environ.get("GITHUB_REF_NAME") or "main").strip() or "main"
     def run(args, *, cwd=root, **kwargs):
@@ -3349,10 +3369,15 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
                     print(f"Canonical Git publication blocked ({type(exc).__name__}); retained source unchanged.")
                     return False
                 paths = [p for p in _public_publication_paths(checkout) if (checkout / p).is_file()]
+                if set(remove) & set(paths):
+                    return False  # A file that the publication still names is never removed.
+                _keep_unchanged_json(checkout, paths)
                 if run(["add", "--", *paths], cwd=checkout).returncode != 0:
                     return False
-                staged = run(["diff", "--cached", "--name-only", "-z"], cwd=checkout, capture_output=True, text=True)
-                if staged.returncode or not set(staged.stdout.split("\0")) - {""} <= set(paths):
+                if remove and run(["rm", "-q", "--ignore-unmatch", "--", *remove], cwd=checkout).returncode != 0:
+                    return False
+                staged = run(["diff", "--cached", "--name-only", "--no-renames", "-z"], cwd=checkout, capture_output=True, text=True)
+                if staged.returncode or not set(staged.stdout.split("\0")) - {""} <= {*paths, *remove}:
                     return False
                 diff = run(["diff", "--cached", "--quiet"], cwd=checkout)
                 if diff.returncode == 0:
@@ -3378,8 +3403,12 @@ def git_commit_and_push_with_retry(
     store: StateStore | None = None,
     sleep_fn: Any = time.sleep,
     expected_publication_id: str | None = None,
+    remove: Sequence[str] = (),
 ) -> bool:
-    """Publish explicit public paths; canonical writers rebuild on current remote HEAD."""
+    """Publish explicit public paths; canonical writers rebuild on current remote HEAD.
+
+    remove: files of an edition that was taken down, deleted in the same commit. Only the canonical store's writer does that.
+    """
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
     def publication_failed() -> bool:
         resolved_store = store if store is not None else get_state_store(repo_root=root)
@@ -3393,6 +3422,9 @@ def git_commit_and_push_with_retry(
             raise ValueError("Exact publication ID required")
         if paths is not None or not isinstance(resolved_store,FirestoreStateStore) or not resolved_store.canonical_only:
             return publication_failed()
+    canonical = paths is None and isinstance(resolved_store, FirestoreStateStore) and resolved_store.canonical_only
+    if remove and not canonical:
+        return publication_failed()
     stage_targets = paths if paths is not None else _public_publication_paths(root)
     subprocess.run(
         ["git", "config", "user.name", "github-actions[bot]"],
@@ -3409,8 +3441,8 @@ def git_commit_and_push_with_retry(
         cwd=str(root),
         check=False,
     )
-    if paths is None and isinstance(resolved_store, FirestoreStateStore) and resolved_store.canonical_only:
-        if _publish_canonical_git(root, resolved_store, commit_message, max_attempts, sleep_fn, expected_publication_id=expected_publication_id):
+    if canonical:
+        if _publish_canonical_git(root, resolved_store, commit_message, max_attempts, sleep_fn, expected_publication_id=expected_publication_id, remove=remove):
             return True
         return publication_failed()
     existing_targets = [
