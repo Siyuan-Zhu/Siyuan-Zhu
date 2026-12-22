@@ -1,0 +1,531 @@
+"""The GitHub side of the night's publish: the kept nights in a bucket, the switches, what is printed, and the workflow file.
+Fakes only: no bucket, no host, no store, no network."""
+import json
+from pathlib import Path
+
+import re
+
+import pytest
+
+from scripts import site_publish
+from src.site_publish import nightly, runner
+
+ROOT = Path(__file__).resolve().parents[1]
+HIDDEN = "0123456789abcdef0123456789abcdef"
+
+
+class FakeBucket:
+    """A dict of path -> bytes standing in for the private bucket."""
+
+    def __init__(self):
+        self.objects, self.pushes, self.pulls = {}, 0, 0
+
+    def pull(self, kept: Path):
+        self.pulls += 1
+        for name, data in self.objects.items():
+            (kept / name).parent.mkdir(parents=True, exist_ok=True)
+            (kept / name).write_bytes(data)
+
+    def push(self, kept: Path):
+        self.pushes += 1
+        self.objects = {p.relative_to(kept).as_posix(): p.read_bytes() for p in kept.rglob("*")
+                        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(kept).parts)}
+
+
+def test_kept_nights_round_trip_through_the_bucket_and_work_files_stay_out(tmp_path):
+    bucket, kept = FakeBucket(), tmp_path / "kept"
+    nightly.keep(kept, "2026-12-19", _site(tmp_path / "s"))
+    (kept / ".2026-12-20").mkdir()
+    (kept / ".2026-12-20" / "half.json").write_text("{}")
+    (kept / ".lock").write_text("")
+    bucket.push(kept)
+    assert "2026-12-19/SEAL" in bucket.objects and not any(n.startswith(".") for n in bucket.objects)
+    again = tmp_path / "again"
+    bucket.pull(again)
+    assert nightly.sealed(again / "2026-12-19") == again / "2026-12-19" / "site"
+
+
+def test_the_bucket_rsync_command_excludes_work_files_and_deletes_what_was_pruned():
+    calls = []
+    bucket = runner.Bucket("gs://b/kept", run=lambda words: calls.append(words) or 0)
+    bucket.push(Path("/k"))
+    words = calls[0]
+    assert words[:3] == ["gcloud", "storage", "rsync"] and "--recursive" in words
+    assert "--delete-unmatched-destination-objects" in words and words[-2:] == ["/k", "gs://b/kept"]
+    assert any(w.startswith("--exclude=") and "\\." in w for w in words)
+
+
+def _site(root: Path) -> Path:
+    for path, text in {"index.html": "front", "2026-12-19/index.html": "night", "a/x.0123456789.css": "css"}.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    return root
+
+
+def test_switches_read_only_the_word_on(monkeypatch):
+    for value, want in (("on", True), ("ON ", True), ("off", False), ("", False), ("1", False)):
+        monkeypatch.setenv("SITE_FRONT", value)
+        assert runner.switch("SITE_FRONT") is want
+    monkeypatch.delenv("SITE_FRONT")
+    assert runner.switch("SITE_FRONT") is False
+
+
+def test_the_whole_job_off_prints_off_and_touches_nothing(monkeypatch, capsys):
+    monkeypatch.delenv("SITE_PUBLISH", raising=False)
+    monkeypatch.setattr(site_publish, "make_world", lambda: pytest.fail("no world when off"))
+    assert site_publish.main([]) == 0
+    assert capsys.readouterr().out.strip() == "site publish: off"
+
+
+class Recorder:
+    """Stands in for nightly.night and nightly.rollback: records how it was called and returns a row."""
+
+    def __init__(self, row):
+        self.row, self.calls = row, []
+
+    def night(self, world, kept, day, alerts, *, upload=True, last_try=None):
+        self.calls.append(("night", day, upload, last_try, nightly.ON_WRITE is not None))
+        return dict(self.row, day=day)
+
+    def rollback(self, world, kept, alerts, day=None, *, force=False):
+        self.calls.append(("rollback", day) if not force else ("rollback", day, "force"))
+        return dict(self.row, day=day or "2026-12-18")
+
+
+@pytest.fixture
+def wired(monkeypatch, tmp_path):
+    monkeypatch.setenv("SITE_PUBLISH", "on")
+    monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
+    bucket = FakeBucket()
+    monkeypatch.setattr(site_publish, "make_world", lambda: object())
+    monkeypatch.setattr(site_publish, "make_bucket", lambda: bucket)
+    monkeypatch.setattr(site_publish, "WORK", tmp_path / "work")
+    monkeypatch.setattr(site_publish, "save_alert", lambda day, text: None)
+    saved = []
+    monkeypatch.setattr(site_publish, "save_night", lambda day, row: saved.append((day, row)))
+    bucket.saved = saved
+    return bucket
+
+
+def test_a_rehearsal_never_touches_the_bucket_and_never_uploads(wired, monkeypatch):
+    rec = Recorder({"result": "walked", "steps": []})
+    monkeypatch.setattr(site_publish, "nightly_night", rec.night)
+    monkeypatch.setattr(site_publish, "newest_edition", lambda: "2026-12-19")
+    monkeypatch.setenv("SITE_PUBLISH", "off")   # a rehearsal is how the job is proven before it is switched on
+    assert site_publish.main(["--rehearse"]) == 0
+    assert rec.calls[0][:3] == ("night", "2026-12-19", False) and wired.pulls == wired.pushes == 0
+    assert wired.saved == []   # a rehearsal leaves no record of a night
+
+
+def test_a_night_pulls_the_bucket_writes_through_and_pushes_at_the_end(wired, monkeypatch):
+    rec = Recorder({"result": "green", "steps": []})
+    monkeypatch.setattr(site_publish, "nightly_night", rec.night)
+    assert site_publish.main([]) == 0
+    _, _, upload, last_try, hooked = rec.calls[0]
+    assert upload and hooked and wired.pulls == 1 and wired.pushes >= 1
+    assert last_try is None   # the core's own last try (07:13): a catch-up edition starts this again
+    assert nightly.ON_WRITE is None                       # the hook is taken off again
+    assert len(wired.saved) == 1 and wired.saved[0][1]["result"] == "green"
+
+
+def test_red_exits_non_zero_so_the_run_fails_and_github_tells_the_owner(wired, monkeypatch):
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "red", "why": "x", "steps": []}).night)
+    assert site_publish.main([]) == 1
+
+
+def test_the_hidden_path_is_never_printed_even_when_a_row_carries_it(wired, monkeypatch, capsys):
+    row = {"result": "red", "why": f"the canary is not on the host: {HIDDEN}/index.html", "steps": [("x", HIDDEN)]}
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder(row).night)
+    site_publish.main([])
+    out = capsys.readouterr()
+    assert HIDDEN not in out.out + out.err and "***" in out.out
+
+
+def test_the_bucket_is_pushed_even_when_the_night_raises(wired, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("anything")
+    monkeypatch.setattr(site_publish, "nightly_night", boom)
+    assert site_publish.main([]) == 1
+    assert wired.pushes == 1
+
+
+def test_another_date_only_for_a_rollback(wired, monkeypatch, capsys):
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "green", "steps": []}).night)
+    monkeypatch.setattr(site_publish, "today", lambda: "2026-12-20")
+    assert site_publish.main(["2026-12-18"]) == 2 and site_publish.main(["--rehearse", "2026-12-18"]) == 2
+    assert site_publish.main(["not-a-date"]) == 2
+
+
+def test_rollback_goes_through_the_core_with_the_bucket(wired, monkeypatch):
+    rec = Recorder({"result": "rolled_back", "steps": []})
+    monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)
+    assert site_publish.main(["--rollback", "2026-12-18"]) == 0
+    assert rec.calls == [("rollback", "2026-12-18")] and wired.pulls == 1 and wired.pushes >= 1
+
+
+def test_a_failed_pull_is_never_pushed_back(wired, monkeypatch):
+    def fail(kept):
+        wired.pulls += 1
+        raise nightly.Red("the kept nights could not be read from the bucket")
+    wired.pull = fail
+    monkeypatch.setattr(site_publish, "nightly_night", lambda *a, **k: pytest.fail("no night without the kept nights"))
+    assert site_publish.main([]) == 1 and wired.pushes == 0
+
+
+def test_a_red_rehearsal_saves_no_alert(wired, monkeypatch):
+    alerts = []
+    monkeypatch.setattr(site_publish, "save_alert", lambda day, text: alerts.append(day))
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "red", "why": "x", "steps": []}).night)
+    assert site_publish.main(["--rehearse"]) == 1 and alerts == [] and wired.saved == []
+
+
+def test_a_bucket_that_is_not_set_still_leaves_an_alert(monkeypatch, tmp_path):
+    monkeypatch.setenv("SITE_PUBLISH", "on")
+    monkeypatch.delenv("SITE_KEPT_BUCKET", raising=False)
+    monkeypatch.setattr(site_publish, "make_world", lambda: object())
+    monkeypatch.setattr(site_publish, "WORK", tmp_path / "work")
+    alerts = []
+    monkeypatch.setattr(site_publish, "save_alert", lambda day, text: alerts.append(text))
+    monkeypatch.setattr(site_publish, "save_night", lambda day, row: None)
+    assert site_publish.main([]) == 1 and alerts and "SITE_KEPT_BUCKET" in alerts[0]
+
+
+def test_a_rollback_never_replaces_the_nights_record_and_already_done_saves_nothing(wired, monkeypatch):
+    monkeypatch.setattr(site_publish, "today", lambda: "2026-12-20")
+    monkeypatch.setattr(site_publish, "nightly_rollback", Recorder({"result": "rolled_back", "steps": []}).rollback)
+    site_publish.main(["--rollback", "2026-12-18"])
+    assert wired.saved[-1][0].startswith("2026-12-18:rollback:")
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "already_done", "steps": []}).night)
+    count = len(wired.saved)
+    site_publish.main([])
+    assert len(wired.saved) == count
+
+
+@pytest.mark.parametrize("env, words", [
+    ({}, []),
+    ({"WANT_ACTION": "tonight"}, []),
+    ({"WANT_ACTION": "rehearsal"}, ["--rehearse"]),
+    ({"WANT_ACTION": "first copy"}, ["--first-copy"]),
+    ({"WANT_ACTION": "rollback"}, ["--rollback"]),
+    ({"WANT_ACTION": "rollback by force", "WANT_DATE": "2026-12-18"}, ["--rollback", "--force", "2026-12-18"]),
+    ({"WANT_ACTION": "rollback", "WANT_DATE": "2026-12-19; rm -rf /"}, None),
+    ({"WANT_ACTION": "rollback", "WANT_DATE": "19-12-2026"}, None),
+    ({"WANT_ACTION": "force"}, None),
+])
+def test_the_workflow_inputs_become_the_scripts_own_words_or_nothing(env, words):
+    assert site_publish.words_from_inputs(env) == words
+
+
+def test_the_script_knows_every_action_that_the_workflow_offers():
+    offered = re.search(r"options: \[(.*)\]", TEXT)[1].split(", ")
+    assert set(offered) == set(site_publish.ACTIONS) - {""}
+
+
+def test_the_first_copy_runs_while_the_job_is_off_and_saves_no_night(wired, monkeypatch):
+    monkeypatch.setenv("SITE_PUBLISH", "off")
+    monkeypatch.setattr(site_publish, "nightly_first", lambda world, kept: {"result": "green", "up": "2026-12-21", "steps": []})
+    assert site_publish.main(["--first-copy"]) == 0 and wired.pulls == 1 and wired.pushes >= 1 and wired.saved == []
+
+
+def test_after_a_stop_the_work_of_the_killed_run_is_still_there(wired, monkeypatch, tmp_path):
+    canary = tmp_path / "work/kept/.2026-12-20/canary"
+    canary.mkdir(parents=True)
+    (tmp_path / "work/kept/2026-12-18").mkdir()
+    def recover(world, kept, alerts, day):
+        assert canary.is_dir() and not (kept / "2026-12-18").exists()
+        return {"result": "nothing_to_recover", "steps": []}
+    monkeypatch.setattr(site_publish, "nightly_recover", recover)
+    assert site_publish.main(["--after-stop"]) == 0
+
+
+def test_a_wrong_input_stops_with_two_and_runs_nothing(wired, monkeypatch):
+    monkeypatch.setenv("WANT_DATE", "x")
+    monkeypatch.setattr(site_publish, "nightly_night", lambda *a, **k: pytest.fail("nothing runs on a wrong input"))
+    assert site_publish.main(["--inputs"]) == 2 and wired.pulls == 0
+    for words in (["--inputs", "--rehearse"], ["--force"], ["--rehearse", "--rollback"], ["--rollback", "19-12-2026"], ["--nothing"]):
+        assert site_publish.main(words) == 2
+
+
+def test_no_input_reaches_a_shell_and_the_workflow_holds_no_shell_text():
+    plain = re.sub(re.escape(chr(36)) + r"\{\{[^}]+\}\}", "", TEXT)
+    assert chr(36) not in plain
+    assert block("Publish the night").rstrip().endswith("run: python scripts/site_publish.py --inputs")
+    assert block("After a stop").rstrip().endswith("run: python scripts/site_publish.py --after-stop")
+
+
+def test_a_composed_line_of_an_unknown_shape_is_not_printed():
+    # make_first's lines: "composed: NAME PICK (REASON)" and "fallback: NAME drawing fell back to photograph, reason: CODE"
+    for said in ("QUIET drawn: in the sky (fits the focus)", "PAGE drawn: left free", "QUIET drawn: inside", "QUIET drawn: under",
+                 "QUIET space: edge (fits the focus)", "QUIET space: whole", "PAGE space: window (room above)"):
+        assert runner.COMPOSED.match(said), said
+    for said in ("space: edge (fits the focus)", "QUIET space: edge (https://images.unsplash.com/photo-1)", "HIDDEN space: edge",
+                 "QUIET drawn: ink", "x" * 200):
+        assert not runner.COMPOSED.match(said), said
+    assert runner.FALLBACK.match("QUIET drawing fell back to photograph, reason: no_room")
+    assert not runner.FALLBACK.match("QUIET drawing fell back to photograph, reason: https://x.y/z")
+
+
+def test_the_build_says_what_it_composed_and_any_fallback(tmp_path, monkeypatch):
+    printed = ("composed: QUIET space: edge (fits the focus)\n"
+               "fallback: QUIET drawing fell back to photograph, reason: no_room\n[make_first] ok\n")
+
+    def fake_run(*words, cwd=None, env=None, timeout=900):
+        words = [str(w) for w in words]
+        if words[2:3] == ["build"]:
+            out = Path(words[words.index("--out") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "SEALS.json").write_text(json.dumps({"seals": {"QUIET": "seal"}}))
+            return runner.subprocess.CompletedProcess(words, 0, printed, "")
+        return runner.subprocess.CompletedProcess(words, 0, "", "")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
+    monkeypatch.setenv("PRIVATE_WORDS", "a private word")
+    world = runner.RunnerWorld()
+    try:
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out")
+    finally:
+        world.close()
+    assert world.composed == "QUIET space: edge (fits the focus)"
+    assert world.fallback == "QUIET drawing fell back to photograph, reason: no_room"
+
+
+def test_rollback_force_only_with_rollback_and_strict_words(wired, monkeypatch):
+    rec = Recorder({"result": "rolled_back", "steps": []})
+    monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)
+    assert site_publish.main(["--rollback", "--force", "2026-12-18"]) == 0 and rec.calls == [("rollback", "2026-12-18", "force")]
+    for bad in (["--force"], ["2026-12-18", "2026-12-19"], ["--rehearse", "--upload"], ["2026-1-8"]):
+        assert site_publish.main(bad) == 2
+
+
+# what the tools see of the run
+
+def test_tools_never_see_a_token_or_the_private_list(monkeypatch):
+    for name, value in (("HOSTINGER_API_TOKEN", "tok"), ("UNSPLASH_ACCESS_KEY", "key"), ("PRIVATE_WORDS", "w"), ("PATH", "/bin"),
+                        ("STATE_STORE_BACKEND", "firestore")):
+        monkeypatch.setenv(name, value)
+    env = runner.tool_env({"PRIVATE_WORDS_FILE": "/tmp/x"})
+    assert "HOSTINGER_API_TOKEN" not in env and "UNSPLASH_ACCESS_KEY" not in env and "PRIVATE_WORDS" not in env
+    assert env["PATH"] == "/bin" and env["STATE_STORE_BACKEND"] == "firestore" and env["PRIVATE_WORDS_FILE"] == "/tmp/x"
+
+
+def test_a_reason_that_mentions_refused_is_not_a_refusal():
+    assert not runner.said_no("composed: space: whole (window refused: no room)\nseals written", "make_first")
+    assert runner.said_no("refused: the page is over the contract", "make_first")
+    assert runner.said_no("NOT READY TO GO PUBLIC: invented address\n[make_first] ok", "make_first")   # it prints both and exits 0
+    assert not runner.said_no("window refused\n[make_first] ok", "make_first")
+    assert runner.said_no("all fine\n[make_first] refused=over_contract", "make_first")
+
+
+# the live check, with a fake clock
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def nap(self, s):
+        self.t += s
+
+
+def big_site(root: Path, n: int) -> Path:
+    for i in range(n):
+        name = f"a/f{i}.{i:010x}.css" if i % 2 else f"p{i}/index.html"
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(f"file {i}")
+    return root
+
+
+def test_a_big_healthy_site_passes_without_running_out_of_time(tmp_path):
+    folder, clock, asked = big_site(tmp_path / "s", 60), Clock(), []
+    files = nightly.files(folder)
+
+    def ask(path, form):
+        asked.append((path, form))
+        clock.t += 1.0          # a paced request
+        return files.get(path)
+    assert runner.live_equals(folder, None, (), 3, ask=ask, clock=clock, nap=clock.nap)
+    marked = [p for p in files if runner.MARKED.match(p)]
+    assert marked and all(asked.count((p, "identity")) == 1 and (p, "gzip") not in asked for p in marked)
+
+
+def test_an_older_night_costs_seconds_and_the_newest_is_asked_three_times(tmp_path):
+    folder, asked = tmp_path / "s", []
+    for day in ("2026-12-18", "2026-12-19"):
+        (folder / day).mkdir(parents=True)
+        (folder / day / "index.html").write_text(day)
+        (folder / day / "plate.0123456789.webp").write_text(day)
+    files = nightly.files(folder)
+    assert runner.live_equals(folder, None, (), 3, ask=lambda path, form: asked.append(path) or files[path], clock=Clock(), nap=Clock().nap)
+    assert [asked.count(path) for path in sorted(files)] == [3, 1, 9, 1]
+
+
+def test_old_copies_for_a_while_then_right_passes_and_never_right_fails(tmp_path):
+    folder, clock = big_site(tmp_path / "s", 10), Clock()
+    files = nightly.files(folder)
+    late = lambda path, form: (clock.__setattr__("t", clock.t + 1.0) or (files.get(path) if clock.t > 200 else b"old"))
+    assert runner.live_equals(folder, None, (), 3, ask=late, clock=clock, nap=clock.nap)
+    clock2 = Clock()
+    never = lambda path, form: (clock2.__setattr__("t", clock2.t + 1.0) or b"old")
+    assert not runner.live_equals(folder, None, (), 3, ask=never, clock=clock2, nap=clock2.nap)
+
+
+def test_a_path_that_should_be_gone_must_not_answer(tmp_path):
+    folder, clock = big_site(tmp_path / "s", 2), Clock()
+    files = nightly.files(folder)
+    host = dict(files, **{"old/index.html": b"old night"})
+    ask = lambda path, form: (clock.__setattr__("t", clock.t + 1.0) or host.get(path))
+    assert not runner.live_equals(folder, None, ["old/index.html"], 3, ask=ask, clock=clock, nap=clock.nap)
+    host.pop("old/index.html")
+    assert runner.live_equals(folder, None, ["old/index.html"], 3, ask=ask, clock=Clock(), nap=Clock().nap)
+
+
+# the workflow file, read as text as the repo's other workflow tests do
+
+WORKFLOW = ROOT / ".github/workflows/site_publish.yml"
+TEXT = WORKFLOW.read_text("utf-8") if WORKFLOW.exists() else ""
+
+
+def block(name: str) -> str:
+    """The lines of one step, from its first line to the next step."""
+    start = TEXT.index(name)
+    begin = TEXT.rfind("\n      - ", 0, start)
+    end = TEXT.find("\n      - ", start)
+    return TEXT[begin: end if end > 0 else len(TEXT)]
+
+
+def test_the_workflow_starts_after_the_edition_or_by_hand_only():
+    on = TEXT[TEXT.index("\non:"): TEXT.index("\nconcurrency:")]
+    assert re.findall(r"^  (\w+):", on, re.M) == ["workflow_run", "workflow_dispatch"]
+    assert 'workflows: ["Daily Zeitgeist Commissioning"]' in on and "types: [completed]" in on and "branches: [main]" in on
+    assert re.search(r"action:\n(?:\s+\w+:.*\n)*?\s+default: rehearsal", on)
+
+
+def test_the_workflow_runs_from_main_in_its_environment_one_at_a_time():
+    assert "concurrency:\n  group: site-publish\n  cancel-in-progress: false\n  queue: max" in TEXT
+    stop = block("After a stop")
+    assert "if: cancelled() || failure()" in stop and "--after-stop" in stop
+    assert "permissions:\n  contents: read\n  id-token: write\n" in TEXT
+    assert "    environment: site-publish\n" in TEXT
+    job, publish, stop = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TEXT))
+    assert publish + stop <= job <= 180   # the after-stop step always has time left to run
+    job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
+    assert "github.ref == 'refs/heads/main'" in job_if and "conclusion == 'success'" in job_if
+
+
+def test_the_workflow_checks_out_main_with_history_for_the_seal():
+    checkout = block("actions/checkout@")
+    assert "ref: main" in checkout and "fetch-depth: 0" in checkout
+
+
+def test_the_host_tool_is_pinned_by_its_checksum():
+    assert "hostinger-10.0.0-linux-amd64.tar.gz" in TEXT
+    assert "c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc" in TEXT and "sha256sum -c" in TEXT
+
+
+def test_secrets_reach_only_the_publish_and_the_after_stop_steps_and_no_literal_hidden_path():
+    for name in ("HOSTINGER_API_TOKEN", "SITE_HIDDEN_PATH"):
+        assert TEXT.count(f"secrets.{name}") == 2 and f"secrets.{name}" in block("Publish the night") and f"secrets.{name}" in block("After a stop")
+    for name in ("PRIVATE_WORDS", "UNSPLASH_ACCESS_KEY"):
+        assert TEXT.count(f"secrets.{name}") == 1 and f"secrets.{name}" in block("Publish the night")
+    assert not re.search(r"\b[0-9a-f]{32}\b", TEXT.replace("c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc", ""))
+
+
+def test_the_job_starts_only_when_switched_on_and_checks_its_tools_before_anything_reads_the_night():
+    job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
+    assert "(vars.SITE_PUBLISH == 'on' || inputs.action == 'rehearsal' || inputs.action == 'first copy') &&" in job_if
+    assert TEXT.index("make_first.py doctor") < TEXT.index("Publish the night")
+
+
+def test_every_action_is_pinned_to_one_commit():
+    assert all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40} # v\d+", used) for used in re.findall(r"uses: (.*)", TEXT))
+
+
+def test_the_bucket_tool_sees_no_secret(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setenv("HOSTINGER_API_TOKEN", "invented")
+    monkeypatch.setattr(runner.subprocess, "run", lambda words, **more: seen.update(more["env"]) or runner.subprocess.CompletedProcess(words, 0, "", ""))
+    runner.Bucket("gs://invented").pull(tmp_path / "kept")
+    assert "PATH" in seen and "HOSTINGER_API_TOKEN" not in seen
+
+
+def test_no_public_artifact_is_uploaded():
+    assert "upload-artifact" not in TEXT and "cache@" not in TEXT
+
+
+# The build flags that tools/launch/make_first.py build accepts. It takes ONE photograph (--photograph FILE);
+# --photo-facts FILE counts only with --layout, and no nightly job makes either yet, so the job passes neither.
+MAKE_FIRST_BUILD_FLAGS = {"--branch", "--out", "--track", "--facts", "--no-music", "--record", "--half", "--photograph", "--drawings",
+                          "--photo-facts", "--layout", "--live", "--hidden-track", "--keep-hidden", "--hidden-path", "--main", "--repo"}
+
+
+@pytest.mark.parametrize("compose", ["", "on"])
+def test_the_build_gets_only_flags_make_first_knows_and_one_photograph(tmp_path, monkeypatch, compose):
+    calls = []
+
+    def fake_run(*words, cwd=None, env=None, timeout=900):
+        words = [str(w) for w in words]
+        calls.append(words)
+        if words[2:3] == ["build"]:
+            out = Path(words[words.index("--out") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "SEALS.json").write_text(json.dumps({"seals": {"QUIET": "seal"}}))
+        return runner.subprocess.CompletedProcess(words, 0, "", "")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
+    monkeypatch.setenv("PRIVATE_WORDS", "a private word")
+    monkeypatch.setenv("SITE_COMPOSE", compose)
+    world = runner.RunnerWorld()
+    photograph = tmp_path / "photograph.jpg"
+    photograph.write_bytes(b"jpg")
+    (tmp_path / "photo-facts.json").write_text("{}")   # even a file beside it is not passed: its shape is not make_first's
+    world.photograph = photograph
+    try:
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out")
+    finally:
+        world.close()
+    build = next(words for words in calls if words[2:3] == ["build"])
+    flags = {w for w in build if w.startswith("--")}
+    assert flags <= MAKE_FIRST_BUILD_FLAGS, flags - MAKE_FIRST_BUILD_FLAGS
+    assert build[build.index("--photograph") + 1] == str(photograph)
+    assert "--photographs" not in build and "--photo-facts" not in build
+
+
+class FakeLook:
+    """Stands in for edition_look: the published plates were drawn with shaping as `drew_shaped` says."""
+
+    def __init__(self, here: bool):
+        self.here = here
+
+    def shaping_available(self):
+        return self.here
+
+
+def counted(look, drew_shaped):
+    calls = []
+
+    def attempt():
+        calls.append(look.shaping_available())
+        return look.shaping_available() == drew_shaped
+    return attempt, calls
+
+
+def test_plates_drawn_without_shaping_still_match_on_a_runner_with_it():
+    from src.site_publish import run_half
+    look = FakeLook(here=True)
+    attempt, calls = counted(look, drew_shaped=False)
+    assert run_half.both_ways(look, attempt) == "off"   # the shaping that gave main's plates: the half is made with it
+    assert calls == [True, False]
+    assert look.shaping_available() is True   # put back for the build that follows
+
+
+@pytest.mark.parametrize("here, drew, matched, tries", [(True, True, "on", 1), (False, False, "off", 1), (False, True, None, 1)])
+def test_shaping_is_tried_off_only_when_it_was_on(here, drew, matched, tries):
+    from src.site_publish import run_half
+    look = FakeLook(here=here)
+    attempt, calls = counted(look, drew_shaped=drew)
+    assert run_half.both_ways(look, attempt) == matched
+    assert len(calls) == tries
