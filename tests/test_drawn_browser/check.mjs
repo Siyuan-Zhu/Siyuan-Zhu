@@ -135,8 +135,12 @@ for (const [day, kind] of Object.entries(nights)) {
     if (width < 960) check(name + ': the drawing begins at the top edge', now.box.split(',')[1] === '0', now.box);
     if (width < 960) {
       const column = await page.ask(`(() => { const under = document.querySelector('figure').getBoundingClientRect().bottom, edge = parseFloat(getComputedStyle(document.body).paddingLeft), range = document.createRange(), mid = document.documentElement.dataset.axis === 'mid';
+        // The credits set as contents entries (data-phone="entry") stand in two columns: a credit there may also be centred in, or begin at, its own column.
+        const footer = document.querySelector('footer'), grid = getComputedStyle(footer), box0 = footer.getBoundingClientRect(), widths = grid.display === 'grid' ? grid.gridTemplateColumns.split(' ').map(parseFloat) : [], gap = parseFloat(grid.columnGap) || 0;
+        const columns = widths.map((width, n) => { const left = box0.left + parseFloat(grid.paddingLeft) + widths.slice(0, n).reduce((a, b) => a + b + gap, 0); return [left, left + width]; });
+        const inColumn = (each, box) => document.documentElement.dataset.phone === 'entry' && each.startsWith('dl') && columns.some(([left, right]) => Math.abs(mid ? (box.left + box.right - left - right) / 2 : box.left - left) <= 3);
         return ['.word', '.phrase', '.title', 'dl > div', 'dl > .music-credit', '.fdate', '.way'].flatMap((each) => { const part = document.querySelector(each); range.selectNodeContents(part); const box = range.getBoundingClientRect();
-          return box.top < under || Math.abs(mid ? (box.left + box.right - innerWidth) / 2 : box.left - edge) <= 3 ? [] : [[each, box.left, box.right]]; }); })()`);
+          return box.top < under || Math.abs(mid ? (box.left + box.right - innerWidth) / 2 : box.left - edge) <= 3 || inColumn(each, box) ? [] : [[each, box.left, box.right]]; }); })()`);
       check(name + ': the lines under the drawing are centred or begin at the left margin', column.length === 0, column);
     }
     stood[day + width] = {...now, ...await page.ask(places)};

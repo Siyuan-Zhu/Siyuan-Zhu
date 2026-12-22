@@ -288,7 +288,7 @@ def test_row_9_a_drawn_page_phases_in_its_word_first_and_each_kind_has_its_own_d
 def test_row_10_the_privacy_link_follows_the_music_unless_the_builder_is_told_and_the_page_is_always_built(asked, expected, tmp_path, plates):  # noqa: F811
     site, _ = site_of(tmp_path, plates, [night(), silent("S1_PLATE", OTHER)], privacy_link=asked)
     # The newest night has no music, and the front page is a copy of it.
-    linked = tuple('href="/privacy/"' in (site / name).read_text("utf-8") for name in (f"{DATE}/index.html", f"{OTHER}/index.html", "index.html"))
+    linked = tuple('href="/privacy/?from=' in (site / name).read_text("utf-8") for name in (f"{DATE}/index.html", f"{OTHER}/index.html", "index.html"))
     assert linked == (expected[0], expected[1], expected[2])
     assert (site / "privacy" / "index.html").is_file()
 
@@ -300,7 +300,7 @@ def test_row_10_the_command_takes_the_same_three_ways(option, expected, tmp_path
     for record in (night(), silent("S1_PLATE", OTHER)):
         (records / f"{record['date']}.json").write_text(json.dumps(record))
     assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "out"), "--privacy-link", option]) == 0
-    assert tuple('href="/privacy/"' in (tmp_path / "out" / date / "index.html").read_text("utf-8") for date in (DATE, OTHER)) == expected
+    assert tuple('href="/privacy/?from=' in (tmp_path / "out" / date / "index.html").read_text("utf-8") for date in (DATE, OTHER)) == expected
     assert (tmp_path / "out" / "privacy" / "index.html").is_file()
 
 

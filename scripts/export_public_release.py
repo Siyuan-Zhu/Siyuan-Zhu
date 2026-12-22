@@ -347,6 +347,11 @@ def public_editorial_state(original):
         pulse["visual_decision"]["local_svg_path"] = "assets/daily_pulse.svg"
     if "published_pulse" in original:
         pulse["published_pulse"] = _editorial(original["published_pulse"])
+    from src.site_publish.listening_page import public_listening_page
+    listening = public_listening_page(original.get("listening_page"))
+    if listening is not None and listening["date"] == str(original.get("date") or "")[:10]:
+        # the README link to this edition's night; a bad field, or one left from an earlier edition, is dropped, never published
+        pulse["listening_page"] = listening
     return pulse
 
 

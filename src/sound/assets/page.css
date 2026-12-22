@@ -1,13 +1,21 @@
 /* The listening page. First what is the same on every night, then one part for each layout. A night's own numbers and colours come from its night.css. */
-@font-face{font-family:Corm;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;font-display:swap}
-@font-face{font-family:Corm;src:url(fonts/corm-italic.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap}
-@font-face{font-family:Darker;src:url(fonts/darker.woff2) format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:Instr;src:url(fonts/instr.woff2) format("woff2");font-display:swap}
-@font-face{font-family:Instr;src:url(fonts/instr-italic.woff2) format("woff2");font-style:italic;font-display:swap}
-@font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap}
+/* Each cut font has two rules: the whole font for the characters outside the cut, then the cut. The ranges are those of kept() in tools/fonts/cut.py: change both together. */
+@font-face{font-family:Corm;src:url(fonts/corm-all.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-1FFF,U+2070-10FFFF}
+@font-face{font-family:Corm;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+2000-206F}
+@font-face{font-family:Corm;src:url(fonts/corm-italic-all.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-1FFF,U+2070-10FFFF}
+@font-face{font-family:Corm;src:url(fonts/corm-italic.woff2) format("woff2");font-style:italic;font-weight:400 500;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+2000-206F}
+@font-face{font-family:Darker;src:url(fonts/darker-all.woff2) format("woff2");font-weight:500;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Darker;src:url(fonts/darker.woff2) format("woff2");font-weight:500;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
+@font-face{font-family:Instr;src:url(fonts/instr-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Instr;src:url(fonts/instr.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
+@font-face{font-family:Instr;src:url(fonts/instr-italic-all.woff2) format("woff2");font-style:italic;font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Instr;src:url(fonts/instr-italic.woff2) format("woff2");font-style:italic;font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
+@font-face{font-family:Caslon;src:url(fonts/caslon-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-1FFF,U+2070-10FFFF}
+@font-face{font-family:Caslon;src:url(fonts/caslon.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+2000-206F}
 @font-face{font-family:Marc;src:url(fonts/marcellus.woff2) format("woff2");font-display:swap}
-@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap}
-/* --reach: the furthest place of the piece that the reader reached, 0 to 1 (the script sets it; a template's own picture may follow it). */
+@font-face{font-family:Gloock;src:url(fonts/gloock-all.woff2) format("woff2");font-display:swap;unicode-range:U+0-1F,U+7F-9F,U+180-2FF,U+370-1FFF,U+2070-10FFFF}
+@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format("woff2");font-display:swap;unicode-range:U+20-7E,U+A0-17F,U+300-36F,U+2000-206F}
+/* --reach: the place of the music, 0 to 1 (the script sets it; a template's own picture may follow it). */
 :root{--reach:0;--bg:#f7f7f7;--bg2:#e8e8e8;--ink:#1c1c1c;--quiet:#5f5f5f;--accent:#5f5f5f;--word:var(--ink);--ar:1.5;
   --edge:clamp(20px,4.4vw,72px);--pad:max(var(--edge),calc((100vw - 1480px)/2));--cw:calc(100vw - 2*var(--pad));
   }
@@ -71,6 +79,12 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .mark:active{transform:scale(.96)}
 @media (prefers-reduced-motion:reduce){.mark{transition:none}.mark:active{transform:none}}
 .bar[data-state=paused] .mark .play{fill:currentColor;fill-opacity:.18}
+/* The one status word for a screen reader (bar.js): clipped to nothing, never seen. */
+.said{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Pressed, and the sound has not come yet: the mark breathes (still and a little faint with reduced motion), never under 3:1 on its ground. */
+@media (prefers-reduced-motion:no-preference){.bar[data-wait] .mark svg{animation:wait .9s ease-in-out infinite alternate}}
+@keyframes wait{to{opacity:.72}}
+@media (prefers-reduced-motion:reduce){.bar[data-wait] .mark svg{opacity:.72}}
 .mark svg{position:relative;top:4px;display:block;width:13px;height:14px;overflow:visible}
 .mark .pause,.bar[data-state=plays] .mark .play{display:none}.bar[data-state=plays] .mark .pause{display:block}
 .track{grid-area:track;position:relative;height:20px;padding:12px 0;margin:-12px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
@@ -123,11 +137,29 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
 [data-credits="centre"] .fdate{margin-bottom:calc(var(--phrase)*.382)}
 .way{display:flex;flex-wrap:wrap;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px)}
 [data-credits="centre"] .way{justify-content:center;margin-top:calc(var(--phrase)*.618)}
-/* The privacy page (its own layout, "note"): the common colours, one column of text. */
-[data-layout="note"] main{display:block;align-self:start;width:min(34em,100%);justify-self:center;margin-top:clamp(40px,12vh,120px)}
-[data-layout="note"] h1{margin:0 0 1em;font:400 16px/1.3 Darker,system-ui,sans-serif;letter-spacing:.07em;color:var(--quiet)}
-[data-layout="note"] p{margin:0;font:400 15px/1.65 Darker,system-ui,sans-serif;color:var(--quiet)}
-[data-layout="note"] footer{display:block;width:min(34em,100%);margin-top:clamp(28px,6vh,56px);justify-self:center;align-self:start}
+/* The privacy page (its own layout, "note"): a night page with its photograph taken away. "Privacy" is set as the date, the sentence
+   as the phrase in the plate's place, the sources as the credits; gaps are the phrase times .618, 1 or 2.618. The sources come first in the
+   document; the grid shows them under the sentence. */
+[data-layout="note"] body{--plw:min(var(--cw),1040px);grid-template:"." 1fr "date" auto "say" auto "src" auto "way" auto "." 1.618fr/minmax(0,1fr);justify-items:center;text-align:center}
+/* On a phone the night page's plate starts 2.618 phrases from the top; so does this one. */
+@media (max-width:760px){[data-layout="note"] body{grid-template:"." calc(var(--phrase)*2.618) "date" auto "say" auto "src" auto "way" auto "." 1fr/minmax(0,1fr)}}
+[data-layout="note"] main{display:contents}
+/* The date's place above the plate, on the plate's centre line. The negative end margin takes off the tracking after the last letter, so the word is centred on its letters. */
+[data-layout="note"] h1{grid-area:date;max-width:100%;margin:0 -.13em var(--phrase) 0;font:500 var(--small)/1 Darker,system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--quiet);text-box:trim-both cap alphabetic}
+/* The phrase's face, size and leading, in ink. Each sentence keeps to one piece: one line where both fit, a line each where they do not. */
+[data-layout="note"] .say{grid-area:say;max-width:100%;margin:0;font:400 var(--phrase)/1.28 Corm,Georgia,serif;color:var(--ink);text-wrap:balance;text-box:trim-both cap alphabetic}
+[data-layout="note"] .say span{display:inline-block;max-width:100%}
+/* The credits' row: the footer's small capitals, gaps and wrapping, 2.618 phrases under the plate as on the night page. */
+[data-layout="note"] .src{grid-area:src;max-width:100%;margin:calc(var(--phrase)*2.618) 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;justify-content:center;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px);font:500 13px/1.5 Darker,system-ui,sans-serif;font-feature-settings:"lnum";letter-spacing:.07em;text-transform:uppercase;color:var(--quiet)}
+[data-layout="note"] .src li{max-width:100%;overflow-wrap:anywhere}
+/* On a phone (the site's 760 px) the sentence takes two balanced lines, broken after "address.": 14em holds either sentence (about 10em each in Cormorant, 12.5em in the Georgia fallback) but not both (19.7em). */
+@media (max-width:760px){[data-layout="note"] .say{max-width:min(100%,14em)}}
+/* The source lines stand one per line, centred, wherever they would not all fit on one row with room to spare: below 480 px for three lines (they need 412 px), below 360 px for two (285 px). No line is left alone on a second row. */
+@media (max-width:479px){[data-layout="note"] .src:has(li:nth-child(3)){flex-direction:column;align-items:center}}
+@media (max-width:359px){[data-layout="note"] .src{flex-direction:column;align-items:center}}
+/* The way back where a centred night page has it: under the credits, .618 phrases down. */
+[data-layout="note"] footer{grid-area:way;display:block;width:var(--plw);max-width:100%;margin:0;align-self:auto;text-align:center}
+[data-layout="note"] .way{justify-content:center;margin-top:calc(var(--phrase)*.618)}
 @media (max-width:760px){footer{display:grid;justify-content:start;row-gap:calc(var(--phrase)*.618)}}
 [data-credits="centre"][data-bar="1"] .bar{min-width:0}
 
@@ -273,4 +305,178 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   [data-layout="photo"] .plate-in{display:grid!important}
   [data-layout="photo"] .word,[data-layout="photo"] .phrase{position:static!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important;transform:none!important;width:auto!important;margin:.6em 0 0!important;text-align:center!important;white-space:normal!important;justify-self:center}
   [data-layout="photo"] .word{order:2}[data-layout="photo"] .phrase{order:3}
+}
+
+/* ---------- Phones: the credits one of two ways, the night's date picks (data-phone, listen_page.turns). Wider screens and paper are unchanged. ---------- */
+
+/* "label": the credits are one block, set like a wall label: one family (Cormorant, the phrase face), hierarchy by size and weight,
+   groups by space alone. No capitals, no colons, no middle dots. The date is the block's first line.
+   Selectors start with :root[lang] and two attributes so that they outrank space.css and drawn.css, which load after page.css;
+   :not(#_) outranks space.css's :is(.fdate,#back,.way), whose id would otherwise keep the date and the way at margin 0.
+   The drawn page loses data-template, data-space and data-side to drawn.js, so it is matched by data-layout="drawn". */
+/* ---------- the label: upright phones and phones on their side ---------- */
+@media screen and (max-width:760px),screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-items:start;gap:0;
+    width:var(--col,var(--cw));max-width:var(--col,var(--cw));margin:calc(var(--phrase)*1.618) auto 0;padding-bottom:calc(var(--m,20px)*1.2);
+    font:500 15px/1.6 Corm,Georgia,serif;letter-spacing:0;text-transform:none;text-align:start}
+  /* a drawn page whose words stand at a margin: the label starts at that margin */
+  :root[lang][data-phone="label"][data-layout="drawn"] footer{width:fit-content;max-width:min(100%,var(--col,var(--cw)));margin-inline:0}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) :is(.cred,dl){display:contents}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer :is(.fdate,dl>div,.way){order:0;z-index:1}
+  /* the head line: the date, larger, in ink, regular weight */
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .fdate.caps:not(#_){display:block;min-height:0;margin:0 0 calc(var(--phrase)*.618);font:400 19px/1.3 Corm,Georgia,serif;color:var(--ink);white-space:normal}
+  /* one credit: the label word, the name, the source; a credit that needs a second line hangs it under the name */
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dl>div{display:block;margin:0;max-width:100%;padding-inline-start:1.2em;text-indent:-1.2em}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dl>div+div{margin-top:calc(var(--phrase)*.236)}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dl>div *{text-indent:0}
+  /* the label word recedes: sentence case, small, quiet; its colon is literal text in the page, so it is clipped off, not removed */
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dt{display:inline-block;margin:0 .22em 0 0;font:500 15px/1.6 Corm,Georgia,serif;color:var(--quiet);clip-path:inset(-.5em .2em -.5em 0)}
+  /* the middle dots are literal text too: the dd's own text is set at size 0, each part brings back its size, and space separates them */
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd{display:inline;font-size:0;overflow-wrap:anywhere}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd>a:first-child,:root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd>span.nb{font-size:17px;font-weight:500;color:var(--ink);margin-inline-end:.45em}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd>a[aria-label],:root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .end>a{font-size:15px}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .end>a:first-child{margin-inline-end:.6em}
+  /* one underline style for every link; each link is at least 24 px tall */
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer a{min-height:24px;min-width:0;padding-block:0;line-height:1.6;text-decoration-thickness:.5px;text-underline-offset:.2em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent)}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .way:not(#_){display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:baseline;gap:0 1.4em;min-height:0;margin:calc(var(--phrase)*.618) 0 0}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .way a{display:inline-flex;min-height:24px;font-size:15px;letter-spacing:0;white-space:nowrap}
+  /* privacy stays the quietest word (the owner, 19 Dec): smaller, the lighter weight, a fainter rule, and 44 px to press */
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer #privacy{min-height:44px;align-items:center;font-size:13px;font-weight:400;letter-spacing:0;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent)}
+
+  /* a centred page (word and phrase on the centre line): every line of the label is centred on that line, with the same hierarchy;
+     a credit that wraps centres its second line too */
+  :root[lang][data-phone="label"]:is([data-template][data-side="centre"],[data-layout="drawn"][data-axis="mid"]) footer{width:var(--col,100%);max-width:var(--col,100%);margin-inline:auto;justify-items:center;text-align:center}
+  :root[lang][data-phone="label"]:is([data-template][data-side="centre"],[data-layout="drawn"][data-axis="mid"]) footer dl>div{padding-inline-start:0;text-indent:0}
+  :root[lang][data-phone="label"]:is([data-template][data-side="centre"],[data-layout="drawn"][data-axis="mid"]) footer .way:not(#_){justify-content:center}
+}
+
+/* ---------- upright phone ---------- */
+@media screen and (max-width:760px){
+  /* no empty band above the picture: the plate starts at the page's own top margin */
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]) .plate-in{min-height:0;align-content:start}
+  /* the drawn page: the label follows the bar as one block (its parts were centred one by one) */
+  :root[lang][data-phone="label"][data-layout="drawn"] footer{margin-top:8px;padding-bottom:0}
+}
+
+/* ---------- phone on its side ---------- */
+@media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
+  /* the label starts at the photograph's left edge */
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]) footer{width:var(--col);max-width:var(--col);justify-items:start;text-align:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]) footer dl>div{padding-inline-start:1.2em;text-indent:-1.2em}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]) footer .way:not(#_){justify-content:flex-start}
+  /* a photograph with the words under or above it: the words stand beside the photograph, so the word, the phrase and the bar are on the first screen */
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) body{--block:var(--col);--W:min(calc(var(--col)*.54),calc((100svh - var(--m)*2)*var(--ar)));--fit:calc(var(--col) - var(--W) - var(--phrase)*1.618)}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .plate-in{min-height:0;grid-template:"photo ." 1fr "photo word" auto "photo phrase" auto "photo sound" auto "photo ." 1fr/var(--W) minmax(0,1fr);
+    column-gap:calc(var(--phrase)*1.618);justify-items:start;align-content:start;text-align:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) figure{grid-area:photo;width:var(--W);margin:0;justify-self:start;align-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .word{margin:0;justify-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .phrase{margin:calc(var(--phrase)*.8) 0 0;padding-inline:0;justify-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .sound{margin:calc(var(--phrase)*1.2) 0 0;justify-self:start;align-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .title{text-align:start}
+  /* letters on the photograph (wider than 700 px): a smaller photograph, sized so that the bar fits under it */
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] body{--floor:0px;--below:calc(var(--sound) + var(--phrase)*1.1 + var(--m)*1.5)}
+  /* the drawn page: a smaller drawing; the word, phrase and bar closer under it */
+  :root[lang][data-phone="label"][data-layout="drawn"] body{--s:min(calc(var(--large)*100vw/1350),calc((100svh - 200px)/900))}
+  :root[lang][data-phone="label"][data-layout="drawn"] .word{margin-top:14px;font-size:min(84px,var(--most,84px),calc((100vw - 2*var(--m))/var(--em,8)),16svh)}
+  :root[lang][data-phone="label"][data-layout="drawn"] .phrase{margin-top:18px}
+  :root[lang][data-phone="label"][data-layout="drawn"] .sound{margin:24px 0 20px}
+  :root[lang][data-phone="label"][data-layout="drawn"] footer{margin-top:8px;padding-bottom:0}
+}
+/* at 700 px and less the letters of Frame, Subtitle and Caesura stand under the photograph, so they too go beside it */
+@media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape) and (max-width:700px){
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] body{--block:var(--col);--W:min(calc(var(--col)*.54),calc((100svh - var(--m)*2)*var(--ar)));--fit:calc(var(--col) - var(--W) - var(--phrase)*1.618)}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] .plate-in{min-height:0;grid-template:"photo ." 1fr "photo word" auto "photo phrase" auto "photo sound" auto "photo ." 1fr/var(--W) minmax(0,1fr);
+    column-gap:calc(var(--phrase)*1.618);justify-items:start;align-content:start;text-align:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] figure{grid-area:photo;width:var(--W);margin:0;justify-self:start;align-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] .word{margin:0;justify-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] .phrase{margin:calc(var(--phrase)*.8) 0 0;padding-inline:0;justify-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] .sound{margin:calc(var(--phrase)*1.2) 0 0;justify-self:start;align-self:start}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] .title{text-align:start}
+}
+/* wider than 700 px, Frame and Subtitle keep their letters on a centred photograph: the label is centred under it again */
+@media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape) and (min-width:701px){
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"][data-side="centre"] footer{justify-items:center;text-align:center}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"][data-side="centre"] footer dl>div{padding-inline-start:0;text-indent:0}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"][data-side="centre"] footer .way:not(#_){justify-content:center}
+}
+
+/* "entry": each credit is an entry of a contents page: a small roman capital label over an italic line with the name and the source.
+   The entries stand as pairs, side by side; the date stands over them as their figure, in the phrase's face. Space groups them; the only mark is the links' one underline.
+   The labels keep their words; the colon after them is drawn at 1% of its size (Cormorant, for that one character). */
+@font-face{font-family:EntryLabel;src:url(fonts/corm.woff2) format("woff2");font-weight:400 500;unicode-range:U+3A;size-adjust:1%;font-display:block}
+@media screen and (max-width:760px),screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
+  html:root:root[data-phone="entry"] footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--phrase);row-gap:0;align-items:start;justify-content:stretch;justify-items:stretch;
+    width:var(--col);max-width:100%;margin:calc(var(--phrase)*1.618) auto 0;padding-bottom:calc(var(--m,20px)*.75);text-align:start;text-transform:none;letter-spacing:0;font:400 17px/1.3 Corm,Georgia,serif;font-feature-settings:normal}
+  html:root:root[data-phone="entry"][data-layout="drawn"] footer{width:100%}
+  html:root:root[data-phone="entry"] :is(.cred,#credits){display:contents}
+  /* the date: the entries' figure */
+  html:root:root[data-phone="entry"] .fdate{grid-column:1/-1;order:0;display:block;min-height:0;padding:0 0 calc(var(--phrase)*.5);font:500 calc(var(--phrase)*.95)/1.1 Corm,Georgia,serif;font-variant-numeric:lining-nums;letter-spacing:0;text-transform:none;white-space:normal}
+  html:root:root[data-phone="entry"] #credits>div{order:0;display:flex;flex-direction:column;align-items:flex-start;row-gap:.2em;min-width:0}
+  html:root:root[data-phone="entry"] #credits dt{display:block;margin:0;font:500 12.5px/1.3 EntryLabel,Corm,Georgia,serif;letter-spacing:.14em;text-transform:uppercase}
+  /* The line under the label: the name, and under it the source. The middle dot between them is set at no size, so no line ends on a dot; the dot between the source and its licence stays. */
+  html:root:root[data-phone="entry"] #credits dd{display:flex;flex-direction:column;align-items:inherit;margin:0;font:italic 400 0px/1.35 Corm,Georgia,serif;letter-spacing:0;text-transform:none}
+  html:root:root[data-phone="entry"] #credits dd>*{font-size:16.5px;max-width:100%}
+  html:root:root[data-phone="entry"] #credits dd .end{white-space:nowrap}
+  html:root:root[data-phone="entry"] #credits dd a{min-height:24px;padding-block:0}
+  /* one underline for every link, the privacy link's faint one */
+  html:root:root[data-phone="entry"] footer :is(a,#privacy){text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
+  /* the way back: the last line, in the entries' italic; capitals are only for the two labels */
+  html:root:root[data-phone="entry"] .way{display:flex;grid-column:1/-1;order:0;flex-wrap:wrap;align-items:baseline;column-gap:calc(var(--phrase)*1.1);min-height:0;padding-top:calc(var(--phrase)*.8);white-space:normal}
+  html:root:root[data-phone="entry"] :is(#back,#privacy){order:0;margin:0;min-height:44px;font:italic 400 16.5px/1.3 Corm,Georgia,serif;letter-spacing:0;text-transform:none;white-space:nowrap}
+  html:root:root[data-phone="entry"] :is(#privacy){font-size:14.5px;text-decoration-color:color-mix(in srgb,currentColor 25%,transparent)}
+}
+/* An upright phone with a centred page, or a centred drawing: each entry centred in its half, so the pair stands on the centre line under the date. */
+@media screen and (max-width:760px) and (orientation:portrait){
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-axis="mid"] .fdate{text-align:center}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-axis="mid"] #credits>div{align-items:center;text-align:center}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-axis="mid"] .way{justify-content:center}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-axis="mid"] footer:not(:has(.music-credit)) #credits>div,html:root:root[data-phone="entry"][data-layout="drawn"][data-axis="mid"][data-music="gone"]:not([data-sound="here"]) #credits>div:not(.music-credit){grid-column:1/-1;align-items:center;text-align:center}
+  html:root:root[data-phone="entry"][data-credits="centre"] .fdate{text-align:center}
+  html:root:root[data-phone="entry"][data-credits="centre"] #credits>div{align-items:center;text-align:center}
+  html:root:root[data-phone="entry"][data-credits="centre"] .way{justify-content:center}
+  /* One entry alone (no music): it stands on the centre line. */
+  html:root:root[data-phone="entry"][data-credits="centre"] footer:not(:has(.music-credit)) #credits>div,html:root:root[data-phone="entry"][data-credits="centre"][data-music="gone"]:not([data-sound="here"]) #credits>div:not(.music-credit){grid-column:1/-1;align-items:center;text-align:center}
+}
+/* Upright: the plate starts at the page's own top margin; the credits follow the bar. */
+@media screen and (max-width:760px){
+  @media screen and (max-width:359px){html:root:root[data-phone="entry"] footer{column-gap:calc(var(--phrase)*.75)}}
+  html:root:root[data-phone="entry"][data-space="whole"] .plate-in{min-height:0;align-content:start}
+  html:root:root[data-phone="entry"][data-layout="drawn"] .sound{margin-bottom:0}
+}
+/* On its side: the photograph at the left, the word, the phrase and the bar beside it, the last on the photograph's foot. */
+@media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) body{--W:min(calc(var(--col)*.5),calc((100svh - var(--m)*2)*var(--ar)));--block:var(--col);--gx:calc(var(--phrase)*1.618);--fit:calc(var(--col) - var(--W) - var(--gx));--big:1.15}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .plate-in{min-height:0;width:var(--col);margin-inline:auto;padding-top:var(--m);grid-template:"photo ." 1fr "photo word" auto "photo phrase" auto "photo sound" auto/var(--W) minmax(0,1fr);
+    column-gap:var(--gx);align-content:start;justify-items:start;text-align:start}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) figure{width:var(--W);margin:0;justify-self:start}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .word{margin:0}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .phrase{margin:calc(var(--phrase)*.8) 0 0;padding-inline:0}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .sound{margin:calc(var(--phrase)*1.1) 0 0;justify-self:start;align-self:end}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .title{text-align:start}
+  /* the credits: one row under the plate (and under the drawing), from its left edge: the date, then the two entries and the way back */
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) footer,html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] footer{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;column-gap:calc(var(--phrase)*1.618)}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) #credits>div,html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .way,html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] #credits>div,html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] .way{grid-column:auto;align-self:start;align-items:flex-start;text-align:start}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .way,html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] .way{padding-top:0;justify-content:flex-start}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) :is(#back,#privacy),html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] :is(#back,#privacy){min-height:24px;padding-block:0;align-items:flex-start}
+  html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"]) .fdate,html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] .fdate{text-align:start}
+  /* Letters on the photograph (the measured places, as shares of the photograph): the bar beside it, on its foot. */
+  @media (min-width:701px){
+    html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] body{--W:min(calc(var(--col)*.6),calc((100svh - var(--m)*2)*var(--ar)))}
+    html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] .plate-in{grid-template:"photo sound"/var(--W) minmax(0,1fr)}
+    html:root:root[data-phone="entry"][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] .sound{margin:0}
+  }
+  /* The drawn page, its words under the drawing ("under"): the drawing at the left, as high as the window allows and at most half its width; the word, the sentence and the bar beside it; the credits under both. */
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] body{--s:min(calc((100svh - var(--m)*2)/900),calc(100vw*.52/1350));--fx:var(--m);--fy:var(--m);--rc:calc(100vw - var(--m)*3 - var(--s)*1350);--phrase:22px;
+    display:grid;grid-template:auto auto auto 1fr auto/calc(var(--s)*1350) minmax(0,1fr);column-gap:var(--m);align-content:start;align-items:start;justify-items:start;min-height:0;padding:var(--m) var(--m) 26px}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"][data-axis="mid"] body{justify-items:center}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] body::before{content:"";grid-area:1/1/5/2;height:calc(var(--s)*900)}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] .word{grid-area:1/2;font-size:min(60px,calc(var(--rc)/var(--em,10)));margin-top:0}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] .phrase{grid-area:2/2;margin-top:20px}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] .sound{grid-area:3/2;margin:24px 0 0}
+  html:root:root[data-phone="entry"][data-layout="drawn"][data-drawing="under"] footer{grid-area:5/1/6/3;justify-self:stretch}
+}
+
+/* Both ways: when the music does not come, its credit leaves the footer, as on wider screens (their display would otherwise keep its place). */
+@media screen and (max-width:760px),screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
+  :root[lang]:is([data-phone="label"],[data-phone="entry"])[data-music="gone"]:not([data-sound="here"]) footer .music-credit:not(#_){display:none}
 }

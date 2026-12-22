@@ -5,7 +5,7 @@ import re
 from PIL import Image, ImageFont
 import pytest
 
-from src.sound.edition import FONTS, contrast, read_night
+from src.sound.edition import FONTS, contrast, read_night, whole_font
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
 from src.sound.space import (
     CLEAR, DEFAULT_SPACE, FRAMES, SEEN_LEAST, SPACES, PhotoFacts, allowed, ems, hold, page_place, page_side, pick_space, tones, veil,
@@ -85,7 +85,7 @@ def test_what_must_be_seen_stays_in_the_frame_at_every_crop(space, ratio):
 
 @pytest.mark.parametrize("font", sorted(FONTS))
 def test_no_word_is_wider_than_its_estimate(font):
-    face = ImageFont.truetype(str(ASSETS / "fonts" / FONTS[font][2]), 200)
+    face = ImageFont.truetype(str(ASSETS / "fonts" / whole_font(FONTS[font][2])), 200)
     for word in ("Harvest", "Mmmm", "WWW", "Lantern", "Illimitable", "Candlemaker", "Watercolour", "Counterrevolutionary", "Orchard", "O", "Çédille", "Wirrwarr", "Jamboree"):
         for text, upper in ((word, False), (word.upper(), True)):
             real = face.getlength(text) / 200
@@ -247,3 +247,166 @@ def test_the_site_takes_a_layout_for_a_night_and_falls_back_by_itself(tmp_path, 
     shown = {date: re.search(r'data-space="(\w+)"', (tmp_path / "site" / date / "index.html").read_text("utf-8"))[1] for date in report.nights}
     assert shown == {"2030-02-03": "window", "2030-02-04": "whole", "2030-02-05": "whole"}
     assert {date: note["space"] for date, note in report.pictures.items()} == shown
+
+
+
+# A raised hand in a crowd: the heart of the picture, and the hand below it. What must be seen whole is both together.
+HEART, HAND = (0.36, 0.38, 0.64, 0.5), (0.41, 0.6, 0.5, 0.74)
+NAMED = (min(HEART[0], HAND[0]), min(HEART[1], HAND[1]), max(HEART[2], HAND[2]), max(HEART[3], HAND[3]))
+
+
+def raised_hand():
+    """A heart lies inside its named part (the photograph's reply refuses one outside), so a heart labelled above its hand widens the part."""
+    return PhotoFacts(keep=(NAMED,), heart=(HEART,))
+
+
+def on_photograph(template="S1_SUBTITLE"):
+    return edition(template, photo_width=1200, photo_height=800)
+
+
+def test_a_heart_is_one_box_inside_each_named_part_and_without_one_the_heart_is_the_whole_part():
+    assert PhotoFacts(keep=(NAMED,)).heart == (NAMED,)
+    assert raised_hand().heart == (HEART,) and PhotoFacts().heart == ()
+    for keep, heart in (((NAMED,), (HEART, HEART)), ((NAMED, HAND), (HEART,)), ((HEART,), (NAMED,)), ((NAMED,), ((0.5, 0.5, 0.4, 0.6),)),
+                        ((), (HEART,))):
+        with pytest.raises(ValueError):
+            PhotoFacts(keep=keep, heart=heart)
+
+
+# Positions that the rule gave before a heart could be named; a night without a heart is held exactly as then.
+BEFORE_THE_HEART = [
+    ('edge', 1.5, ((0.4, 0.1, 0.6, 0.4),), (0.5, 0.0)),
+    ('edge, on', 1.5, ((0.4, 0.1, 0.6, 0.4),), (0.5, 0.18181818181818188)),
+    ('window', 1.5, ((0.4, 0.1, 0.6, 0.4),), (0.5, 0.2159090909090909)),
+    ('window', 1.25, ((0.0, 0.1, 0.2, 0.3),), (0.0, 0.13055555555555556)),
+    ('edge, on', 1.0, ((0.05, 0.1, 0.15, 0.2), (0.2, 0.3, 0.35, 0.5)), None),
+    ('edge', 1.78, ((0.7, 0.2, 0.8, 0.9),), None),
+    ('window', 1.0, ((0.8, 0.0, 0.95, 0.2),), (1.0, 0.0)),
+    ('edge, on', 1.25, ((0.3, 0.35, 0.5, 0.55),), (0.3310810810810811, 0.5888888888888889)),
+    ('edge, on', 1.5, ((0.41, 0.6, 0.5, 0.74),), None),
+    ('window', 1.5, ((0.4, 0.6, 0.6, 0.9),), None),
+]
+
+
+def test_without_a_heart_every_page_is_held_as_before():
+    for frame, ratio, keep, place in BEFORE_THE_HEART:
+        assert hold(frame, ratio, PhotoFacts(keep=keep)) == place, (frame, keep)
+        assert hold(frame, ratio, PhotoFacts(keep=keep, heart=keep)) == place, (frame, keep)
+    for template in TEMPLATES:
+        for keep in (FACES, ((NAMED,),)):
+            for boxes in keep:
+                plain, hearted = PhotoFacts(keep=boxes), PhotoFacts(keep=boxes, heart=boxes)
+                assert allowed(edition(template), plain) == allowed(edition(template), hearted)
+                for space in SPACES:
+                    assert night_css(edition(template), space, plain) == night_css(edition(template), space, hearted)
+
+
+def test_window_keeps_every_named_part_clear_of_the_words():
+    night = on_photograph()
+    assert "window" in allowed(night, CALM)
+    # The heart alone would fit above the letters of the whole window; the hand would lie under them.
+    assert "window" in allowed(night, PhotoFacts(keep=(HEART,)))
+    assert "window" not in allowed(night, raised_hand()) and pick_space(night, "window", raised_hand()) == "whole"
+    # The window reads the named parts, never the heart.
+    for frame, ratio, keep, _ in BEFORE_THE_HEART:
+        if frame == "window":
+            for heart in ((tuple((box[0], box[1], box[2], (box[1] + box[3]) / 2) for box in keep)), keep):
+                assert hold("window", ratio, PhotoFacts(keep=keep, heart=heart)) == hold("window", ratio, PhotoFacts(keep=keep))
+
+
+def test_words_on_the_edge_photograph_may_cover_the_minor_part_but_never_the_heart():
+    night = on_photograph()
+    assert page_place(night) == "on"
+    # Read strictly, the hand would rule this page out; the heart stands clear of the letters, so the page is allowed.
+    assert "edge" not in allowed(night, PhotoFacts(keep=(NAMED,)))
+    assert "edge" in allowed(night, raised_hand()) and pick_space(night, "edge", raised_hand()) == "edge"
+    # A heart where the letters stand rules the page out, however small it is.
+    low = PhotoFacts(keep=((0.4, 0.3, 0.6, 0.75),), heart=((0.45, 0.62, 0.55, 0.72),))
+    assert "edge" not in allowed(night, low)
+
+
+def test_words_on_the_edge_photograph_are_steered_by_the_heart_not_the_middle_of_the_named_part():
+    # Down, the photograph is held so that the heart (middle 0.44) stands in the clear part; the named part's middle would be 0.56.
+    assert hold("edge, on", 1.5, raised_hand()) == pytest.approx((0.5, 0.6309090909090909))
+
+
+def test_a_space_the_rule_table_does_not_name_as_heart_is_read_strictly(monkeypatch):
+    import src.sound.space as space
+    night = on_photograph()
+    monkeypatch.setitem(space.WORDS_CLEAR_OF, "edge, on", "Heart")       # a slip in the table must never loosen the rule
+    assert "edge" not in allowed(night, raised_hand())
+
+
+def test_a_heart_that_meets_its_named_part_only_by_rounding_is_inside_it():
+    facts = PhotoFacts(keep=((0.3, 0.3, 0.6, 0.7),), heart=((0.30000000001, 0.4, 0.6000000000001, 0.5),))
+    assert len(facts.heart) == 1
+
+
+def test_the_edge_photograph_under_or_above_its_words_is_held_by_the_named_parts_alone():
+    for template in ("S1_PLATE", "S1_SLEEVE"):
+        night = edition(template, photo_width=1200, photo_height=800)
+        assert page_place(night) != "on"
+        assert "edge" in allowed(night, raised_hand()) and "edge" in allowed(night, PhotoFacts(keep=(NAMED,)))
+        assert hold("edge", 1.5, raised_hand()) == hold("edge", 1.5, PhotoFacts(keep=(NAMED,)))
+
+
+def test_the_whole_photograph_is_never_cut_whatever_is_named():
+    for template in TEMPLATES:
+        for facts in (None, CALM, raised_hand(), PhotoFacts(keep=((0.0, 0.0, 1.0, 1.0),))):
+            assert allowed(edition(template), facts)[0] == "whole"
+            css = night_css(edition(template), "whole", facts)
+            assert "--fx:" not in css and "--fy:" not in css
+
+
+FACES = [((0.4, 0.1, 0.6, 0.4),), ((0.0, 0.1, 0.2, 0.4),), ((0.4, 0.6, 0.6, 0.9),), ((0.0, 0.1, 0.1, 0.2), (0.9, 0.1, 1.0, 0.2))]
+def hearted():
+    """Named parts with hearts in them: none, the top, the middle, the bottom of each."""
+    return [PhotoFacts(keep=(box,), heart=heart) for x in range(0, 19, 3) for y in range(0, 19, 3) for w in (2, 5, 9) for h in (3, 6, 10)
+               if x + w <= 20 and y + h <= 20 for box in [(x / 20, y / 20, (x + w) / 20, (y + h) / 20)]
+               for heart in ((box,), ((box[0], box[1], box[2], box[1] + (box[3] - box[1]) / 3),),
+                             ((box[0] + (box[2] - box[0]) / 4, box[1] + (box[3] - box[1]) / 3, box[2] - (box[2] - box[0]) / 4, box[3] - (box[3] - box[1]) / 3),),
+                             ((box[0], box[3] - (box[3] - box[1]) / 3, box[2], box[3]),))] + [raised_hand()]
+
+
+def _shown(place, ratio, frame):
+    """The part of the photograph in a frame of this shape, and the height of that part that the letters leave clear."""
+    across, down = min(1, frame / ratio), min(1, ratio / frame)
+    return place[0] * (1 - across), place[1] * (1 - down), across, down
+
+
+@pytest.mark.parametrize("space", FRAMES)
+@pytest.mark.parametrize("ratio", [1.0, 1.25, 1.5, 1.78])
+def test_no_space_ever_crops_a_named_part(space, ratio):
+    narrow, wide = FRAMES[space]
+    held = 0
+    for facts in hearted():
+        place = hold(space, ratio, facts)
+        if place is None:
+            continue
+        held += 1
+        words = facts.keep if space == "window" else facts.heart
+        for frame in [narrow + (wide - narrow) * step / 12 for step in range(13)]:
+            left, top, across, down = _shown(place, ratio, frame)
+            for box in facts.keep:
+                assert left - 1e-6 <= box[0] and box[2] <= left + across + 1e-6 and top - 1e-6 <= box[1] and box[3] <= top + down + 1e-6, (facts, frame)
+            for box in words:
+                assert box[3] <= top + down * CLEAR[space] + 1e-6, (facts, frame)
+    assert held > 20 if narrow / ratio >= SEEN_LEAST else held == 0
+
+
+@pytest.mark.parametrize("width, height", [(390, 844), (1024, 768), (1440, 900)])
+def test_no_named_part_is_cut_on_a_phone_a_small_or_a_large_window(width, height):
+    # space.css: the photograph's row is at least max(46svh, 100vw / wide) high and at most 100vw / narrow, and no frame is wider than wide.
+    cases = [(template, facts) for template in TEMPLATES for facts in hearted()[::7] + [raised_hand()] + [PhotoFacts(keep=boxes) for boxes in FACES]]
+    for template, facts in cases:
+        night = edition(template, photo_width=1200, photo_height=800)
+        ratio = night.photo_width / night.photo_height
+        for space in allowed(night, facts)[1:]:
+            frame = "edge, on" if space == "edge" and page_place(night) == "on" else space
+            narrow, wide = FRAMES[frame]
+            widest = min(wide, width / max(0.46 * height, width / wide)) if space == "edge" else wide
+            place = hold(frame, ratio, facts)
+            for shape in [narrow + (widest - narrow) * step / 8 for step in range(9)]:
+                left, top, across, down = _shown(place, ratio, shape)
+                for box in facts.keep:
+                    assert left - 1e-6 <= box[0] and box[2] <= left + across + 1e-6 and top - 1e-6 <= box[1] and box[3] <= top + down + 1e-6

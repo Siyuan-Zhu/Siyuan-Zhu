@@ -841,6 +841,19 @@ class InMemoryStateStore:
     def set_needs_git_reconcile(self, flag: bool) -> None:
         self.needs_git_reconcile = bool(flag)
 
+    def set_listening_page(self, record: dict[str, Any] | None, *, publication_id: str) -> bool:
+        """Set (or with None clear) only the README link's field, if the pulse is still publication_id's edition. True when changed."""
+        current = self._pulse_state or {}
+        if current.get("publication_id") != publication_id or current.get("listening_page") == record:
+            return False
+        state = dict(current)
+        if record is None:
+            state.pop("listening_page", None)
+        else:
+            state["listening_page"] = copy.deepcopy(record)
+        self._pulse_state = state
+        return True
+
     def reconcile_git_from_firestore_if_needed(self) -> bool:
         if self.needs_git_reconcile:
             self.needs_git_reconcile = False
@@ -1067,6 +1080,21 @@ class JsonFileStateStore:
 
     def set_needs_git_reconcile(self, flag: bool) -> None:
         self.needs_git_reconcile = bool(flag)
+
+    def set_listening_page(self, record: dict[str, Any] | None, *, publication_id: str) -> bool:
+        """Set (or with None clear) only the README link's field in data/zeitgeist_state.json, if it is still publication_id's
+        edition. The rest of the file is left as it is. True when changed."""
+        if not self.pulse_state_path.exists():
+            return False
+        current = json.loads(self.pulse_state_path.read_text(encoding="utf-8"))
+        if current.get("publication_id") != publication_id or current.get("listening_page") == record:
+            return False
+        if record is None:
+            current.pop("listening_page", None)
+        else:
+            current["listening_page"] = copy.deepcopy(record)
+        self.pulse_state_path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
+        return True
 
     def reconcile_git_from_firestore_if_needed(self) -> bool:
         if self.needs_git_reconcile:
@@ -2489,6 +2517,25 @@ class FirestoreStateStore:
             self.needs_git_reconcile = False
         return projections
 
+    def set_listening_page(self, record: dict[str, Any] | None, *, publication_id: str) -> bool:
+        """Set (or with None clear) only listening_page on profile_state/daily_pulse, conditioned on the revision read and on the
+        pulse still being publication_id's edition. No other field, history, feed or vote is touched. True when changed."""
+        client = self._get_client()
+        if client is None:
+            raise RuntimeError("Canonical Firestore unavailable; the listening page field was not written")
+        collection = self._col("profile_state")
+        for _attempt in range(5):
+            snapshot = client.collection(collection).document("daily_pulse").get()
+            current = snapshot.to_dict() if snapshot.exists else {}
+            if current.get("publication_id") != publication_id or current.get("listening_page") == record:
+                return False
+            try:
+                _commit_documents(client, [(collection, "daily_pulse", {"listening_page": copy.deepcopy(record)}, snapshot)])
+            except PublicationConflict:
+                continue
+            return True
+        raise PublicationConflict("The pulse kept changing; the listening page field was not written")
+
     def reconcile_git_from_firestore_if_needed(self) -> bool:
         if self.canonical_only and self._mirror_store is not None:
             self.canonical_projections(write_mirrors=True)
@@ -3263,6 +3310,25 @@ def _rebuild_publication(root: Path, source: Path, store: FirestoreStateStore, *
         raise PublicationConflict("Canonical state advanced while rendering; rebuild")
 
 
+def _keep_unchanged_json(root: Path, paths) -> None:
+    """Put back each JSON file whose content equals the one at HEAD: the canonical store's map order is not the last writer's, and a
+    commit of key order alone moves main under every open branch (21 Dec). Equal means equal when dumped with sorted keys, so 1, 1.0
+    and true stay different."""
+    def same(a: bytes, b: bytes) -> bool:
+        try:
+            return json.dumps(json.loads(a), sort_keys=True) == json.dumps(json.loads(b), sort_keys=True)
+        except ValueError:
+            return False
+    for path in paths:
+        target = Path(root) / path
+        if not path.endswith(".json") or not target.is_file():
+            continue
+        before = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=str(root), capture_output=True, check=False)
+        now = target.read_bytes()
+        if before.returncode == 0 and before.stdout != now and same(before.stdout, now):
+            target.write_bytes(before.stdout)
+
+
 def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
                            attempts: int, sleep_fn: Any, *, expected_publication_id: str | None = None) -> bool:
     """Build atop fetched remote HEAD, never rebase conflicting generated snapshots."""
@@ -3302,6 +3368,7 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
                     print(f"Canonical Git publication blocked ({type(exc).__name__}); retained source unchanged.")
                     return False
                 paths = [p for p in _public_publication_paths(checkout) if (checkout / p).is_file()]
+                _keep_unchanged_json(checkout, paths)
                 if run(["add", "--", *paths], cwd=checkout).returncode != 0:
                     return False
                 staged = run(["diff", "--cached", "--name-only", "-z"], cwd=checkout, capture_output=True, text=True)

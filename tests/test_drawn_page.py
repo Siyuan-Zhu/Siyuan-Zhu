@@ -98,7 +98,7 @@ def test_every_file_that_a_drawn_page_names_is_there_and_is_ours(tmp_path, plate
     _, html, _ = built(tmp_path, plates, night(), drawn(night()))
     site, page = tmp_path / "site", Page(html)
     named = [attrs[name] for _, attrs in page.tags for name in ("href", "src", "data-file", "data-ink") if (attrs.get(name) or "").startswith("/")]
-    assert all((site / path[1:]).is_file() for path in named if not path.endswith("/"))
+    assert all((site / path.split("?")[0][1:]).is_file() for path in named if not path.split("?")[0].endswith("/"))
     assert f"/{DATE}/{marked(site / DATE, 'drawing.bin').name}" in named and f"/{DATE}/{marked(site / DATE, 'drawing-ink.webp').name}" in named
     for script in site.glob("a/*.js"):
         assert "http" not in re.sub(r"http://www\.w3\.org\S*", "", script.read_text("utf-8")), script

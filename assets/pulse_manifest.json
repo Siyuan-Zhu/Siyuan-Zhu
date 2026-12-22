@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-20",
-  "word": "Commensality",
-  "gloss": "Making room together around a winter table.",
-  "archetype": "S1_ENTRY",
+  "date": "2026-12-21",
+  "word": "Interstice",
+  "gloss": "The luminous gap carved between shifted volumes.",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "661538af973cc3286cc7a6ed5475b435263dc031f38fcd5ae65939d5205ea345",
-    "assets/daily_pulse_dark.webp": "f8b1f99eaa4e7e81c614643896089c7cfa6348d849a82bd313c1d8f4ef8a892f",
-    "assets/daily_pulse.svg": "0e271ee4ab8d83a1c9f0c2fa41606adfeaf05727339f751ec56436c27fb5e771",
-    "assets/pulse/2026-12-20.webp": "f7581ae7809a11bbdeb5ad5d6f884e9fff5112a1bd543c2c264a682c9ed09fa4"
+    "assets/daily_pulse_light.webp": "a3c978edfb4b70116ca72b13a0fc71e9fd685e10e9532007a5823682b30745e2",
+    "assets/daily_pulse_dark.webp": "9a71a81f718a22b96b196b6b97d16d6128131f4660674b35a235e1defb5f5099",
+    "assets/daily_pulse.svg": "c372afe2766351a5df9661e019a12cae5a6b9b9eff376cc30194b1082d16706e",
+    "assets/pulse/2026-12-21.webp": "669b4638ee1539e8a2ba557ef9ea831a51aca185bdbd02f106508cf7d6d33587"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "pn1nCFB3l3Y",
-    "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON D810",
+    "asset_id": "RPKL0dboK64",
+    "source_url": "https://unsplash.com/photos/RPKL0dboK64",
+    "camera_make": "SONY",
+    "camera_model": "ILCE-7RM3A",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "03fd81982ac9fb919ed6"
+  "publication_id": "f2400908d06237153207"
 }

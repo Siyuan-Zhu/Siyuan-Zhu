@@ -2,6 +2,8 @@
    whatever fails after that, it gives the photograph page back, without a word. engraving.js draws; bar.js says how far the piece is. */
 (() => {
   const root = document.documentElement, state = root.dataset, ground = document.currentScript.dataset.ground, began = performance.now();
+  // The pace of the colour while the piece plays: prototype (the default), press, even, answer or music. See "pace: begin" below.
+  const pace = document.currentScript.dataset.pace;
   const before = {space: 'whole', place: state.place, side: state.side, template: state.template, credits: state.credits};
   const bars = [...document.querySelectorAll('meta[name=theme-color]')].map((meta) => ({meta, content: meta.content, play: meta.dataset.play}));
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
@@ -12,13 +14,16 @@
   state.layout = 'drawn';
   state.in = 'wait';
   for (const {meta} of bars) meta.content = meta.dataset.play = ground;
-  let figure, photograph, canvas, engraving, late = 0, given = false;
+  let figure, photograph, canvas, engraving, late = 0, given = false, painted = false, fed = began, seen;
 
-  // The one way back: the photograph page, as the server sent it. The photograph is asked for only now.
+  // The one way back: the photograph page, as the server sent it. The photograph is asked for only now. Only before the drawing has painted anything:
+  // after that a failure keeps what is drawn, however far it came, and frozen says why.
   const back = (why) => {
     if (given) return;
+    // A bar that waits for room (data-room "wait" hides it) gets it now: no refit will come.
+    if (painted) { state.frozen ??= why; if (state.room === 'wait') state.room = 'open'; return; }
     given = true;
-    clearTimeout(late);
+    stop();
     if (figure) { for (const each of figure.querySelectorAll('canvas')) each.remove(); figure.removeAttribute('role'); figure.removeAttribute('aria-label'); }
     for (const {meta, content, play} of bars) { Object.assign(meta.dataset, {play, rest: content}); meta.content = state.state === 'plays' ? play : content; }
     for (const name of ['in', 'layout', 'room', 'face']) delete state[name];
@@ -26,8 +31,14 @@
     document.dispatchEvent(new Event('photograph'));
     dispatchEvent(new Event('resize'));
   };
-  // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting.
-  late = setTimeout(() => back('late'), 9000);
+  // From now on, and not from the end of the page: a script that never comes would keep the whole page waiting. Until then the ground and the words stand
+  // in their drawn places, the drawing's area empty. Before the first paint the drawing is given up only when it stops arriving: 8 s without a new byte of the
+  // drawing file (engraving.js calls alive for each chunk), or, until the drawing is asked for, without a resource of the page that has finished. Never while bytes come.
+  const alive = () => { fed = performance.now(); };
+  const stop = () => { clearTimeout(late); seen?.disconnect(); };
+  const guard = () => { late = setTimeout(() => performance.now() - fed < 8000 ? guard() : back('late'), Math.max(50, fed + 8000 - performance.now())); };
+  try { seen = new PerformanceObserver(alive); seen.observe({type: 'resource', buffered: true}); } catch {}
+  guard();
 
   // The strokes were cut for the word's own face. Letters of another one, when that face is late or never comes, need a place cleared for them.
   const own = () => {
@@ -97,9 +108,69 @@
     note(foot, inside.map(([left, top, right, bottom]) => [left - sheet.left, top - sheet.top, right - sheet.left, bottom - sheet.top]));
   };
 
-  // The colour follows the furthest place that the reader reached (bar.js sends it). In the first 4 seconds more than a quarter of the sheet opens, so that the
-  // press is answered where the reader sees it; a smaller share stays in the thin strokes of one edge. The piece brings the rest.
+  // The colour follows the place of the music (bar.js sends it), back as well as forth. How fast it comes is the pace that the switch names (PACE, or
+  // data-pace on this script). With reduced motion the share is the same; each change appears at once, without easing (step).
+  // pace: begin
+  // How much of the sheet has its colour when the reader has reached this share of the piece. Each pace gives 0 at the start and 1 at the end, and
+  // never less for a later place. press (until 20 December): in the first 4 seconds more than a quarter of the sheet opens, so that the press is answered where
+  // the reader sees it; the piece brings the rest. even: the share of the time. answer: 5 % in the first 1.5 s, then the rest in even steps.
+  // music: the share of the loudness (data-shape on the bar) that has sounded; without a loudness it is even. prototype: the rule of the approved
+  // prototype pages (18-19 December): 5.5 % in the 4 s after the sound starts, then the rest at a rate that grows with the loudness and with how much a
+  // passage stands out from the 7 s round it; nothing in silence; whole 1.2 s before the end. The loudness is from 0 to 1.
+  const PACES = ['press', 'even', 'answer', 'music', 'prototype'], PACE = 'prototype';
+  // A missing or unknown name gets the default.
+  const named = (name) => PACES.includes(name) ? name : PACE;
+  const rates = new WeakMap();
+  const heard = (shape, seconds) => {
+    if (!shape || !shape.length || !shape.every((value) => value >= 0)) return null;
+    let made = rates.get(shape);
+    if (made && made.seconds === seconds) return made;
+    const n = shape.length, dt = seconds / n, k = Math.max(1, Math.round(7 / dt));
+    const mean = (values) => { const sums = [0]; for (const value of values) sums.push(sums[sums.length - 1] + value); return values.map((_, i) => { const a = Math.max(0, i - k), b = Math.min(n, i + k + 1); return (sums[b] - sums[a]) / (b - a); }); };
+    const near = mean(shape), spread = mean(shape.map((value, i) => Math.abs(value - near[i]))), sum = [0];
+    for (let i = 0; i < n; i++) sum.push(sum[i] + (shape[i] < .02 ? 0 : (.3 + .7 * shape[i]) * (.3 + .7 * (1 + Math.tanh(1.3 * (shape[i] - near[i]) / (spread[i] + .03))))));
+    made = sum[n] > 0 ? {seconds, sum, onset: Math.min(1.5, Math.max(0, shape.findIndex((value) => value > .04) * dt))} : null;
+    if (made) rates.set(shape, made);
+    return made;
+  };
+  const share = (asked, reach, seconds, shape) => {
+    const name = named(asked);
+    if (reach >= 1) return 1;
+    if (name === 'even') return reach;
+    if (name === 'answer') {
+      const joint = 1.5 / seconds;
+      if (!(joint < 1)) return reach;
+      return reach < joint ? .05 * (1 - (1 - reach / joint) ** 2) : .05 + .95 * (reach - joint) / (1 - joint);
+    }
+    if (name === 'music') {
+      const sum = shape && shape.length && shape.every((value) => value >= 0) ? shape.reduce((all, value) => all + value, 0) : 0;
+      if (!(sum > 0)) return reach;
+      const place = reach * shape.length, whole = Math.floor(place);
+      let heard = (place - whole) * (shape[whole] || 0);
+      for (let i = 0; i < whole; i++) heard += shape[i];
+      return heard / sum;
+    }
+    if (name === 'prototype') {
+      const t = reach * seconds, end = Math.max(1, seconds - 1.2), made = heard(shape, seconds);
+      if (t >= end) return 1;
+      if (t <= 0) return 0;
+      let played = t / end, onset = 0;
+      if (made) {
+        const {sum} = made, n = sum.length - 1, x = t / end * n, i = Math.min(n - 1, Math.floor(x));
+        played = (sum[i] + (sum[i + 1] - sum[i]) * (x - i)) / sum[n];
+        onset = made.onset;
+      }
+      // A piece too short for the 4 s (never one that the chooser takes) opens over what it has, so that nothing jumps at the end.
+      const opening = Math.max(0, Math.min(1, (t - onset) / Math.max(.5, Math.min(4, end - onset))));
+      return .055 * (1 - (1 - opening) ** 2) + .945 * played;
+    }
+    return .28 * (1 - (1 - Math.min(1, reach * seconds / 4)) ** 2) + .72 * reach;
+  };
+  // pace: end
+  // colour: begin
   const total = () => Number($('.bar').dataset.seconds);
+  let loudness;
+  const shape = () => loudness ??= ($('.bar').dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
   let goal = 0, colour = 0, frame = 0, last = 0;
   const step = (now) => {
     const part = calm.matches ? 1 : 1 - Math.exp(-Math.min(100, now - last) / 110);
@@ -110,9 +181,10 @@
   };
   const follow = () => { if (engraving && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
   document.addEventListener('reach', ({detail: {reach}}) => {
-    goal = calm.matches || reach >= 1 ? reach : .28 * (1 - (1 - Math.min(1, reach * total() / 4)) ** 2) + .72 * reach;
+    goal = share(pace, reach, total(), shape());
     follow();
   });
+  // colour: end
 
   // The bar or the type has come after the drawing was measured. The old drawing lies over the new one and goes slowly, and the bar comes into its place.
   const refit = () => {
@@ -127,9 +199,10 @@
     }
     if (state.room === 'wait') state.room = 'open';
   };
-  const changed = () => { if (!given && engraving) try { refit(); } catch { back('canvas'); } };
+  const changed = () => { if (!given && engraving && !state.frozen) try { refit(); } catch { back('canvas'); } };
   new MutationObserver(() => {
-    if (given || state.sound !== 'here' || state.in === 'wait') return;
+    // Only a drawing that is laid out makes room at once (refit); in its cut, or frozen, it never would, and the bar would stay hidden.
+    if (given || state.sound !== 'here' || state.in !== 'done' || state.frozen) return;
     state.room = 'wait';
     changed();
   }).observe(root, {attributeFilter: ['data-sound']});
@@ -142,19 +215,27 @@
     if (!window.engraving) return back('no script');
     canvas = document.createElement('canvas');
     figure.setAttribute('role', 'img');
-    figure.setAttribute('aria-label', photograph.alt);
+    figure.setAttribute('aria-label', 'An engraving of ' + photograph.alt.replace(/^The /, 'the '));
     figure.prepend(canvas);
+    // From here only the drawing's own bytes count: other requests that a loaded page makes say nothing about the drawing.
+    seen?.disconnect();
+    alive();
     const [made] = await Promise.all([
       window.engraving(canvas, {file: figure.dataset.file, ink: figure.dataset.ink, night: figure.dataset.night, loose: state.drawing === 'under' || state.drawing === 'inside',
-        place: (width) => ({s: width / 1350, x: 0, y: 0}), weight: (x, y) => weigh(x, y)}),
+        place: (width) => ({s: width / 1350, x: 0, y: 0}), weight: (x, y) => weigh(x, y), progress: alive}),
       Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 1200))]),
     ]);
     if (given) return;
-    clearTimeout(late);
+    stop();
     measure();
     // Words that a slow line has shown already do not come a second time.
     state.in = performance.now() - began < 700 ? 'cut' : 'late';
-    await (calm.matches || document.hidden ? made.layout() : made.arrive(2200));
+    // The cut paints from its first frame; a layout (reduced motion, a hidden tab) has painted only once it is done, and before that a failure is the photograph.
+    const quick = calm.matches || document.hidden;
+    painted = !quick;
+    // A failure in the cut keeps what is drawn (back), and the colour goes on following the music with what the drawing can still show.
+    try { await (quick ? made.layout() : made.arrive(2200)); } catch (error) { if (painted) { engraving = made; follow(); } throw error; }
+    painted = true;
     if (given) return;
     engraving = made;
     state.in = 'done';
@@ -162,7 +243,7 @@
     refit();
     document.fonts.addEventListener('loadingdone', changed);
     let wait = 0, width = innerWidth, height = innerHeight;
-    const again = () => { try { measure(); made.layout().catch(() => back('canvas')); } catch { back('canvas'); } };
+    const again = () => { if (state.frozen) return; try { measure(); made.layout().catch(() => back('canvas')); } catch { back('canvas'); } };
     addEventListener('resize', () => {
       clearTimeout(wait);
       wait = setTimeout(() => {

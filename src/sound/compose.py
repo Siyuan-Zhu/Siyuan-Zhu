@@ -133,7 +133,8 @@ def read_facts(path: Path) -> PhotoFacts | None:
         return None
     try:
         given = json.loads(path.read_text("utf-8"))
-        return PhotoFacts(tuple(given["focus"]), tuple(tuple(box) for box in given["keep"]), tuple(given["tones"]))
+        return PhotoFacts(tuple(given["focus"]), tuple(tuple(box) for box in given["keep"]), tuple(given["tones"]),
+                          tuple(tuple(box) for box in given.get("heart", ())))
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as fault:
         raise ValueError(f"the facts of the photograph in {path.name} are not right: {fault}") from fault
 

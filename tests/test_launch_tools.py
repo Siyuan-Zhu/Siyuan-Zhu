@@ -632,7 +632,8 @@ def test_an_invented_photograph_is_not_ready(world, tmp_path):
 
 def test_the_note_is_looked_for_at_privacy():
     from make_first import note_on
-    notes = [part.split("\n")[0] for part in (HERE / "PRIVACY-NOTE.md").read_text("utf-8").split("\n> ")[1:]]
+    from make_first import NOTES
+    notes = [NOTES[True], NOTES[False]]
     site = lambda note, link='<a id="privacy" href="/privacy/">Privacy</a>': {f"{DAY}/index.html": link.encode(), "privacy/index.html": f"<h1>Privacy</h1><p>{note}</p>".encode()}
     assert note_on(site(notes[0]), DAY, True) and note_on(site(notes[1]), DAY, False)
     assert not note_on(site(notes[1]), DAY, True) and not note_on(site(notes[0]), DAY, False)
@@ -644,8 +645,8 @@ def test_the_note_is_looked_for_at_privacy():
 def test_a_page_with_music_links_the_privacy_note_by_itself(made):
     facts = seals(made)
     assert facts["note_on_page"] is True
-    assert 'href="/privacy/"' in (made / "PAGE" / DAY / "index.html").read_text("utf-8")
-    assert 'href="/privacy/"' not in (made / "QUIET" / DAY / "index.html").read_text("utf-8")
+    assert f'href="/privacy/?from={DAY}"' in (made / "PAGE" / DAY / "index.html").read_text("utf-8")
+    assert 'href="/privacy/' not in (made / "QUIET" / DAY / "index.html").read_text("utf-8")
 
 
 def test_the_client_id_comes_from_its_file_and_is_not_shown(monkeypatch, tmp_path, capsys):
@@ -838,9 +839,13 @@ def test_a_heavy_page_is_not_ready(world, made, tmp_path):
     style.write_text(style.read_text() + "".join(f".x{number}{{color:#{number:06x}}}\n" for number in range(24_000)))
     git(root, "commit", "-qam", "heavy")
     git(root, "checkout", "-q", "main")
-    done, _ = build(world, tmp_path, extra=("--branch", "heavy"))
+    done, heavy = build(world, tmp_path, extra=("--branch", "heavy"))
     assert done.returncode == 0 and "NOT READY TO GO PUBLIC: the page is over the contract's 400 kB" in done.stdout, done.stdout + done.stderr[-500:]
+    # The limit still reads the size on disk; the line gives the size as sent beside it.
     assert seals(made)["picture"]["bytes"] < 400_000
+    picture = seals(heavy)["picture"]
+    assert picture["disk_bytes"] > 400_000 > picture["bytes"]
+    assert re.search(r"page \d+ kB as sent \(\d+ kB on disk\) without photograph and music", done.stdout), done.stdout
 
 
 def verify(out, name, seal):
@@ -1423,6 +1428,17 @@ def test_doctor_says_when_the_letters_or_the_fonts_are_missing(monkeypatch, tmp_
     assert check_lines(make_first.doctor({}, ROOT, public=False)[0])["fonts"].startswith("OK")
 
 
+def test_doctor_says_when_a_whole_font_that_the_stylesheet_names_is_missing(tmp_path):
+    import make_first
+    fonts = ROOT / "src" / "sound" / "assets" / "fonts"
+    for path in fonts.glob("*.woff2"):
+        shutil.copyfile(path, tmp_path / path.name)
+    assert check_lines(make_first.doctor({}, ROOT, public=False, fonts_dir=tmp_path)[0])["fonts"].startswith("OK")
+    (tmp_path / "corm-all.woff2").unlink()
+    found = check_lines(make_first.doctor({}, ROOT, public=False, fonts_dir=tmp_path)[0])
+    assert found["fonts"].startswith("FIX") and "corm-all.woff2" in found["fonts"]
+
+
 def test_doctor_from_the_command_line():
     done = raw(str(HERE / "make_first.py"), "doctor", "--public", env=tool_env(PRIVATE_WORDS_FILE=None, APACHE_BIN="/nonexistent", PATH=os.defpath))
     assert done.returncode == 2 and "FIX SITE_HIDDEN_PATH" in done.stdout and "FIX PRIVATE_WORDS_FILE" in done.stdout and "FIX apache" in done.stdout, done.stdout + done.stderr
@@ -1556,12 +1572,19 @@ def test_the_workflow_proves_the_tools_on_ubuntu():
     pull_request = before_push.split("\n  pull_request:\n")[1]
     push = push.split("\npermissions:")[0]
     wanted = ["tools/launch/**", "src/sound/**", "assets/**", "requirements.txt", "requirements-ci.lock", "tests/test_launch_tools.py",
-              "tests/test_player_browser/**", ".github/workflows/launch_tools.yml"]
+              "tests/test_player_browser/**", "tests/test_phone_browser/**", "tests/test_drawn_browser/**", "tests/test_slow_line_browser/**",
+              "tests/test_drawn_give_up_browser/**", "tests/test_both_ways_browser/**",
+              "tests/test_fonts_browser/**",
+              ".github/workflows/launch_tools.yml"]
     assert re.findall(r'      - "([^"]+)"', pull_request) == wanted and "branches" not in pull_request
     assert re.findall(r'      - "([^"]+)"', push) == wanted and re.match(r"    branches:\n      - main\n    paths:\n", push)
     for needed in ("tools/launch/**", "tests/test_launch_tools.py", "pull_request:", "push:", "ubuntu-24.04", '"3.11"', "apache2 brotli libraqm0 libfribidi0 libharfbuzz0b",
                    "systemctl stop apache2", "pip install -r requirements.txt", "make_first.py doctor", "pytest tests/test_launch_tools.py", "contents: read",
-                   "CHROME: /usr/bin/google-chrome", 'node-version: "22"', "node tests/test_player_browser/check.mjs"):
+                   "CHROME: /usr/bin/google-chrome", 'node-version: "22"', "node tests/test_player_browser/check.mjs",
+                   "python -m tests.test_drawn_browser.make_site drawn-site", "node tests/test_drawn_browser/p0.mjs drawn-site",
+                   "python -m tests.test_both_ways_browser.make_site both-site", "node tests/test_both_ways_browser/check.mjs both-site",
+                   "node tests/test_both_ways_browser/check.mjs drawn-site", "node tests/test_both_ways_browser/check.mjs player-site",
+                   "python -m tests.test_fonts_browser.make_site fonts-site", "node tests/test_fonts_browser/check.mjs fonts-site"):
         assert needed in text, needed
     assert "secrets." not in text and "SOUND_REQUIRE_SHAPING" not in text
 

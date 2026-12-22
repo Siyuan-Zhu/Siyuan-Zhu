@@ -369,7 +369,7 @@ def build(record: dict, plates: Path, out: Path, quiet: bool, more: dict, compos
         raise Refused(f"the builder did not take the drawing: {picture['reason']}")
     if more.get("spaces") and picture.get("space") != more["spaces"][record["date"]]:
         raise Refused(f"the builder did not take the layout: it gave {picture.get('space')}")
-    shown = {name: picture.get(name) for name in ("template", "space", "bytes")}
+    shown = {name: picture.get(name) for name in ("template", "space", "bytes", "disk_bytes")}
     if composed and more.get("templates") and picture.get("reason"):
         shown["fallback"] = picture["reason"]
     return shown
@@ -537,12 +537,17 @@ def check_music(page: dict[str, bytes], quiet: dict[str, bytes], record: dict) -
                 raise Refused(f"the page without music still holds: {gone}")
 
 
+# The privacy page's lines, one after another, with and without music (the owner approved them on 20 Dec 2026).
+NOTES = {True: "Page · Hostinger Photograph · Unsplash Music · Jamendo Each sees your IP address. The site counts nothing.",
+         False: "Page · Hostinger Photograph · Unsplash Each sees your IP address. The site counts nothing."}
+
+
 def note_on(found: dict[str, bytes], day: str, music: bool) -> bool:
     """A page with music links to /privacy/ (the owner, 19 Dec 2026, 18:12; Jamendo API terms 3.1), and that page says the note that is true for it."""
     from html import unescape
-    notes = [part.split("\n")[0] for part in (HERE / "PRIVACY-NOTE.md").read_text("utf-8").split("\n> ")[1:]]
+    notes = [NOTES[True], NOTES[False]]
     said = " ".join(unescape(re.sub(r"<[^>]+>", " ", found.get("privacy/index.html", b"").decode("utf-8"))).split())
-    return (not music or 'href="/privacy/"' in found[f"{day}/index.html"].decode("utf-8")) and notes[0 if music else 1] in said
+    return (not music or 'href="/privacy/' in found[f"{day}/index.html"].decode("utf-8")) and notes[0 if music else 1] in said
 
 
 def make(options: argparse.Namespace) -> str:
@@ -631,13 +636,15 @@ def make(options: argparse.Namespace) -> str:
     lines = [f"{name} {seal}" for name, seal in facts["seals"].items()]
     lines.append("hidden address: set (not shown)" if given else "hidden address: new (not from the setting)")
     lines.append(f"the hidden page plays {'the real track' if facts['hidden_track'] else 'a tone'}")
-    lines.append(f"made from {commit}, page {picture['bytes'] / 1000:.0f} kB without photograph and music")
-    if picture["bytes"] > LIMIT:
+    # A branch from before the count as sent gives only bytes, and those are its size on disk.
+    on_disk = picture["bytes"] if picture.get("disk_bytes") is None else picture["disk_bytes"]
+    lines.append(f"made from {commit}, page {picture['bytes'] / 1000:.0f} kB as sent ({on_disk / 1000:.0f} kB on disk) without photograph and music")
+    if on_disk > LIMIT:  # the contract's number is a size on disk until the slow-line test binds the size as sent
         lines.append(f"NOT READY TO GO PUBLIC: the page is over the contract's {LIMIT // 1000} kB")
     if "/photo-0000000000000-" in facts["photograph"]:
         lines.append("NOT READY TO GO PUBLIC: the photograph's address is invented, this is a rehearsal")
     if not facts["note_on_page"]:
-        lines.append("NOT READY TO GO PUBLIC: the page with music has no link to /privacy/, or that page lacks the note of PRIVACY-NOTE.md")
+        lines.append("NOT READY TO GO PUBLIC: the page with music has no link to /privacy/, or that page lacks the approved note")
     return "\n".join(lines + said)
 
 
@@ -664,8 +671,10 @@ def doctor(environ: Mapping[str, str], repo: Path, public: bool, brotli_fallback
     else:
         item("raqm", "the letters can be measured" if drawn.can_shape() else None, RAQM_FIX)
         fonts = fonts_dir or importlib.import_module("src.sound.listen_page").ASSETS / "fonts"
-        missing = sorted({font[2] for font in edition.FONTS.values() if not (fonts / font[2]).is_file()})
-        item("fonts", f"{len(edition.FONTS)} fonts in src/sound/assets/fonts" if not missing else None, f"src/sound/assets/fonts lacks {', '.join(missing)}: check out the whole repository")
+        listed = importlib.import_module("src.sound.listen_page").ASSETS / "page.css"  # the stylesheet names the cut fonts and the whole ones
+        wanted = {font[2] for font in edition.FONTS.values()} | set(re.findall(r"url\(fonts/([\w-]+\.woff2)\)", listed.read_text("utf-8")))
+        missing = sorted(name for name in wanted if not (fonts / name).is_file())
+        item("fonts", f"{len(wanted)} font files in src/sound/assets/fonts" if not missing else None, f"src/sound/assets/fonts lacks {', '.join(missing)}: check out the whole repository")
     import check_live
     import local_server
     brotli = check_live.find_brotli(environ.get("PATH"), check_live.BROTLI_FALLBACK if brotli_fallback is None else brotli_fallback)

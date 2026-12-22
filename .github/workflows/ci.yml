@@ -2,15 +2,58 @@ name: Release acceptance
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# One run per pull-request head. A branch push alone starts nothing.
+# A newer push to the same pull request replaces its older run; runs on main and by hand each get their own group, so none is ever replaced.
+concurrency:
+  group: acceptance-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   acceptance:
+    needs: [shard]
+    if: always()
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Every shard passed
+        run: test "${{ needs.shard.result }}" = success
+      - name: Cut the listening page's fonts again
+        if: always()
+        run: |
+          pip install -r tools/fonts/requirements.txt
+          python tools/fonts/cut.py fonts-cut
+      - name: Keep the cut fonts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fonts-cut
+          path: fonts-cut
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Fail if the committed cut fonts differ from a fresh cut
+        run: python tools/fonts/cut.py --check fonts-cut
+      - name: Measure bounded search on legal fixtures without services
+        run: python3 scripts/benchmark_game_search.py
+
+  # The suite split by file into balanced shards (tests/_shard.py); "acceptance" above is the one check the merge gate reads.
+  shard:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,7 +63,9 @@ jobs:
       - name: Install the libraries that shape letters (the drawn page is measured with them)
         run: sudo apt-get update && sudo apt-get install -y libraqm0 libfribidi0 libharfbuzz0b
       - run: pip install -r requirements.txt
-      - name: Run deterministic acceptance suite
+      - name: Install fonttools and brotli for the font test
+        run: pip install -r tools/fonts/requirements.txt
+      - name: Run deterministic acceptance suite (this shard's files)
         env:
           SOUND_REQUIRE_SHAPING: "1"
           STATE_STORE_BACKEND: json
@@ -28,10 +73,8 @@ jobs:
           ZEITGEIST_LIVE_LLM: "0"
           ZEITGEIST_LIVE_UNSPLASH: "0"
           PYTHONDONTWRITEBYTECODE: "1"
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
           pytest -q
           git diff --exit-code
-
-
-      - name: Measure bounded search on legal fixtures without services
-        run: python3 scripts/benchmark_game_search.py

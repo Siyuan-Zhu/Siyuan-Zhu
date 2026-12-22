@@ -1,8 +1,27 @@
-/* The bar drives the page's own audio element, which is hidden. The bar is in the page only when the recording is there and can play. */
+/* The bar drives the page's own audio element, which is hidden. The bar comes in at load; a recording that answers with an error takes it away. */
 (() => {
   const root = document.documentElement, $ = (selector) => document.querySelector(selector);
   const sound = $('.sound'), bar = $('.bar'), audio = $('.plain'), mark = $('.mark'), track = $('.track'), time = $('.time'), title = $('.title');
+  // The status for a screen reader, in the page from the start so that a change in it is read (clipped off the screen: .said in page.css).
+  const said = document.createElement('span');
+  said.className = 'said';
+  said.setAttribute('role', 'status');
+  bar.append(said);
   const total = Number(bar.dataset.seconds);
+  // The browser's media controls (a lock screen, a headset) name the piece from the first play on, with what the bar holds. Nothing before it,
+  // and nothing in a browser without them.
+  let told = false;
+  const tell = () => {
+    if (told) return;
+    told = true;
+    if (typeof navigator !== 'object' || !('mediaSession' in navigator) || !window.MediaMetadata) return;
+    const {title, artist, album} = bar.dataset;
+    // On a drawn night, a square of the drawing at four sizes (a template that no browser loads before now); none once the page shows the photograph.
+    const art = $('#art'), picture = art && root.dataset.picture !== 'photograph' && art.content.querySelector('img');
+    const artwork = picture ? (picture.getAttribute('srcset') || '').split(',').map((part) => part.trim().split(/\s+/)).filter(([src, wide]) => src && /^\d+w$/.test(wide || ''))
+      .map(([src, wide]) => ({src, sizes: parseInt(wide, 10) + 'x' + parseInt(wide, 10), type: 'image/webp'})) : [];
+    navigator.mediaSession.metadata = new window.MediaMetadata(artwork.length ? {title, artist, album, artwork} : {title, artist, album});
+  };
   const shape = (bar.dataset.shape || '').split(' ').filter(Boolean).map((value) => value / 100);
   const chrome = document.querySelectorAll('meta[name=theme-color]');
   // The three states of the sound: ready, plays, paused. Once the time has moved in this play the state is "plays" until the reader stops it, the browser
@@ -11,7 +30,7 @@
   const MOVING = 450, GIVE_UP = 12000;
   const now = () => performance.now();
   let stale = false, wanted = false, started = false, state = 'ready', stillSince = now(), lastMove = -Infinity, moved = false, lastTime = 0, resumeAt = 0, tries = 0;
-  let lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, reloading = false, arrived = false, broken = false;
+  let pressedAt = 0, lastSecond = -1, frame = 0, watchdog = 0, again = 0, loading = false, reloading = false, arrived = false, broken = false;
 
   const clock = (value) => Math.floor(value / 60) + '′' + String(Math.floor(value % 60)).padStart(2, '0') + '″';
   const spoken = (value) => {
@@ -33,16 +52,16 @@
     const middle = part * (shape.length - 1), near = shape.slice(Math.max(0, Math.floor(middle) - 2), Math.ceil(middle) + 3);
     return near.reduce((sum, value) => sum + value, 0) / near.length;
   };
-  // The picture follows the furthest place that the reader reached: a jump back or the end takes nothing away. With reduced motion it moves in 8 steps.
+  // The picture follows the place of the music, back as well as forth, the same with reduced motion. At the end the page goes back to 0 by itself
+  // (started is false then): the picture stays whole until the next press or seek.
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
   let reach = 0, shown = 0;
   const follow = (part = Math.min(1, audio.currentTime / total)) => {
-    reach = Math.max(reach, part);
-    const next = calm.matches && reach < 1 ? Math.floor(reach * 8) / 8 : reach;
-    if (next === shown) return;
-    shown = next;
-    root.style.setProperty('--reach', next.toFixed(4));
-    document.dispatchEvent(new CustomEvent('reach', {detail: {reach: next}}));
+    if (started) reach = part;
+    if (reach === shown) return;
+    shown = reach;
+    root.style.setProperty('--reach', reach.toFixed(4));
+    document.dispatchEvent(new CustomEvent('reach', {detail: {reach}}));
   };
   const paint = () => {
     const at = audio.currentTime, part = Math.min(1, at / total), second = Math.floor(at);
@@ -64,6 +83,12 @@
       lastSecond = -1;
       setValue();
     }
+    // Pressed, and the time has not moved yet: the mark waits, without a word.
+    bar.toggleAttribute('data-wait', wanted && !moved);
+    if (wanted && !moved) mark.setAttribute('aria-busy', 'true'); else mark.removeAttribute('aria-busy');
+    // A press that has waited 1 s for the recording: one word for a screen reader, in a status that nobody sees; gone once it plays.
+    const word = wanted && !moved && now() - pressedAt > 1000 ? 'Loading' : '';
+    if (said.textContent !== word) said.textContent = word;
     const label = (state === 'plays' ? 'Pause ' : 'Play ') + mark.dataset.name;
     if (mark.getAttribute('aria-label') !== label) mark.setAttribute('aria-label', label);
     cancelAnimationFrame(frame);
@@ -74,7 +99,8 @@
   // A press, a try again by itself, and the end of the tries: the sound stops, the bar stays, the mark shows play.
   const start = () => {
     wanted = started = true;
-    stillSince = now();
+    tell();
+    stillSince = pressedAt = now();
     // The bar shows Pause when the time moves in this play, not from the last one. "Has not moved" is never recent: the clock counts from the page's start.
     lastMove = -Infinity;
     lastTime = audio.currentTime;
@@ -106,6 +132,8 @@
     const at = audio.currentTime;
     if (at !== lastTime) { lastTime = at; lastMove = stillSince = now(); moved = true; }
     if (audio.readyState > 0 && !loading) resumeAt = at;
+    // The 12 s count starts when the recording's metadata is there (a slow line can take 12 s for it), or at an error, or 30 s after the press.
+    if (!arrived && !audio.error && now() - pressedAt < 30000) stillSince = now();
     if (recent() && !audio.paused) tries = 0;
     else if (now() - stillSince >= GIVE_UP) { stillSince = now(); giveUp(); return; }
     show();
@@ -214,30 +242,35 @@
   // The ground may now change colour in a slow step (page.css, html.ready).
   requestAnimationFrame(() => root.classList.add('ready'));
 
-  // The bar comes in last, and only when the recording is there and can play. An answer counts when the browser has the recording's metadata or
-  // its first bytes: the events loadedmetadata, loadeddata, canplay and durationchange, or a readyState above 0 when this script runs.
-  // No answer, an error or a recording of the wrong type: no bar, and nothing else is said. Safari on an iPhone may send none of these
-  // events before a press, and then the page keeps no bar.
-  // A recording that does not come: when the answer is an error, or 5 s have passed, the credit row for the music goes (the page's own end moves up).
-  const gone = () => { if (!arrived) root.dataset.music = 'gone'; };
+  // The bar comes in last, from the length of the piece (data-seconds): when the pictures are in or given up, or after 5 s.
+  // It does not wait for the recording: on a slow line its metadata can take 12 s. A press before then starts the sound when it comes.
+  // So it waits for the pictures (in or given up), and not for the window's load event, which waits for the recording's metadata too.
+  // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
+  // On a drawn page it also waits for the drawing: laid out (data-in="done"), given back as the photograph (data-fallback) or stopped where it is
+  // (data-frozen), as drawn.js says, and 20 s at the most: the bar always comes. So a bar that comes or goes does not meet a drawing in the middle of its
+  // cut. The photograph that the drawing stands in for is not asked for, so it is not waited for.
+  const drawn = root.dataset.layout === 'drawn';
+  let waited = false;
+  const settled = () => waited || root.dataset.layout !== 'drawn' || root.dataset.in === 'done' || root.dataset.fallback !== undefined || root.dataset.frozen !== undefined;
+  let due = false;
+  const open = () => { due = true; if (settled()) requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }); };
+  if (drawn) new MutationObserver(() => { if (due) open(); }).observe(root, {attributeFilter: ['data-in', 'data-fallback', 'data-frozen', 'data-layout']});
+  if (drawn) setTimeout(() => { waited = true; open(); }, 20000);
+  const pictures = [...document.images].filter((image) => !image.complete && !(drawn && image.closest('figure')) && image.getBoundingClientRect().top < innerHeight);
+  Promise.all(pictures.map((image) => new Promise((done) => { image.addEventListener('load', done, {once: true}); image.addEventListener('error', done, {once: true}); }))).then(open);
+  setTimeout(open, 5000);
+  // An answer counts when the browser has the recording's metadata or its first bytes: the events loadedmetadata, loadeddata, canplay and
+  // durationchange, or a readyState above 0 when this script runs. An error before an answer or a press takes the bar and the credit row
+  // for the music away (the page's own end moves up), and nothing is said.
+  const gone = () => { if (arrived || started) return; delete root.dataset.sound; root.dataset.music = 'gone'; };
+  for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, () => { arrived = !audio.error; });
+  arrived = !audio.error && audio.readyState >= 1;
   audio.addEventListener('error', gone);
-  setTimeout(gone, 5000);
   if (audio.error) gone();
-  const solid = () => !audio.error && audio.readyState >= 1;
-  const arrive = () => {
-    if (arrived || !solid()) return;
-    arrived = true;
-    delete root.dataset.music;
-    // After the picture has come (or has been given up), so that the bar is the last part of the arrival.
-    // Whoever asks second finds it here: to set the mark again would bring the bar in a second time (drawn.js).
-    const open = () => requestAnimationFrame(() => { if (root.dataset.sound === 'here') return; delete root.dataset.music; root.dataset.sound = 'here'; });
-    if (document.readyState === 'complete') open(); else { addEventListener('load', open, {once: true}); setTimeout(open, 5000); }
-  };
-  for (const name of ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange']) audio.addEventListener(name, arrive);
-  arrive();
   // A browser that offers nothing before a press (Safari on an iPhone, in low power mode) gets one audio.load() after the page has loaded.
-  // If the metadata still does not come, there is no bar. Nothing is fetched by range and nothing is guessed. No real iPhone was tried.
+  // The bar is there either way; a press starts the recording. Nothing is fetched by range and nothing is guessed. No real iPhone was tried.
   let asked = false;
-  const ask = () => { if (asked || arrived || audio.error || audio.readyState >= 1) return; asked = true; audio.load(); };
+  // Never while a download runs (a slow line) or after a press: load() would start the download again and drop the play.
+  const ask = () => { if (asked || arrived || started || audio.error || audio.readyState >= 1 || audio.networkState === audio.NETWORK_LOADING) return; asked = true; audio.load(); };
   if (document.readyState === 'complete') setTimeout(ask, 1500); else addEventListener('load', () => setTimeout(ask, 1500), {once: true});
 })();
