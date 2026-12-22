@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from . import evidence_archive, run_record
+from .edition_execution import taken_down_id
 
 KIND = "rival_edition"
 PICK_KIND = "rival_pick"
@@ -118,12 +119,14 @@ def nights(store: Any, name: str) -> List[Dict[str, Any]]:
 
 def waiting(store: Any, name: str) -> List[str]:
     """The dates that have a pair and no pick yet, oldest first, and nothing else about them."""
-    return sorted(str(night["date"]) for night in nights(store, name) if night["status"] == KEPT
+    return sorted(str(night["date"]) for night in nights(store, name) if _can_be_shown(store, night)
                   and store.load_run_record(_pick_id(name, str(night["date"]))) is None)
 
 
 def pair(store: Any, name: str, day: str) -> Optional[Dict[str, Dict[str, Any]]]:
-    """Both editions of a night as {"A": ..., "B": ...}, with nothing that says which is the rival."""
+    """Both editions of a kept night as {"A": ..., "B": ...}, with nothing that says which is the rival."""
+    if not _can_be_shown(store, store.load_run_record(record_id(name, day))):
+        return None
     parts = load_parts(store, _meta_id(name, day), ("rival", "public"))
     if parts is None or not parts["rival"] or not parts["public"]:
         return None
@@ -131,6 +134,12 @@ def pair(store: Any, name: str, day: str) -> Optional[Dict[str, Dict[str, Any]]]
     other = SIDES[1 - SIDES.index(side)]
     editions = {side: parts["rival"][0], other: parts["public"][0]}
     return {label: editions[label] for label in SIDES}
+
+
+def _can_be_shown(store: Any, night: Optional[Mapping[str, Any]]) -> bool:
+    """Whether a night's pair may reach the reader, by the rival's record. The record is stored last, so a pair without
+    it belongs to a night that failed. An edition that was taken down is never shown again."""
+    return bool(night) and night["status"] == KEPT and store.load_run_record(taken_down_id(night["date"])) is None
 
 
 def _rival_side(store: Any, name: str, day: str) -> str:
@@ -146,7 +155,7 @@ def pick(store: Any, name: str, day: str, choice: str, *, seen_before: bool) -> 
         raise ValueError("a pick is A, B or same")
     if type(seen_before) is not bool:
         raise ValueError("say whether one of the two had been seen before")
-    if store.load_evidence_archive_doc(_meta_id(name, day)) is None:
+    if not _can_be_shown(store, store.load_run_record(record_id(name, day))):
         raise LookupError("no pair is kept for this night")
     if store.load_run_record(_pick_id(name, day)) is not None:
         raise ValueError("this night has a pick already")
@@ -172,7 +181,7 @@ def score(store: Any, name: str) -> Dict[str, Any]:
         if night["status"] != KEPT:
             counts["failed"] += 1
         elif chosen is None:
-            counts["waiting"] += 1
+            counts["waiting"] += _can_be_shown(store, night)
         else:
             choice = chosen["choice"]
             if choice != "same":

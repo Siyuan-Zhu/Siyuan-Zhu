@@ -177,6 +177,9 @@ def test_a_limit_met_in_the_last_step_ends_the_night_too(with_photograph, photos
 def test_the_models_are_the_nights_own(with_photograph, photos, model, monkeypatch):
     monkeypatch.setenv(mc.DIRECTOR_ENV, mc.HYDROGEN)
     monkeypatch.setenv(mc.JUDGE_ENV, mc.NEON)
+    [public] = with_photograph[1].load_run_records(kind="daily_run")
+    with_photograph[1].save_run_record(public["run_id"], {
+        **public, "models": {**public["models"], "director": mc.HYDROGEN, "judge": mc.NEON}})
     active = []
     monkeypatch.setattr(rival_run.vr, "edition_look_enabled", lambda root: active.append(mc.active()))
     assert _run(with_photograph)[1] == 0
@@ -187,8 +190,8 @@ def test_the_models_are_the_nights_own(with_photograph, photos, model, monkeypat
 def test_the_workflow_offers_every_rival_and_makes_the_first_one_by_itself():
     text = (WORKFLOWS / "rival_run.yml").read_text(encoding="utf-8")
     assert f"options: [{', '.join(rival_run.RIVALS)}]" in text
-    assert "RIVAL: ${{ inputs.rival || vars.ZEITGEIST_RIVAL || 'feeds_only' }}" in text
-    assert 'scripts/rival_run.py --rival "$RIVAL"' in text
+    assert "{{ inputs.rival || vars.ZEITGEIST_RIVAL || 'feeds_only' }}" in text
+    assert text.rstrip().endswith("run: python3 scripts/rival_run.py")
 
 
 def test_both_requests_pass_the_real_spend_guard_and_are_settled():

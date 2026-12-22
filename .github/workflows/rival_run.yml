@@ -111,4 +111,4 @@ jobs:
           ZEITGEIST_LIVE_COLLECT: "0"
           RIVAL_MAX_USD: ${{ inputs.max_usd || vars.ZEITGEIST_RIVAL_MAX_USD }}
           RIVAL: ${{ inputs.rival || vars.ZEITGEIST_RIVAL || 'feeds_only' }}
-        run: python3 scripts/rival_run.py --rival "$RIVAL"
+        run: python3 scripts/rival_run.py

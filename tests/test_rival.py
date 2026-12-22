@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import dataclasses
 import json
+import logging
 import re
+import sys
 import threading
 from decimal import Decimal
 from pathlib import Path
@@ -20,13 +22,14 @@ from src.zeitgeist import embedding_migration as em
 from src.zeitgeist import evidence_archive, rival, spend_guard
 from src.zeitgeist import model_choice as mc
 from src.zeitgeist import visual_router as vr
+from src.zeitgeist.edition_execution import taken_down_id
 from src.zeitgeist.collectors import embed_missing_items
 from tests.test_run_record_wiring import SLATE, _edition_setup
 from tests.test_understanding_pipeline import _reply
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
-DAY = "2026-11-21"
+DAY, NEXT_DAY = "2026-11-21", "2026-11-22"
 NAME = "feeds_only"
 STAGE = {"prefer_visual_mode": "blueprint", "offline_demo": True}
 LINE = re.compile(r"\[rival\] kept=[01] posts=\d+ left_out=\d+ calls=\d+ cost_usd=\d+\.\d{4} reason=[A-Za-z]+")
@@ -40,17 +43,17 @@ def _switches(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-def _rows(model=em.EMBED_2):
+def _rows(day=DAY):
     rows = [{
         "url_hash": f"feed{i}", "source_id": f"m1_seed_{i}", "bucket": "MACRO", "tier": "M1", "origin": "curated_M1_M3",
         "title": f"Seeded title {i}", "summary": f"Seeded summary {i} about looms and weaving",
-        "url": f"https://example.invalid/seed/{i}", "published_at": f"{DAY}T09:00:00+00:00", "fetched_at": f"{DAY}T09:30:00+00:00",
+        "url": f"https://example.invalid/seed/{i}", "published_at": f"{day}T09:00:00+00:00", "fetched_at": f"{day}T09:30:00+00:00",
     } for i in range(3)] + [{
         "url_hash": f"post{i}", "source_id": f"o3_ig_{ACCOUNT}", "bucket": "ORBIT", "tier": "O3", "origin": "curated_O1_O3",
         "title": SECRET, "summary": f"{SECRET} {i}", "url": f"https://example.invalid/p/{i}",
-        "published_at": f"{DAY}T09:00:00+00:00", "fetched_at": f"{DAY}T09:30:00+00:00",
+        "published_at": f"{day}T09:00:00+00:00", "fetched_at": f"{day}T09:30:00+00:00",
     } for i in range(2)]
-    return {row["url_hash"]: {**row, "embedding_model": model} for row in embed_missing_items(rows, client=None)}
+    return {row["url_hash"]: {**row, "embedding_model": em.EMBED_2} for row in embed_missing_items(rows, client=None)}
 
 
 def _calibration():
@@ -71,26 +74,38 @@ class _Guard:
 def night(tmp_path, monkeypatch):
     """A public edition made with fakes, its archive and record stored: (root, store, the Director's client)."""
     client, _ = _edition_setup(tmp_path, monkeypatch, switch="1")
-    monkeypatch.setenv(evidence_archive.SWITCH_ENV, "1")
     client.replies = [_reply(selected_cluster_id="cluster_0", candidate_words=SLATE)] * 4
     store = JsonFileStateStore(repo_root=tmp_path)
     store.save_calibration(em.CALIBRATION_DOCUMENT, _calibration())
-    store.save_ingestion_cache_day(DAY, _rows())
-    pipeline.ZeitgeistADKOrchestrator(tmp_path, state_store=store).run(DAY, "blueprint", offline_demo=True)
-    [(_, meta_id)] = rival_run.nights(store)
-    # The engine stamps the archive with the real clock, which is long after these posts.
-    store.save_evidence_archive_doc(meta_id, {**store.load_evidence_archive_doc(meta_id), "written_at": f"{DAY}T10:30:00+00:00"})
-    monkeypatch.delenv(evidence_archive.SWITCH_ENV)
+    _public_night(tmp_path, store, DAY)
     monkeypatch.setenv(mc.EMBEDDING_ENV, em.EMBED_2)
     assert SECRET in client.prompts[0], "the public edition did read the private posts"
     client.prompts.clear()
     return tmp_path, store, client
 
 
-def _run(night, **over):
+def _public_night(root, store, day):
+    """The public edition of a day, archived at 10:30: the engine stamps the real clock, long after these posts."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv(evidence_archive.SWITCH_ENV, "1")
+        store.save_ingestion_cache_day(day, _rows(day))
+        pipeline.ZeitgeistADKOrchestrator(root, state_store=store).run(day, "blueprint", offline_demo=True)
+    meta_id = dict(rival_run.nights(store))[day]
+    store.save_evidence_archive_doc(meta_id, {**store.load_evidence_archive_doc(meta_id), "written_at": f"{day}T10:30:00+00:00"})
+
+
+def _run(night, day=DAY, **over):
     root, store, _ = night
     options = {"guard": _Guard(), "max_usd": Decimal("1"), "stage": STAGE, **over}
-    return rival_run.run_night(store, options.pop("guard"), NAME, DAY, root=root, **options)
+    return rival_run.run_night(store, options.pop("guard"), NAME, day, root=root, **options)
+
+
+def _public_records(store):
+    """What the store holds of the public night itself."""
+    [(_, meta_id)] = rival_run.nights(store)
+    meta = store.load_evidence_archive_doc(meta_id)
+    return json.dumps([store.load_run_records(kind="daily_run"), meta, *map(store.load_evidence_archive_doc, meta["chunk_ids"])],
+                      sort_keys=True, default=str)
 
 
 def _files(root):
@@ -115,8 +130,9 @@ def _staged(monkeypatch, before=lambda engine: None, after=lambda engine: None):
 
 def test_the_rival_reads_the_nights_feeds_without_instagram_and_changes_nothing_public(night):
     root, store, client = night
-    before = _files(root)
+    before, stored = _files(root), _public_records(store)
     line, code = _run(night)
+    assert _public_records(store) == stored
     assert code == 0 and LINE.fullmatch(line) and line.startswith("[rival] kept=1 posts=3 left_out=2 ")
     assert _files(root) == before
     [prompt] = client.prompts
@@ -138,8 +154,9 @@ def test_a_stored_night_is_grouped_as_an_edition_is_at_the_clock_of_its_archive(
     assert clock.isoformat() == f"{DAY}T10:30:00+00:00"
 
 
-def test_an_edition_grouped_with_older_cutoffs_is_not_kept(night, monkeypatch):
-    _staged(monkeypatch, after=lambda engine: setattr(engine._run_record_inputs["embedding_run"], "fallback", True))
+@pytest.mark.parametrize("sign, value", [("fallback", True), ("cutoffs", None)])
+def test_an_edition_grouped_with_older_cutoffs_is_not_kept(night, monkeypatch, sign, value):
+    _staged(monkeypatch, after=lambda engine: setattr(engine._run_record_inputs["embedding_run"], sign, value))
     line, code = _run(night)
     assert code == 3 and line.endswith("reason=RuntimeError")
 
@@ -193,11 +210,25 @@ def test_a_night_that_another_run_claims_first_is_left_to_it(night, monkeypatch)
     assert _run(night) == (rival_run.SKIPPED_LINE, 0) and night[2].prompts == []
 
 
+def _older_vectors(monkeypatch):
+    """One of the night's allowed posts has a vector of the older model."""
+    real = rival.load_parts
+
+    def parts(*args):
+        found = real(*args)
+        found["intake_rows"][0]["embedding_model"] = em.EMBED_001
+        assert found["intake_rows"][0]["bucket"] == "MACRO"
+        return found
+
+    monkeypatch.setattr(rival, "load_parts", parts)
+
+
 @pytest.mark.parametrize("spoil, code", [
     (lambda root, store, mp: (root / rival.MANIFEST).write_text(json.dumps({"date": "2026-11-20"})), "checkout_of_another_night"),
     (lambda root, store, mp: mp.setattr(store, "load_evidence_archive_doc", lambda doc_id: None), "night_not_archived"),
     (lambda root, store, mp: store.save_calibration(em.CALIBRATION_DOCUMENT, {**_calibration(), "status": "rejected"}), "vectors_not_ready"),
     (lambda root, store, mp: mp.setenv(mc.EMBEDDING_ENV, em.EMBED_001), "vectors_not_ready"),
+    (lambda root, store, mp: _older_vectors(mp), "vectors_not_ready"),
     (lambda root, store, mp: mp.setenv("ZEITGEIST_RUN_RECORD", "0"), "run_record_off"),
     (lambda root, store, mp: mp.setattr(rival, "start", lambda *a: None), "night_not_claimed"),
 ])
@@ -237,8 +268,8 @@ def test_the_record_holds_what_the_night_cost(night, monkeypatch):
 
 @pytest.mark.parametrize("public, rivals, kept", [
     ("PHOTOGRAPHY", "BESPOKE_SVG", False), ("BESPOKE_SVG", "PHOTOGRAPHY", False),
-    ("BESPOKE_SVG", "BESPOKE_SVG", True), ("PHOTOGRAPHY", "PHOTOGRAPHY", True)])
-def test_a_drawing_is_not_compared_with_a_photograph(night, monkeypatch, public, rivals, kept):
+    ("IMAGEN_3", "BESPOKE_SVG", False), ("BESPOKE_SVG", "BESPOKE_SVG", True), ("PHOTOGRAPHY", "PHOTOGRAPHY", True)])
+def test_two_kinds_of_picture_are_not_compared(night, monkeypatch, public, rivals, kept):
     real = rival_run.load_night
     monkeypatch.setattr(rival_run, "load_night", lambda *a: dataclasses.replace(
         real(*a), public={**real(*a).public, "visual_medium": public}))
@@ -250,8 +281,10 @@ def test_a_drawing_is_not_compared_with_a_photograph(night, monkeypatch, public,
 
 @pytest.mark.parametrize("change, code", [
     (lambda record: {**record, "models": {**record["models"], "fallback_fired": True}}, "public_on_spare_model"),
+    (lambda record: {**record, "models": {**record["models"], "director": mc.FLASH}}, "public_on_other_models"),
+    (lambda record: {**record, "models": {**record["models"], "judge": mc.HYDROGEN}}, "public_on_other_models"),
     (lambda record: {**record, "models": None}, "night_without_record")])
-def test_a_public_night_on_a_spare_or_unknown_model_is_not_compared(night, change, code):
+def test_a_public_night_on_a_spare_other_or_unknown_model_is_not_compared(night, change, code):
     _, store, client = night
     [public] = store.load_run_records(kind="daily_run")
     store.save_run_record(public["run_id"], change(public))
@@ -269,6 +302,34 @@ def test_the_engine_is_given_the_rivals_own_past_nights(night, monkeypatch):
     _staged(monkeypatch, before=lambda engine: seen.extend(engine._state_store.load_pulse_feed_history(30)))
     assert _run(night)[1] == 0
     assert [entry["word"] for entry in seen] == ["Mine"]
+
+
+def test_a_rival_remembers_the_night_it_made_itself(night, monkeypatch):
+    root, store, client = night
+    public = []
+    store.load_pulse_feed_history = lambda days: list(public)
+    assert _run(night)[1] == 0
+    public.append({"date": DAY, "word": "Theirs"})
+    client.replies = [_reply(selected_cluster_id="cluster_0", candidate_words=SLATE, word="Plumbline",
+                             gloss="A straight line to build by.")] * 4
+    _public_night(root, store, NEXT_DAY)
+    seen = []
+    _staged(monkeypatch, before=lambda engine: seen.append(
+        (engine._state_store.load_pulse_feed_history(30), engine._state_store.load_pulse_state()["archetype_history_30d"][0])))
+    line, code = _run(night, NEXT_DAY)
+    assert code == 0, line
+    [([entry], layout)] = seen
+    first = rival.nights(store, NAME)[1]
+    assert entry == first["entry"] and entry["date"] == DAY and entry["artwork_title"] == first["word"]
+    assert layout == first["layout"]
+    assert rival.waiting(store, NAME) == [DAY, NEXT_DAY]
+
+
+def test_a_rival_collects_nothing(night, monkeypatch):
+    real, asked = pipeline.ZeitgeistADKOrchestrator._run_staged, []
+    monkeypatch.setattr(pipeline.ZeitgeistADKOrchestrator, "_run_staged",
+                        lambda self, *args, **kwargs: asked.append(kwargs["live_collect"]) or real(self, *args, **kwargs))
+    assert _run(night)[1] == 0 and asked == [False]
 
 
 # The store a rival sees
@@ -290,6 +351,12 @@ def test_a_rival_follows_its_own_past_nights_and_never_tonights_public_one():
                  records=[{"date": "2026-11-20", "word": "Theirs"}, {"date": "2026-11-19", "word": "Older"}])
     assert [entry["word"] for entry in view.load_pulse_feed_history()] == ["Mine", "Older"]
     assert [row.get("word", "Mine") for row in view.load_run_records(kind="daily_run")] == ["Mine", "Older"]
+
+
+def test_a_rival_sees_no_record_of_its_own_day_whatever_its_kind():
+    records = [{"date": "2026-11-22", "kind": "pointer"}, {"date": DAY, "kind": "daily_run"}, {"date": "2026-11-20", "kind": "pointer"}]
+    view = _view(records=records)
+    assert view.load_run_records() == view.load_run_records(kind="daily_run") == records[2:]
 
 
 def test_a_rival_looks_back_as_far_as_the_public_edition_did():
@@ -344,6 +411,8 @@ def _caps(monkeypatch):
 
 def test_only_the_nights_own_models_may_answer(night, monkeypatch):
     monkeypatch.setenv(mc.JUDGE_ENV, mc.HYDROGEN)
+    [public] = night[1].load_run_records(kind="daily_run")
+    night[1].save_run_record(public["run_id"], {**public, "models": {**public["models"], "judge": mc.HYDROGEN}})
     caps = _caps(monkeypatch)
     _run(night)
     assert caps[0].models == {mc.HYDROGEN, mc.NEON}
@@ -413,6 +482,22 @@ def test_every_client_the_engine_makes_is_under_the_limit_and_the_wrapper_is_put
     assert spend_guard.guard_genai_client is wrap and vr.guard_genai_client is wrap
 
 
+def test_the_whole_night_is_made_under_the_limit(night, monkeypatch):
+    class Guard:
+        def counted_genai_admission(self, operation, bounded, count_tokens, **kwargs):
+            return _counted("1.01")
+
+    def wrap(client, guard=None, **kwargs):
+        return SimpleNamespace(models=SimpleNamespace(generate_content=lambda **call: guard.counted_genai_admission(
+            "generate_content:" + call["model"], call, None)))
+
+    monkeypatch.setattr(spend_guard, "guard_genai_client", wrap)
+    monkeypatch.setattr(spend_guard, "get_spend_guard", lambda **kwargs: Guard())
+    _staged(monkeypatch, before=lambda engine: spend_guard.guard_genai_client(object(), Guard()).models.generate_content(model=mc.HYDROGEN))
+    line, code = _run(night, max_usd=Decimal("1"))
+    assert code == 3 and "calls=0" in line and line.endswith("reason=money")
+
+
 def test_a_night_that_met_its_limit_is_no_edition_even_when_the_engine_went_on(night, monkeypatch):
     caps = _caps(monkeypatch)
 
@@ -445,6 +530,30 @@ def test_the_pair_puts_each_edition_on_its_drawn_side(picks):
         _kept(picks, day, side)
         both = rival.pair(picks, NAME, day)
         assert both[side]["word"] == "mine" and {both["A"]["word"], both["B"]["word"]} == {"mine", "theirs"}
+
+
+def test_a_pair_whose_record_was_not_stored_is_no_pair(picks, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(rival.run_record, "write_run_record", lambda *a: False)
+        with pytest.raises(RuntimeError):
+            _kept(picks, DAY, "A")
+    rival.fail(picks, NAME, DAY, "RuntimeError", {})
+    assert rival.pair(picks, NAME, DAY) is None
+    with pytest.raises(LookupError):
+        rival.pick(picks, NAME, DAY, "A", seen_before=False)
+
+
+def test_a_night_whose_edition_was_taken_down_is_never_shown_again(picks):
+    for day in ("2026-11-01", "2026-11-02"):
+        _kept(picks, day, "A")
+    rival.pick(picks, NAME, "2026-11-01", "A", seen_before=False)
+    for day in ("2026-11-01", "2026-11-02"):
+        picks.save_run_record(taken_down_id(day), {"run_id": taken_down_id(day), "kind": "edition_taken_down", "date": day})
+        assert rival.pair(picks, NAME, day) is None
+    with pytest.raises(LookupError):
+        rival.pick(picks, NAME, "2026-11-02", "A", seen_before=False)
+    assert rival.waiting(picks, NAME) == []
+    assert rival.score(picks, NAME)["waiting"] == 0 and rival.score(picks, NAME)["blind"]["rival"] == 1
 
 
 def test_nothing_is_revealed_before_a_pick_and_a_pick_is_made_once(picks):
@@ -491,20 +600,30 @@ def test_a_name_that_could_break_a_document_id_is_refused(name):
 
 @pytest.fixture
 def limit(monkeypatch):
+    monkeypatch.setenv("RIVAL", NAME)
     monkeypatch.setenv("RIVAL_MAX_USD", "1")
+
+
+@pytest.mark.parametrize("name", [None, "", "other"])
+def test_a_rival_nobody_built_is_refused(name, limit, monkeypatch, capsys):
+    monkeypatch.delenv("RIVAL") if name is None else monkeypatch.setenv("RIVAL", name)
+    monkeypatch.setattr(rival_run, "_store", lambda: pytest.fail("the store was opened"))
+    assert rival_run.main([]) == 2
+    assert capsys.readouterr().out == "[rival] refused=no_such_rival\n"
 
 
 @pytest.mark.parametrize("limit", ["", "0", "-1", "1.51", "nan", "many"])
 def test_a_limit_outside_the_range_is_refused(limit, monkeypatch, capsys):
+    monkeypatch.setenv("RIVAL", NAME)
     monkeypatch.setenv("RIVAL_MAX_USD", limit)
-    assert rival_run.main(["--rival", NAME]) == 2
+    assert rival_run.main([]) == 2
     assert capsys.readouterr().out == "[rival] refused=limit\n"
 
 
 def test_without_a_live_key_nothing_is_read(limit, monkeypatch, capsys):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(rival_run, "_store", lambda: pytest.fail("the store was opened"))
-    assert rival_run.main(["--rival", NAME]) == 2
+    assert rival_run.main([]) == 2
     assert capsys.readouterr().out == "[rival] refused=no_model\n"
 
 
@@ -512,15 +631,22 @@ def test_the_log_holds_one_line_whatever_happens(limit, monkeypatch, capsys):
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     monkeypatch.setenv("ZEITGEIST_LIVE_LLM", "1")
 
+    logged = []
+    handler = logging.Handler()
+    handler.emit = logged.append
+    monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
+
     def fail():
         print(SECRET)
+        print(SECRET, file=sys.stderr)
+        logging.critical(SECRET)
         raise KeyboardInterrupt(SECRET)
 
     monkeypatch.setattr(spend_guard, "get_spend_guard", lambda **kwargs: _Guard())
     monkeypatch.setattr(rival_run, "_store", fail)
-    assert rival_run.main(["--rival", NAME]) == 3
+    assert rival_run.main([]) == 3
     captured = capsys.readouterr()
-    assert captured.out == "[rival] failed\n" and captured.err == ""
+    assert captured.out == "[rival] failed\n" and captured.err == "" and logged == []
 
 
 # The workflow

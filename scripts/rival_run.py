@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make one private rival edition from the posts of tonight's public edition, and keep both for a blind pick.
 
-    RIVAL_MAX_USD=1.00 python scripts/rival_run.py --rival feeds_only
+    RIVAL=feeds_only RIVAL_MAX_USD=1.00 python scripts/rival_run.py
 
 It runs after the public edition is out. The posts come from that night's private evidence archive; a rival's own rule
 then says which of them it may read, and its engine makes a whole edition in a temporary folder. feeds_only reads
@@ -73,7 +73,7 @@ class Refused(RuntimeError):
 
 
 class OtherPicture(RuntimeError):
-    """One edition has a photograph and the other a drawing, so a pick would be about that."""
+    """The two editions have different kinds of picture, so a pick would be about that."""
 
 
 class SpareModel(RuntimeError):
@@ -196,7 +196,7 @@ class NightStore:
         return state
 
     def load_run_records(self, *, kind: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
-        records = self._store.load_run_records(kind=kind, limit=limit)
+        records = [row for row in self._store.load_run_records(kind=kind, limit=limit) if str(row.get("date") or "")[:10] < self._day]
         if kind != "daily_run":
             return records
         return [*self._own.values(), *(row for row in records if row.get("date") not in self._own)]
@@ -235,13 +235,15 @@ def load_night(store: Any, name: str, day: str, root: Path) -> Night:
     if not run_record.run_record_enabled():
         raise Refused("run_record_off")
     # The engine groups by the night's settings, and without these it would quietly take older cutoffs.
-    asked = resolve_run_models(pipeline.load_orbit_config(root / "config" / "orbit_sources.json")).embedding
-    plan = em.plan_embedding_run(store, asked)
+    asked = resolve_run_models(pipeline.load_orbit_config(root / "config" / "orbit_sources.json"))
+    plan = em.plan_embedding_run(store, asked.embedding)
     if {row.get("embedding_model") for row in allowed.values()} != {em.EMBED_2} or plan is None or plan.mode != "migrated":
         raise Refused("vectors_not_ready")
     models = (store.load_run_record(meta_id.partition(":")[2]) or {}).get("models")
     if not models or models["fallback_fired"]:
         raise Refused("public_on_spare_model" if models else "night_without_record")
+    if any(models[role] != asked.current(role) for role in ("director", "judge")):
+        raise Refused("public_on_other_models")
     return Night(day, datetime.fromisoformat(meta["written_at"]).timestamp(), allowed, len(rows) - len(allowed),
                  parts["published"][0]["entry"])
 
@@ -275,7 +277,7 @@ def make(store: Any, name: str, night: Night, *, root: Path, cap: NightCap,
         if grouped.fallback or grouped.cutoffs is None:
             raise RuntimeError("not grouped as an edition is")
         entry = _entry(engine.last_published_pulse)
-        if (night.public["visual_medium"] == PHOTOGRAPH) != (entry["visual_medium"] == PHOTOGRAPH):
+        if night.public["visual_medium"] != entry["visual_medium"]:
             raise OtherPicture
         if not pipeline._write_pending_run_record(view, engine):
             raise RuntimeError("the engine gave no record")
@@ -374,9 +376,11 @@ def _cap(text: str) -> Optional[Decimal]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--rival", required=True, choices=sorted(RIVALS))
-    args = parser.parse_args(argv)
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
+    name = os.environ.get("RIVAL", "")
+    if name not in RIVALS:
+        print(REFUSED_LINE % "no_such_rival")
+        return 2
     cap = _cap(os.environ.get("RIVAL_MAX_USD", ""))
     if cap is None:
         print(REFUSED_LINE % "limit")
@@ -393,7 +397,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             try:
                 guard = spend_guard.get_spend_guard(credential_keys={"gemini": key})
-                line, code = run_night(_store(), guard, args.rival, day, root=ROOT, max_usd=cap)
+                line, code = run_night(_store(), guard, name, day, root=ROOT, max_usd=cap)
             except BaseException:
                 pass  # interrupts included: an error's own message could hold private text
     finally:
