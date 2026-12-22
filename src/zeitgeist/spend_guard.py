@@ -371,7 +371,7 @@ class SpendBlocked(RuntimeError):
         "Handoff rejection evidence is incomplete": "automatic-handoff-rejection-evidence-is-incomplete",
         "Handoff rejection history requires reconciliation": "automatic-handoff-rejection-history-requires-reconciliation",
         "Rejected handoff state requires reconciliation": "automatic-rejected-handoff-state-requires-reconciliation",
-        'Automatic policy exceeds the approved 30 USD cash ceiling': 'automatic-automatic-policy-exceeds-the-approved-30-usd-cash-ceiling',
+        'Automatic policy exceeds the approved cash ceiling': 'automatic-automatic-policy-exceeds-the-approved-cash-ceiling',
         'Credit-only provider has no remaining verified collateral': 'automatic-credit-only-provider-has-no-remaining-verified-collateral',
         'Retained liabilities exhaust the approved monthly cash ceiling': 'automatic-retained-liabilities-exhaust-the-approved-monthly-cash-ceiling',
         'Unapproved credit-only funding configuration': 'automatic-unapproved-credit-only-funding-configuration',
