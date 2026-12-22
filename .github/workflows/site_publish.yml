@@ -131,7 +131,7 @@ jobs:
           echo "c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc  hostinger-10.0.0-linux-amd64.tar.gz" | sha256sum -c -
           mkdir -p hostinger-cli && tar -xzf hostinger-10.0.0-linux-amd64.tar.gz -C hostinger-cli
           sudo find hostinger-cli -type f -name hostinger -exec install -m 0755 {} /usr/local/bin/hostinger ';'
-          hostinger --version
+          hostinger version
       - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}

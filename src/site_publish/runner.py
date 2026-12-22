@@ -88,6 +88,10 @@ def stand_in_answers(music: dict | None) -> dict:
     return {music["url"]: {"body": f'<a rel="license" href="{music["licence_url"]}">licence</a>'}} if music else {}
 
 
+def host_token() -> str:
+    return os.environ.get("HOSTINGER_API_TOKEN", "").strip()
+
+
 def switch(name: str) -> bool:
     """A switch is a repository variable holding the word on; anything else, or none, is off."""
     return os.environ.get(name, "").strip().lower() == "on"
@@ -222,9 +226,23 @@ class RunnerWorld:
         return frozenset(self.take_downs().pages)
 
     def signed_in(self):
-        if not os.environ.get("HOSTINGER_API_TOKEN", "").strip():
+        """Whether the host takes our token, asked with a plan of an upload: it looks the site up and changes nothing. "auth status" says only that
+        a token is set, never that it is a right one. Red when the plan fails for another reason."""
+        if not host_token():
             return False
-        return run("hostinger", "auth", "status", "--no-input", env={"HOSTINGER_API_TOKEN": os.environ["HOSTINGER_API_TOKEN"]}, timeout=60).returncode == 0
+        with tempfile.TemporaryDirectory(prefix="plan-") as made:
+            (Path(made) / "index.html").write_text("a plan, never uploaded")
+            done = run("hostinger", "up", made, "--domain", DOMAIN, "--type", "static", "--dry-run", "--no-input", "--format", "json", cwd=made,
+                       env={"HOSTINGER_API_TOKEN": host_token()}, timeout=120)
+        if done.returncode == 3:
+            return False
+        try:
+            plan = json.loads(done.stdout)
+            if done.returncode == 0 and plan["dryRun"] is True and plan["target"] == DOMAIN and plan["data"]["created"] is False:
+                return True
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise Red(f"the host tool could not look the site up (exit {done.returncode})")   # its words are not repeated
 
     def photo_address(self, day):
         sys.path.insert(0, str(TREE))
@@ -334,8 +352,8 @@ class RunnerWorld:
             raise Red("the folder holds the host tool's own folder: it is never uploaded")
         had_tool_folder = False
         try:
-            done = run("hostinger", "up", folder, "--domain", DOMAIN, "--yes", "--no-input", "--format", "json", cwd=up,
-                       env={"HOSTINGER_API_TOKEN": os.environ.get("HOSTINGER_API_TOKEN", "")}, timeout=900)
+            done = run("hostinger", "up", folder, "--domain", DOMAIN, "--type", "static", "--yes", "--no-input", "--format", "json", cwd=up,
+                       env={"HOSTINGER_API_TOKEN": host_token()}, timeout=900)
         finally:
             if not had_tool_folder:
                 shutil.rmtree(folder / ".hostinger", ignore_errors=True)   # the tool may leave it in the folder; the checks refuse unknown files
