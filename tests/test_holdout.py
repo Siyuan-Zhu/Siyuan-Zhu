@@ -197,6 +197,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(seal_night, "git_commit", lambda root: "abc123")
     monkeypatch.setattr(seal_night.holdout, "method_sha256_at", lambda root, commit: "m" * 64)
     monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: EDITION)
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
     return store
 
 
@@ -249,6 +250,7 @@ def test_script_no_edition_prints_no_posts(wired, monkeypatch, capsys):
 def test_script_failure_prints_only_the_type(monkeypatch, capsys):
     def boom():
         raise KeyError("sk-secret-looking-value post text here")
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
     monkeypatch.setattr(seal_night, "build_store", boom)
     assert seal_night.main([DAY]) == 1
     seen = capsys.readouterr()
@@ -257,8 +259,191 @@ def test_script_failure_prints_only_the_type(monkeypatch, capsys):
 
 
 def test_the_script_refuses_without_the_private_store(monkeypatch, capsys):
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
     monkeypatch.delenv("STATE_STORE_BACKEND", raising=False)
     assert seal_night.main(["2026-12-19"]) == 1
     out = capsys.readouterr()
     assert out.out == ""
     assert "StoreNotConfigured" in out.err
+
+
+# a night whose intake rows are missing is not sealed, and says so
+
+
+def missing(found):
+    return choose_music.Edition("Kiln", "A small light kept going", POSTS[:found], "daily_run:2026-12-19",
+                                ("h1", "h2", "h3")[:found], expected=3)
+
+
+@pytest.mark.parametrize("found", [0, 2])
+def test_missing_intake_rows_are_not_sealed_and_leave_a_counts_only_record(found):
+    store = InMemoryStateStore()
+    assert seal(store, edition=missing(found)) == "intake_missing"
+    assert store.load_run_records(kind=holdout.KIND) == []
+    assert store.load_run_record("holdout_seal:" + DAY) is None
+    record = store.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)
+    assert record == {"kind": holdout.INTAKE_MISSING_KIND, "status": "intake_missing", "date": DAY, "expected": 3,
+                      "found": found, "edition_run_id": "daily_run:2026-12-19", "run_id": holdout.INTAKE_MISSING_ID + ":" + DAY}
+    text = json.dumps(record)
+    assert not any(s in text for s in [*POSTS, "h1", "Kiln"])
+    assert holdout.sealed_dates(store) == []
+
+
+def test_a_complete_intake_still_seals():
+    store = InMemoryStateStore()
+    full = choose_music.Edition("Kiln", "p", POSTS, "r", ("h1", "h2", "h3"), expected=3)
+    assert seal(store, edition=full) == "sealed"
+    assert store.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY) is None
+
+
+def test_script_missing_intake_prints_the_reason_and_exits_with_its_own_code(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+    assert seal_night.main([DAY]) == seal_night.EXIT_INTAKE_MISSING == 3
+    assert capsys.readouterr().out == "[seal_night] intake_missing expected=3 found=2\n"
+    assert wired.load_run_records(kind=holdout.KIND) == []
+
+
+def test_script_no_new_edition_stays_a_quiet_no_posts_with_no_intake_record(wired, monkeypatch, capsys):
+    def stop(store, day):
+        raise choice.Stop("no_new_edition")
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", stop)
+    assert seal_night.main([DAY]) == 0
+    assert capsys.readouterr().out == "no_posts\n"
+    assert wired.load_run_records() == []
+
+
+def test_script_missing_intake_with_a_failed_record_write_still_prints_the_reason_first(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+    printed_at_write = []
+
+    def refuse(*args, **kwargs):
+        printed_at_write.append(capsys.readouterr().out)
+        raise OSError("down")
+    monkeypatch.setattr(wired, "create_run_record", refuse)
+    assert seal_night.main([DAY]) == 1
+    assert printed_at_write == ["[seal_night] intake_missing expected=3 found=2\n"]
+    seen = capsys.readouterr()
+    assert seen.out == "" and seen.err == "failed NotStored\n"
+
+
+def archive_without_the_row_of(monkeypatch, url_hash):
+    real = choose_music._archive_parts
+
+    def parts(store, meta_id):
+        got = real(store, meta_id)
+        got["intake_rows"] = [row for row in got["intake_rows"] if row["url_hash"] != url_hash]
+        return got
+    monkeypatch.setattr(choose_music, "_archive_parts", parts)
+
+
+ARCHIVED = ["one\nfirst body", "two\nsecond body", "three\nthird body"]
+
+
+def test_the_real_read_edition_counts_the_posts_the_group_names(monkeypatch):
+    from tests.test_choose_music import seed as seed_archive
+    store = InMemoryStateStore()
+    seed_archive(store, day=DAY, posts=ARCHIVED)
+    archive_without_the_row_of(monkeypatch, "h2")
+    edition = choose_music.read_edition(store, DAY)
+    assert edition.expected == 3 and len(edition.posts) == 2 and edition.post_ids == ("h0", "h1")
+
+
+def test_script_through_the_real_read_edition_ends_in_intake_missing(monkeypatch, capsys):
+    from tests.test_choose_music import seed as seed_archive
+    store = InMemoryStateStore()
+    seed_archive(store, day=DAY, posts=ARCHIVED)
+    archive_without_the_row_of(monkeypatch, "h2")
+    monkeypatch.setattr(seal_night, "build_store", lambda: store)
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: DAY)
+    monkeypatch.setattr(seal_night, "git_commit", lambda root: "abc123")
+    monkeypatch.setattr(seal_night.holdout, "method_sha256_at", lambda root, commit: "m" * 64)
+    assert seal_night.main([DAY]) == 3
+    assert capsys.readouterr().out == "[seal_night] intake_missing expected=3 found=2\n"
+    assert store.load_run_record("holdout_seal:" + DAY) is None
+    assert store.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)["found"] == 2
+
+
+def test_today_in_new_york_follows_the_zone_not_utc():
+    assert seal_night.today_new_york(datetime(2026, 12, 20, 1, 0, tzinfo=timezone.utc)) == "2026-12-19"
+    assert seal_night.today_new_york(datetime(2026, 12, 20, 5, 0, tzinfo=timezone.utc)) == "2026-12-20"
+
+
+def test_intake_gap_is_the_one_place_that_says_posts_are_missing():
+    assert holdout.intake_gap(missing(2)) == (3, 2)
+    assert holdout.intake_gap(missing(0)) == (3, 0)
+    assert holdout.intake_gap(missing(3)) is None
+    assert holdout.intake_gap(None) is None
+    assert holdout.intake_gap(choose_music.Edition("Kiln", "p", [], "r", (), expected=0)) is None  # only Instagram posts: no_posts
+    assert holdout.intake_gap(EDITION) is None  # expected not known
+
+
+def test_missing_intake_is_decided_before_any_git_lookup(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+
+    def no_git(*args):
+        raise RuntimeError("no feed history")
+    monkeypatch.setattr(seal_night, "git_commit", no_git)
+    monkeypatch.setattr(seal_night.holdout, "method_sha256_at", no_git)
+    assert seal_night.main([DAY, "--commit", "e" * 40]) == 3
+    assert seal_night.main([DAY]) == 3
+    assert capsys.readouterr().out == "[seal_night] intake_missing expected=3 found=2\n" * 2
+    assert wired.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)["found"] == 2
+    assert wired.load_run_record("holdout_seal:" + DAY) is None
+
+
+def test_an_intake_missing_record_that_exists_is_left_alone_and_still_exits_3(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(1))
+    assert seal_night.main([DAY]) == 3
+    first = wired.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY)
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: missing(2))
+    assert seal_night.main([DAY]) == 3
+    assert wired.load_run_record(holdout.INTAKE_MISSING_ID + ":" + DAY) == first and first["found"] == 1
+    assert capsys.readouterr().out.splitlines()[-1] == "[seal_night] intake_missing expected=3 found=2"
+
+
+# a past night is never sealed with a later commit
+
+
+def test_script_past_date_without_a_commit_refuses_and_never_asks_git(wired, monkeypatch, capsys):
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: "2026-12-21")
+
+    def no_git(root):
+        raise AssertionError("the newest commit may be later than the night")
+    monkeypatch.setattr(seal_night, "git_commit", no_git)
+    assert seal_night.main([DAY]) == 2
+    assert capsys.readouterr().out == ""
+    assert wired.load_run_records() == []
+
+
+def test_script_past_date_with_a_commit_names_that_commit(wired, monkeypatch):
+    monkeypatch.setattr(seal_night, "today_new_york", lambda: "2026-12-21")
+    assert seal_night.main([DAY, "--commit", "e" * 40]) == 0
+    assert wired.load_run_record("holdout_seal:" + DAY)["edition_commit"] == "e" * 40
+
+
+# an existing seal that differs from tonight's is reported
+
+
+def test_a_seal_that_exists_with_other_posts_is_exists_differs_and_stays():
+    store = InMemoryStateStore()
+    assert seal(store) == "sealed"
+    first = store.load_run_record("holdout_seal:" + DAY)
+    changed = choose_music.Edition("Kiln", "p", POSTS[:2] + ["changed"], "daily_run:2026-12-19", ("h1", "h2", "h3"))
+    assert seal(store, edition=changed) == "exists_differs"
+    assert store.load_run_record("holdout_seal:" + DAY) == first
+
+
+def test_a_seal_that_exists_from_another_edition_run_is_exists_differs():
+    store = InMemoryStateStore()
+    seal(store)
+    other = choose_music.Edition("Kiln", "p", POSTS, "daily_run:2026-12-19:attempt2", ("h1", "h2", "h3"))
+    assert seal(store, edition=other) == "exists_differs"
+
+
+def test_script_exists_differs_prints_the_words_and_exits_with_its_own_code(wired, monkeypatch, capsys):
+    assert seal_night.main([DAY]) == 0
+    capsys.readouterr()
+    other = choose_music.Edition("Kiln", "p", POSTS[:2] + ["changed"], "daily_run:2026-12-19", ("h1", "h2", "h3"))
+    monkeypatch.setattr(seal_night.choose_music, "read_edition", lambda s, day: other)
+    assert seal_night.main([DAY]) == seal_night.EXIT_EXISTS_DIFFERS == 4
+    assert capsys.readouterr().out == "exists_differs\n"
