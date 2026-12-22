@@ -22,6 +22,7 @@ from src.state_store import PublicationConflict
 from src.zeitgeist import automatic_spend_runtime as spend_runtime
 from src.zeitgeist import owner_reasons
 from src.zeitgeist import owner_alert
+from tests.test_automatic_spend_runtime import stuck_month
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / '.github/workflows/owner_repair.yml'
@@ -487,6 +488,31 @@ def test_apply_refuses_used_expired_or_foreign_code(sent, capsys, case):
         assert store.client.docs[key][0]['used'] is False
 
 
+def test_a_stuck_change_of_month_is_freed_with_a_code_and_touches_only_its_note(sent, monkeypatch):
+    wire, sha, _ = stuck_month(monkeypatch)
+    before, store, now = copy.deepcopy(wire.docs), FakeStore(), datetime(2026, 11, 1, 9, tzinfo=timezone.utc)
+    env, runner = dict(GOOD_ENV, SPEND_POLICY_SHA256=sha), FakeRunner()
+
+    def page(action, code='', at=now):
+        return run(['--action', action, '--plan-code', code], env=env, now=at, store=store, runner=runner, spend_store=wire.store)
+    assert page('plan:free-month') == 0 and wire.docs == before
+    code = plan_code_of(sent)
+    assert page('apply:retry-today', code) != 0 and page('apply:free-month', 'AAAAAAAAAA') != 0 and wire.docs == before
+    assert page('apply:free-month', code) == 0
+    assert {key for key in wire.docs if wire.docs[key] != before[key]} == {'handoff_2026-11'}
+    assert sent[-1]['class'] == 'repair-result' and 'plan:retry-today' in sent[-1]['fix']
+    assert not runner.git_gh()
+    assert page('apply:free-month', code) != 0      # nothing is stuck any more
+
+
+def test_the_page_frees_no_month_without_the_whole_proof(sent, monkeypatch):
+    wire, sha, _ = stuck_month(monkeypatch, lost=False)
+    before = copy.deepcopy(wire.docs)
+    assert run(['--action', 'plan:free-month'], env=dict(GOOD_ENV, SPEND_POLICY_SHA256=sha), now=datetime(2026, 11, 1, 9, tzinfo=timezone.utc),
+               store=FakeStore(), spend_store=wire.store) != 0
+    assert wire.docs == before and [entry['class'] for entry in sent] == ['repair-result']
+
+
 def test_apply_refuses_rerun_attempt(sent, capsys):
     store = store_with(claim())
     runner = FakeRunner()
@@ -641,7 +667,7 @@ def test_workflow_yaml_shape():
     on = text.split('\non:', 1)[1].split('\npermissions:', 1)[0]
     assert 'workflow_dispatch:' in on and 'schedule' not in on and 'push' not in on and 'pull_request' not in on
     assert re.search(r'\n {6}action:\n(?: {8}.*\n)*? {8}type: choice', on)
-    assert 'options: [none, check-credentials, "plan:retry-today", "apply:retry-today"]' in on
+    assert 'options: [none, check-credentials, "plan:retry-today", "apply:retry-today", "plan:free-month", "apply:free-month"]' in on
     assert re.search(r'\n {8}default: none\n', on)
     assert re.search(r'\n {6}plan_code:\n(?: {8}.*\n)*? {8}type: string\n(?: {8}.*\n)*? {8}required: false', on)
     perms = text.split('\npermissions:', 1)[1].split('\n\n', 1)[0]

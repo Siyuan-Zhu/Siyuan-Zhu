@@ -34,7 +34,7 @@ from types import SimpleNamespace
 OWNER = 'Siyuan-Zhu'
 REPOSITORY = 'Siyuan-Zhu/Siyuan-Zhu'
 WORKFLOW_REF = 'Siyuan-Zhu/Siyuan-Zhu/.github/workflows/owner_repair.yml@refs/heads/main'
-ACTIONS = ('none', 'check-credentials', 'plan:retry-today', 'apply:retry-today')
+ACTIONS = ('none', 'check-credentials', 'plan:retry-today', 'apply:retry-today', 'plan:free-month', 'apply:free-month')
 ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 CODE_LENGTH = 10
 CODE_TTL = timedelta(hours=12)
@@ -60,7 +60,7 @@ def _deps():
         commit=store._commit_documents, Conflict=store.PublicationConflict,
         Unknown=store.PublicationOutcomeUnknown,
         owner_alert=importlib.import_module('src.zeitgeist.owner_alert'),
-        observe=importlib.import_module('src.zeitgeist.automatic_spend_runtime').observe_provider_metadata,
+        spend=importlib.import_module('src.zeitgeist.automatic_spend_runtime'),
         Reason=reasons.Reason, resolve=reasons.resolve,
         SpendBlocked=importlib.import_module('src.zeitgeist.spend_guard').SpendBlocked)
 
@@ -212,15 +212,27 @@ def retry_today_plan(store, edition_date, env, now, *, runner=subprocess.run) ->
             'maintenance': 'planned'}
 
 
+def free_month_plan(env, now, spend_store, *, apply=False) -> dict:
+    """The change of month that never reached the store; free_stuck_month holds the proof."""
+    deps = _deps()
+    if spend_store is None:
+        spend_store = deps.spend.PrivateFirestoreStore()
+    try:
+        plan = deps.spend.free_stuck_month(spend_store, expected_policy_sha=env.get('SPEND_POLICY_SHA256', ''), now=now, apply=apply)
+    except deps.SpendBlocked:
+        raise Refusal('month') from None
+    return {'action': 'free-month', 'plan_sha256': plan['plan_sha256'], 'handoff_id': plan['handoff_id']}
+
+
 # Fixed-template words
 
-_AGAIN = 'Run the owner page again with plan:retry-today for a fresh plan code.'
 _NOTHING = 'Nothing was changed and nothing was spent.'
 SECRET_NOTE = ('The page cannot change a GitHub secret, so a token fix is a hand step,'
                ' then check-credentials, then retry-today.')
 
 
-def refusal_reason(refusal: Refusal, edition: str) -> Reason:
+def refusal_reason(refusal: Refusal, edition: str, name: str = 'retry-today') -> Reason:
+    again = 'Run the owner page again with plan:' + name + ' for a fresh plan code.'
     minutes = refusal.minutes if type(refusal.minutes) is int and refusal.minutes > 0 else 1
     words = {
         'no-failed-run': ('There is no stopped run on record for the ' + edition + ' edition, so there is nothing to retry',
@@ -242,10 +254,13 @@ def refusal_reason(refusal: Refusal, edition: str) -> Reason:
         'maintenance': ('The spending check plan did not pass, so a retry would stop the same way',
                         'Run check-credentials first. Fix what it reports, then plan the retry again. '
                         + SECRET_NOTE),
-        'code': ('That plan code is not valid', _AGAIN),
-        'used': ('That plan code was already used', _AGAIN),
-        'expired': ('That plan code has expired (codes last 12 hours)', _AGAIN),
-        'changed': ("Today's state changed since the plan, so nothing was applied", _AGAIN),
+        'code': ('That plan code is not valid', again),
+        'used': ('That plan code was already used', again),
+        'expired': ('That plan code has expired (codes last 12 hours)', again),
+        'changed': ("Today's state changed since the plan, so nothing was applied", again),
+        'month': ('There is no stuck change of month that the page can prove never happened',
+                  'Wait until 15 minutes after the stopped run, then plan again. If this comes back, it needs a'
+                  ' reviewed reconcile in a build session.'),
         'store': ('The page could not read or write its private record, so nothing was applied',
                   'Try again later. If it keeps failing, look at it in a build session.'),
     }
@@ -267,6 +282,20 @@ def _plan_reason(plan: dict, code: str) -> Reason:
         ' bound are unchanged.',
         'Run the owner page again, choose apply:retry-today and paste the plan code ' + code
         + '. The code works once and expires in 12 hours.')
+
+
+def _month_plan_reason(plan: dict, code: str) -> Reason:
+    return _reason(
+        'repair-plan', 'Free the change of month: plan ready',
+        "The new month's spending record was never opened: the old month is exactly as it was before the attempt, and"
+        " the new one doesn't exist. Nothing has changed yet. If you confirm, the page marks that attempt as refused."
+        ' It changes no spending record and starts no run.',
+        'Run the owner page again, choose apply:free-month and paste the plan code ' + code
+        + '. The code works once and expires in 12 hours.')
+
+
+_MONTH_FREED = ('repair-result', 'The change of month is free again', 'No spending record was changed and nothing was spent.',
+                "Run plan:retry-today to start today's edition again.")
 
 
 _STEP_FAILED = {
@@ -337,7 +366,7 @@ def check_credentials(env, now, spend_store=None) -> bool:
             raise RuntimeError('policy missing')
         with owner_alert.captured_preflight() as holder:
             try:
-                deps.observe(policy, env, now)
+                deps.spend.observe_provider_metadata(policy, env, now)
             except deps.SpendBlocked:
                 failed = True  # a credential failure raises B1 inside; the holder has the report
     except Exception:
@@ -363,9 +392,8 @@ def _write(client, collection, doc_id, value, snapshot) -> None:
             raise Refusal('store') from None
 
 
-def plan_retry_today(store, env, now, runner) -> None:
-    edition = _edition(now)
-    plan = retry_today_plan(store, edition, env, now, runner=runner)
+def _offer(plan, reason, store, env, now) -> None:
+    """Keep the plan privately and mail the owner a code for it."""
     salt = secrets.token_bytes(16)
     code = make_plan_code(salt, plan)
     client = store._get_client()
@@ -374,7 +402,7 @@ def plan_retry_today(store, env, now, runner) -> None:
     snapshot = client.collection(collection).document(doc_id).get()
     if snapshot.exists:
         raise Refusal('store')
-    record = {'action': 'retry-today', 'plan': plan,
+    record = {'action': plan['action'], 'plan': plan,
               'salt_b64': base64.b64encode(salt).decode('ascii'),
               'created_at': now.isoformat(), 'expires_at': (now + CODE_TTL).isoformat(),
               'used': False}
@@ -382,16 +410,12 @@ def plan_retry_today(store, env, now, runner) -> None:
         _write(client, collection, doc_id, record, snapshot)
     except Refusal:
         raise Refusal('store') from None
-    if not _emit(_plan_reason(plan, code), 'retry-today-plan', env, now, plan_code=code):
+    if not _emit(reason(plan, code), plan['action'] + '-plan', env, now, plan_code=code):
         raise _StepFailed()  # no email means no plan was shown; the unused record just expires
 
 
-def apply_retry_today(store, env, now, runner, raw_code) -> None:
-    code = normalise_plan_code(raw_code)
-    if code is None:
-        raise Refusal('code')
-    edition = _edition(now)
-    plan = retry_today_plan(store, edition, env, now, runner=runner)
+def _use_code(plan, store, env, now, code) -> None:
+    """Spend the code of this exact plan, once, or refuse."""
     client = store._get_client()
     collection = store._col(RECORDS)
     doc_id = _record_id(code)
@@ -399,7 +423,7 @@ def apply_retry_today(store, env, now, runner, raw_code) -> None:
     record = snapshot.to_dict() if snapshot.exists else None
     if not isinstance(record, dict):
         raise Refusal('code')
-    if record.get('action') != 'retry-today':
+    if record.get('action') != plan['action']:
         raise Refusal('code')
     if record.get('used') is not False:
         raise Refusal('used')
@@ -417,6 +441,9 @@ def apply_retry_today(store, env, now, runner, raw_code) -> None:
     marker = 'github-' + str(env.get('GITHUB_RUN_ID', 'local')) + '-' + str(env.get('GITHUB_RUN_ATTEMPT', '1'))
     used = dict(record, used=True, used_at=now.isoformat(), used_by=marker)
     _write(client, collection, doc_id, used, snapshot)  # compare-and-set: the code is spent here
+
+
+def _apply_retry_today(edition, env, now, runner) -> None:
     steps = (
         ('commit', ['git', '-c', 'user.name=' + OWNER, '-c', 'user.email=' + BOT_EMAIL,
                     'commit', '--allow-empty', '-m', 'chore: owner retry [skip ci]']),
@@ -447,19 +474,31 @@ def _dispatch(args, env, now, store, runner, spend_store) -> bool:
         from src.state_store import get_state_store
         store = get_state_store(repo_root=ROOT, backend='firestore',
                                 collection_prefix=env.get('FIRESTORE_COLLECTION_PREFIX', ''))
+    step, name = action.split(':')
+    edition = _edition(now)
     try:
-        if action == 'plan:retry-today':
-            plan_retry_today(store, env, now, runner)
+        code = normalise_plan_code(args.plan_code)
+        if step == 'apply' and code is None:
+            raise Refusal('code')
+        month = name == 'free-month'
+        plan = free_month_plan(env, now, spend_store) if month else retry_today_plan(store, edition, env, now, runner=runner)
+        if step == 'plan':
+            _offer(plan, _month_plan_reason if month else _plan_reason, store, env, now)
+            return True
+        _use_code(plan, store, env, now, code)
+        if month:
+            free_month_plan(env, now, spend_store, apply=True)
+            _emit(_reason(*_MONTH_FREED), 'free-month-applied', env, now)
         else:
-            apply_retry_today(store, env, now, runner, args.plan_code)
+            _apply_retry_today(edition, env, now, runner)
         return True
     except Refusal as refusal:
-        _emit(refusal_reason(refusal, _edition(now)), 'retry-today-' + refusal.code, env, now)
+        _emit(refusal_reason(refusal, edition, name), name + '-' + refusal.code, env, now)
         return False
     except _StepFailed:
         return False
     except Exception:
-        _emit(refusal_reason(Refusal('store'), _edition(now)), 'retry-today-store', env, now)
+        _emit(refusal_reason(Refusal('store'), edition, name), name + '-store', env, now)
         return False
 
 
