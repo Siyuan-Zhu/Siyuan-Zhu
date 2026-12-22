@@ -277,7 +277,7 @@ def test_a_scene_is_built_in_the_dress_of_its_choice_file(world, tmp_path):
     assert "--bg:#101112" in style and "--hx:40%" in style
 
 
-@pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "compose"), (["--pick", "space: light"], "other")])
+@pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "not_possible"), (["--pick", "space: light"], "other")])
 def test_a_page_that_the_night_does_not_allow_is_refused(world, tmp_path, words, code):
     photo = str(a_night_photograph(tmp_path / "photo.webp"))
     done, out = build_quiet(world, tmp_path / "q", [photo if word == "PHOTO" else word for word in words])
