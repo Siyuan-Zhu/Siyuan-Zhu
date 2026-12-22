@@ -373,7 +373,7 @@ def test_intake_gap_is_the_one_place_that_says_posts_are_missing():
     assert holdout.intake_gap(missing(0)) == (3, 0)
     assert holdout.intake_gap(missing(3)) is None
     assert holdout.intake_gap(None) is None
-    assert holdout.intake_gap(choose_music.Edition("Kiln", "p", [], "r", (), expected=0)) is None  # only Instagram posts: no_posts
+    assert holdout.intake_gap(choose_music.Edition("Kiln", "p", [], "r", (), expected=0)) is None  # the group names no posts
     assert holdout.intake_gap(EDITION) is None  # expected not known
 
 
