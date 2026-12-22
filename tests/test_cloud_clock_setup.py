@@ -1,5 +1,6 @@
 """The owner's one command for the cloud clock: deploy/cloud-clock/setup.sh and the reader of its plan. Stand-ins only."""
 import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -50,6 +51,16 @@ def test_the_provider_may_only_gain_its_one_attribute():
     assert check_plan.faults(changed(lambda items: items.pop(0)))
 
 
+def test_the_look_job_may_get_a_new_image_and_nothing_else():
+    def job(image, seconds="1800s"):
+        return {"name": "site-look", "etag": image, "template": [{"template": [{"timeout": seconds, "containers": [{"image": image, "env": []}]}]}]}
+
+    def plan(name, after):
+        return changed(lambda items: items.append({"address": name, "change": {"actions": ["update"], "before": job("a"), "after": after, "after_unknown": {"etag": True}}}))
+    assert check_plan.faults(plan(check_plan.LOOK, job("b"))) == []
+    assert check_plan.faults(plan(check_plan.LOOK, job("b", "60s"))) and check_plan.faults(plan("google_cloud_run_v2_job.clock", job("b")))
+
+
 def test_a_plan_that_cannot_be_read_stops():
     assert check_plan.main("not json") == 1 and check_plan.main("[]") == 1 and check_plan.main('{"resource_changes": [{}]}') == 1
 
@@ -67,6 +78,11 @@ with open(os.environ["CALLS"], "a") as calls:
     calls.write(name + " " + words + chr(10))
 if words.startswith("secrets versions describe"):
     print(os.environ["SECRET_STATE"])
+elif words.startswith("builds submit"):
+    with open(os.environ["CALLS"], "a") as calls:
+        calls.write("built from " + " ".join(sorted(path.name for path in Path(sys.argv[3]).iterdir())) + chr(10))
+elif words.startswith("artifacts docker images describe") and "value(" not in words:
+    sys.exit(1)
 elif "value(image_summary.digest)" in words:
     print("sha256:abc")
 elif words.startswith("show"):
@@ -92,7 +108,15 @@ def test_a_typed_yes_applies_the_plan_that_was_shown():
     code, words, calls = run()
     assert code == 0, words
     assert calls.count("terraform apply") == 1 and "-auto-approve" not in calls
-    assert "zeitgeist-clock@sha256:abc" in calls
+    assert "clock_image=us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/zeitgeist-clock@sha256:abc" in calls
+    assert "built from Dockerfile clock.py requirements.txt" in calls and "built from Dockerfile look.py" in calls
+    assert "look_image=us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/site-look@sha256:abc" in calls
+
+
+def test_the_clocks_image_keeps_its_name_so_a_second_run_leaves_the_clock_alone():
+    """Its tag is made from its own three files, in this order, as in the first version of the script."""
+    words = b"".join((FOLDER / name).read_bytes() for name in ("Dockerfile", "clock.py", "requirements.txt"))
+    assert "zeitgeist-clock:" + hashlib.sha256(words).hexdigest()[:12] in run()[2]
 
 
 def test_nothing_is_applied_without_the_yes():

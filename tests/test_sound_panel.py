@@ -272,12 +272,13 @@ def test_the_readers_are_asked_side_by_side():
     assert judge(Model(answer))["picked_by"] == "panel-gemini"
 
 
-def test_a_full_size_prompt_holds_less_than_the_panel_s_limit():
+@pytest.mark.parametrize("voting", [False, True])
+def test_a_full_size_prompt_holds_less_than_the_panel_s_limit(voting):
     """The guard's own arithmetic for Neon, with countTokens at bytes divided by 4 and every price 10% higher."""
     big = Night("W" * 60, "S " * 150, tuple("p" * 1000 for _ in range(12)), (), DAY)
     tags = {"genres": ["g" * 40] * 12, "moods": ["m" * 40] * 12, "instruments": ["i" * 40] * 12}
     six = [panel.piece(live(n, title="T" * 80, maker="M" * 80, tags=tags)) for n in range(1, 7)]
-    tokens = len(panel.prompt(big, six).encode()) // 4 + 256
+    tokens = len(panel.prompt(big, six, voting).encode()) // 4 + 256
     hold = (Decimal(tokens) * 3 + panel.TOKENS * 15) / 1000000
     assert hold * Decimal("1.1") < panel.CALL_USD
     assert panel.READERS * panel.CALL_USD + Decimal("0.25") <= Decimal("0.75")
@@ -293,3 +294,54 @@ def test_a_sixth_checked_candidate_on_a_night_is_trimmed_to_m11_s_first_five_and
     seen.clear()
     panel.judge(model, EVENING, day=DAY, checks=six, pieces=every, m11_track="1", decoy=every["9"])
     assert seen[0] == ["1", "2", "3", "4", "5", "9"]
+
+
+# the vote, off unless asked for
+
+
+def vote(*fits, order=("2", "1", "3"), harmful=()):
+    """A reader that ranks and also says which pieces fit."""
+    return lambda letters, prompt: {**prefer(*order, harmful=harmful)(letters, prompt), "fits": [letters[n] for n in fits]}
+
+
+def test_the_vote_changes_two_places_of_the_frozen_text_and_nothing_else():
+    lines, voting = panel.PROMPT.splitlines(), panel.VOTE_PROMPT.splitlines()
+    assert [line for line in voting if line not in lines] == [
+        next(line for line in voting if line.startswith('3. List as "fits"')), next(line for line in voting if line.startswith("4. Give one short reason")),
+        next(line for line in voting if line.startswith('{"ranking"'))]
+    assert len(voting) == len(lines) + 1 and '"fits": ["<letter>", ...], "top_reason"' in panel.VOTE_PROMPT
+
+
+def test_without_the_vote_the_readers_see_the_frozen_text_and_the_record_has_no_votes():
+    model = Model(prefer("2", "1", "3"))
+    fields = judge(model)
+    assert all('"fits"' not in one["contents"] for one in model.sent) and "fits" not in fields["jury"] and "fits" not in fields["jury"]["ballots"][0]
+
+
+def test_with_the_vote_the_best_ranked_piece_that_fits_plays_and_the_votes_are_kept():
+    model = Model(vote("1", "3"))
+    fields = judge(model, vote=True)
+    assert len(model.sent) == 5 and all('3. List as "fits"' in one["contents"] for one in model.sent)
+    assert (fields["picked_by"], fields["picked_track_id"]) == ("panel-gemini", "1")
+    assert fields["jury"]["fits"] == {"1": 5, "2": 0, "3": 5} and fields["jury"]["ballots"][0]["fits"] == ["1", "3"]
+
+
+def test_with_the_vote_a_night_that_nothing_fits_has_no_music():
+    fields = judge(Model(vote()), vote=True)
+    assert fields["picked_by"] == "none:none_fits" and "picked_track_id" not in fields and fields["jury"]["reason"] == "none_fits"
+
+
+def test_with_the_vote_an_answer_that_leaves_it_out_is_no_ballot_and_m11_s_pick_stands():
+    fields = judge(Model(prefer("2", "1", "3")), vote=True)
+    assert fields["picked_by"] == "m11:too_few_readers" and {ballot["said"] for ballot in fields["jury"]["ballots"]} == {"no_fits"}
+
+
+@pytest.mark.parametrize("fits, picked_by", [(("1",), "panel-gemini"), ((), "none:none_fits")])
+def test_with_the_vote_a_single_candidate_is_put_to_it_too(fits, picked_by):
+    model = Model(vote(*fits, order=("1",)))
+    assert judge(model, checks=[{"track_id": "1", "check": "ok"}], vote=True)["picked_by"] == picked_by and len(model.sent) == 5
+
+
+def test_with_the_vote_and_no_checked_candidate_nobody_is_asked():
+    model = Model(vote())
+    assert judge(model, checks=[{"track_id": "1", "check": "used_lately"}], vote=True)["picked_by"] == "m11:fewer_than_two_checked" and not model.sent

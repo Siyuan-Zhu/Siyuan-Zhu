@@ -7,6 +7,11 @@
   make_first.py doctor [--public [--hidden-path PATH]] [--repo PATH]    one line for each thing the build needs: OK, or FIX with the way to mend it; exit 2 if one is missing
   make_first.py touch FOLDER              gives every file the present time; directly before each verify and upload
   make_first.py verify OUT NAME SEAL
+  make_first.py listen DATE --out DIR [--main REF] [--repo PATH]
+                the night's music record with its panel's pick (soundtrack_measured_replay:DATE, or the rerun that stands for it) to
+                DIR/TRIAL.json and DIR/FACTS.json for build without --live. The take-downs are read first. One line, its last:
+                exit 3 "waiting: no music record", "waiting: music not final" or "waiting: no panel"; exit 0 "quiet: ..." or "music: TRACK";
+                exit 4 "error: CODE"
 
 PAGE is the night with its music, QUIET the same night without it. HIDDEN and HIDDEN-QUIET are the same pair for a drawn page with
 invented words and a generated picture, under a path that nobody can guess. It plays a tone of ours, or with --hidden-track the trial's
@@ -124,12 +129,13 @@ def take_client_id() -> None:
             raise Refused("--live finds no client id for Jamendo") from None
 
 
-def ask_jamendo(row: dict, day: str, word: str) -> dict:
-    """The facts of the track from Jamendo, in the form of the facts file. The caller writes the file, once all its checks have passed."""
+def ask_jamendo(row: dict, day: str, word: str, taken_down: tuple[set, set] = (set(), set())) -> dict:
+    """The facts of the track from Jamendo, in the form of the facts file. The caller writes the file, once all its checks have passed.
+    taken_down is the marks of withdrawn.checked, which a night that goes out by itself gives."""
     from src.sound import checks, jamendo
     try:
         client = jamendo.client_from_environment()
-        why = checks.judge_track({"id": row["track_id"], "title": row["title"], "maker_id": row.get("maker_id")}, client, set(), set())
+        why = checks.judge_track({"id": row["track_id"], "title": row["title"], "maker_id": row.get("maker_id")}, client, set(), set(), taken_down)
         if why:
             raise Refused(f"the live check refuses the track: {why}")
         piece, recording = checks.public_files(day, word, client.live_track(str(row["track_id"])))
@@ -724,6 +730,136 @@ def facts(options: argparse.Namespace) -> str:
     return f"facts: {options.out}"
 
 
+# listen: the night's music record to the two files that build takes
+
+REASON = re.compile(r"[a-z][a-z0-9_]{0,40}")
+# The record is saved many times while the choice goes on, and "chosen" before the last save: only the last save writes "seconds",
+# and only a withdrawn source ends without it: a night that holds nothing (no edition, no archive yet) may run again under the same key.
+EARLY_STOPS = ("source_withdrawn",)
+
+
+def night_word(repo: Path, main: str, day: str) -> str:
+    """The night's word as build holds the facts against it: from the edition's entry in main's public feed."""
+    from src.sound import handover
+    feed = json.loads(git(repo, "show", f"{main}:{handover.FEED_PATH}"))
+    entry = next((entry for entry in feed["entries"] if entry.get("date") == day), None)
+    if entry is None:
+        raise Refused(f"main's feed has no edition of {day}")
+    return handover.feed_values(entry)["word"]
+
+
+def picked_track(record: Mapping[str, object]) -> tuple[str | None, str]:
+    """The track that the night's panel left standing, or None and why there is none (src/sound/panel.py says who picked in picked_by).
+
+    The panel's own pick counts, and where the panel could not decide the measured pick stands. Either must have passed the panel's
+    checks of the night (checked_ok): a pick that nobody checked is no music."""
+    by, ok = record.get("picked_by"), record.get("checked_ok")
+    code = by.partition(":")[2] if isinstance(by, str) else ""
+    code = code if REASON.fullmatch(code) else "other"
+    if by == "panel-gemini":
+        track = record.get("picked_track_id")
+    elif isinstance(by, str) and by.startswith("m11:"):
+        track = record.get("track_id")
+    else:
+        return None, f"panel {code}"
+    if not track or not isinstance(ok, list) or str(track) not in map(str, ok):
+        return None, f"panel {code} and an unchecked pick" if by != "panel-gemini" else "panel pick unchecked"
+    return str(track), ""
+
+
+def listed_row(record: Mapping[str, object], track: str, day: str, part: object) -> dict | None:
+    """The trial's row for the picked track: the title and the maker's number that the choice saw. The record holds them for the measured pick; another
+    pick has them in the night's own part of the candidates. None when they are nowhere: a title that cannot be compared is not played."""
+    if track == str(record.get("track_id")):
+        title, maker = record.get("title"), record.get("maker_id")
+    else:
+        rows = part.get("rows") if isinstance(part, dict) else None
+        found = next((row for row in rows or () if str(row.get("track")) == track), {})
+        title, maker = found.get("title"), found.get("maker")
+    if not title:
+        return None
+    return {"date": day, "reason": "chosen", "track_id": track, "title": title, **({"maker_id": str(maker)} if maker else {})}
+
+
+def write_private(path: Path, text: str) -> None:
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(text)
+
+
+def listen(day: str, out: Path, store: object, parts: object, repo: Path, main: str) -> tuple[str, int]:
+    """The last line and the exit code: 3 waiting, 0 quiet or music. With music, out holds TRIAL.json and FACTS.json."""
+    from scripts import replay_by_measure
+    from src.sound import candidates, withdrawn
+    record = replay_by_measure.night_record(store, day)
+    if record is None:
+        return "waiting: no music record", 3
+    if not isinstance(record, dict):
+        raise TypeError("the music record is not a record")
+    reason = record.get("reason")
+    if type(record.get("seconds")) not in (int, float) and reason not in EARLY_STOPS:
+        return "waiting: music not final", 3
+    if reason != "chosen":
+        return f"quiet: {reason if isinstance(reason, str) and REASON.fullmatch(reason) else 'other'}", 0
+    if not record.get("track_id") or not record.get("title"):
+        return "quiet: no track", 0
+    if not record.get("picked_by"):
+        return "waiting: no panel", 3
+    track, why = picked_track(record)
+    if track is None:
+        return f"quiet: {why}", 0
+    part = None if track == str(record.get("track_id")) else candidates.load(parts, replay_by_measure.replay_id(day, rerun=record.get("rerun") or 0))
+    row = listed_row(record, track, day, part)
+    if row is None:
+        return "quiet: no title to compare", 0
+    taken = withdrawn.checked(store)  # Unsure ends in an error: a list that may be short lets nothing out
+    if taken.unread or taken.nameless:
+        raise withdrawn.Unsure("take_down_without_a_name")
+    row = chosen_row([row], day)
+    word = night_word(repo, main, day)
+    take_client_id()
+    facts = ask_jamendo(row, day, word, taken.marks)
+    if taken.name(day, facts.get("piece"), facts.get("recording")):
+        return "quiet: taken down", 0
+    music_of(facts, row, day, word)
+    out.mkdir(parents=True, exist_ok=True)
+    write_private(out / "TRIAL.json", json.dumps([row], ensure_ascii=False, indent=1))
+    write_private(out / "FACTS.json", json.dumps(facts, ensure_ascii=False, indent=1))  # last: build without --live needs it
+    return f"music: {row['track_id']}", 0
+
+
+def replay_store() -> tuple[object, object]:
+    """The shared store, as replay_by_measure's export reads it, and its part with the nights' candidates; any other store is refused."""
+    from scripts import choose_music, replay_by_measure
+    store = replay_by_measure._firestore()
+    return store, choose_music.candidate_store(store)
+
+
+def listen_main(argv: list[str], store_of=None) -> int:
+    """make_first.py listen: one line, its own exit code, and no status line after it. A fault is exit 4 with its class only."""
+    import logging
+    from contextlib import redirect_stderr, redirect_stdout
+    parser = argparse.ArgumentParser(prog="make_first.py listen")
+    parser.add_argument("date", type=lambda text: datetime.date.fromisoformat(text).isoformat())
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--main", default="origin/main")
+    parser.add_argument("--repo", type=Path, default=REPO)
+    options = parser.parse_args(argv)
+    logging.disable(logging.CRITICAL)
+    try:
+        # Library prints and log records can carry the posts or the store's text; none of it leaves this process.
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            if str(options.repo) not in sys.path:
+                sys.path.append(str(options.repo))
+            line, code = listen(options.date, options.out, *(store_of or replay_store)(), options.repo, options.main)
+    except Exception as error:  # the class only: its text may hold what must not leave
+        line, code = f"error: {type(error).__name__}", 4
+    finally:
+        logging.disable(logging.NOTSET)
+    print(line, flush=True)
+    return code
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     tasks = parser.add_subparsers(dest="task", required=True)
@@ -774,4 +910,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["listen"]:  # its last line is its own: the night's job reads it
+        raise SystemExit(listen_main(sys.argv[2:]))
     raise SystemExit(run_tool("make_first", main))

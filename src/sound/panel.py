@@ -5,6 +5,8 @@ in M11's order with its pick first. Each of five readers is a call of its own to
 sees the word, the sentence, a gist of the posts and the candidates that passed, lettered in an order of its own, and answers with
 a ranking and the pieces it finds harmful. Fewer than two candidates that pass, fewer than three ballots that count, or calls that
 the guard refused leave M11's pick standing; when the readers bar every candidate there is no music.
+With vote (off) the same readers also name the pieces that fit the evening, in the same answer. A piece needs four of the five,
+and a night where none has them has no music. A single candidate is put to the vote too: five calls on a night that has none without it.
 Posts, titles and names come from strangers: each goes into the prompt on one line of its own.
 """
 
@@ -61,6 +63,11 @@ What the posts said (gist):
 Pieces:
 {pieces}
 """
+# The same text with the vote in it: one question more, between the harmful ones and the reasons, and its place in the answer.
+FITS_RULE = """3. List as "fits" every piece that belongs on that evening's page. A piece fits when a visitor who reads the word and the sentence and then sees the piece's title would understand why it is there, and it says something true about that evening which the word alone does not. It need not be a perfect match, but being the least weak of these pieces is not enough. All of them may fit, or some, or none.
+4. Give one short reason"""
+VOTE_PROMPT = (PROMPT.replace("3. Give one short reason", FITS_RULE)
+               .replace('"harmful": ["<letter>", ...], ', '"harmful": ["<letter>", ...], "fits": ["<letter>", ...], '))
 
 
 @dataclass(frozen=True)
@@ -151,13 +158,13 @@ def sheet(pieces: Sequence[Piece], day: str, reader: int) -> List[Piece]:
     return order
 
 
-def prompt(night: Night, shown: Sequence[Piece]) -> str:
+def prompt(night: Night, shown: Sequence[Piece], vote: bool = False) -> str:
     posts = "\n".join(f"- {roles._data(post, 4 * POST_CHARS)[:POST_CHARS]}" for post in night.posts[:POSTS])  # bytes, then characters
     pieces = "\n".join(f'{letter}. "{roles._data(one.title, TITLE_CHARS)}" by {roles._data(one.artist, ARTIST_CHARS)}. Tags: '
                        f"{roles._data(', '.join(one.tags), 1000) or 'none'}" for letter, one in zip(LETTERS, shown))
     filled = {"{word}": roles._data(night.word, choice.WORD_CHARS), "{sentence}": roles._data(night.sentence, choice.PHRASE_CHARS),
               "{posts}": posts, "{pieces}": pieces}
-    text = PROMPT
+    text = VOTE_PROMPT if vote else PROMPT
     for mark, value in filled.items():
         text = text.replace(mark, value)
     return text
@@ -169,7 +176,7 @@ def _letters(found: Any, code: str) -> List[str]:
     return found
 
 
-def read_ballot(reply: Any, shown: Sequence[Piece]) -> Dict[str, Any]:
+def read_ballot(reply: Any, shown: Sequence[Piece], vote: bool = False) -> Dict[str, Any]:
     """The ballot in one reply, with track ids for letters. A letter that was not shown stays as it is: jury_pick drops the ballot."""
     data = roles._object(reply)
     ids = {letter: one.track_id for letter, one in zip(LETTERS, shown)}
@@ -177,20 +184,21 @@ def read_ballot(reply: Any, shown: Sequence[Piece]) -> Dict[str, Any]:
     reasons = data.get("harm_reasons") if isinstance(data.get("harm_reasons"), dict) else {}
     top = data.get("top_reason")
     return {"ranking": [ids.get(letter, letter) for letter in ranking], "harmful": [ids.get(letter, letter) for letter in harmful],
+            **({"fits": [ids.get(letter, letter) for letter in _letters(data.get("fits"), "no_fits")]} if vote else {}),
             "top_reason": top if isinstance(top, str) else None,
             "harm_reasons": {ids.get(letter, letter): str(why) for letter, why in reasons.items()}}
 
 
-def _ask(client: Any, night: Night, shown: Sequence[Piece], reader: int) -> Dict[str, Any]:
+def _ask(client: Any, night: Night, shown: Sequence[Piece], reader: int, vote: bool) -> Dict[str, Any]:
     """One reader's ballot, or what came of its call instead (said)."""
     told: Dict[str, Any] = {"reader": f"r{reader}"}
     try:
-        reply = client.models.generate_content(model=MODEL, contents=prompt(night, shown),
+        reply = client.models.generate_content(model=MODEL, contents=prompt(night, shown, vote),
                                                config={**choice.CONFIG, "max_output_tokens": TOKENS})
         thought = getattr(getattr(reply, "usage_metadata", None), "thoughts_token_count", None)
         told.update(output_tokens=choice._output_tokens(reply), thinking_tokens=thought if type(thought) is int else None,
                     finish_reason=choice._finish_reason(reply))
-        told.update(read_ballot(reply, shown), said="answered")
+        told.update(read_ballot(reply, shown, vote), said="answered")
     except LimitRefused as error:
         told["said"] = error.reason
     except SpendBlocked:
@@ -203,7 +211,7 @@ def _ask(client: Any, night: Night, shown: Sequence[Piece], reader: int) -> Dict
 
 
 def judge(client: Any, night: Night, *, day: str, checks: Sequence[Mapping[str, str]], pieces: Mapping[str, Piece], m11_track: str,
-          decoy: Optional[Piece] = None) -> Dict[str, Any]:
+          decoy: Optional[Piece] = None, vote: bool = False) -> Dict[str, Any]:
     """The fields that the night's record gets: the panel's own record (jury), and beside it picked_by, checked_ok and, when the
     panel picked, picked_track_id. client is the guarded client or None. pieces holds the candidates that passed, by id; decoy, on a
     practice evening only, is ranked after them."""
@@ -216,19 +224,19 @@ def judge(client: Any, night: Night, *, day: str, checks: Sequence[Mapping[str, 
         return {"jury": jury, "picked_by": picked_by, "checked_ok": ok,
                 **({"picked_track_id": jury["picked_track_id"]} if jury["picked_track_id"] else {})}
 
-    if len(ok) < 2:
+    if len(ok) < (1 if vote else 2):
         return ended("m11:fewer_than_two_checked", reason="fewer_than_two_checked")
     if client is None:
         return ended("m11:no_client", reason="no_client")
     shown = [pieces[one] for one in ok] + ([decoy] if decoy and decoy.track_id not in ok else [])
     with ThreadPoolExecutor(max_workers=READERS) as pool:
-        ballots = list(pool.map(lambda n: _ask(client, night, sheet(shown, day, n), n), range(1, READERS + 1)))
-    result = jury_pick.pick([one.track_id for one in shown], [ballot for ballot in ballots if ballot["said"] == "answered"])
+        ballots = list(pool.map(lambda n: _ask(client, night, sheet(shown, day, n), n, vote), range(1, READERS + 1)))
+    result = jury_pick.pick([one.track_id for one in shown], [ballot for ballot in ballots if ballot["said"] == "answered"], vote=vote)
     record = {"ballots": ballots, "scores": result["scores"], "harmful": result["harmful"], "barred": result["barred"],
-              "valid": result["valid"], "reason": result["reason"], "picked_track_id": result["picked"]}
+              "valid": result["valid"], "reason": result["reason"], "picked_track_id": result["picked"], **({"fits": result["fits"]} if vote else {})}
     if result["reason"] == "picked":
         return ended("panel-gemini", **record)
-    if result["reason"] == "all_barred":
-        return ended("none:all_barred", **record)
+    if result["reason"] in ("all_barred", "none_fits"):
+        return ended(f"none:{result['reason']}", **record)
     refused = any(ballot["said"] in GUARD_REFUSALS for ballot in ballots)
     return ended("m11:guard_refused" if refused else "m11:too_few_readers", **record)
