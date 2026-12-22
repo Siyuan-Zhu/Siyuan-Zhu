@@ -205,6 +205,7 @@ def word_place(night_style, slug, axis, width, height):
     css = re.sub(r"/\*.*?\*/", "", (ASSETS / "drawn.css").read_text("utf-8"), flags=re.S)
     heads = {True: "@media screen and (min-width:960px) and (min-aspect-ratio:13/10){", False: "@media print,(max-width:959.98px),(max-aspect-ratio:13/10){"}
     blocks = [css[:css.index("@media")], css.split(heads[width >= 960 and width / height >= 1.3], 1)[1].split("\n}", 1)[0]]
+    blocks += [rules for most, rules in re.findall(r"(?m)^  @media \(max-width:([\d.]+)px\)\{(.*)\}$", blocks[1]) if width <= float(most)]
     marks, values, size = {"drawing": slug, "axis": axis}, dict(each.split(":", 1) for each in re.search(r"\{(.*)\}", night_style)[1].split(";")), None
     for block in blocks:
         for conditions, part, rules in re.findall(r'(?m)^\s*\[data-layout="drawn"\]((?:\[[^\]]*\]|:not\([^()]*\))*) (body|\.word)\{([^{}]*)\}', block):
@@ -289,16 +290,14 @@ def test_an_upper_case_word_under_a_drawing_stands_on_the_middle_with_its_letter
     assert ".word[data-upper]{text-transform:uppercase;margin-right:calc(var(--wt,0)*-1)}" in (ASSETS / "page.css").read_text("utf-8")
 
 
-# 200% zoom of a 390 px phone is a 195 px window. The word under the drawing keeps a readable size there and breaks onto a second line
-# rather than shrinking (WCAG 1.4.4) or leaving the window.
-@pytest.mark.parametrize("template", ["S1_PLATE", "S1_ENTRY"])
-def test_under_the_drawing_the_word_keeps_a_readable_size_when_the_page_is_zoomed(template):
-    record, width = read_night(night(template)), 638
-    numbers = NUMBERS | {"kind": "under", "ground": "night", "x": 0, "width": width, "size": width / 7, "cap": width / 10, "base": width / 10}
-    assert word_place(drawn_css(record, numbers), "under", _axis(record, numbers), 195, 422)[0] >= 24
-    css = re.sub(r"/\*.*?\*/", "", (ASSETS / "drawn.css").read_text("utf-8"), flags=re.S)
-    narrow = css.split("@media print,(max-width:959.98px),(max-aspect-ratio:13/10){", 1)[1].split("\n}", 1)[0]
-    rules = re.findall(r'(@media \(max-width:([\d.]+)px\)\{)?\[data-layout="drawn"\]\[data-drawing="under"\] \.word\{([^{}]*)\}', narrow)
-    wrapping = [(query, float(width or 0)) for query, width, rule in rules if "white-space:normal" in rule and "-wrap:anywhere" in rule]
-    assert wrapping and all(query and width < 300 for query, width in wrapping), rules  # one line on every phone, also in the fallback font
-    assert not any("nowrap" in rule for query, width, rule in rules if query)
+# 200% zoom of a 390 px phone is a 195 px window: there the word keeps a readable size (WCAG 1.4.4) and may break onto a second line. A wider
+# window holds the whole word on one line, so a long word is never cut on a small phone, and a wider fallback font does not break it.
+@pytest.mark.parametrize("window, whole", [(195, False), (299, False), (300, True), (320, True), (360, True), (390, True)])
+def test_the_word_under_a_drawing_is_readable_when_zoomed_and_whole_on_every_phone(window, whole):
+    record, width = read_night(night("S1_ENTRY")), 638
+    numbers = NUMBERS | {"kind": "under", "ground": "night", "x": 0, "width": width, "size": width / 16}   # a long word: 16 times as wide as its size
+    style, axis = drawn_css(record, numbers), _axis(record, numbers)
+    size = word_place(style, "under", axis, window, 2 * window)[0]
+    assert size * 16 <= window if whole else size >= 24
+    rule = re.search(r'@media \(max-width:299\.98px\)\{\[data-layout="drawn"\]\[data-drawing="under"\] \.word\{([^}]*)\}', (ASSETS / "drawn.css").read_text("utf-8"))[1]
+    assert "white-space:normal;overflow-wrap:anywhere" in rule
