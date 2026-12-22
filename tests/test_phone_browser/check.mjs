@@ -70,7 +70,8 @@ const names = ['', 'no sideways overflow', 'the word, the phrase and the play bu
   'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)',
   'when the recording does not come, the bar and the music credit leave and the other credit stands at the start or on the centre line',
   'bar 1 is drawn the way the night names (frame: the track 3 px under the group, track: one row)',
-  'bar 1 holds in every look: playing, paused, waiting from the start or from a pause, and waiting with less motion'];
+  'bar 1 holds in every look: playing, paused, waiting from the start or from a pause, and waiting with less motion',
+  'in the light the photograph, the word, the sentence and the bar stand on one centre line, the first window holds them, and the light is there'];
 const tally = names.map(() => ({ok: 0, fail: 0}));
 const check = (number, page, ok, got) => { tally[number][ok ? 'ok' : 'fail']++; if (!ok) console.log('FAIL ' + number + ' ' + page + ': ' + names[number] + '  got ' + JSON.stringify(got)); };
 
@@ -114,6 +115,12 @@ const measure = () => {
     texts.push({name: element.tagName.toLowerCase() + (element.className ? '.' + element.className : ''), text: element.textContent.trim().slice(0, 24), colour: colour(style.color), alpha, background: background || [255, 255, 255, 1]});
   }
   parts.texts = texts;
+  // In the light: how far each part stands off the middle, and whether the picture of the light has come. Of the bar the drawn mark counts.
+  if (document.documentElement.dataset.space === 'light') {
+    const range = document.createRange(), at = (one) => { range.selectNodeContents(one); return range.getBoundingClientRect(); }, trail = parseFloat(getComputedStyle($('.word')).letterSpacing) || 0;
+    const off = {photograph: $('figure').getBoundingClientRect(), word: {left: at($('.word')).left, right: at($('.word')).right - trail}, sentence: at(phrase), bar: {left: $('.mark svg').getBoundingClientRect().left, right: at(bar).right}};
+    parts.light = {off: Object.values(off).map((box) => Math.round(box.left + box.right - document.documentElement.clientWidth) / 2), side: at($('.word')).right - trail - innerWidth, foot: rect(bar).bottom, cast: getComputedStyle($('figure'), '::before').backgroundImage.slice(5, -2)};
+  }
   // The music credit and the credit that stays, for a night whose recording does not come.
   const sound = $('.sound'), rest = $('footer dl > div:not(.music-credit)'), music = $('.music-credit');
   parts.musicShown = music ? music.getClientRects().length : 0;
@@ -189,6 +196,8 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
   if (sideways.has(size) && m.mark !== null) check(2, page, Math.max(m.word, m.phrase, night.gone ? 0 : m.mark) <= m.height, {word: m.word, phrase: m.phrase, mark: m.mark, height: m.height});
   if (night.gone && (upright.has(size) || sideways.has(size))) check(9, page, m.musicShown === 0 && m.soundHidden && m.rest
     && (upright.has(size) && m.rest.centred ? Math.abs(m.rest.centre) <= 3 : Math.abs(m.rest.start) <= 3 || Math.abs(m.rest.centre) <= 3), {musicShown: m.musicShown, soundHidden: m.soundHidden, rest: m.rest});
+  if (night.light) check(12, page, m.light && m.light.off.every((each) => Math.abs(each) <= 3) && m.light.side <= 0 && m.light.foot <= m.height
+    && await ask('fetch(' + JSON.stringify(m.light.cast) + ').then((got) => got.ok)') === true, m.light);
   if (size === '390x844') check(3, page, m.picture <= 48, m.picture);
   if (upright.has(size) && m.gap !== null) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
   if (night.line) check(10, page, m.line === night.line && (night.line === 'frame' ? m.rows === 2 && m.rowGap === '3px' : m.rows === 1), {line: m.line, rows: m.rows, rowGap: m.rowGap, want: night.line});

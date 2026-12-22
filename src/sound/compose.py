@@ -15,14 +15,15 @@ import re
 import shutil
 import sys
 import tempfile
-from typing import Iterable
+from typing import Iterable, Mapping
 from urllib.parse import urlsplit
 
 from src.sound import drawn
+from src.sound.cast import cast, is_night
 from src.sound.edition import JAMENDO_HOST, Night
 from src.sound.engrave import MAX_BYTES
 from src.sound.listen_page import SealedFiles, SiteReport, accepted_nights, fits_a_phone, read_drawn
-from src.sound.space import UNSEEN, PhotoFacts, allowed
+from src.sound.space import LIGHT, UNSEEN, PhotoFacts, allowed, takes_light
 
 # The drawn layouts as drawn.py names them, in the order that they are made in, with the folder that each one is made in.
 DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": "under"}
@@ -36,6 +37,7 @@ SPACE_REASONS = {
     "whole": "the whole photograph, the way back that every night has",
     "edge": "the photograph from edge to edge: nothing of the night is lost",
     "window": "the photograph in the whole window: nothing of the night is lost",
+    LIGHT: "the whole photograph, with its own light on the page under it",
 }
 
 
@@ -48,8 +50,9 @@ class Candidate:
     reason: str
 
 
-def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder: Path) -> list[Candidate]:
-    """Every layout that this night allows. Each drawn layout is made in its own folder inside folder; a space needs no file."""
+def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder: Path, with_light: bool = False) -> list[Candidate]:
+    """Every layout that this night allows. Each drawn layout is made in its own folder inside folder; a space needs no file. The page in the
+    photograph's light is named only with with_light, and only for a photograph that is mostly dark."""
     if not drawn.can_shape():
         raise ValueError("the letters cannot be measured on this machine (raqm is missing), so the drawn layouts cannot be asked")
     found = []
@@ -62,13 +65,17 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
         shutil.rmtree(folder / short, ignore_errors=True)
         if not (made.kind == kind or made.reason.endswith(NOT_POSSIBLE) or made.reason in PICTURE_SAYS_NO):  # draw_night gives the photograph for a fault too
             raise ValueError(f"the drawing of {kind} failed ({made.reason}): the build stops and no layout is hidden")
-    return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in allowed(night, facts)]
+    spaces = list(allowed(night, facts))
+    if with_light and takes_light(night) and is_night(photograph):
+        spaces.append(LIGHT)
+    return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in spaces]
 
 
 def fixed_choice(found: list[Candidate], window_first: bool = False) -> Candidate:
     """The rule for a night with music and a night without: the drawing that puts the word in the picture (in the sky, then left free, then
     inside), else the drawing under the picture, else the photograph from edge to edge when it is allowed, else the whole photograph.
-    With window_first the photograph in the whole window comes before all of them when it is allowed; without it that page is never taken."""
+    With window_first the photograph in the whole window comes before all of them when it is allowed; without it that page is never taken.
+    The page in the photograph's light is taken only by name."""
     by_name = {each.name: each for each in found}
     for name in (*(["space: window"] if window_first else []), *IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole"):
         if name in by_name:
@@ -147,6 +154,7 @@ class Composed:
     spaces: dict[str, str] = field(default_factory=dict)
     facts: dict[str, PhotoFacts] = field(default_factory=dict)
     choices: dict[str, dict[str, object]] = field(default_factory=dict)
+    casts: dict[str, bytes] = field(default_factory=dict)
 
 
 def _picks(asked: Iterable[str]) -> tuple[dict[str, str], str | None]:
@@ -179,7 +187,7 @@ def read_photograph(path: Path, date: str) -> bytes:
 
 
 def compose_nights(records: Iterable[object], plates: Path, photographs: Path, fact_folder: Path | None, work: Path, asked: Iterable[str] = (),
-                   window_first: bool = False) -> Composed:
+                   window_first: bool = False, with_light: bool = False) -> Composed:
     """Make the candidates of every night that has a photograph in photographs (DATE.jpg, DATE.jpeg or DATE.webp) and pick one for each. A night
     without a photograph is left as it is, the photograph page. Raises ValueError when the choice cannot be made as asked.
 
@@ -204,7 +212,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         facts = read_facts(fact_folder / f"{date}.json") if fact_folder else None
         photograph = read_photograph(path, date)
         try:
-            found = candidates(night, photograph, facts, work / date)
+            found = candidates(night, photograph, facts, work / date, with_light)
         except OSError as fault:
             raise ValueError(f"{date}: the candidates cannot be made in {work} ({fault.strerror or type(fault).__name__})") from fault
         music, name = has_music(night), by_date.get(date, every)
@@ -224,6 +232,11 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
             composed.facts[date] = facts or UNSEEN
         else:
             composed.spaces[date] = pick.name.removeprefix("space: ")
+            if composed.spaces[date] == LIGHT:
+                try:
+                    composed.casts[date] = cast(photograph, night.colours["dark"])
+                except ValueError as fault:  # build_site gives such a night the whole photograph
+                    print(f"no light for {date}: {fault}", file=sys.stderr)
             if facts:
                 composed.facts[date] = facts
         composed.choices[date] = record_of(found, pick, why)
@@ -234,16 +247,23 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
     return composed
 
 
+def _fell_back(pick: str, page: Mapping[str, object]) -> bool:
+    """Whether the built page is the whole photograph in place of the drawing or the light that was picked."""
+    if pick == f"space: {LIGHT}":
+        return page.get("space") != LIGHT
+    return pick.startswith("drawn") and page.get("template") == "photograph"
+
+
 def write_choices(folder: Path, choices: dict[str, dict[str, object]], report: SiteReport) -> None:
-    """The choices of the nights that build_site built, in folder (private, beside the drawings): never in the site. A night whose drawing was
-    picked but whose page took the photograph is marked "fell back". Written whole, also when it is empty (so that an old file never stays):
-    a temporary name in the same folder, flushed to disk, then a rename."""
+    """The choices of the nights that build_site built, in folder (private, beside the drawings): never in the site. A night whose
+    drawing or light was picked but whose page took the whole photograph is marked "fell back". Written whole, also when it is empty (so that
+    an old file never stays): a temporary name in the same folder, flushed to disk, then a rename."""
     kept = {}
     for date in report.nights:
         if date not in choices:
             continue
         kept[date] = dict(choices[date])
-        if str(kept[date]["pick"]).startswith("drawn") and report.pictures.get(date, {}).get("template") == "photograph":
+        if _fell_back(str(kept[date]["pick"]), report.pictures.get(date, {})):
             kept[date]["fell back"] = True
     folder.mkdir(parents=True, exist_ok=True)
     handle, name = tempfile.mkstemp(prefix=".choices-", suffix=".tmp", dir=folder)

@@ -1,9 +1,10 @@
-/* The three compositional pages. Read after page.css, before night.css.
-   html[data-space]: whole (the whole photograph; also the way back of every other page), edge (edge to edge), window (the whole window).
+/* The compositional pages. Read after page.css, before night.css.
+   html[data-space]: whole (the whole photograph; also the way back of every other page), edge (edge to edge), window (the whole window), light (the whole
+   photograph and, under it, its own light on the page).
    html[data-place]: the plate has its word under the photograph, above it or on it. html[data-side]: its letters stand in the centre, at the left, or apart.
    The window sets the sizes; type, colours, side and order come from the plate. First what is plain, also on paper; then the screen. */
 [data-space]{overflow-x:clip}
-[data-space] body{--m:clamp(20px,3vw,52px);--phrase:max(17px,calc(clamp(22px,2vw,38px)*var(--pf,46)/46));--t:clamp(15px,1.12vw,18px);--sound:calc(var(--t)*1.22 + 28px);--rise:calc(var(--phrase)*1.8);
+[data-space] body{--m:clamp(20px,3vw,52px);--phrase:max(17px,calc(clamp(22px,2vw,38px)*var(--pf,46)/46));--t:clamp(16px,1.25vw,22px);--sound:calc(var(--t)*1.22 + 28px);--rise:calc(var(--phrase)*1.8);
   --col:calc(100vw - 2*var(--m));--big:1.15;--face:calc(var(--phrase)*var(--wr,2)*var(--big));
   /* the height that the first window keeps for the words, line by line, and for the bar */
   --lines:calc(var(--phrase)*(.72 + (var(--pl,1) - 1)*1.28));--below:calc(var(--phrase)*2.27 + var(--face)*.72 + var(--lines) + var(--rise) + var(--sound) + var(--m)*.25);
@@ -104,6 +105,23 @@
   [data-space="edge"][data-place="on"] .word{grid-area:2/1}[data-space="edge"][data-place="on"] .phrase{grid-area:3/1}
   [data-space="edge"][data-place="on"] .sound{grid-area:5/1;margin-top:calc(var(--phrase)*1.1)}
 
+  /* In the light. night.css names the picture of the light (--cast), which cast.py lays out in widths of the photograph: 3 across, .35 over it and .85 under it.
+     The words that stand in it have the ink. While the piece plays the light follows its loudness, a little and slowly. */
+  [data-space="light"] body{overflow:clip;--top:clamp(14px,4svh,44px);--one:clamp(20px,5svh,48px);--two:clamp(16px,3.2svh,30px);--three:clamp(18px,4svh,40px);
+    /* what the first window keeps under the photograph: the air, the word at its largest, the sentence and the bar */
+    --under:calc(var(--top) + var(--one) + 9.2svh + var(--two) + var(--lines) + var(--three) + var(--sound) + 12px);
+    --W:min(var(--col),940px,53svh*var(--ar),max(120px,100svh - var(--under))*var(--ar));--block:max(var(--W),min(var(--col),calc(var(--phrase)*24)));min-height:100svh;display:flex;flex-direction:column}
+  [data-space="light"] .plate-in{grid-template:"photo" auto "word" auto "phrase" auto "sound" auto/minmax(0,1fr);padding-top:var(--top);min-height:0}
+  [data-space="light"] :is(figure,figure img){position:relative}
+  [data-space="light"] figure::before{content:"";position:absolute;left:-100%;top:calc(var(--W)*-.35);width:300%;height:calc(var(--W)*(1.2 + 1/var(--ar)));background:var(--cast) center/100% 100% no-repeat;opacity:.86;pointer-events:none}
+  [data-space="light"] :is(.word,.phrase,.sound,footer){position:relative;z-index:1}
+  [data-space="light"] .word{font-size:min(10.5svh,19vw,104px,calc(var(--W)*1.06/var(--wl,6)));white-space:nowrap;margin-block:var(--one) 0}
+  [data-space="light"] .phrase{margin-top:var(--two)}
+  /* small letters may reach under their line */
+  [data-space="light"] .word:not([data-upper])~.phrase{margin-top:calc(var(--two) + 1.6svh)}
+  [data-space="light"] .sound{--quiet:var(--ink);--accent:var(--ink);margin-top:var(--three)}
+  [data-space="light"] footer{margin-top:auto;padding-top:clamp(16px,5svh,52px)}
+
   /* the whole window */
   [data-space="window"] body{--narrow:0.66;--wide:2.6;--block:var(--col);--gap:calc(var(--m)*.6);--big:4.236;--face:min(calc(var(--phrase)*4.236),14svh);
     position:relative;display:grid;grid-template:1fr auto/minmax(0,1fr);min-height:100svh}
@@ -117,6 +135,7 @@
   [data-space="window"] .sound{margin-top:calc(var(--phrase)*1.9)}
   [data-space="window"] footer{position:relative;z-index:3;width:auto;margin:0;padding:0 var(--m) calc(var(--m)*.4);background:var(--bg)}
 }
+@media (forced-colors:active){[data-space="light"] figure::before{content:none}}
 @media screen and (min-width:701px){
   [data-space="window"][data-side="apart"] .plate-in{grid-template:"word phrase" auto "sound sound" auto/auto minmax(0,1fr)}
   [data-space="window"][data-side="apart"] .phrase{margin-top:0}
@@ -142,6 +161,9 @@
   /* The photograph comes over the evening's own ground (the owner, 19 Dec 2026, 16:37), and each place adds its own piece. */
   /* centre: the light comes up in the photograph */
   [data-space] figure img{animation:show 1.2s cubic-bezier(.3,0,.2,1) both,light 2.25s cubic-bezier(.3,0,.2,1) both}
+  /* in the light: the light follows the photograph, and then the loudness of the piece */
+  [data-space="light"] figure::before{animation:show 1.6s linear .5s backwards;transition:opacity 3.6s linear}
+  [data-space="light"][data-state="plays"] figure::before{opacity:calc(.7 + .3*var(--lv,.5))}
   /* above: the photograph spreads from one point, as colour on wet paper */
   [data-space][data-place="above"] figure img{-webkit-mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));animation:spread 2.25s cubic-bezier(.25,.1,.3,1) both}
   /* on: one voice first; the photograph answers, then the phrase */

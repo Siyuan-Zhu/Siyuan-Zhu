@@ -132,6 +132,8 @@ for (const [day, kind] of Object.entries(nights)) {
     check(name + ': the makers, the licence and the ways out stand whole and clear of each other', now.clear, now);
     check(name + ': nothing moved, the page said nothing and did not ask for the photograph', now.moved < .001 && !page.said.length && !page.asked.some((url) => url.includes('/photo/')), [now.moved, page.said, page.asked]);
     check(name + ': a screen reader gets the photograph\'s description', now.role === 'img' && now.label.length > 3, [now.role, now.label]);
+    if (width >= 960 && kind === 'under') check(name + ': the loose ends at the top of the drawing are in the window', Number(now.box.split(',')[1]) >= 0, now.box);
+    if (width === 1440) { const size = (one) => page.ask(`parseFloat(getComputedStyle(document.querySelector('${one}')).fontSize)`), music = [await size('.title'), await size('.phrase')]; check(name + ': the title of the piece is at least six tenths of the sentence', music[0] >= music[1] * .6, music); }
     if (width < 960) check(name + ': the drawing begins at the top edge', now.box.split(',')[1] === '0', now.box);
     if (width < 960) {
       const column = await page.ask(`(() => { const under = document.querySelector('figure').getBoundingClientRect().bottom, edge = parseFloat(getComputedStyle(document.body).paddingLeft), range = document.createRange(), mid = document.documentElement.dataset.axis === 'mid';

@@ -268,7 +268,7 @@ def test_no_input_reaches_a_shell_and_the_workflow_holds_no_shell_text():
 def test_a_composed_line_of_an_unknown_shape_is_not_printed():
     # make_first's lines: "composed: NAME PICK (REASON)" and "fallback: NAME drawing fell back to photograph, reason: CODE"
     for said in ("QUIET drawn: in the sky (fits the focus)", "PAGE drawn: left free", "QUIET drawn: inside", "QUIET drawn: under",
-                 "QUIET space: edge (fits the focus)", "QUIET space: whole", "PAGE space: window (room above)"):
+                 "QUIET space: edge (fits the focus)", "QUIET space: whole", "PAGE space: window (room above)", "PAGE space: light"):
         assert runner.COMPOSED.match(said), said
     for said in ("space: edge (fits the focus)", "QUIET space: edge (https://images.unsplash.com/photo-1)", "HIDDEN space: edge",
                  "QUIET drawn: ink", "x" * 200):
