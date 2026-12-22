@@ -182,6 +182,9 @@ REASONS = {
     'account-list-unreadable': _r('owner-act', 'The private list of accounts could not be read',
         'The edition is not held up. It uses the list of the last night on which it could be read, if there is one.',
         'Look in the private list for a typing mistake, correct it and write it again.'),
+    'instagram-unconfirmed': _r('owner-act', 'The service that reads Instagram could not be confirmed',
+        'The edition is not held up. It uses the posts stored on earlier nights, and nothing is bought from this service until a check succeeds.',
+        'If this is not a short outage, look at the account, the key and the price at the service. The next night checks again by itself.'),
     'feeds-alone': _r('owner-act', 'Tonight\'s edition is made without Instagram',
         'No recent Instagram post was left, so the feeds alone have to carry the edition. If too few of them answer, it stops and you get a second email. It goes on like this for the number of nights you set, and then it waits for you.',
         'Look whether the service that reads Instagram still works. Nothing else is needed tonight.'),
@@ -402,8 +405,8 @@ def all_reasons():
 
 def resolve(*, stage, code=None, failure_category=None, error_type=None, message=None, sub_cause=None):
     """Return (public_code, Reason). Unknown input fails toward telling David."""
-    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable', 'feeds-alone', 'feeds-alone-over',
-                'title-list-old', 'take-down-unread',
+    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable', 'instagram-unconfirmed',
+                'feeds-alone', 'feeds-alone-over', 'title-list-old', 'take-down-unread',
                 'take-down-list-untrusted'):
         return code, REASONS[code]
     if stage == 'spend_maintenance':

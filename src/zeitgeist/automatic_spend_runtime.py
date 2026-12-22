@@ -10,6 +10,7 @@ import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import re
+import time
 from typing import Callable, Mapping
 
 import httpx
@@ -27,6 +28,7 @@ from .spend_guard import SpendBlocked
 PROVIDER_RETRY_DELAY = timedelta(minutes=5)
 # After this long a request to the store has either arrived or never will.
 STUCK_AFTER = timedelta(minutes=15)
+INSTAGRAM_PAUSES = (30, 90)  # seconds before each further free read, so a short outage costs no fresh posts
 
 
 class TransientProviderRead(SpendBlocked):
@@ -60,6 +62,11 @@ class MaintenanceResult:
     def public_status(self):
         """Never return provider balances, account identities, holds, or errors."""
         return {"status": self.status, "operation": self.operation, "month": self.month}
+
+    def instagram_closed(self):
+        """The mark on the Instagram service that this check closed, or None."""
+        after = self.plan.get("after") or self.plan.get("destination_after") or {}
+        return after.get("providers", {}).get("apify", {}).get("unconfirmed")
 
     def owner_spend_notices(self):
         """Private notices for a future owner email; never public, logged or printed.
@@ -126,13 +133,17 @@ class PrivateFirestoreStore:
                                        for key, value, snapshot in writes])
 
 
-def observe_provider_metadata(policy, env: Mapping[str, str], now):
+def observe_provider_metadata(policy, env: Mapping[str, str], now, *, spare_instagram=False,
+                              pauses=INSTAGRAM_PAUSES):
     """Authenticate metadata reads; never call inference, Actors, or image generation.
 
     Published-validity contracts remain the original approved policy facts. Dynamic
     Apify prices come from actor metadata. BFL's exact public structured tariff is
     independently normalized. Unsupported modes fail closed without restamping
     the original policy or inferring a future price guarantee.
+
+    With `spare_instagram`, Apify is asked again after each of `pauses` while it can't be reached. An answer that
+    still fails is reported as it is, and prepare_refresh closes that provider.
     """
     from scripts.provider_preflight import APIFY_ACTOR, APIFY_BASE, run_preflight
 
@@ -164,6 +175,8 @@ def observe_provider_metadata(policy, env: Mapping[str, str], now):
         # A missing model that serves only an optional operation disables it in the refresh.
         verified = (gemini_metadata_verified(fresh, pinned["account"]["operation_caps_usd"]) if name == "gemini"
                     else fresh.get("status") == "metadata_verified")
+        if spare_instagram and name == "apify" and not verified:
+            continue
         key_differs = (name not in REBINDABLE_CREDENTIALS and
                 fresh.get("credential_fingerprint") != pinned["account"]["credential_fingerprint"])
         if _unreachable(fresh) and not (key_differs and fresh.get("credential_fingerprint") is not None):
@@ -174,6 +187,9 @@ def observe_provider_metadata(policy, env: Mapping[str, str], now):
     if unreachable:
         raise TransientProviderRead(not_before=(now + PROVIDER_RETRY_DELAY).astimezone(timezone.utc),
                                     observed_at=now)
+    if pauses and _unreachable(report.get("apify", {})):
+        time.sleep(pauses[0])
+        return observe_provider_metadata(policy, env, now, spare_instagram=True, pauses=pauses[1:])
     report["price_snapshots"] = {}
     for name, pinned in policy["providers"].items():
         mode = pinned.get("price_evidence_mode", "dynamic_snapshot")
@@ -191,6 +207,9 @@ def observe_provider_metadata(policy, env: Mapping[str, str], now):
             continue
         if name != "apify":
             raise SpendBlocked("Dynamic provider price observation is unavailable")
+        if spare_instagram and (report.get(name, {}).get("status") != "metadata_verified"
+                                or "pricing" not in report[name]):
+            continue
         url = APIFY_BASE + "/actors/" + APIFY_ACTOR
         if pinned["price_source_url"] != url or report.get(name, {}).get("status") != "metadata_verified":
             raise SpendBlocked("Authenticated actor tariff observation unavailable")
@@ -328,7 +347,7 @@ def _successor_policy(store, policy_sha, month):
 
 
 def maintain_spend_control(store, *, expected_policy_sha, observer: Callable,
-                           now=None, apply=False):
+                           now=None, apply=False, spare_instagram=False):
     """Plan or execute one refresh/handoff of preinstalled schema-3 accounting.
 
     `observer(policy, now)` is an authenticated metadata-only dependency. It is
@@ -381,7 +400,7 @@ def maintain_spend_control(store, *, expected_policy_sha, observer: Callable,
         _require_active_approval(ledger, expected_policy_sha)
         observation = observer(accounting.inspection_policy(policy, ledger), now)
         plan = accounting.prepare_refresh(ledger, policy, observation,
-                expected_policy_sha=expected_policy_sha, now=now)
+                expected_policy_sha=expected_policy_sha, now=now, spare_instagram=spare_instagram)
         if plan["before_sha256"] != accounting.digest(ledger):
             raise SpendBlocked("Refresh plan lost its source revision")
         if apply:
@@ -400,7 +419,8 @@ def maintain_spend_control(store, *, expected_policy_sha, observer: Callable,
                     update_time=revision.isoformat() if hasattr(revision, "isoformat") else str(revision))
     observation = observer(accounting.inspection_policy(policy, source), now)
     plan = accounting.prepare_month_handoff(source, policy, observation,
-            expected_policy_sha=expected_policy_sha, source_identity=identity, now=now)
+            expected_policy_sha=expected_policy_sha, source_identity=identity, now=now,
+            spare_instagram=spare_instagram)
     if not apply:
         return MaintenanceResult("planned", "handoff", month, plan)
     # The intent keeps the plan's digests, not its payloads: it must fit one Firestore document.

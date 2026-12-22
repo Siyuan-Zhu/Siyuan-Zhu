@@ -24,7 +24,9 @@ HEALTH = "ZEITGEIST_SOURCE_HEALTH"
 ONE_VOICE = "ZEITGEIST_ONE_VOICE"
 FEEDS_AS_WORLD = "ZEITGEIST_FEEDS_AS_WORLD"
 FEEDS_ALONE = "ZEITGEIST_FEEDS_ALONE"
-SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD, FEEDS_ALONE)
+WITHOUT_INSTAGRAM = "ZEITGEIST_WITHOUT_INSTAGRAM"  # read by the spend check, and only with FALLBACK
+SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD, FEEDS_ALONE,
+            WITHOUT_INSTAGRAM)
 
 ACCOUNTS_DOCUMENT = "orbit_accounts"
 LOG_DOCUMENT = "intake_log"
@@ -39,6 +41,11 @@ SILENT_NIGHTS = 14
 
 def switch_on(name: str, environ: Optional[Mapping[str, str]] = None) -> bool:
     return (os.environ if environ is None else environ).get(name) == "1"
+
+
+def without_instagram(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether a night may go on when the Instagram service can't be confirmed: only when stored posts may stand in."""
+    return switch_on(WITHOUT_INSTAGRAM, environ) and switch_on(FALLBACK, environ)
 
 
 def _names(value: Any) -> List[str]:
