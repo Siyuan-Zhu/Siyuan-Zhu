@@ -2,11 +2,11 @@
 
 ## What it does
 
-A small Cloud Run job starts the daily workflow on GitHub. Cloud Scheduler runs it at 02:05 New York time and again at 02:40. The 02:40 run first checks whether a run of the workflow has started since 02:00 and does nothing if one has. The job reads a GitHub token from the Secret Manager secret `github-dispatch-token`, which is created by hand. It prints one line (`dispatched 204`, `already started` or `failed <status>`) and never prints the token.
+A small Cloud Run job starts the daily workflow on GitHub. Cloud Scheduler runs it at 03:47 New York time, the hour the Mac used, and again at 04:20. The second run first checks whether a run of the workflow has started since 03:45 and does nothing if one has. When the edition is already out, a start finds it, ends in about a minute and pays for nothing. The job reads a GitHub token from the Secret Manager secret `github-dispatch-token`, which is created by hand. It prints one line (`dispatched 204`, `already started` or `failed <status>`) and never prints the token.
 
 The Terraform here also defines the `git-readme-features-site-kept` bucket (private, versioned) and the `site-publish` service account that the GitHub environment `site-publish` uses through the existing workload identity pool.
 
-The 02:40 start covers a night that never started. It does not repeat a night that started and failed: the engine refuses a second try of the same code on the same day.
+The second start covers a night that never started. It does not repeat a night that started and failed: the engine refuses a second try of the same code on the same day.
 
 ## Set it up (David, once)
 
@@ -26,6 +26,6 @@ Running it again is safe. Terraform's state is kept in the private bucket `git-r
 Pause both timers. The Mac's start and GitHub's own timer stay as they are.
 
 ```
-gcloud scheduler jobs pause zeitgeist-clock-0205 --location us-east1
-gcloud scheduler jobs pause zeitgeist-clock-0240 --location us-east1
+gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1
+gcloud scheduler jobs pause zeitgeist-clock-second --location us-east1
 ```

@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 import clock  # noqa: E402
 
 TOKEN = "tok-SECRET-value-123"
-NOW = datetime(2026, 12, 20, 7, 5, tzinfo=timezone.utc)  # 02:05 ET
+NOW = datetime(2026, 12, 20, 9, 20, tzinfo=timezone.utc)  # 04:20 ET
 
 
 class FakeHttp:
@@ -53,7 +53,7 @@ def test_dispatch_request_shape(capsys):
     assert headers["User-Agent"] == "zeitgeist-clock"
     payload = json.loads(body)
     assert payload["ref"] == "main"
-    assert payload["inputs"]["schedule_event_id"] == "cloud-clock-20261220T070500Z"
+    assert payload["inputs"]["schedule_event_id"] == "cloud-clock-20261220T092000Z"
     assert capsys.readouterr().out == "dispatched 204\n"
 
 
@@ -108,7 +108,7 @@ ONLY = {"ONLY_IF_NOT_STARTED": "1"}
 
 
 def test_only_if_not_started_skips_when_run_exists(capsys):
-    http = FakeHttp(runs=[{"created_at": "2026-12-20T07:05:09Z"}])
+    http = FakeHttp(runs=[{"created_at": "2026-12-20T08:47:09Z"}])
     assert run(http, ONLY) == 0
     assert http.posts() == []
     assert capsys.readouterr().out == "already started\n"
@@ -126,9 +126,9 @@ def test_only_if_not_started_dispatches_when_none(capsys):
     assert capsys.readouterr().out == "dispatched 204\n"
 
 
-def test_runs_before_0200_et_do_not_count():
-    # 01:30 ET today is 06:30 UTC: before the 02:00 ET cutoff.
-    http = FakeHttp(runs=[{"created_at": "2026-12-20T06:30:00Z"}])
+def test_runs_before_0345_et_do_not_count():
+    # A readiness check at 03:30 ET (08:30 UTC) is a run of the same workflow and makes no edition.
+    http = FakeHttp(runs=[{"created_at": "2026-12-20T08:30:00Z"}])
     assert run(http, ONLY) == 0
     assert len(http.posts()) == 1
 
@@ -167,7 +167,7 @@ def test_both_schedulers_use_new_york():
     jobs = ALL_TF.count('resource "google_cloud_scheduler_job"')
     assert jobs == 2
     assert ALL_TF.count('time_zone = "America/New_York"') == 2
-    assert '"5 2 * * *"' in ALL_TF and '"40 2 * * *"' in ALL_TF
+    assert '"47 3 * * *"' in ALL_TF and '"20 4 * * *"' in ALL_TF
     assert "ONLY_IF_NOT_STARTED" in ALL_TF
 
 

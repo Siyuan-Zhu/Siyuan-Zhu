@@ -72,7 +72,7 @@ resource "google_service_account" "scheduler" {
   display_name = "Zeitgeist clock scheduler"
 }
 
-# The 02:40 start sets a variable for its run. That needs run.jobs.runWithOverrides, which roles/run.invoker does not hold.
+# The second start sets a variable for its run. That needs run.jobs.runWithOverrides, which roles/run.invoker does not hold.
 resource "google_cloud_run_v2_job_iam_member" "scheduler_invokes" {
   project  = var.project
   location = var.region
@@ -86,9 +86,9 @@ locals {
 }
 
 resource "google_cloud_scheduler_job" "clock_main" {
-  name      = "zeitgeist-clock-0205"
+  name      = "zeitgeist-clock-first"
   region    = var.region
-  schedule  = "5 2 * * *"
+  schedule  = "47 3 * * *"
   time_zone = "America/New_York"
 
   retry_config {
@@ -105,11 +105,11 @@ resource "google_cloud_scheduler_job" "clock_main" {
   }
 }
 
-# Second chance at 02:40. The job skips itself when a run already started.
+# The job skips itself when a run has started since 03:45.
 resource "google_cloud_scheduler_job" "clock_backup" {
-  name      = "zeitgeist-clock-0240"
+  name      = "zeitgeist-clock-second"
   region    = var.region
-  schedule  = "40 2 * * *"
+  schedule  = "20 4 * * *"
   time_zone = "America/New_York"
 
   retry_config {

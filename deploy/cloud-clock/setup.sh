@@ -53,4 +53,4 @@ say "5 of 5  Your yes"
 read -r -p "Type yes to make what the plan shows: " answer
 [ "$answer" = "yes" ] || stop "nothing was applied."
 terraform apply -input=false "$plan"
-say "Done. The clock starts the edition at 02:05 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-0205 --location us-east1 (and the same for zeitgeist-clock-0240)."
+say "Done. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second)."

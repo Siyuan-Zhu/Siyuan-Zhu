@@ -67,7 +67,7 @@ def main(env=None, read_secret=read_secret, http=http, now=None):
             "User-Agent": "zeitgeist-clock",
         }
         if env.get("ONLY_IF_NOT_STARTED") == "1":
-            cutoff = now.astimezone(ET).replace(hour=2, minute=0, second=0, microsecond=0)
+            cutoff = now.astimezone(ET).replace(hour=3, minute=45, second=0, microsecond=0)
             if started_since(cutoff.astimezone(timezone.utc), repo, workflow, headers, http):
                 print("already started")
                 return 0
