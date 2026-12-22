@@ -487,6 +487,15 @@ def test_the_token_is_tried_with_a_plan_that_uploads_nothing(monkeypatch):
     assert words[words.index("--domain") + 1] == runner.DOMAIN and more["env"] == {"HOSTINGER_API_TOKEN": "a-token"}
 
 
+def test_the_upload_gets_the_same_token_as_the_plan(tmp_path, monkeypatch):
+    asked = host(monkeypatch, 0, json.dumps(PLAN))   # a secret saved with a line break at its end works in both or in neither
+    world = object.__new__(runner.RunnerWorld)
+    world.signed_in(), world.upload(tmp_path)
+    calls = [(words, more["env"]) for words, more in asked if words[0] == "hostinger"]
+    assert [("--dry-run" in words, env) for words, env in calls] == [(True, {"HOSTINGER_API_TOKEN": "a-token"}), (False, {"HOSTINGER_API_TOKEN": "a-token"})]
+    assert all(words[words.index("--type") + 1] == "static" for words, _ in calls)
+
+
 def test_a_token_that_the_host_refuses_or_none_at_all_is_not_signed_in(monkeypatch):
     asked = host(monkeypatch, 3, "")
     assert runner.RunnerWorld.signed_in(None) is False and len(asked) == 1
@@ -498,7 +507,7 @@ def test_a_token_that_the_host_refuses_or_none_at_all_is_not_signed_in(monkeypat
                                         (0, json.dumps(PLAN | {"data": {"created": True}})), (1, '{"error": "private words"}')])
 def test_a_plan_that_fails_or_is_not_of_our_site_is_red_and_its_words_stay_out(monkeypatch, code, said):
     host(monkeypatch, code, said)
-    with pytest.raises(nightly.Red, match=rf"^the host tool could not look the site up \(exit {code}\)$"):
+    with pytest.raises(nightly.Red, match=rf"^the host tool could not look the site up \(exit {code}\)\Z"):
         runner.RunnerWorld.signed_in(None)
 
 
