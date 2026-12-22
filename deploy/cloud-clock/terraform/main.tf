@@ -1,5 +1,10 @@
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.6.0" # the import block below names its id with variables
+
+  # The state is kept in a private bucket, so it does not live on one computer. setup.sh gives the bucket's name.
+  backend "gcs" {
+    prefix = "cloud-clock"
+  }
 
   required_providers {
     google = {
@@ -67,11 +72,12 @@ resource "google_service_account" "scheduler" {
   display_name = "Zeitgeist clock scheduler"
 }
 
+# The 02:40 start sets a variable for its run. That needs run.jobs.runWithOverrides, which roles/run.invoker does not hold.
 resource "google_cloud_run_v2_job_iam_member" "scheduler_invokes" {
   project  = var.project
   location = var.region
   name     = google_cloud_run_v2_job.clock.name
-  role     = "roles/run.invoker"
+  role     = "roles/run.jobsExecutorWithOverrides"
   member   = "serviceAccount:${google_service_account.scheduler.email}"
 }
 

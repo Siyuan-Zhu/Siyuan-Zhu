@@ -6,19 +6,26 @@ A small Cloud Run job starts the daily workflow on GitHub. Cloud Scheduler runs 
 
 The Terraform here also defines the `git-readme-features-site-kept` bucket (private, versioned) and the `site-publish` service account that the GitHub environment `site-publish` uses through the existing workload identity pool.
 
-## Plan
+The 02:40 start covers a night that never started. It does not repeat a night that started and failed: the engine refuses a second try of the same code on the same day.
 
-Build and push the image with Cloud Build, then run a plan only:
+## Set it up (David, once)
+
+1. **Make the GitHub token.** On GitHub: Settings, Developer settings, Fine-grained tokens. Only this repository, with one permission: Actions, read and write. Put it in Secret Manager's web form as a new secret named `github-dispatch-token`. Never type it into a command or a chat. Note the day it ends: on that day the clock stops starting the edition.
+2. **Open Google Cloud Shell** and run:
 
 ```
-gcloud builds submit deploy/cloud-clock --project git-readme-features \
-  --tag us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/zeitgeist-clock:1
-cd deploy/cloud-clock/terraform
-terraform init && terraform plan -var clock_image=us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/zeitgeist-clock@DIGEST
+git clone --depth 1 https://github.com/Siyuan-Zhu/Siyuan-Zhu && Siyuan-Zhu/deploy/cloud-clock/setup.sh
 ```
 
-The plan imports the existing GitHub provider. It should show one change to it: the added attribute `attribute.repository_environment`. Any other change to the provider means the file no longer matches it, so stop there.
+3. **Read the plan and type yes.** The script stops by itself when the plan would delete something or change more of the existing GitHub provider than the one added attribute. Nobody else runs it.
 
-## Apply
+Running it again is safe. Terraform's state is kept in the private bucket `git-readme-features-terraform-state`.
 
-David runs `terraform apply`. Nobody else applies it.
+## Undo
+
+Pause both timers. The Mac's start and GitHub's own timer stay as they are.
+
+```
+gcloud scheduler jobs pause zeitgeist-clock-0205 --location us-east1
+gcloud scheduler jobs pause zeitgeist-clock-0240 --location us-east1
+```
