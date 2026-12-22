@@ -145,14 +145,15 @@ def announces(item: Any) -> bool:
     return bool(_VERSION.fullmatch(title) or _CLOCK.search(text) or _INVITES.search(text))
 
 
+def mostly_announces(group: Any) -> bool:
+    return 2 * sum(announces(item) for item in group.items) > len(group.items)
+
+
 def yield_first_place(groups: List[Any]) -> List[Any]:
     """The same groups; when most of the first one's posts announce something, the next that does not leads.
 
     Only the first five can lead, so the word step still sees the same five.
     """
-    def mostly_announces(group: Any) -> bool:
-        return 2 * sum(announces(item) for item in group.items) > len(group.items)
-
     lead = next((index for index, group in enumerate(groups[:5]) if not mostly_announces(group)), 0)
     return [groups[lead], *groups[:lead], *groups[lead + 1:]] if lead else groups
 

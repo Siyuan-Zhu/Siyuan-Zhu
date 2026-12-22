@@ -82,6 +82,12 @@ def test_dispatch_only_with_the_eight_inputs():
     assert re.search(r"\n      listen_max_usd:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
 
 
+def test_the_free_replay_adds_one_input_the_last():
+    on = _top_level(_text(), "on")
+    assert re.findall(r"\n      ([a-z_]+):\n", on)[-1] == "replay_nights"
+    assert re.search(r"\n      replay_nights:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
+
+
 def test_the_lead_comparison_adds_two_inputs_and_no_other():
     on = _top_level(_text(), "on")
     assert re.findall(r"\n      ([a-z_]+):\n", on)[8:10] == ["lead_plan", "lead_max_usd"]
@@ -122,7 +128,7 @@ def test_the_job_checks_the_triggering_actor_beside_the_actor_as_owner_repair_do
 def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
     text, private = _text(), PRIVATE.read_text(encoding="utf-8")
     # The arms reorder through candidate_order and never use the returning-story rule, so its switch is not passed.
-    assert _step_env(text)[:-4] == [line for line in _step_env(private) if not line.startswith("ZEITGEIST_RETURNING_LEAD:")] + [
+    assert _step_env(text)[:-5] == [line for line in _step_env(private) if not line.startswith("ZEITGEIST_RETURNING_LEAD:")] + [
         "COMPARISON_ARMS: " + D + "{{ inputs.arms }}",
         "COMPARISON_REPEATS: " + D + "{{ inputs.repeats }}",
         "REFLECT: " + D + "{{ inputs.reflect }}",
@@ -133,11 +139,13 @@ def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
         "LISTEN_MAX_USD: " + D + "{{ inputs.listen_max_usd }}",
     ]
     # And, last, the two of the lead comparison.
-    assert _step_env(text)[-4:-2] == ["LEAD_PLAN: " + D + "{{ inputs.lead_plan }}",
+    assert _step_env(text)[-5:-3] == ["LEAD_PLAN: " + D + "{{ inputs.lead_plan }}",
                                       "LEAD_MAX_USD: " + D + "{{ inputs.lead_max_usd }}"]
     # And the two of the photograph-facts trial after them.
-    assert _step_env(text)[-2:] == ["FACTS_PLAN: " + D + "{{ inputs.facts_plan }}",
+    assert _step_env(text)[-3:-1] == ["FACTS_PLAN: " + D + "{{ inputs.facts_plan }}",
                                     "FACTS_MAX_USD: " + D + "{{ inputs.facts_max_usd }}"]
+    # And the free replay's.
+    assert _step_env(text)[-1:] == ["REPLAY_NIGHTS: " + D + "{{ inputs.replay_nights }}"]
     assert PIN.findall(text) == PIN.findall(private) and len(PIN.findall(text)) == 1
 
 
@@ -152,8 +160,8 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
     assert D not in body and "inputs." not in body
     run_lines = [line for line in text.splitlines() if line.strip().startswith("run:")]
     assert all("inputs." not in line and D not in line for line in run_lines)
-    # Twelve in the step's environment, one in the job's timeout and one in the facts trial's refusal outside the public repository.
-    assert sum("inputs." in line for line in text.splitlines()) == 14
+    # Thirteen in the step's environment, one in the job's timeout and one in the facts trial's refusal outside the public repository.
+    assert sum("inputs." in line for line in text.splitlines()) == 15
     assert ('[sys.executable, "scripts/private_run.py", "--arms", os.environ.get("COMPARISON_ARMS", ""), '
             '"--repeats", os.environ.get("COMPARISON_REPEATS", "")]') in body
     assert ('[sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", '
@@ -201,6 +209,13 @@ def _run_the_body(monkeypatch, codes, *, arms="previous,current", reflect=None, 
     with pytest.raises(SystemExit) as stopped:
         exec(compile(_run_body(_text()), "comparison_run.yml", "exec"), {"__name__": "__main__"})
     return calls, stopped.value.code
+
+
+@pytest.mark.parametrize("ends", [0, 3])
+def test_the_free_replay_runs_alone_without_touching_the_spend_ledger(monkeypatch, ends):
+    monkeypatch.setenv("REPLAY_NIGHTS", " 14 ")
+    calls, code = _run_the_body(monkeypatch, [ends])
+    assert calls == [[sys.executable, "scripts/replay_lead.py", "--nights", "14"]] and code == ends
 
 
 def test_the_body_runs_maintenance_then_the_arms_and_passes_the_exit_code(monkeypatch):

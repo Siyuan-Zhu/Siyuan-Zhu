@@ -391,6 +391,13 @@ def test_a_broken_log_line_is_skipped_and_alerted(tmp_path, kept):
     assert row["result"] == "green" and row["log_broken"] == 1
 
 
+def test_a_rehearsal_is_red_when_the_host_tool_is_not_signed_in_and_says_that_the_page_is_right(tmp_path, kept):
+    world = World(MORNING)
+    world.signed = False
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts", upload=False)
+    assert row["result"] == "red" and row["why"] == "the page is built and walked, but the host tool is not signed in" and world.uploads == []
+
+
 def test_an_unfinished_upload_blocks_even_after_a_later_rehearsal_row(tmp_path, kept):
     w = World(tmp_path); up_now(w, kept)
     log = nightly.Log(kept)
@@ -903,6 +910,24 @@ def test_tonights_piece_taken_down_during_the_build_is_left_out(tmp_path):
     world.walk = slow
     row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
     assert row["result"] == "green" and row["music"] == "left out: taken down" and "taken_down" not in row
+    assert "2026-12-20" not in nightly.playing(kept / "2026-12-20/site")
+
+
+@pytest.mark.parametrize("nights", [None, []])   # not read at all, or with an entry that nobody can read
+def test_tonights_piece_stays_out_when_the_list_cannot_be_read_any_more_after_the_build(tmp_path, nights):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    world.clock, world.tonight_plays, walk = MORNING, True, world.walk
+    def unread(site):
+        fault = Red("the list cannot be read")
+        if nights is not None:
+            fault.nights = nights
+        raise fault
+    def slow(built):
+        world.taken_down = unread
+        walk(built)
+    world.walk = slow
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["music"] == "left out: nobody can say whether it was taken down"
     assert "2026-12-20" not in nightly.playing(kept / "2026-12-20/site")
 
 
