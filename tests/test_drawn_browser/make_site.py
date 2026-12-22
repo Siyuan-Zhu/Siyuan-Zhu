@@ -26,10 +26,11 @@ LONG = {"2030-04-03": ("2030-02-03", 1190, 80), "2030-04-04": ("2030-02-04", 580
 
 
 def lengthen(record: dict, day: str) -> None:
-    """The longest word, in the widest lettering, and the longest names that a record may hold."""
+    """The longest word, in the widest lettering, and the longest title and names that a record may hold."""
     record["word"] = record["piece"]["word"] = word = "Counterrevolutionary"
     record["lines"]["word"] |= {"text": word, "upper": True, "tracking": .2, "weight": 400}
     record["lines"]["word"]["font"] = max(FONTS, key=lambda font: Lettering(word.upper(), "", font, 400, .2, "corm", True).places(1)[1])
+    record["piece"]["title"] = ("The Long Road Home Through the Winter Fields " * 3)[:120].strip()
     record["photo"]["name"] = record["piece"]["maker"] = ("Wilhelmina Featherstonehaugh " * 5)[:120].strip()
     record["piece"] |= {"credit": "played by", "licence": "Public Domain Mark 1.0", "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/"}
     if day == [*LONG][-1]:

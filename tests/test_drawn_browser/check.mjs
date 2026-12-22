@@ -146,6 +146,19 @@ for (const [day, kind] of Object.entries(nights)) {
           return box.top < under || Math.abs(mid ? (box.left + box.right - innerWidth) / 2 : box.left - edge) <= 3 || inColumn(each, box) ? [] : [[each, box.left, box.right]]; }); })()`);
       check(name + ': the lines under the drawing are centred or begin at the left margin', column.length === 0, column);
     }
+    // On a page with one centre line the drawing, the word, the sentence and the music stand on it. Of the bar the drawn mark counts, not the wider place where it is pressed.
+    if (width >= 960 && await page.ask('document.documentElement.dataset.axis === "mid"')) {
+      const off = `(() => { const range = document.createRange(), at = (one) => { range.selectNodeContents(document.querySelector(one)); return range.getBoundingClientRect(); }, bar = at('.bar'), mark = document.querySelector('.mark svg').getBoundingClientRect();
+        return Object.fromEntries(Object.entries({drawing: document.querySelector('figure').getBoundingClientRect(), word: at('.word'), sentence: at('.phrase'), bar: {left: mark.left, right: bar.right}}).map(([name, box]) => [name, (box.left + box.right - innerWidth) / 2])); })()`;
+      const stands = await page.ask(off);
+      check(name + ': drawing, word, sentence and bar stand on one centre line', Object.values(stands).every((each) => Math.abs(each) <= 2), stands);
+      if (width === 1440) {
+        await page.ask('document.querySelector(".phrase").style.transform = "translateX(20px)"');
+        const moved = (await page.ask(off)).sentence;
+        await page.ask('document.querySelector(".phrase").style.transform = ""');
+        check(name + ': the check of the centre line sees a sentence that is 20 px off', Math.abs(moved) > 2, moved);
+      }
+    }
     stood[day + width] = {...now, ...await page.ask(places)};
     check(name + ': word, sentence and small lines are clear of each other', stood[day + width].apart, stood[day + width]);
     const bar = await page.ask(`(() => { const track = document.querySelector('.track'), box = document.querySelector('.bar').getBoundingClientRect(), data = document.documentElement.dataset;
@@ -167,14 +180,28 @@ for (const [night, twin] of Object.entries(silent).filter(([, twin]) => nights[t
   const said = await page.ask('document.documentElement.outerHTML.match(/jamendo|music|<audio|class="(?:sound|bar)"/i)?.[0] ?? ""');
   check(name + ': no word about music, no sound asked for, nothing said', said === '' && !page.said.length && !page.asked.some((url) => /sound|jamendo|bar\./.test(url)), [said, page.said, page.asked]);
 });
+// Phones, upright and on their side. What must be seen of the photograph (--from to --to, the word with it) stands in the window; the drawing is shown whole or
+// fills the screen from side to side; and the sentence is on the first screen.
+const framed = `(() => { const at = (one) => { const range = document.createRange(); range.selectNodeContents(document.querySelector(one)); return range.getBoundingClientRect(); };
+  const css = getComputedStyle(document.body), number = (name) => parseFloat(css.getPropertyValue(name)), sheet = document.querySelector('figure').getBoundingClientRect(), word = at('.word'), unit = sheet.width / 1350;
+  return {sheet: [sheet.left, sheet.top, sheet.right, sheet.bottom].map(Math.round), word: [word.left, word.right].map(Math.round), named: [number('--from'), number('--to')].map((x) => Math.round(sheet.left + x * unit)), size: parseFloat(getComputedStyle(document.querySelector('.word')).fontSize), phrase: Math.round(at('.phrase').bottom)}; })()`;
+for (const [day, kind] of Object.entries({...nights, ...long})) for (const [width, height] of [[320, 568], [390, 844], [667, 375], [844, 390]]) await visit(day, {width, height}, async (page) => {
+  await page.until(done + ' && document.querySelectorAll("figure canvas").length === 1');
+  const at = await page.ask(framed), [left, top, right, bottom] = at.sheet, name = (day in long ? 'long ' : '') + kind + ' ' + width + 'x' + height, now = {...await page.ask(state), ...await page.ask(places)};
+  check(name + ': the drawing is whole on the first screen or fills its width', top >= 0 && bottom <= height && ((left >= 0 && right <= width) || (left <= 0 && right >= width)), at);
+  check(name + ': what must be seen stands in the window', kind === 'under' || (at.named[0] >= 0 && at.named[1] <= width && at.word[0] >= 0 && at.word[1] <= width), at);
+  if (day in nights) check(name + ': the word can be read', at.size >= 24, at);
+  check(name + ': the sentence is on the first screen and nothing lies on anything', at.phrase <= height && now.apart && now.wide <= 0, {phrase: at.phrase, wide: now.wide, apart: now.apart});
+});
 const [day] = Object.keys(nights);
-// A press is answered: 4 s into the piece a part of the drawing has its colour, on the phone too. Counted are the pixels that have clearly changed, in 100.
+// A press is answered: 4 s into the piece a part of the drawing begins to take its colour, on the phone too, softly, as the approved pace has it (drawn.js).
+// Counted are the pixels that have changed so that it can be seen, in 100.
 for (const [width, height] of [[1440, 900], [390, 844]]) await visit(day, {width, height}, async (page) => {
   const sheet = 'document.querySelector("figure canvas").getContext("2d").getImageData(0, 0, document.querySelector("figure canvas").width, document.querySelector("figure canvas").height).data';
   await page.until(done + ' && "sound" in window.seen && document.querySelectorAll("figure canvas").length === 1');
   await page.ask('window.rest = ' + sheet + '; document.querySelector(".mark").click()');
   await page.until('document.querySelector("audio").currentTime >= 4');
-  const changed = await page.ask('(() => { const a = window.rest, b = ' + sheet + '; let n = 0; for (let i = 0; i < a.length; i += 4) n += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90; return 400 * n / a.length; })()');
+  const changed = await page.ask('(() => { const a = window.rest, b = ' + sheet + '; let n = 0; for (let i = 0; i < a.length; i += 4) n += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 40; return 400 * n / a.length; })()');
   check('the drawing answers the press, at ' + width, changed > .5 && changed < 40, changed);
 });
 // The bar comes once. A second call to bring it in, 5 s after the first, must not take it away, at rest or while the piece plays.
@@ -227,14 +254,14 @@ for (const [night, kind] of Object.entries(long)) for (const [width, height] of 
 const full = '2030-02-07', sheets = 'document.querySelectorAll("figure canvas").length';
 for (const [width, height] of [[1440, 900], [390, 844]]) await visit(full, {hold: '*/sound', width, height}, async (page) => {
   await page.until(done + ' && ' + sheets + ' === 1');
-  const name = 'a recording that is late, ' + width, before = [await page.ask(inkAt('.bar')), await page.ask(inkAt('.phrase')), await page.ask(inkAt('.bar', 80))];
+  const name = 'a recording that is late, ' + width, before = [await page.ask(inkAt('.bar')), await page.ask(inkAt('.phrase'))];
   if (before[0] === null) return check(name + ': the bar stands under the drawing, so nothing is cleared for it', await page.ask(sheets) === 1, before);
   page.release();
   const closed = await page.until(sheets + ' === 1 && document.documentElement.dataset.room === "open"');
   const after = await page.ask(inkAt('.bar')), going = await page.ask('window.seen.going');
-  // The place of the bar itself is always free: it lies in the soft edge that the drawing keeps round the sentence. The strokes round it tell the difference.
-  const round = await page.ask(inkAt('.bar', 80));
-  check(name + ': without the bar the strokes come nearer to its place, and not into the sentence', before[2] > .002 + 2 * round && before[1] < .003, [before, round]);
+  // The bar comes 5 s after the page also when no recording answers (bar.js), so the drawing may have made room already. What the drawing does without a bar
+  // is measured on the silent night below.
+  check(name + ': no stroke runs into the sentence', before[1] < .003, before);
   check(name + ': its place opens slowly under the old drawing, and then it is clear', closed && going >= 1000 && after < .003, [closed, going, after]);
 });
 // The drawing of a night without music is not cleared for a bar: the strokes come as near as they do on the page whose bar has not come.
@@ -274,7 +301,7 @@ for (const [night, kind] of [...Object.entries(nights), [full, 'inside, dark']])
   const paper = await page.ask(colours), under = await page.ask('document.querySelector(".phrase").getBoundingClientRect().top >= document.querySelector("figure").getBoundingClientRect().bottom');
   check(name + ', paper: a word in the picture keeps its colour, and every other line stands in black under it', under && paper[1] === 'rgb(0, 0, 0)' && paper[0] === (kind === 'under' ? 'rgb(0, 0, 0)' : word), [under, screen, paper]);
 });
-await visit(Object.keys(silent)[0], {hold: '*drawing.bin'}, async (page) => {
+await visit(Object.keys(silent)[0], {hold: '*/drawing.*.bin'}, async (page) => {
   await page.until('document.querySelector("figure canvas")');
   await page.paper(true);
   const paper = (await page.ask(colours))[0], air = await page.ask('getComputedStyle(document.querySelector(".phrase")).marginBottom');
@@ -288,7 +315,7 @@ const lit = Object.keys(nights).find((each) => nights[each] === 'inside');
 await visit(lit, {still: true}, async (page) => {
   await page.until('document.querySelector("footer")');
   const rest = await page.ask(bars), play = await page.ask(bars.replace('content', 'dataset.play'));
-  await visit(lit, {block: '*drawing.bin'}, async (page) => {
+  await visit(lit, {block: '*/drawing.*.bin'}, async (page) => {
     await page.until('document.documentElement.dataset.layout !== "drawn"');
     await pressed(page);
     const ready = await page.until(sounds), loud = await page.ask(bars);
@@ -296,7 +323,7 @@ await visit(lit, {still: true}, async (page) => {
     await page.until('!(' + sounds + ')');
     check('after the way back the window has the colours of the photograph page, while it plays and at rest', ready && loud === play && await page.ask(bars) === rest, [rest, play, loud, await page.ask(bars)]);
   });
-  await visit(lit, {hold: '*drawing.bin'}, async (page) => {
+  await visit(lit, {hold: '*/drawing.*.bin'}, async (page) => {
     await page.until('document.documentElement.dataset.state');
     await pressed(page);
     await page.until(sounds);
@@ -329,11 +356,11 @@ await visit(Object.keys(nights).find((each) => nights[each] === 'under'), {}, as
   })()`);
   check('a loose patch of strokes is not drawn; a second part and a patch that touches the body are', inks[0] === 0 && inks.slice(1).every((each) => each > .05), inks);
 });
-const answer = (change) => `(() => { const before = window.fetch; window.fetch = async (...all) => { const response = await before(...all); if (!String(all[0]?.url || all[0]).includes('drawing.bin')) return response; const data = new Uint8Array(await response.arrayBuffer()); return new Response(${change}); }; })();`;
+const answer = (change) => `(() => { const before = window.fetch; window.fetch = async (...all) => { const response = await before(...all); if (!String(all[0]?.url || all[0]).includes('/drawing.')) return response; const data = new Uint8Array(await response.arrayBuffer()); return new Response(${change}); }; })();`;
 const faults = {
-  'no drawing': {block: '*drawing.bin'}, 'no colours': {block: '*drawing-ink.webp'}, 'no engraving.js': {block: '*/a/engraving*'}, 'no drawn.css': {block: '*/a/drawn*.css'}, 'no drawn.js': {block: '*/a/drawn*.js'},
+  'no drawing': {block: '*/drawing.*.bin'}, 'no colours': {block: '*/drawing-ink.*.webp'}, 'no engraving.js': {block: '*/a/engraving*'}, 'no drawn.css': {block: '*/a/drawn*.css'}, 'no drawn.js': {block: '*/a/drawn*.js'},
   'a cut drawing': {before: answer('data.slice(0, data.length >> 1)')}, 'a damaged drawing': {before: answer('(data[data.length - 9] ^= 255, data)')}, 'a browser that cannot unpack': {before: 'delete window.DecompressionStream;'}, 'no canvas': {before: 'HTMLCanvasElement.prototype.getContext = () => null;'},
-  'a script that never comes': {hold: '*/a/bar*'}, 'a drawing that never comes': {before: "(() => { const before = window.fetch; window.fetch = (...all) => String(all[0]?.url || all[0]).includes('drawing.bin') ? new Promise(() => {}) : before(...all); })();"}};
+  'a script that never comes': {hold: '*/a/bar*'}, 'a drawing that never comes': {before: "(() => { const before = window.fetch; window.fetch = (...all) => String(all[0]?.url || all[0]).includes('/drawing.') ? new Promise(() => {}) : before(...all); })();"}};
 await visit(day, {before: answer("new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))")}, async (page) => check('a drawing that the host has unpacked on the way is drawn too', await page.until(done) && !page.said.length, page.said));
 let plain;
 await visit(day, {still: true}, async (page) => { await page.until('document.querySelector("figure img")?.naturalWidth > 0'); plain = await page.ask(state); check('without a script the page is the photograph', !plain.canvas && plain.layout !== 'drawn' && plain.loaded > 0, plain); });
@@ -345,7 +372,7 @@ for (const [name, options] of Object.entries(faults)) await visit(day, options, 
   check(name + ': without a word about it', !page.said.some((text) => !text.startsWith('Failed to load resource')), page.said);
 });
 // The way back once more where the edition has its letters on the photograph, and the steps after it: the plate, and last the bare ground.
-const steps = {photograph: ['*drawing.bin'], plate: ['*drawing.bin', '*/photo/*'], none: ['*drawing.bin', '*/photo/*', '*plate*.webp']};
+const steps = {photograph: ['*/drawing.*.bin'], plate: ['*/drawing.*.bin', '*/photo/*'], none: ['*/drawing.*.bin', '*/photo/*', '*plate*.webp']};
 for (const night of Object.keys(nights)) for (const [width, height] of [[1440, 900], [390, 844]]) for (const [step, block] of Object.entries(steps)) await visit(night, {block, width, height}, async (page) => {
   await page.until(`document.documentElement.dataset.layout !== 'drawn' && (document.documentElement.dataset.photo || 'photograph') === '${step}'`);
   await wait(1500);

@@ -110,7 +110,8 @@ const visit = async (day, {width = 1440, height = 900, media, reload, cpu, netwo
   const session = (await raw('Target.attachToTarget', {targetId, flatten: true})).sessionId, send = (method, params) => raw(method, params, session), page = {send, errors: []};
   thrown.set(session, page.errors);
   for (const domain of ['Runtime', 'Network', 'Page']) await send(domain + '.enable');
-  await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
+  // A phone has two pixels or more for each point of the page. With one, fine strokes blur and the colour reads a tenth lower than any phone shows it.
+  await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: width < 600 ? 2 : 1, mobile: width < 600});
   if (media) await send('Emulation.setEmulatedMedia', {features: media});
   await send('Page.addScriptToEvaluateOnNewDocument', {source: watch});
   if (cpu) await send('Emulation.setCPUThrottlingRate', {rate: cpu});

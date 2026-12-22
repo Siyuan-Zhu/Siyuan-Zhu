@@ -375,12 +375,23 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .title{text-align:start}
   /* letters on the photograph (wider than 700 px): a smaller photograph, sized so that the bar fits under it */
   :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] body{--floor:0px;--below:calc(var(--sound) + var(--phrase)*1.1 + var(--m)*1.5)}
-  /* the drawn page: a smaller drawing; the word, phrase and bar closer under it */
-  :root[lang][data-phone="label"][data-layout="drawn"] body{--s:min(calc(var(--large)*100vw/1350),calc((100svh - 200px)/900))}
-  :root[lang][data-phone="label"][data-layout="drawn"] .word{margin-top:14px;font-size:min(84px,var(--most,84px),calc((100vw - 2*var(--m))/var(--em,8)),16svh)}
-  :root[lang][data-phone="label"][data-layout="drawn"] .phrase{margin-top:18px}
-  :root[lang][data-phone="label"][data-layout="drawn"] .sound{margin:24px 0 20px}
-  :root[lang][data-phone="label"][data-layout="drawn"] footer{margin-top:8px;padding-bottom:0}
+  /* the drawn page, its words under the drawing: a smaller drawing; the word, phrase and bar closer under it */
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] body{--s:min(calc(var(--large)*100vw/1350),calc((100svh - 200px)/900))}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] .word{margin-top:14px;font-size:min(84px,var(--most,84px),calc((100vw - 2*var(--m))/var(--em,8)),16svh)}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] .phrase{margin-top:18px}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] .sound{margin:24px 0 20px}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] footer{margin-top:8px;padding-bottom:0}
+}
+
+/* A phone on its side and a word in the drawing: the whole drawing at the left, as high as the window, with its word at its own place in it; the sentence and
+   the bar beside it, and the credits under both. */
+@media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
+  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) body{--s:min(calc((100svh - var(--m)*2)/900),calc(100vw*.58/1350));--fx:var(--m);--fy:var(--m);--phrase:22px;
+    display:grid;grid-template:1fr auto auto 1fr auto/calc(var(--s)*1350) minmax(0,1fr);column-gap:var(--m);align-content:start;align-items:start;justify-items:start;min-height:0;padding:var(--m) var(--m) 26px;text-align:start}
+  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) body::before{content:"";grid-area:1/1/5/2;height:calc(var(--s)*900)}
+  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) .phrase{grid-area:2/2;margin:0}
+  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) .sound{grid-area:3/2;margin:24px 0 0;width:min(400px,100%)}
+  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) footer{grid-area:5/1/6/3;justify-self:start;margin-top:20px}
 }
 /* at 700 px and less the letters of Frame, Subtitle and Caesura stand under the photograph, so they too go beside it */
 @media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape) and (max-width:700px){
@@ -416,7 +427,9 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   /* The line under the label: the name, and under it the source. The middle dot between them is set at no size, so no line ends on a dot; the dot between the source and its licence stays. */
   html:root:root[data-phone="entry"] #credits dd{display:flex;flex-direction:column;align-items:inherit;margin:0;font:italic 400 0px/1.35 Corm,Georgia,serif;letter-spacing:0;text-transform:none}
   html:root:root[data-phone="entry"] #credits dd>*{font-size:16.5px;max-width:100%}
-  html:root:root[data-phone="entry"] #credits dd .end{white-space:nowrap}
+  /* The source and its licence stand on one line where they fit; the longest licence takes a second one. */
+  html:root:root[data-phone="entry"] #credits dd .end{white-space:normal}
+  html:root:root[data-phone="entry"] #credits dd .end a{white-space:nowrap}
   html:root:root[data-phone="entry"] #credits dd a{min-height:24px;padding-block:0}
   /* one underline for every link, the privacy link's faint one */
   html:root:root[data-phone="entry"] footer :is(a,#privacy){text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
