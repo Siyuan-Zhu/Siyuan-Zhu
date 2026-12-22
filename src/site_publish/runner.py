@@ -77,6 +77,9 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None
 # make_first's own lines, printed in a public log only when they have exactly these shapes
 COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|light|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
 FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
+# a page by its name, as compose names it, and make_first's own word for why it refused
+PAGE_NAME = re.compile(r"(drawn: (in the sky|left free|inside|under)|space: (edge|light|whole|window))\Z")
+REFUSED = re.compile(r"^\[make_first\] (?:refused=\d+ code|failed=\d+ error)=([\w-]{1,40})\n", re.M)
 # the last line of make_first listen when it gives no piece
 NO_MUSIC = re.compile(r"(quiet: [a-z0-9_ ]{1,80}|waiting: [a-z0-9_ ]{1,40}|error: \w{1,60})\Z")
 # the credit on a page with a piece, as the builder writes it (src/sound/listen_page.py, _music_credit)
@@ -97,20 +100,42 @@ def switch(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() == "on"
 
 
-class Bucket:
-    """The kept nights and their log in the private bucket, copied whole each way. Work folders and the lock (dot names) stay out."""
+def access_token() -> str:
+    """The token of the account that this run is signed in as at Google."""
+    done = run("gcloud", "auth", "print-access-token", timeout=60)
+    if done.returncode or not done.stdout.strip():
+        raise Red("Google gives this run no access token")
+    return done.stdout.strip()
 
-    def __init__(self, where: str, run=lambda words: run(*words).returncode):
-        self.where, self.run = where.rstrip("/"), run
+
+class Bucket:
+    """The kept nights and their log in the private bucket, copied whole each way. Work folders and the lock (dot names) stay out.
+
+    They lie in a folder of the bucket. Copying to or from a bare bucket first asks for the bucket itself, and the job's account may only touch
+    what lies in it. gcloud refuses to copy from a folder that holds nothing, so pull first asks whether this one holds anything."""
+
+    def __init__(self, where: str, run=lambda words: run(*words).returncode, ask=None):
+        bucket, _, folder = where.removeprefix("gs://").strip("/").partition("/")
+        folder = folder or "kept"
+        self.where, self.run, self.ask = f"gs://{bucket}/{folder}", run, ask or look.Notes(bucket, access_token)._call
+        self.listing = f"/storage/v1/b/{bucket}/o?prefix={folder}/&maxResults=1&fields=nextPageToken,items(name)"
 
     def pull(self, kept: Path):
         kept.mkdir(parents=True, exist_ok=True)
-        if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", self.where, str(kept)]):
+        try:
+            answer = json.loads(self.ask(self.listing))
+        except urllib.error.HTTPError as fault:
+            raise Red(f"the kept nights could not be listed: Google answers {fault.code}") from None
+        except OSError:
+            raise Red("the kept nights could not be listed: no answer from Google") from None
+        # Google may send an empty page with a token for the next one: that is not an empty folder
+        if (answer.get("items") or answer.get("nextPageToken")) and self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", self.where, str(kept)]):
             raise Red("the kept nights could not be read from the bucket")
 
     def push(self, kept: Path):
-        """The sites first, then the seals and the log that point at them, then what is to go: a push that breaks off anywhere leaves whole nights."""
-        for words in ([r"--exclude=^\.|^(.*/)?SEAL\Z|^LOG\.jsonl\Z"], [r"--exclude=^\."], ["--delete-unmatched-destination-objects", r"--exclude=^\."]):
+        """The sites first, then the seals and the log that point at them, then what is to go: a push that breaks off anywhere leaves whole nights.
+        The first pattern stands in brackets because gcloud reads a value that starts with ^X^ as a list whose items X separates."""
+        for words in ([r"--exclude=(^\.|^(.*/)?SEAL\Z|^LOG\.jsonl\Z)"], [r"--exclude=^\."], ["--delete-unmatched-destination-objects", r"--exclude=^\."]):
             if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", *words, str(kept), self.where]):
                 raise Red("the kept nights could not be written to the bucket")
 
@@ -120,8 +145,7 @@ class SecondPlace:
 
     WAIT = 2400   # the job may take 30 minutes, and starts within a few
 
-    def __init__(self, bucket: str, job: str, token=lambda: run("gcloud", "auth", "print-access-token", timeout=60).stdout.strip(),
-                 open_=urllib.request.urlopen, clock=time.monotonic, nap=time.sleep):
+    def __init__(self, bucket: str, job: str, token=access_token, open_=urllib.request.urlopen, clock=time.monotonic, nap=time.sleep):
         self.notes, self.job, self.token, self.open, self.clock, self.nap = look.Notes(bucket, token, open_), job, token, open_, clock, nap
 
     def __call__(self, asked: dict) -> str:
@@ -165,7 +189,7 @@ def answers(port: int) -> bool:
 class RunnerWorld:
     def __init__(self):
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
-        self.photograph, self.composed, self.fallback, self.music = None, None, None, None
+        self.photograph, self.composed, self.fallback, self.music, self.choice, self.dropped = None, None, None, None, None, False
         self.checked_from = "GitHub"
         self._words = None
 
@@ -293,6 +317,33 @@ class RunnerWorld:
         self.music = said if NO_MUSIC.match(said) else "error: unknown"
         return []
 
+    def drop_choice(self) -> bool:
+        """After a page that did not pass its walk: whether it was a chosen one. From then on this run builds the usual page."""
+        if self.choice != "taken":
+            return False
+        self.choice, self.dropped = "not taken: the walk", True
+        return True
+
+    def chosen(self, day) -> list:
+        """The night's page as somebody chose it, as words for make_first, from data/page_choice/DATE.json: {"pick": a page by its name}, and, for a
+        page that needs it, what was seen in the photograph: focus, keep and tones together. Nothing when there is no such file, when it is not
+        right, or when the choice was dropped."""
+        path = TREE / f"data/page_choice/{day}.json"
+        if not path.exists() or self.dropped:
+            return []
+        if not self.photograph:
+            self.choice = "not taken: no photograph"
+            return []
+        try:
+            given = json.loads(path.read_text("utf-8"))
+            pick = given["pick"]
+            if not PAGE_NAME.match(pick):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError):
+            self.choice = "not taken: the file is not right"
+            return []
+        return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if "focus" in given else [])]
+
     def build(self, day, half, out: Path, piece: list):
         """PAGE with the words of piece, QUIET without any."""
         name = "PAGE" if piece else "QUIET"
@@ -301,14 +352,24 @@ class RunnerWorld:
             raise Red("no hidden path: SITE_HIDDEN_PATH is not set")
         words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
                  "--half", half, "--out", out, *(piece or ["--no-music"]), "--hidden-path", hidden]
-        if self.photograph:
-            # make_first takes one photograph; the subject's boxes do not reach it from here
-            words += ["--photograph", self.photograph]
         private = {"PRIVATE_WORDS_FILE": str(self.private_words()), "SITE_HIDDEN_PATH": hidden}
         doctor = run(PY, LAUNCH / "make_first.py", "doctor", "--public", cwd=LAUNCH, env=private, timeout=300)
         if doctor.returncode:
             raise Red(f"the builder's doctor says the public build cannot run: exit {doctor.returncode}")
-        done = run(*words, cwd=LAUNCH, env=private, timeout=1800)
+        chosen, done = self.chosen(day), None
+        if chosen:
+            try:   # a choice never holds the page back
+                done = run(*words, *chosen, cwd=LAUNCH, env=private, timeout=900)
+                said = done.stdout + done.stderr
+                why = (REFUSED.search(said) or ["", "no reason given"])[1] if done.returncode or said_no(said, "make_first") else None
+            except subprocess.TimeoutExpired:
+                why = "too slow"
+            self.choice = f"not taken: {why}" if why else "taken"
+            if why:
+                done = None
+                shutil.rmtree(out, ignore_errors=True)
+        if done is None:
+            done = run(*words, *(["--photograph", self.photograph] if self.photograph else []), cwd=LAUNCH, env=private, timeout=1800)
         text = done.stdout + done.stderr
         if done.returncode or said_no(text, "make_first"):
             raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")

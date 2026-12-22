@@ -193,3 +193,9 @@ def test_the_words_in_the_light_have_the_ink_and_the_light_lies_where_the_style_
     assert re.search(r'\[data-space="light"\] \.sound\{--quiet:var\(--ink\);--accent:var\(--ink\)', STYLE)
     across = f"width:{round((1 + 2 * SIDE) * 100)}%"
     assert f"left:-{round(SIDE * 100)}%;top:calc(var(--W)*-{str(OVER).lstrip('0')});{across};height:calc(var(--W)*({OVER + UNDER:g} + 1/var(--ar)))" in STYLE
+
+
+def test_without_a_piece_the_photograph_is_larger_and_the_lower_end_of_the_light_fades():
+    assert '[data-space="light"][data-bar="0"] body{--high:max(53svh,min(62svh,100svh - 304px))}' in STYLE
+    assert "--high:53svh;" in STYLE and "var(--high)*var(--ar)" in STYLE
+    assert "mask:linear-gradient(#000 60%,#0000)" in re.search(r'\[data-space="light"\] figure::before\{content:"".*?\}', STYLE, re.S)[0]
