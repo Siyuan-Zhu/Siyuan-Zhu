@@ -182,6 +182,12 @@ REASONS = {
     'account-list-unreadable': _r('owner-act', 'The private list of accounts could not be read',
         'The edition is not held up. It uses the list of the last night on which it could be read, if there is one.',
         'Look in the private list for a typing mistake, correct it and write it again.'),
+    'feeds-alone': _r('owner-act', 'Tonight\'s edition is made without Instagram',
+        'No recent Instagram post was left, so the feeds alone have to carry the edition. If too few of them answer, it stops and you get a second email. It goes on like this for the number of nights you set, and then it waits for you.',
+        'Look whether the service that reads Instagram still works. Nothing else is needed tonight.'),
+    'feeds-alone-over': _r('owner-act', 'The edition waits for your answer about Instagram',
+        'The nights you allowed on feeds alone are over. The last edition stays up and no new one is made.',
+        'Repair the service that reads Instagram, or set ZEITGEIST_FEEDS_ALONE higher. It counts every night since the last recent post, also those on which the edition waited.'),
     'title-list-old': _r('owner-act', 'The list of music titles could not be renewed',
         'The edition is not held up. The music uses the old list until that is 14 days old. After that the evenings are without music until a new list is made.',
         'Start the workflow Music Run with build_titles set to true. If that fails too, open its log and ask for a repair in a build session.'),
@@ -396,7 +402,8 @@ def all_reasons():
 
 def resolve(*, stage, code=None, failure_category=None, error_type=None, message=None, sub_cause=None):
     """Return (public_code, Reason). Unknown input fails toward telling David."""
-    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable', 'title-list-old', 'take-down-unread',
+    if code in ('heartbeat', 'recovered', 'sources-failing', 'account-list-unreadable', 'feeds-alone', 'feeds-alone-over',
+                'title-list-old', 'take-down-unread',
                 'take-down-list-untrusted'):
         return code, REASONS[code]
     if stage == 'spend_maintenance':

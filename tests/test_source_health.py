@@ -15,7 +15,8 @@ from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import collectors, intake, source_health
 from src.zeitgeist.methodology import load_orbit_config
 from src.zeitgeist.orbit_roster import select_instagram_batch
-from tests.test_intake import _collect, _store
+from src.zeitgeist.collectors import IngestionUnavailable
+from tests.test_intake import _collect, _live_fixture, _raises, _store
 
 ROOT = Path(report.__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
@@ -185,7 +186,7 @@ def test_two_emails_on_one_night_do_not_depend_on_each_other(monkeypatch, refuse
     assert len(sent) == 3
 
 
-@pytest.mark.parametrize("code", ["sources-failing", "account-list-unreadable"])
+@pytest.mark.parametrize("code", ["sources-failing", "account-list-unreadable", "feeds-alone", "feeds-alone-over"])
 def test_the_email_text_is_fixed_and_known_to_the_alert(code):
     from src.zeitgeist.owner_reasons import REASONS, resolve
     assert resolve(stage="sources", code=code) == (code, REASONS[code])
@@ -325,3 +326,107 @@ def test_a_run_that_could_not_store_its_night_never_shows_the_counts_of_an_earli
     (tmp_path / "again").mkdir()
     _collect(monkeypatch, tmp_path / "again", lambda *a, **k: [], store=store)
     assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("[sources]")] == [source_health.NOT_STORED]
+
+
+# Nights without Instagram
+
+
+@pytest.fixture
+def alone(monkeypatch):
+    """Two nights on feeds alone are allowed, and Instagram never answers."""
+    for name, value in ((intake.LOG, "1"), (intake.FALLBACK, "1"), (intake.PRIVATE_ORBIT, "1"), (source_health.HEALTH, "1"),
+                        (intake.FEEDS_ALONE, "2")):
+        monkeypatch.setenv(name, value)
+    codes = []
+    monkeypatch.setattr(source_health.tell_owner, "__defaults__", (lambda **why: codes.append(why["code"]) or True,))
+    return codes
+
+
+def _silent_night(monkeypatch, tmp_path, store, nights=None, **options):
+    """One night on which Instagram fails and no stored post of it is left: its health, or the refusal."""
+    if nights is not None:
+        store.save_calibration(intake.LOG_DOCUMENT, {"nights": nights})
+    folder = tmp_path / str(len(list(tmp_path.iterdir())))
+    folder.mkdir()
+    return _collect(monkeypatch, folder, _raises(IngestionUnavailable("gone")), store=store, ig=None, **options)[1]
+
+
+def test_the_edition_goes_on_from_the_feeds_alone_for_the_nights_allowed_and_then_asks(monkeypatch, tmp_path, alone):
+    store = _store()
+    before = {"2026-10-26": {"feeds_alone": 0}}
+    assert _silent_night(monkeypatch, tmp_path, store, before)["publishable"] is True
+    log = lambda: store.load_calibration(intake.LOG_DOCUMENT)
+    assert log()["nights"]["2026-10-29"]["feeds_alone"] == 1 and alone == ["feeds-alone"]
+    _silent_night(monkeypatch, tmp_path, store)  # the same night again is no second night
+    assert log()["nights"]["2026-10-29"]["feeds_alone"] == 1 and alone == ["feeds-alone"]
+    assert _silent_night(monkeypatch, tmp_path, store, {"2026-10-28": {"feeds_alone": 1}})["publishable"] is True
+    alone.clear()
+    for earlier in (2, 3, 9):  # it stays stopped, and one more night doesn't start the count anew
+        with pytest.raises(IngestionUnavailable, match="coverage"):
+            _silent_night(monkeypatch, tmp_path, store, {"2026-10-28": {"feeds_alone": earlier}})
+        assert log()["nights"]["2026-10-29"]["feeds_alone"] == earlier + 1
+    assert alone == ["feeds-alone-over"] * 3
+
+
+def test_a_night_with_instagram_ends_the_count(monkeypatch, tmp_path, alone):
+    store = _store()
+    store.save_calibration(intake.LOG_DOCUMENT, {"nights": {"2026-10-28": {"feeds_alone": 2}}})
+    _collect(monkeypatch, tmp_path, lambda *a, **k: [], store=store)  # it answers, and stored posts are left
+    assert store.load_calibration(intake.LOG_DOCUMENT)["nights"]["2026-10-29"]["feeds_alone"] == 0 and alone == []
+
+
+@pytest.mark.parametrize("setting, log, mail", [
+    ("0", "1", "1"), ("", "1", "1"), ("-1", "1", "1"), ("many", "1", "1"), ("9" * 5000, "1", "1"), ("2", "0", "1"), ("2", "1", "0")])
+def test_without_a_number_a_log_and_a_mail_the_edition_waits_for_instagram(monkeypatch, tmp_path, alone, setting, log, mail):
+    monkeypatch.setenv(intake.FEEDS_ALONE, setting)
+    monkeypatch.setenv(intake.LOG, log)
+    monkeypatch.setenv(source_health.HEALTH, mail)
+    with pytest.raises(IngestionUnavailable, match="coverage"):
+        _silent_night(monkeypatch, tmp_path, _store())
+    assert "feeds-alone" not in alone
+
+
+def test_the_count_follows_the_newest_night_and_not_an_older_one(monkeypatch, tmp_path, alone):
+    store = _store()
+    with pytest.raises(IngestionUnavailable, match="coverage"):
+        _silent_night(monkeypatch, tmp_path, store, {"2026-10-20": {"feeds_alone": 0}, "2026-10-28": {"feeds_alone": 2}})
+    assert _silent_night(monkeypatch, tmp_path, store, {"2026-10-20": {"feeds_alone": 9}, "2026-10-28": {"feeds_alone": 0}})["publishable"]
+
+
+@pytest.mark.parametrize("hours, counted", [(70, 0), (74, 1)])
+def test_only_a_post_of_the_last_72_hours_keeps_a_failed_read_from_counting(monkeypatch, tmp_path, alone, hours, counted):
+    fetched = (datetime(2026, 10, 29, 17, 30, tzinfo=timezone.utc) - timedelta(hours=hours)).isoformat()
+    store = _store()
+    store.save_calibration(intake.LOG_DOCUMENT, {"nights": {}})
+    row = {**_live_fixture(monkeypatch, tmp_path).load_ingestion_cache()["ig"], "published_at": fetched, "fetched_at": fetched}
+    (tmp_path / "night").mkdir()
+    _collect(monkeypatch, tmp_path / "night", _raises(IngestionUnavailable("gone")), store=store, ig=row)
+    assert store.load_calibration(intake.LOG_DOCUMENT)["nights"]["2026-10-29"]["feeds_alone"] == counted
+
+
+def test_a_night_on_feeds_alone_goes_out_when_the_feeds_count_as_world_too(monkeypatch, tmp_path, alone):
+    monkeypatch.setenv(intake.FEEDS_AS_WORLD, "1")
+    assert _silent_night(monkeypatch, tmp_path, _store())["publishable"] is True
+
+
+def test_a_count_that_cannot_be_read_stops_the_night_and_is_not_begun_anew(monkeypatch, tmp_path, alone):
+    store = _store()
+    store.save_calibration(intake.LOG_DOCUMENT, {"nights": {"2026-10-28": {"feeds_alone": 1}}})
+    monkeypatch.setattr(intake, "night_on_feeds_alone", lambda *a: 1 / 0)
+    with pytest.raises(IngestionUnavailable, match="coverage"):
+        _silent_night(monkeypatch, tmp_path, store)
+    assert list(store.load_calibration(intake.LOG_DOCUMENT)["nights"]) == ["2026-10-28"]
+
+
+def test_a_night_that_could_not_be_counted_does_not_go_out_on_feeds_alone(monkeypatch, tmp_path, alone):
+    store = _store()
+    save = store.save_calibration
+    monkeypatch.setattr(store, "save_calibration",
+                        lambda name, document: 1 / 0 if name == intake.LOG_DOCUMENT else save(name, document))
+    with pytest.raises(IngestionUnavailable, match="coverage"):
+        _silent_night(monkeypatch, tmp_path, store)
+
+
+def test_too_few_feeds_still_stop_a_night_without_instagram(monkeypatch, tmp_path, alone):
+    with pytest.raises(IngestionUnavailable, match="coverage"):
+        _silent_night(monkeypatch, tmp_path, _store(), o1_source_0=None, o1_source_3=None)

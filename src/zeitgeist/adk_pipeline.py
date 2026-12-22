@@ -470,15 +470,18 @@ def collect_96h_signals(
     health = health if health is not None else {}
     health.update(mode="cache", instagram="not_requested", apify_batch_succeeded=False,
                   live_item_count=0, cache_item_count=len(existing_cache_map))
+    feeds_alone = 0  # which night in a row this is without a recent Instagram post, when such nights may go out
     stand_ins: Dict[str, str] = {}  # a reserve feed's id, and the broken feed whose place it takes tonight
     def source(row):
         return stand_ins.get(str(row.get("source_id")), str(row.get("source_id")))
+    def recent_instagram(row):
+        return "_ig_" in str(row.get("source_id", "")) and fresh(row, 72, fetch=True)
     def require_live_coverage(candidate_rows, *, final=False):
         # The feeds are counted on their own labels, so a moved feed never stands in for a missing world source.
         rows = [r for r in candidate_rows if r.get("origin") != "offline_demo"]
         orbit=[r for r in rows if str(r.get("bucket","")).upper()=="ORBIT" and fresh(r,336)]
         macro=[r for r in rows if str(r.get("bucket","")).upper()=="MACRO" and fresh(r,96)]
-        instagram=[r for r in orbit if "_ig_" in str(r.get("source_id","")) and fresh(r,72,fetch=True)]
+        instagram=[r for r in orbit if recent_instagram(r)]
         tier_counts = {}
         for row in orbit+macro:
             tier=str(row.get("tier") or row.get("source_tier") or "unknown")
@@ -500,7 +503,8 @@ def collect_96h_signals(
         macro_tiers = {str(r.get("tier") or r.get("source_tier")) for r in nonsocial_macro}
         health.update(nonsocial_orbit_source_count=len(orbit_sources), nonsocial_macro_source_count=len(macro_sources),
                       required_coverage=requirements, reference_time=now_utc.isoformat())
-        if (not instagram or (feeds_moved and len(accounts) < requirements["min_orbit_sources"])
+        without_instagram = 1 <= feeds_alone <= intake.nights_on_feeds_alone()
+        if ((not instagram and not without_instagram) or (feeds_moved and not without_instagram and len(accounts) < requirements["min_orbit_sources"])
                 or len(orbit_sources) < requirements["min_orbit_sources"]
                 or len(macro_sources) < requirements["min_macro_sources"]
                 or not set(requirements["required_orbit_tiers"]).issubset(orbit_tiers)
@@ -667,10 +671,20 @@ def collect_96h_signals(
         # Coverage depends on source metadata, not embeddings. Reject an
         # unusable corpus before model calls or cache writes; recheck afterward.
         if ig_reason or intake.switch_on(intake.LOG) or feed_health is not None:
+            if intake.nights_on_feeds_alone():
+                if not any(map(recent_instagram, active_rows.values())):
+                    try:
+                        feeds_alone = intake.night_on_feeds_alone(active_store, date_str)
+                    except Exception:
+                        require_live_coverage(active_rows.values())  # refuses, and a new count is not begun over a lost one
+                        raise
+                feed_health = {**(feed_health or {}), "feeds_alone": feeds_alone}
             stored = intake.log_night(
                 active_store, date_str, chosen=[name for name in curated_ig_handles if name not in blocklist_set],
                 asked=combined_ig_handles, posts=ig_items, failed=ig_failed,
                 rows=intake.as_world(active_rows.values()), health=health, reason=ig_reason, source=list_source, feeds=feed_health)
+            if not stored:
+                feeds_alone = 0  # uncounted nights could go on for ever
             source_health.tell_owner(active_store)
             if intake.switch_on(source_health.COUNTS):
                 print(source_health.night_line(active_store, date_str, sources_config) if stored else source_health.NOT_STORED)
