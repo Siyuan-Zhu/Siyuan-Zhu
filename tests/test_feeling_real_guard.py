@@ -48,6 +48,8 @@ def test_a_malformed_first_reply_and_its_retry_at_1500_are_both_admitted_by_the_
     result, calls = through_real_guard([reply("not json", "STOP"), reply(GOOD, "STOP", 2)])
     assert result.reason == "read", (result.reason, result.refused_detail)
     assert result.calls == 2 and [call["config"]["max_output_tokens"] for call in calls] == [1500, 1500]
+    # A ledger with one request twice is taken for a payment made twice (limits.holds_clean).
+    assert calls[0]["contents"] != calls[1]["contents"]
 
 
 def test_a_cut_off_reply_makes_exactly_one_call_through_the_real_guard():
