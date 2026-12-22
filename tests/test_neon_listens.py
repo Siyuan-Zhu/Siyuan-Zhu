@@ -416,8 +416,19 @@ def cut_off_without_a_candidate_count(n):
         usage_metadata={'prompt_token_count': 500, 'thoughts_token_count': 6000, 'total_token_count': 6500})
 
 
-@pytest.mark.parametrize('reply', [lambda n: TimeoutError(), blocked_for_safety, cut_off_without_a_candidate_count],
-                         ids=['timeout', 'safety-block-without-candidates', 'cut-off-without-candidate-count'])
+@pytest.mark.parametrize('reply, billed', [(blocked_for_safety, 500 * Decimal('3') / 1000000),
+                                           (cut_off_without_a_candidate_count, (500 * Decimal('3') + 6000 * Decimal('15')) / 1000000)],
+                         ids=['safety-block-without-candidates', 'cut-off-without-candidate-count'])
+def test_a_reply_without_a_candidate_count_whose_total_adds_up_settles_as_billed(tmp_path, reply, billed):
+    # The documented total is prompt + tool-use prompt + thoughts + candidates: with total == prompt + thoughts the candidates are 0.
+    counts, store, guard = listen(tmp_path, lambda n: neon_reply(500) if n == 1 else reply(n))
+    holds = list(guard.ledger.document['reservations'].values())
+    assert holds[1]['status'] == 'settled' and 'receipt_unavailable' not in holds[1]
+    assert billed <= Decimal(holds[1]['actual_gross_usd']) <= Decimal(holds[1]['max_gross_usd'])
+    assert counts['stopped'] != nl.STOP_HOLD
+
+
+@pytest.mark.parametrize('reply', [lambda n: TimeoutError()], ids=['timeout'])
 def test_a_call_whose_hold_stays_reserved_stops_the_run_and_exits_3(tmp_path, monkeypatch, capsys, reply):
     second = lambda n: neon_reply(500) if n == 1 else reply(n)
     counts, store, guard = listen(tmp_path, second)

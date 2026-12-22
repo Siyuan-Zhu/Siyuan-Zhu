@@ -1,11 +1,12 @@
 /* engraving(canvas, options): the drawn picture. It knows nothing about the page around it.
    options.file, options.ink   the two files that engrave.py makes
+   options.progress()          called for each chunk of the two files that arrives, so that a page can tell a slow line from a stopped one
    options.night               the night they must belong to. Required: the file must be sealed by engrave.py (its version, length, checksums and night)
    options.place(w, h)         where the 1350 x 900 sheet stands in the canvas, in CSS px: {s: scale, x, y}. Default: cover, centred
    options.weight(x, y)        0 to 1 at a place of the canvas, in CSS px: thins the strokes down to a hairline; at 0 they end. With options.loose each ends a little before or after its neighbour. Default: 1
    options.keep(x, y)          true where no stroke may stand. (Strokes that bend round a place are made in engrave.py: pack(photo, keep=...).)
    The ground is the canvas's background-color, the ink its color.
-   Returns a promise of {layout(), arrive(ms), colour(p), p, strokes, map}. p goes from 0 (ink) to 1 (every stroke has the photograph's colour); in between the colour is one soft area that grows from where the first strokes took it.
+   Returns a promise of {layout(), arrive(ms), colour(p), p, strokes, map}. p goes from 0 (ink) to 1 (every stroke has the photograph's colour) and is the share of the strokes that has it; in between the colour is one soft area that grows from where the first strokes took it.
    The promise fails, and nothing is drawn, for a file that is missing, cut, damaged, not sealed, of another night or of another version, for an ink picture the browser cannot read,
    and for a canvas that gives no 2d context. The page then shows the photograph. The canvas is a picture for the eye only: it is hidden from a screen reader. */
 window.engraving = async (cv, o) => {
@@ -13,7 +14,7 @@ cv.setAttribute('aria-hidden', 'true'); cv.removeAttribute('role'); cv.removeAtt
 const W = 1350, H = 900, SUB = 4, VERSION = 1, HEAD = 40, REST = .84, cx = cv.getContext('2d') /* not {alpha: false}: that is black until the first stroke */, hash = i => (i * .6180339887) % 1;
 if (!cx) throw Error('no canvas'); if (!o || !o.night) throw Error('no night');
 /* Both files are checked before a line is drawn: seal, version, night, length and checksum (engrave.py, seal()), then the shape of the drawing itself. A cut, wrong or foreign file is an error, never a wrong picture. */
-const get = u => fetch(u).then(r => { if (!r.ok) throw Error('missing ' + u); return r.arrayBuffer() }), crc = b => { const t = crc.t ||= Uint32Array.from({length: 256}, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ i >>> 1 : i >>> 1; return i }); let c = -1; for (const x of new Uint8Array(b)) c = t[(c ^ x) & 255] ^ c >>> 8; return ~c >>> 0 };
+const get = u => fetch(u).then(async r => { if (!r.ok) throw Error('missing ' + u); const rd = r.body.getReader(), part = []; for (let c; !(c = await rd.read()).done;) { part.push(c.value); o.progress?.() } return new Blob(part).arrayBuffer() }), crc = b => { const t = crc.t ||= Uint32Array.from({length: 256}, (_, i) => { for (let k = 0; k < 8; k++) i = i & 1 ? 0xEDB88320 ^ i >>> 1 : i >>> 1; return i }); let c = -1; for (const x of new Uint8Array(b)) c = t[(c ^ x) & 255] ^ c >>> 8; return ~c >>> 0 };
 /* A page sends the drawing packed (gzip); a host or a browser may have unpacked it on the way. */
 const plain = b => { const [a, z] = new Uint8Array(b); return a === 0x1F && z === 0x8B ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b };
 const [file, picture] = await Promise.all([get(o.file).then(plain), get(o.ink)]), text = (a, b) => new TextDecoder().decode(new Uint8Array(file, a, b)).replace(/\0+$/, '');
@@ -75,14 +76,16 @@ const shape = () => {
     Object.assign(s, {on, c0, c1, room, thin});
   });
   alone();
+  const many = new Float32Array(FW * FH) /* the room that the colour takes in each cell of the soft area: for the table of the colour shown */;
   for (const s of S) {
     const {n: q, on, c0, c1, room, thin} = s; if (!s.seen) { s.a = s.b = null; continue }
     const e0 = widths(s, c0, room, on, thin), e1 = widths(s, c1, room, on, thin), side = () => ({l: new Float32Array(2 * q), r: new Float32Array(2 * q), on, tint: new Uint8Array(q)}); s.a = side(); s.b = side();
     for (let j = 0; j < q; j++) {
       const a = Math.max(0, j - 1), b = Math.min(q - 1, j + 1); let vx = s.X[b] - s.X[a], vy = s.Y[b] - s.Y[a]; const v = Math.hypot(vx, vy) || 1; vx /= v; vy /= v; const X = s.X[j] * k + ox, Y = s.Y[j] * k + oy;
+      if (on[j]) { const x = s.X[j] / W * FW | 0, y = s.Y[j] / H * FH | 0; if (x >= 0 && y >= 0 && x < FW && y < FH) many[y * FW + x] += (s.L[j] + s.R[j]) * Math.max(e0[j], e1[j]) * k * k * v / (b - a || 1) }
       for (let [t, e] of [[s.a, e0[j]], [s.b, e1[j]]]) { const wide = (s.L[j] + s.R[j]) * e * k; t.tint[j] = wide >= FINE ? 33 : Math.round(wide / FINE * 32); if (wide > 0 && wide < FINE) e *= FINE / wide; const l = s.L[j] * e * k, r = s.R[j] * e * k; t.l[2 * j] = X - vy * l; t.l[2 * j + 1] = Y + vx * l; t.r[2 * j] = X + vy * r; t.r[2 * j + 1] = Y - vx * r }
     }
-  } return {k, ox, oy} };
+  } table(many); return {k, ox, oy} };
 const fillAll = (c, key, from, to) => { const p = pots(); for (let i = from; i < to; i++) if (S[i].seen) inked(p, S[i][key], 0, S[i].n - 1); pour(c, p) };
 const breathe = () => new Promise(r => setTimeout(r));
 /* The two whole states, drawn a few strokes at a time so that nothing on the page waits for them. */
@@ -93,11 +96,25 @@ const build = async (T, quick) => {
   ink = A; full = B; at0 = T; return true };
 /* The colour comes as a soft area and not stroke by stroke, so that a calm sky has no stripes. Its order is that of the strokes, made smooth:
    one area that grows from the place where the first strokes took colour. */
+// colour amount: begin
 const FW = 90, FH = 60, EDGE = .30, turn = (() => { let a = new Float32Array(FW * FH), b = new Float32Array(FW * FH); for (const s of S) for (let j = 0; j < s.n; j += 2) { const x = s.X[j] / W * FW | 0, y = s.Y[j] / H * FH | 0; if (x >= 0 && y >= 0 && x < FW && y < FH) { a[y * FW + x] += s.start; b[y * FW + x]++ } }
   const blur = v => { for (const [n1, n2, d1, d2] of [[FH, FW, FW, 1], [FW, FH, 1, FW]]) { const o = new Float32Array(v.length), R = 4; for (let i = 0; i < n1; i++) for (let j = 0; j < n2; j++) { let t = 0; for (let k = -R; k <= R; k++) t += v[i * d1 + Math.max(0, Math.min(n2 - 1, j + k)) * d2]; o[i * d1 + j * d2] = t / (2 * R + 1) } v = o } return v };
   a = blur(blur(a)); b = blur(blur(b)); const v = a.map((x, i) => x / (b[i] + .01)), o = [...v.keys()].sort((i, j) => v[i] - v[j]), r = new Float32Array(v.length); o.forEach((i, k) => r[i] = k / v.length); const c = o[0] % FW, d = o[0] / FW | 0, far = r.map((x, i) => .3 * x + .7 * Math.hypot(i % FW - c, (i / FW | 0) - d) / 70), rk = [...far.keys()].sort((i, j) => far[i] - far[j]); rk.forEach((i, k) => r[i] = k / v.length); return blur(r) })();
+/* The colour of one cell of the soft area when its front stands at f, from 0 to 1. */
+const edge = (f, i) => { const q = Math.max(0, Math.min(1, (f * (1 + EDGE) - turn[i]) / EDGE)); return q * q * (3 - 2 * q) };
+/* p is the share of the drawn strokes, by the room their colour takes on the canvas, that has its colour. The soft edge alone would show 2 % of it at
+   p = .1 and nearly all at .9, so the front stands where that share lies behind it: a table of the colour shown for each place of the front, read
+   backwards. Each layout makes it anew from the strokes that it draws (table(many), many: that room in each cell); strokes cut off by the page do not
+   count. 0 and 1 stay exact. */
+const K = 128; let shown = null, asked = -1, given = 0;
+const table = many => { const cells = []; let all = 0; for (let i = 0; i < many.length; i++) if (many[i] > 0) { cells.push(i); all += many[i] }
+  shown = new Float64Array(K + 1); for (let k = 1; k < K; k++) { let sum = 0; for (const i of cells) sum += many[i] * edge(k / K, i); shown[k] = all ? sum / all : k / K } shown[K] = 1; asked = -1 };
+const front = p => { if (p <= 0) return 0; if (p >= 1 || !shown) return Math.min(1, p); if (p !== asked) { let k = 0; while (k < K - 1 && shown[k + 1] < p) k++; asked = p; given = (k + Math.min(1, (p - shown[k]) / (shown[k + 1] - shown[k] || 1))) / K } return given };
+/* The colour of one cell of the soft area at p. */
+const amount = (p, i) => edge(front(p), i);
+// colour amount: end
 const veil = document.createElement('canvas'), vx = veil.getContext('2d'), dots = vx && vx.createImageData(FW, FH); if (!vx) throw Error('no canvas'); veil.width = FW; veil.height = FH; let wet = null, at0 = null;
-const show = () => { if (!ink) return; cx.drawImage(P >= 1 ? full : ink, 0, 0); if (P <= 0 || P >= 1) return; for (let i = 0; i < turn.length; i++) { let q = Math.max(0, Math.min(1, (P * (1 + EDGE) - turn[i]) / EDGE)); dots.data[4 * i + 3] = 255 * q * q * (3 - 2 * q) } vx.putImageData(dots, 0, 0);
+const show = () => { if (!ink) return; cx.drawImage(P >= 1 ? full : ink, 0, 0); if (P <= 0 || P >= 1) return; for (let i = 0; i < turn.length; i++) dots.data[4 * i + 3] = 255 * amount(P, i); vx.putImageData(dots, 0, 0);
   if (!wet || wet.width !== cv.width || wet.height !== cv.height) wet = sheet(); const c = wet.getContext('2d'); c.globalCompositeOperation = 'copy'; c.imageSmoothingQuality = 'high'; c.drawImage(veil, at0.ox, at0.oy, W * at0.k, H * at0.k); c.globalCompositeOperation = 'source-in'; c.drawImage(full, 0, 0); cx.drawImage(wet, 0, 0) };
 const size = () => { w = cv.offsetWidth; h = cv.offsetHeight; d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(5.6e6 / (w * h))); cv.width = Math.round(w * d); cv.height = Math.round(h * d) };
 const me = {
@@ -109,7 +126,7 @@ const me = {
     size(); const T = shape(), st = getComputedStyle(cv), turn = arriving = performance.now(), colour = st.color; cx.fillStyle = st.backgroundColor; cx.fillRect(0, 0, cv.width, cv.height); for (const s of S) s.cut = 0; let t0 = 0;
     const made = build(T, false), cut = new Promise((done, no) => { const step = t => { try { if (arriving !== turn) return done(); t0 ||= t; const u = (t - t0) / ms, p = pots(); let left = false;
       for (const s of S) { if (!s.seen || s.cut >= s.n - 1) continue; const L = .16 + .12 * Math.min(1, s.n / 160), v = Math.min(1, Math.max(0, (u - s.lay * (1 - L)) / L)), e = Math.round((1 - (1 - v) * (1 - v)) * (s.n - 1)); if (e > s.cut) { inked(p, s.a, s.cut, e); s.cut = e } if (e < s.n - 1) left = true }
-      cx.fillStyle = colour; pour(cx, p); left ? requestAnimationFrame(step) : done() } catch (e) { no(e) } }; requestAnimationFrame(step) });
+      cx.fillStyle = colour; pour(cx, p); left ? requestAnimationFrame(step) : done() } catch (e) { arriving = 0; no(e) } }; requestAnimationFrame(step) });
     const [, whole] = await Promise.all([cut, made]); if (whole && arriving === turn) { arriving = 0; show() } return me },
   /* Brings the picture to p. A change of less than a thousandth is not painted. */
   colour(p) { p = Math.max(0, Math.min(1, p)); if (!ink || arriving) { P = p; return } if (p === P || (Math.abs(p - P) < .0008 && p > 0 && p < 1)) return; P = p; show() }

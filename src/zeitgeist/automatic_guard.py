@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 
 from . import automatic_spend as accounting
 from .spend_guard import GENAI_RATE_KEYS, BudgetGuard, SpendBlocked, genai_rates, money, refuse_disabled_operation
@@ -138,6 +139,34 @@ class AutomaticBudgetGuard(BudgetGuard):
             or record.get('credential_fingerprint') != self._credential_fingerprint(provider)):
             raise SpendBlocked('Completion account or credential binding changed')
         return record
+
+    def _receipt_unavailable(self, handle, response, reason):
+        """An answered call whose usage cannot become a receipt: the hold stays at its full maximum, marked with the reason and
+        what the reply carried, and one line says so. Never raises: the caller already has its answer."""
+        line = f'[spend] gemini receipt unavailable: {reason}; {handle.operation} stays at its full hold'
+        evidence = {'reason': reason}
+        try:  # the answer is already here: nothing below may turn it into an error
+            evidence['observed_at'] = self.now().isoformat()
+            usage = response.get('usageMetadata') if isinstance(response.get('usageMetadata'), dict) else {}
+            candidates = response.get('candidates') if isinstance(response.get('candidates'), list) else []
+            evidence.update(usage_fields=sorted(str(key)[:48] for key in usage)[:16],
+                            finish_reasons=[str(getattr(item.get('finishReason'), 'value', item.get('finishReason')))[:32]
+                                            for item in candidates[:4] if isinstance(item, dict)])
+            evidence['evidence_sha256'] = request_digest(usage)
+        except Exception as fault:
+            evidence['evidence_unreadable'] = type(fault).__name__
+        def mark(document):
+            record = self._validate_completion(document, 'gemini', handle.reservation_id)
+            if record.get('status') == 'reserved' and 'usage_receipt' not in record:
+                record['receipt_unavailable'] = evidence
+        try:
+            self.ledger.mutate(mark)
+        except Exception as fault:
+            line += f'; marker not written ({type(fault).__name__})'
+        try:
+            print(line, file=sys.stderr)
+        except Exception:
+            pass
 
     def _freeze_usage_mismatch(self, reservation_id, response, reason):
         def update(document):
@@ -320,9 +349,11 @@ class AutomaticBudgetGuard(BudgetGuard):
             if str(error) in {'Gemini usage exceeds admitted token shape', 'Gemini response model version not pinned'}:
                 self._freeze_usage_mismatch(handle.reservation_id, response, str(error))
                 raise SpendBlocked('Authenticated Gemini usage exceeds the admitted request policy') from None
+            self._receipt_unavailable(handle, response, str(error))
             return result
-        except (ValueError, TypeError, KeyError, AttributeError):
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
             # An unusable usage response does not invent a charge or release funds.
+            self._receipt_unavailable(handle, response, f'unusable usage response ({type(error).__name__})')
             return result
         if not request_id:
             handle.submitted(receipt['provider_request_id'], submitted_at=started)

@@ -5,8 +5,11 @@ name: Music Run
 # runner and stores the list in the private database. No model is asked and nothing is paid.
 # max_usd replays the music choice on past nights through the code of the night's own entry, up to that many dollars
 # (the script refuses more than 2.95 over all its starts), and stores one private record per night. way says how the choice is
-# made: by the three questions, or by measure, which has records and a total (5.00) of its own.
+# made: by the three questions, or by measure, which has records and a total (10.00) of its own.
 # practice (with nights, a measured way and max_usd) runs the practice evenings named in nights, with records of their own; no photograph is asked for them.
+# jury_only (with nights, the measured way and max_usd) asks only the panel of five readers again, for nights whose measured record
+# is final and whose panel has not picked: no new search and no call of the measured choice.
+# decoys (practice only) gives practice evenings one more candidate each for the panel, as 2026-11-24-g3=TRACK, separated by commas.
 # nights alone asks Unsplash, free, for the address of each night's photograph and stores it: one private record per night.
 # Publishes nothing: no commit, no push, no README, no artifact, no recording kept. The log carries numbers only.
 # Each step holds only the keys it needs, and a step that needs none has none.
@@ -24,12 +27,12 @@ on:
         required: false
         default: ""
       max_usd:
-        description: "Choose music for those nights, up to this many dollars (by questions 2.95 at most, by measure 5.00); empty skips it"
+        description: "Choose music for those nights, up to this many dollars (by questions 2.95 at most, by measure 10.00); empty skips it"
         type: string
         required: false
         default: ""
       way:
-        description: "How to choose: questions, measured, or measured_again (each night once more, three times at most)"
+        description: "How to choose: questions, measured, measured_again (each night once more, three times at most), or measured_rerun (a night whose run was killed, twice at most)"
         type: string
         required: false
         default: "questions"
@@ -43,6 +46,16 @@ on:
         type: boolean
         required: false
         default: false
+      jury_only:
+        description: "Ask only the panel again for final measured nights whose panel has not picked: true or false (needs the measured way)"
+        type: string
+        required: false
+        default: "false"
+      decoys:
+        description: "Practice only: one decoy track for the panel per evening, as 2026-11-24-g3=12345, separated by commas"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: readme-state-writer
@@ -75,10 +88,12 @@ jobs:
         with:
           python-version: "3.11"
       - name: Refuse at night and before today's edition
-        # It shares the edition's queue and may take 90 minutes, so it starts only from 05:00 to 21:59 in New York, and
-        # only when today's edition is on main: the newest date in the public feed (data/pulse_feed.json, entries, date) is
-        # today's in New York. A feed that cannot be read refuses too. The checkout is the commit of the dispatch, so a run
-        # that was started before the edition and waited for it refuses: start it again.
+        if: inputs.build_titles != 'true' || inputs.nights != '' || inputs.max_usd != ''
+        # It shares the edition's queue and may take 90 minutes, so it does not start at 22:00 New York time or later, and
+        # it starts only when today's edition is on main: the newest date in the public feed (data/pulse_feed.json, entries,
+        # date) is today's in New York. From midnight until the edition lands, that check alone refuses a run. Once the
+        # edition is on main, a run may start at any hour before 22:00. A feed that cannot be read refuses too. The checkout
+        # is the commit of the dispatch, so a run that was started before the edition and waited for it refuses: start it again.
         shell: python
         run: |
           import datetime
@@ -86,8 +101,8 @@ jobs:
           import sys
           from zoneinfo import ZoneInfo
           now = datetime.datetime.now(ZoneInfo("America/New_York"))
-          if not 5 <= now.hour <= 21:
-              sys.exit("refused: it is not 05:00 to 21:59 in New York")
+          if now.hour >= 22:
+              sys.exit("refused: it is 22:00 or later in New York")
           try:
               with open("data/pulse_feed.json", encoding="utf-8") as feed:
                   newest = max(entry["date"] for entry in json.load(feed)["entries"])
@@ -95,10 +110,16 @@ jobs:
               newest = None
           if newest != now.date().isoformat():
               sys.exit("refused: today's edition is not on main")
+      - name: Refuse during the edition window
+        if: inputs.build_titles == 'true'
+        # It shares the edition's queue, so it refuses only from 02:45 to 08:00 in New York (scripts/free_step_gate.py).
+        # It is free, so it does not wait for today's edition on main.
+        run: python scripts/free_step_gate.py
       - run: pip install -r requirements.txt
       - run: "pip install --require-hashes --only-binary=:all: --no-deps -r requirements-music.txt"
       - name: Build the title list
         if: inputs.build_titles == 'true'
+        timeout-minutes: 15
         env:
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
         run: python scripts/build_music_catalogue.py
@@ -124,6 +145,8 @@ jobs:
           MUSIC_INVENTED: ${{ inputs.invented }}
           MUSIC_WAY: ${{ inputs.way }}
           MUSIC_PRACTICE: ${{ inputs.practice }}
+          MUSIC_JURY_ONLY: ${{ inputs.jury_only }}
+          MUSIC_DECOYS: ${{ inputs.decoys }}
         shell: python
         run: |
           import os
@@ -135,20 +158,32 @@ jobs:
           if os.environ["MUSIC_INVENTED"] == "true":
               command.append("--invented")
           way = os.environ["MUSIC_WAY"]
-          if way not in ("questions", "measured", "measured_again", ""):
-              sys.exit("way must be questions, measured, measured_again or empty")
+          if way not in ("questions", "measured", "measured_again", "measured_rerun", ""):
+              sys.exit("way must be questions, measured, measured_again, measured_rerun or empty")
           if way.startswith("measured"):
               if os.environ["MUSIC_INVENTED"] == "true":
                   sys.exit("the invented days are only for the way with questions")
               command[1] = "scripts/replay_by_measure.py"
               if way == "measured_again":
                   command.append("--again")
+              if way == "measured_rerun":
+                  command.append("--rerun")
           if os.environ["MUSIC_PRACTICE"] not in ("true", "false", ""):
               sys.exit("practice must be true, false or empty")
           if os.environ["MUSIC_PRACTICE"] == "true":
-              if not way.startswith("measured"):
-                  sys.exit("practice evenings are only for the way by measure")
+              if not way.startswith("measured") or way == "measured_rerun":
+                  sys.exit("practice evenings are only for the ways by measure, and never for a rerun")
               command.append("--practice")
+          if os.environ["MUSIC_JURY_ONLY"] not in ("true", "false", ""):
+              sys.exit("jury_only must be true, false or empty")
+          if os.environ["MUSIC_JURY_ONLY"] == "true":
+              if way != "measured":
+                  sys.exit("jury_only is only for the way by measure, without again")
+              command.append("--jury-only")
+          if os.environ["MUSIC_DECOYS"].strip():
+              if os.environ["MUSIC_PRACTICE"] != "true":
+                  sys.exit("decoys are only for practice evenings")
+              command += ["--decoys", os.environ["MUSIC_DECOYS"].strip()]
           sys.exit(subprocess.run(command).returncode)
       - name: Store the photographs' addresses
         # After the paid step, so that a photograph that is gone cannot stop the choice. Free: one request for each night.

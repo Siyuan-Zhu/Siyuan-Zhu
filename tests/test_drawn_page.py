@@ -16,6 +16,7 @@
 What only a browser can show (arrival, colour, failures, widths, paper, calm) is in tests/test_drawn_browser.
 """
 import gzip
+import hashlib
 import json
 import re
 
@@ -25,7 +26,7 @@ from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, DRAWN, TEMPLATE_KINDS, SealedFiles, _axis, build_site, drawn_css, lettering_of, main
 from src.sound.space import PhotoFacts
 from tests.listen_records import TEMPLATES
-from tests.test_listen_page import Page, night, plates, sealed  # noqa: F401
+from tests.test_listen_page import Page, marked, night, plates, sealed  # noqa: F401
 
 DATE = "2030-02-03"
 NUMBERS = {"x": 400.0, "base": 300.0, "size": 130.0, "width": 500.0, "cap": 90.0, "left": 0.0, "block": 0.0, "bearing": 0.02, "middle": 0.3}
@@ -44,7 +45,7 @@ def drawn(record, kind="under", ground="night", **changes):
 def built(tmp_path, plates, record, given):  # noqa: F811
     report = build_site([record], plates, tmp_path / "site", templates={DATE: given} if given else {})
     folder = tmp_path / "site" / DATE
-    return report.pictures[DATE], (folder / "index.html").read_text("utf-8"), (folder / "night.css").read_text("utf-8")
+    return report.pictures[DATE], (folder / "index.html").read_text("utf-8"), marked(folder, "night.css").read_text("utf-8")
 
 
 @pytest.mark.parametrize("kind, slug", [("under", "under"), ("inside", "inside"), ("left free", "free"), ("in the sky", "sky")])
@@ -97,8 +98,8 @@ def test_every_file_that_a_drawn_page_names_is_there_and_is_ours(tmp_path, plate
     _, html, _ = built(tmp_path, plates, night(), drawn(night()))
     site, page = tmp_path / "site", Page(html)
     named = [attrs[name] for _, attrs in page.tags for name in ("href", "src", "data-file", "data-ink") if (attrs.get(name) or "").startswith("/")]
-    assert all((site / path[1:]).is_file() for path in named if not path.endswith("/"))
-    assert f"/{DATE}/drawing.bin" in named and f"/{DATE}/drawing-ink.webp" in named
+    assert all((site / path.split("?")[0][1:]).is_file() for path in named if not path.split("?")[0].endswith("/"))
+    assert f"/{DATE}/{marked(site / DATE, 'drawing.bin').name}" in named and f"/{DATE}/{marked(site / DATE, 'drawing-ink.webp').name}" in named
     for script in site.glob("a/*.js"):
         assert "http" not in re.sub(r"http://www\.w3\.org\S*", "", script.read_text("utf-8")), script
 
@@ -132,11 +133,16 @@ def test_every_template_may_be_drawn(tmp_path, plates):  # noqa: F811
     assert note["template"] == "photograph" and note["reason"] == "missing" and 'data-picture="photograph"' in html
 
 
-def test_the_host_lets_no_browser_keep_an_old_drawing(tmp_path, plates):  # noqa: F811
+def test_a_browser_keeps_a_drawing_only_under_a_name_that_changes_with_it(tmp_path, plates):  # noqa: F811
     built(tmp_path, plates, night(), drawn(night()))
-    rules = (tmp_path / "site/.htaccess").read_text("utf-8")
-    pattern = re.search(r'<FilesMatch "([^"]+)">\s*Header set Cache-Control "no-cache"', rules)[1]
-    assert re.search(pattern, "drawing.bin") and re.search(pattern, "drawing-ink.webp") and re.search(pattern, "night.css")
+    site = tmp_path / "site"
+    rules = re.findall(r'<FilesMatch "([^"]+)">\s*Header set Cache-Control "([^"]+)"', (site / ".htaccess").read_text("utf-8"))
+    for name in ("drawing.bin", "drawing-ink.webp", "night.css"):
+        path = marked(site / DATE, name)
+        assert path.name.split(".")[-2] == hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+        # The last rule that names a file sets its answer, as on the host.
+        assert [value for pattern, value in rules if re.search(pattern, path.name)][-1] == "public, max-age=31536000, immutable"
+        assert [value for pattern, value in rules if re.search(pattern, name)][-1] == "no-cache"
 
 
 def test_the_command_takes_the_folder_of_the_drawings(tmp_path, plates):  # noqa: F811
@@ -147,7 +153,7 @@ def test_the_command_takes_the_folder_of_the_drawings(tmp_path, plates):  # noqa
         (drawings / f"{DATE}{ending}").write_bytes(data)
     assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / "site"), "--drawings", str(drawings)]) == 0
     # A reader gets the drawing packed; engraving.js unpacks it before it checks it.
-    assert gzip.decompress((tmp_path / "site" / DATE / "drawing.bin").read_bytes()) == given.data
+    assert gzip.decompress(marked(tmp_path / "site" / DATE, "drawing.bin").read_bytes()) == given.data
 
 
 # The nights that were drawn while the page was designed, as numbers: the layout, its ground, the size and the width of the word in the sheet, and
@@ -272,3 +278,12 @@ def test_the_style_of_the_drawn_page_never_touches_the_photograph_page():
     assert len(selectors) > 60
     loose = [each for each in selectors if not re.match(r'\[data-layout="drawn"\]|\[data-in="|:is\(\[data-in="', each)]
     assert not loose
+
+
+def test_an_upper_case_word_under_a_drawing_stands_on_the_middle_with_its_letters_not_its_last_space():
+    # Found by the walk of 19 Dec 2026: PROSCENIUM stood 5.6 px left of the middle at 1440, because a margin rule under the drawing
+    # took back the negative right margin with which page.css gives an upper-case word its trailing letter-spacing back.
+    css = re.sub(r"/\*.*?\*/", "", (ASSETS / "drawn.css").read_text("utf-8"), flags=re.S)
+    rules = re.findall(r'\[data-layout="drawn"\]\[data-drawing="under"\] \.word\{([^}]*)\}', css)
+    assert rules and not any(re.search(r"(^|;)margin(-right|-inline)?:", rule) for rule in rules)
+    assert ".word[data-upper]{text-transform:uppercase;margin-right:calc(var(--wt,0)*-1)}" in (ASSETS / "page.css").read_text("utf-8")

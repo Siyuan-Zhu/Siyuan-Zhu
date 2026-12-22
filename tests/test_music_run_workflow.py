@@ -89,8 +89,8 @@ def test_an_empty_dispatch_builds_nothing_and_asks_nothing():
     assert "if: inputs.max_usd != ''" in _step("Choose music for past nights")
     assert "if: inputs.nights != ''" in _step("Store the photographs' addresses")
     on = _text()[:_text().index("\nconcurrency:\n")]
-    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice"]
-    assert on.count("required: false") == 6
+    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice", "jury_only", "decoys"]
+    assert on.count("required: false") == 8
     assert "type: boolean\n        required: false\n        default: false" in on.split("      practice:")[1]
 
 
@@ -130,7 +130,7 @@ def _run(part, monkeypatch, env=None, now=_utc("2026-12-19T17:30"), returncode=0
     calls = []
     body = part.split("        run: |\n", 1)[1]
     code = "\n".join(line[10:] for line in body.splitlines()) + "\n"
-    for name, value in {"MUSIC_WAY": "", "MUSIC_PRACTICE": "false", **(env or {})}.items():
+    for name, value in {"MUSIC_WAY": "", "MUSIC_PRACTICE": "false", "MUSIC_JURY_ONLY": "false", "MUSIC_DECOYS": "", **(env or {})}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(subprocess, "run", lambda command, **kw: calls.append(list(command)) or
                         subprocess.CompletedProcess(command, returncode))
@@ -164,7 +164,8 @@ def test_another_value_for_invented_is_refused_before_anything_is_paid(monkeypat
 
 @pytest.mark.parametrize("way, script, extra", [
     ("", "replay_music_choice", []), ("questions", "replay_music_choice", []),
-    ("measured", "replay_by_measure", []), ("measured_again", "replay_by_measure", ["--again"])])
+    ("measured", "replay_by_measure", []), ("measured_again", "replay_by_measure", ["--again"]),
+    ("measured_rerun", "replay_by_measure", ["--rerun"])])
 def test_the_way_names_the_replay_that_is_started(monkeypatch, way, script, extra):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way})
     assert code == 0 and calls == [[sys.executable, f"scripts/{script}.py", "run", "--max-usd", "1", *extra]]
@@ -178,7 +179,7 @@ def test_practice_adds_its_flag_for_the_ways_by_measure(monkeypatch, way, extra)
     assert code == 0 and calls == [[sys.executable, "scripts/replay_by_measure.py", "run", "--max-usd", "1", *extra]]
 
 
-@pytest.mark.parametrize("way, practice", [("questions", "true"), ("", "true"), ("measured", "True"), ("measured", "yes")])
+@pytest.mark.parametrize("way, practice", [("questions", "true"), ("", "true"), ("measured", "True"), ("measured", "yes"), ("measured_rerun", "true")])
 def test_practice_with_the_questions_or_in_another_form_is_refused_before_anything_is_paid(monkeypatch, way, practice):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch,
                        {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": way, "MUSIC_PRACTICE": practice})
@@ -191,6 +192,12 @@ def test_another_way_or_the_invented_days_by_measure_are_refused_before_anything
     assert code and calls == []
 
 
+def test_measured_rerun_passes_rerun_to_the_replay_by_measure(monkeypatch):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": "measured_rerun"})
+    assert code == 0 and calls == [[sys.executable, "scripts/replay_by_measure.py", "run", "--max-usd", "1", "--rerun"]]
+    assert "measured_rerun" in _text().split("      way:", 1)[1].split("      invented:", 1)[0]
+
+
 def test_a_failed_replay_fails_the_job(monkeypatch):
     code, _ = _run(_step("Choose music for past nights"), monkeypatch, {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": ""}, returncode=3)
     assert code == 3
@@ -201,7 +208,7 @@ def test_a_limit_with_shell_in_it_stays_one_word(monkeypatch):
     assert calls[0][-1] == "1; echo x"
 
 
-HOUR = "refused: it is not 05:00 to 21:59 in New York"
+HOUR = "refused: it is 22:00 or later in New York"
 EDITION = "refused: today's edition is not on main"
 
 
@@ -216,10 +223,10 @@ def _gate(monkeypatch, folder, now):
 
 
 @pytest.mark.parametrize("now, answer", [
-    ("2026-12-19T09:59", HOUR), ("2026-12-19T10:00", 0), ("2026-12-20T02:59", 0), ("2026-12-20T03:00", HOUR),  # winter: 04:59, 05:00, 21:59, 22:00
-    ("2026-07-19T08:59", HOUR), ("2026-07-19T09:00", 0), ("2026-07-20T01:59", 0), ("2026-07-20T02:00", HOUR),  # summer: the same four
+    ("2026-12-19T09:00", 0), ("2026-12-19T09:59", 0), ("2026-12-19T10:00", 0), ("2026-12-20T02:59", 0), ("2026-12-20T03:00", HOUR),  # winter: 04:00, 04:59, 05:00, 21:59, 22:00
+    ("2026-07-19T08:00", 0), ("2026-07-19T08:59", 0), ("2026-07-19T09:00", 0), ("2026-07-20T01:59", 0), ("2026-07-20T02:00", HOUR),  # summer: the same five
 ])
-def test_with_today_s_edition_there_it_starts_from_05_00_to_21_59_in_new_york(now, answer, tmp_path, monkeypatch):
+def test_with_today_s_edition_there_it_starts_at_any_hour_until_22_00_in_new_york(now, answer, tmp_path, monkeypatch):
     _feed(tmp_path, now[:8] + "19", now[:8] + "18")
     assert _gate(monkeypatch, tmp_path, now) == answer
 
@@ -228,6 +235,11 @@ def test_with_today_s_edition_there_it_starts_from_05_00_to_21_59_in_new_york(no
 def test_it_refuses_when_the_newest_edition_of_the_public_feed_is_not_today_s(dates, tmp_path, monkeypatch):
     _feed(tmp_path, *dates)
     assert _gate(monkeypatch, tmp_path, "2026-12-19T17:00") == EDITION
+
+
+def test_at_03_00_with_only_yesterday_s_edition_there_it_refuses_with_the_edition_message(tmp_path, monkeypatch):
+    _feed(tmp_path, "2026-12-18", "2026-12-17")
+    assert _gate(monkeypatch, tmp_path, "2026-12-19T08:00") == EDITION
 
 
 @pytest.mark.parametrize("content", [None, b"", b"{", b"[]", b"null", b'{"entries": null}', b'{"entries": [1]}', b'{"entries": [{}]}', bytes([0xFF, 0xFE])])
@@ -245,6 +257,10 @@ def test_the_gate_reads_the_feed_that_the_page_s_join_takes_for_the_current_edit
     assert handover.FEED_PATH in _step("Refuse at night") and max(handover._feed(tmp_path)) == "2026-12-19"
 
 
+def test_the_title_list_step_stops_after_15_minutes_so_a_hung_fetch_cannot_hold_the_shared_queue():
+    assert "timeout-minutes: 15" in _step("Build the title list")
+
+
 def test_the_hour_is_checked_before_anything_is_installed_or_run():
     names = [part for _, part in _steps()]
     first_work = next(i for i, part in enumerate(names) if "pip install" in part or "python scripts/" in part)
@@ -253,3 +269,30 @@ def test_the_hour_is_checked_before_anything_is_installed_or_run():
 
 def test_no_dollar_sign_stands_outside_githubs_own_expressions():
     assert chr(36) not in _text().replace(chr(36) + "{{", "")
+
+
+MEASURED = {"MUSIC_MAX_USD": "1", "MUSIC_INVENTED": "", "MUSIC_WAY": "measured"}
+
+
+@pytest.mark.parametrize("practice, extra", [("false", []), ("true", ["--practice"])])
+def test_jury_only_asks_the_panel_alone_for_the_way_by_measure(monkeypatch, practice, extra):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {**MEASURED, "MUSIC_JURY_ONLY": "true", "MUSIC_PRACTICE": practice})
+    assert code == 0 and calls == [[sys.executable, "scripts/replay_by_measure.py", "run", "--max-usd", "1", *extra, "--jury-only"]]
+
+
+@pytest.mark.parametrize("env", [{"MUSIC_JURY_ONLY": "yes"}, {"MUSIC_JURY_ONLY": "true", "MUSIC_WAY": "questions"},
+                                 {"MUSIC_JURY_ONLY": "true", "MUSIC_WAY": "measured_again"}])
+def test_jury_only_in_another_form_or_way_is_refused_before_anything_is_paid(monkeypatch, env):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {**MEASURED, **env})
+    assert code and calls == []
+
+
+def test_decoys_reach_a_practice_run_as_one_word(monkeypatch):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch,
+                       {**MEASURED, "MUSIC_PRACTICE": "true", "MUSIC_DECOYS": "2026-11-24-g3=12; echo x"})
+    assert code == 0 and calls[0][-2:] == ["--decoys", "2026-11-24-g3=12; echo x"]
+
+
+def test_decoys_without_practice_are_refused_before_anything_is_paid(monkeypatch):
+    code, calls = _run(_step("Choose music for past nights"), monkeypatch, {**MEASURED, "MUSIC_DECOYS": "2026-11-24-g3=12"})
+    assert code and calls == []

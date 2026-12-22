@@ -1,0 +1,60 @@
+name: Arm Title Filter
+
+# Owner-dispatched. Sets aside the named titles that sit closest to each night's own line (bge-small, pinned and hash-checked, run on
+# the runner) and lets the music vote's own rule choose among the rest, on the stored practice evenings named in dates. It asks no
+# model and pays nothing: the votes are the stored reader answers. Stores private records only (arm_t_cut, then arm_t_pick for each
+# night). Publishes nothing: no commit, no push, no README, no artifact. The log carries numbers and fixed codes only.
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: "Practice evenings, as 2026-11-24-g3, separated by commas, 40 at most"
+        type: string
+        required: true
+      new_cut:
+        description: "Allow a second cut for days that already have one: true or false"
+        type: string
+        required: false
+        default: "false"
+
+concurrency:
+  group: readme-state-writer
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  arm-title-filter:
+    if: >-
+      github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
+      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+      FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+      FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+      GCP_PROJECT_ID: git-readme-features
+      GOOGLE_CLOUD_PROJECT: git-readme-features
+      FIRESTORE_PROJECT_ID: git-readme-features
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # This job's own limit is 20 minutes; the step below is the same free gate as the music run's title list.
+      - name: Refuse during the edition window
+        # It shares the edition's queue, so it refuses only from 02:45 to 08:00 in New York (scripts/free_step_gate.py).
+        # It is free, so it does not wait for today's edition on main.
+        run: python scripts/free_step_gate.py
+      - run: pip install -r requirements.txt
+      - run: "pip install --require-hashes --only-binary=:all: --no-deps -r requirements-music.txt"
+      - name: Set titles aside and choose again
+        env:
+          ARM_T_DATES: ${{ inputs.dates }}
+          ARM_T_NEW_CUT: ${{ inputs.new_cut }}
+        run: python scripts/arm_title_filter.py

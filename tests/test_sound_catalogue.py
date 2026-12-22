@@ -21,7 +21,7 @@ def track(title="Slow Tide", id="1", maker_id="10", seconds=200, licence_url=BY4
 
 def kept(**changes):
     """What the list keeps of that track."""
-    return {key: track(**changes)[key] for key in catalogue.KEPT}
+    return {**{key: track(**changes)[key] for key in catalogue.KEPT}, "tags": {"genres": [], "moods": [], "instruments": []}}
 
 
 def test_a_plain_track_is_kept_with_its_title_as_shown():
@@ -78,8 +78,10 @@ def test_tracks_with_the_same_title_share_one_row_and_a_track_is_listed_once():
         track("Intro", id="4"),
     ])
     assert [r["title"] for r in rows] == ["Caf\xe9 Rain", "Slow Tide"]
-    assert rows[0]["tracks"] == [kept(title="Caf\xe9 Rain", id="1", maker_id="1"), kept(title="cafe rain", id="2", maker_id="2")]
-    assert set(rows[0]["tracks"][0]) == {"id", "title", "maker_id", "seconds", "maker", "licence_url", "url", "stream_url", "loudness"}
+    none = {"genres": [], "moods": [], "instruments": []}
+    assert rows[0]["tracks"] == [{**kept(title="Caf\xe9 Rain", id="1", maker_id="1"), "tags": none},
+                                 {**kept(title="cafe rain", id="2", maker_id="2"), "tags": none}]
+    assert set(rows[0]["tracks"][0]) == {"id", "title", "maker_id", "seconds", "maker", "licence_url", "url", "stream_url", "loudness", "tags"}
 
 
 WORDS = ["harbour", "forest", "winter", "engine", "lantern"]

@@ -20,9 +20,11 @@ def test_month_room_is_the_limit_less_the_holds_of_this_month_only():
     assert limits.month_room(records, "2026-12-19") == D("7.75") - D("0.15")
 
 
-def test_the_night_may_hold_25_cents_the_month_31_such_nights_and_the_three_calls_what_they_held_before():
-    assert limits.NIGHT_USD == D("0.25") and limits.MONTH_USD == D("7.75") == 31 * limits.NIGHT_USD
+def test_the_night_room_is_0_75_the_month_stays_7_75_and_the_three_calls_fit_the_night():
+    # Set by the owner's spending decision, 20 Dec: the night's room rises from 0.25 to 0.75.
+    assert limits.NIGHT_USD == D("0.75") and limits.MONTH_USD == D("7.75")
     assert limits.CALL_USD == (D("0.0504"), D("0.0454"), D("0.0504"))
+    assert sum(limits.CALL_USD) <= limits.NIGHT_USD
 
 
 def test_month_room_refuses_a_figure_it_cannot_read():
@@ -134,12 +136,12 @@ def test_a_price_the_guard_did_not_give_is_refused():
 
 @pytest.mark.parametrize("last, passes", [("0.05", True), ("0.0501", False)])
 def test_the_night_is_summed_at_the_full_hold_and_may_reach_its_limit_but_not_pass_it(last, passes):
-    watched = limits.NightGuard(FakeGuard("0.1", "0.1", last), lambda holds: None, D("4.65"), call_usd=(D("0.1"),) * 3)
+    watched = limits.NightGuard(FakeGuard("0.1", "0.1", last), lambda holds: None, D("4.65"), call_usd=(D("0.1"),) * 3, night_usd=D("0.25"))
     for _ in range(2):
         watched.counted_genai_admission("op", {}, None)
     if passes:
         watched.counted_genai_admission("op", {}, None)
-        assert sum(watched.held) == limits.NIGHT_USD
+        assert sum(watched.held) == D("0.25")
         return
     with pytest.raises(limits.LimitRefused) as stopped:
         watched.counted_genai_admission("op", {}, None)

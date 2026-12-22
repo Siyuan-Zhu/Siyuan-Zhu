@@ -24,9 +24,9 @@ from src.sound.drawn import Lettering, choose_layout, draw_night, set_round_the_
 from src.sound.edition import read_night
 from src.sound.listen_page import DRAWN, plan_picture, read_drawn
 from tests import listen_records
+from tests.shaping import SHAPED
 from tests.test_engrave import encoded
 
-SHAPED = pytest.mark.skipif(not drawn.can_shape(), reason="raqm not installed here")
 WORD = Lettering("Lantern", "A light kept for whoever comes late.", "caslond", 400, 0, "corm_i", True)
 
 

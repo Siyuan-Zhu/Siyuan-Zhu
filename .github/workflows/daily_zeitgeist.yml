@@ -172,6 +172,10 @@ jobs:
       - name: Install Zeitgeist pipeline dependencies
         run: pip install -r requirements.txt
 
+      - name: Say whether this runner shapes text (the site's half draws the plates again and compares)
+        run: |
+          python3 -c "from src.zeitgeist.plate.edition_look import shaping_available; print('raqm available on this runner:', 'yes' if shaping_available() else 'no')" || echo 'raqm available on this runner: unknown'
+
       - name: Run Daily Zeitgeist Pipeline & Rebuild README
         id: digest
         env:
