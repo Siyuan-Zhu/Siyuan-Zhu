@@ -44,6 +44,8 @@ MAINTENANCE, GENERATION, README = ('scripts/maintain_spend_control.py', 'scripts
 class Night:
     """One edition date: several workflow runs, each on a fresh checkout, sharing one store and one claim."""
 
+    runner = None   # called first with each command of a run, so a test can let one fail
+
     def __init__(self, tmp_path, monkeypatch):
         self.tmp, self.patch, self.sent, self.runs = tmp_path, monkeypatch, [], 0
         self.pulse = json.loads((ROOT / 'data/zeitgeist_state.json').read_text())
@@ -91,6 +93,8 @@ class Night:
 
         def runner(command, **kwargs):
             commands.append(command[1])
+            if self.runner:
+                self.runner(command, **kwargs)
             if command[1] != GENERATION:
                 return
             at_kill.update(docs=copy.deepcopy(self.client.docs), sent=list(self.sent),

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from typing import Mapping
+import urllib.error
 import urllib.request
 
 _ADDRESS = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
@@ -15,11 +17,18 @@ def in_cloud_job(env: Mapping[str, str]) -> bool:
     return bool((env.get("CLOUD_RUN_JOB") or "").strip())
 
 
-def job_token(opener=urllib.request.urlopen) -> tuple[str, float]:
-    """The token and the seconds it still holds."""
+def job_token(opener=urllib.request.urlopen, sleep=time.sleep) -> tuple[str, float]:
+    """The token and the seconds it still holds. A token is also renewed in the middle of a paid night, so a silent machine is asked again twice."""
     request = urllib.request.Request(_ADDRESS, headers={"Metadata-Flavor": "Google"})
-    with opener(request, timeout=10) as answer:
-        given = json.loads(answer.read().decode("utf-8"))
+    for pause in (1, 3, None):
+        try:
+            with opener(request, timeout=10) as answer:
+                given = json.loads(answer.read().decode("utf-8"))
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if pause is None:
+                raise
+            sleep(pause)
     return str(given["access_token"]), float(given["expires_in"])
 
 
