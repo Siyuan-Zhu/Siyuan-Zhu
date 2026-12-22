@@ -310,10 +310,10 @@ class FakeGuard:
         return fn()
 
 
-def test_ask_makes_one_call_with_the_image_and_the_prompt_and_returns_the_facts_and_the_reply():
+def test_read_makes_one_call_with_the_image_and_the_prompt_and_returns_the_facts_and_the_reply():
     client = FakeClient()
-    facts, text = pf.ask(client, "gemini-3.8-flash", IMAGE, "image/jpeg")
-    assert facts == pf.read_facts(good()) and text == good()
+    reading = pf.read(client, "gemini-3.8-flash", IMAGE, "image/jpeg")
+    assert reading.facts == pf.read_facts(good()) and reading.text == good()
     (call,) = client.models.calls
     assert call["model"] == "gemini-3.8-flash"
     assert call["config"] == {"response_mime_type": "application/json", "max_output_tokens": 1500}
@@ -322,24 +322,26 @@ def test_ask_makes_one_call_with_the_image_and_the_prompt_and_returns_the_facts_
     assert part.inline_data.data == IMAGE and part.inline_data.mime_type == "image/jpeg"
 
 
-def test_ask_gives_the_unsure_facts_and_no_text_on_an_exception_and_does_not_retry():
+def test_read_gives_the_unsure_facts_and_no_text_on_an_exception_and_does_not_retry():
     client = FakeClient(lambda n: RuntimeError("invented fault"))
-    assert pf.ask(client, "m", IMAGE, "image/png") == (UNSURE, "")
+    reading = pf.read(client, "m", IMAGE, "image/png")
+    assert (reading.facts, reading.text) == (UNSURE, "")
     assert len(client.models.calls) == 1
 
 
-def test_ask_on_a_reply_that_cannot_be_read_keeps_the_text():
-    facts, text = pf.ask(FakeClient(lambda n: "not json"), "m", IMAGE, "image/png")
-    assert facts == UNSURE and text == "not json"
+def test_read_on_a_reply_that_cannot_be_read_keeps_the_text():
+    reading = pf.read(FakeClient(lambda n: "not json"), "m", IMAGE, "image/png")
+    assert (reading.facts, reading.text) == (UNSURE, "not json")
 
 
-def test_ask_never_raises_on_a_reply_with_no_text():
+def test_read_never_raises_on_a_reply_with_no_text():
     class Odd:
         @property
         def text(self):
             raise ValueError("blocked")
 
-    assert pf.ask(FakeClient(lambda n: Odd()), "m", IMAGE, "image/png") == (UNSURE, "")
+    reading = pf.read(FakeClient(lambda n: Odd()), "m", IMAGE, "image/png")
+    assert (reading.facts, reading.text) == (UNSURE, "")
 
 
 # the script
@@ -802,8 +804,9 @@ def test_a_fault_or_a_reply_with_no_text_is_failed_and_costs_no_retry():
     assert pf.read(FakeClient(lambda n: Odd()), "m", IMAGE, "image/png").reason == "failed"
 
 
-def test_ask_still_hides_the_reason_and_the_reply_limit_is_set():
-    assert pf.ask(FakeClient(lambda n: ended(good(), "MAX_TOKENS")), "m", IMAGE, "image/png") == (UNSURE, good())
+def test_a_cut_off_reply_gives_no_facts_and_keeps_its_text_and_the_reply_limit_is_set():
+    reading = pf.read(FakeClient(lambda n: ended(good(), "MAX_TOKENS")), "m", IMAGE, "image/png")
+    assert (reading.facts, reading.text) == (UNSURE, good())
     assert pf.MAX_OUTPUT_TOKENS == 1500
 
 
@@ -1156,6 +1159,14 @@ def test_different_reasons_on_two_tries_are_given_up_too(world):
     assert record(world)["reason"] == "given_up"
 
 
+def test_tries_with_an_older_prompt_do_not_count(world):
+    stored(world.store, DAY1, by="an older prompt", reason="malformed", tries=2, charged_usd="0.0200", facts=None)
+    world.client = FakeClient(lambda n: "not json")
+    run("--plan", plan("abcdef"), "--max-usd", "0.1")
+    assert record(world)["reason"] == "malformed" and record(world)["tries"] == 1
+    assert Decimal(record(world)["charged_usd"]) == Decimal("0.04")
+
+
 def test_a_placeholder_left_by_a_run_that_died_counts_as_a_try(world):
     stored(world.store, DAY1, by=pf.BY, reason="failed", tries=2, charged_usd="0.0200", facts=None)
     run("--plan", plan("abcdef"), "--max-usd", "0.1")
@@ -1175,7 +1186,7 @@ def test_the_docstring_names_what_is_printed_and_does_not_claim_numbers_only():
 
 def test_the_prompt_asks_for_no_sampling_control():
     client = FakeClient()
-    pf.ask(client, "gemini-3.8-flash", IMAGE, "image/jpeg")
+    pf.read(client, "gemini-3.8-flash", IMAGE, "image/jpeg")
     assert "temperature" not in client.models.calls[0]["config"] and "candidate_count" not in client.models.calls[0]["config"]
 
 
