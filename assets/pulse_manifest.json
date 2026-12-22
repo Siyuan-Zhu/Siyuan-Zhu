@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-21",
-  "word": "Interstice",
-  "gloss": "The luminous gap carved between shifted volumes.",
-  "archetype": "S1_PLATE",
+  "date": "2026-12-22",
+  "word": "Recessional",
+  "gloss": "Parting from the hall for quiet winter hearths.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "a3c978edfb4b70116ca72b13a0fc71e9fd685e10e9532007a5823682b30745e2",
-    "assets/daily_pulse_dark.webp": "9a71a81f718a22b96b196b6b97d16d6128131f4660674b35a235e1defb5f5099",
-    "assets/daily_pulse.svg": "c372afe2766351a5df9661e019a12cae5a6b9b9eff376cc30194b1082d16706e",
-    "assets/pulse/2026-12-21.webp": "669b4638ee1539e8a2ba557ef9ea831a51aca185bdbd02f106508cf7d6d33587"
+    "assets/daily_pulse_light.webp": "23b4951f28ff97f704f8b447381b4a6779c650e2c00ca333e522de93fed72fd4",
+    "assets/daily_pulse_dark.webp": "07e5b4cbeb50b5617f0c6538770b3f3da5325bd0a2cb5f0b8229dc09d4918cf2",
+    "assets/daily_pulse.svg": "1caa910f878f353986f6417070c144d9fc4819117773fb71fe48f72cb614ca93",
+    "assets/pulse/2026-12-22.webp": "44460a89011f0ac4b488190a520f4c5185f382a5d511d841118909f74cd25dde"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "RPKL0dboK64",
-    "source_url": "https://unsplash.com/photos/RPKL0dboK64",
-    "camera_make": "SONY",
-    "camera_model": "ILCE-7RM3A",
+    "asset_id": "oLXj4vAtN1Q",
+    "source_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
+    "camera_make": "Canon",
+    "camera_model": "Canon EOS 60D",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "f2400908d06237153207"
+  "publication_id": "ec5da8ee9ab58e1221c6"
 }
