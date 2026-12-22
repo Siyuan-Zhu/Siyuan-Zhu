@@ -322,6 +322,7 @@ class SpendBlocked(RuntimeError):
         "Legacy, frozen, or unapproved ledger requires separate review": "automatic-legacy-frozen-or-unapproved-ledger-requires-separate-review",
         "Month handoff plan digest mismatch": "automatic-month-handoff-plan-digest-mismatch",
         "Month handoff unknown or divergent; do not redispatch": "automatic-month-handoff-unknown-or-divergent-do-not-redispatch",
+        "No change of month is stuck": "automatic-no-change-of-month-is-stuck",
         "New authenticated metadata observation required": "automatic-new-authenticated-metadata-observation-required",
         "Observed free credit exceeds the approved grant": "automatic-observed-free-credit-exceeds-the-approved-grant",
         "One-time top-up OFF approval is required; never inferred from metadata": "automatic-one-time-top-up-off-approval-is-required-never-inferred-from-metadata",
@@ -389,6 +390,8 @@ class SpendBlocked(RuntimeError):
         'Public pricing retry interval is outside the bounded recovery window': 'public-pricing-retry-interval-outside-window',
         'Public pricing response origin changed': 'public-pricing-response-origin-changed',
         'Temporary anonymous public pricing read unavailable': 'transient-anonymous-price-read',
+        "The change of month may still be on its way": "automatic-the-change-of-month-may-still-be-on-its-way",
+        "The store changed since the change of month was planned": "automatic-the-store-changed-since-the-change-of-month-was-planned",
     }
 
     def __init__(self, message, *, provider_status=None, provider_error_type=None):
