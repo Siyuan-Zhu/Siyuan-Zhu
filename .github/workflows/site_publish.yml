@@ -3,6 +3,8 @@ run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && inputs.ac
 
 # The night's page goes up by itself after the edition: first a canary of the night's own folder, the front only when SITE_FRONT is on.
 # Nothing is uploaded unless SITE_PUBLISH is on. The kept nights are in a private bucket; nothing goes into an artifact.
+# With SITE_MUSIC on, a first job chooses the night's music (paid, within the owner's MUSIC_TOTAL_USD). The page waits until that job ends, also when
+# it fails: with a piece the page has its player, without one it goes up quiet.
 
 on:
   workflow_run:
@@ -31,9 +33,73 @@ permissions:
   id-token: write
 
 jobs:
-  publish:
+  music:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      vars.SITE_PUBLISH == 'on' && vars.SITE_MUSIC == 'on' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: readme-state-writer
+      cancel-in-progress: false
+      queue: max
+    env:
+      SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
+      STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+      FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+      FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+      GCP_PROJECT_ID: git-readme-features
+      GOOGLE_CLOUD_PROJECT: git-readme-features
+      FIRESTORE_PROJECT_ID: git-readme-features
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Is there a choice to make
+        id: due
+        run: python scripts/night_music.py due
+      - name: Packages of the choice
+        if: steps.due.outputs.due == 'true'
+        run: "pip install --require-hashes --only-binary=:all: --no-deps -r requirements-music.txt"
+      - name: Renew the list of titles when it is a week old
+        if: steps.due.outputs.due == 'true'
+        timeout-minutes: 15
+        continue-on-error: true
+        env:
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+        run: python scripts/night_music.py list
+      - name: Refresh the spend ledger
+        if: steps.due.outputs.due == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
+          ZEITGEIST_LIVE_LLM: "1"
+          TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+        run: python scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
+      - name: Choose the night's music
+        if: steps.due.outputs.due == 'true'
+        timeout-minutes: 20
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+          ZEITGEIST_LIVE_LLM: "1"
+          MUSIC_TOTAL_USD: ${{ vars.MUSIC_TOTAL_USD }}
+          NIGHT: ${{ steps.due.outputs.date }}
+        run: python scripts/night_music.py choose
+
+  publish:
+    needs: [music]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
       (vars.SITE_PUBLISH == 'on' || inputs.action == 'rehearsal' || inputs.action == 'first copy') &&
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     environment: site-publish
@@ -76,6 +142,8 @@ jobs:
           SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
           SITE_FRONT: ${{ vars.SITE_FRONT }}
           SITE_STORE_PHOTO_ADDRESS: ${{ vars.SITE_STORE_PHOTO_ADDRESS }}
+          SITE_MUSIC: ${{ vars.SITE_MUSIC }}
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           SITE_KEPT_BUCKET: ${{ vars.SITE_KEPT_BUCKET }}
           SITE_HIDDEN_PATH: ${{ secrets.SITE_HIDDEN_PATH }}
           PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}

@@ -11,7 +11,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+
+from src.sound.edition import JAMENDO_HOST
+from src.sound.listen_page import PRIVACY_LINES, _privacy_body
 
 KEEP = 7
 LAST_TRY = dt.time(7, 13)
@@ -54,6 +58,47 @@ def gone(old: Path, new: Path) -> list[str]:
     return sorted(set(served(files(old))) - set(files(new)))
 
 
+NIGHT_PAGE = re.compile(r"(\d{4}-\d{2}-\d{2})/index\.html")
+# One piece in LICENCES.txt as the builder writes it (src/sound/listen_page.py, _licences): the night and the title, the credit, the track's page.
+CREDIT = re.compile(r"^(\d{4}-\d{2}-\d{2})  \S.*\n  \S.*\n  \S.*\n", re.M)
+CREDITS = "Music on this site\n\n"
+
+
+def playing(folder: Path) -> set[str]:
+    """The nights of a site whose page has a player."""
+    return {match[1] for path, data in files(folder).items() if (match := NIGHT_PAGE.fullmatch(path)) and b"<audio" in data}
+
+
+def uncredited(folder: Path) -> list[str]:
+    """The nights with a player that the site's list of credits does not name: a site that was put up before the list spoke for all nights."""
+    nights = playing(folder)
+    if not nights:
+        return []
+    return sorted(nights - {match[1] for match in CREDIT.finditer((folder / "LICENCES.txt").read_text("utf-8"))})
+
+
+def for_all_nights(into: Path, other: Path) -> None:
+    """The builder makes one night, so its rules, list of credits and privacy page speak for that night alone. On a site with other nights they
+    must let every player load its sound, credit every piece and name the music's host. into has one side's three files, other the other side's."""
+    nights = playing(into)
+    if not nights:
+        return
+    rules = into / ".htaccess"
+    rules.write_text(rules.read_text("utf-8").replace("media-src 'none'", f"media-src https://{JAMENDO_HOST}"), "utf-8")
+    listed, others = ((side / "LICENCES.txt").read_text("utf-8") for side in (into, other))
+    credits = {match[1]: match[0] for text in (others, listed) for match in CREDIT.finditer(text) if match[1] in nights}
+    if credits:
+        rest = CREDIT.sub("", listed.removeprefix(CREDITS)).lstrip("\n")
+        (into / "LICENCES.txt").write_text(CREDITS + "\n".join(credits[night] for night in sorted(credits, reverse=True)) + "\n" + rest, "utf-8")
+    quiet, music = (_privacy_body(PRIVACY_LINES[plays]) for plays in (False, True))
+    for side in (into, other):   # tonight's page is always in the builder's present words; an older one may not be
+        page = (side / "privacy/index.html").read_text("utf-8").replace(quiet, music)
+        if "Jamendo" in page:
+            (into / "privacy/index.html").write_text(page, "utf-8")
+            return
+    raise Red("a night has music and no privacy page names its host")
+
+
 SIZE_WATCH = 500_000_000   # the site grows by one night a day; past this the night's row says so
 
 
@@ -83,6 +128,7 @@ def carried(front: Path, last: Path, day: str, into: Path, away=frozenset()) -> 
             continue
         (into / path).parent.mkdir(parents=True, exist_ok=True)
         (into / path).write_bytes(data)
+    for_all_nights(into, last)
 
 
 def keep_copy(source: Path, into: Path) -> None:
@@ -110,6 +156,7 @@ def union(last: Path, tonight: Path, day: str, into: Path, away=frozenset()) -> 
         (into / path).parent.mkdir(parents=True, exist_ok=True)
         (into / path).write_bytes(data)
         added.append(path)
+    for_all_nights(into, tonight)
     return [p for p in new if p.startswith(day + "/")] + [p for p in added if p.startswith("a/")]
 
 
@@ -262,6 +309,21 @@ def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, las
         return row
 
 
+def made(world, day: str, half, work: Path) -> Built:
+    """Tonight's page, built and walked: with its piece when it has one that may go out, else without music. Whatever fails with the
+    piece, the page is made again without it."""
+    if piece := world.piece(day, work / "music"):
+        try:
+            built = world.build(day, half, work / "out", piece)
+            world.walk(built)
+            return built
+        except Exception as fault:
+            world.music = "left out: " + (str(fault) if isinstance(fault, Red) else type(fault).__name__)
+    built = world.build(day, half, work / "out-quiet", [])      # Red on any refusal or NOT READY
+    world.walk(built)                                           # Red on any fault
+    return built
+
+
 def _night(world, kept, day, alerts, upload, last_try):
     log, now, steps = Log(kept), world.now(), []
     row = {"day": day, "at": now.isoformat(timespec="seconds"), "steps": steps}
@@ -309,13 +371,11 @@ def _night(world, kept, day, alerts, upload, last_try):
         work.mkdir(parents=True)
         half = world.make_half(day, address, work / "half.json")   # Red unless both plates equal main's
         steps.append("half")
-        built = world.build(day, half, work / "out")                # Red on any refusal or NOT READY
-        steps.append(("built", built.name, built.seal))
-        for said in ("composed", "fallback"):
+        built = made(world, day, half, work)
+        for said in ("composed", "fallback", "music"):
             if getattr(world, said, None):
                 row[said] = getattr(world, said)
-        world.walk(built)                                           # Red on any fault
-        steps.append("walk")
+        steps += [("built", built.name, built.seal), "walk"]
         if not upload:
             row["result"] = "walked"
             log.write(row)
@@ -353,7 +413,7 @@ def _night(world, kept, day, alerts, upload, last_try):
             carried(built.folder, last_up, day, front, away)
             front_built = Built(front, built.name, built.seal)
             world.upload(front)
-            if not world.check_front(built) or not world.live_equals(front, None, absent=gone(canary, front)):
+            if not world.check_front(built, front) or not world.live_equals(front, None, absent=gone(canary, front)):
                 raise Red("the front is not on the host as sealed")
             steps.append("front")
             kept_site = keep(kept, day, front)
@@ -362,6 +422,13 @@ def _night(world, kept, day, alerts, upload, last_try):
             kept_site = keep(kept, day, canary)
         sizes = [p.stat().st_size for p in kept_site.rglob("*") if p.is_file()]
         row |= {"site_files": len(sizes), "site_bytes": sum(sizes)}
+        if missing := uncredited(kept_site):
+            row["uncredited"] = missing
+        try:
+            if withdrawn := world.taken_down(kept_site):
+                row["taken_down"] = withdrawn
+        except Red as unread:
+            row["taken_down"] = str(unread)
         if sum(sizes) > SIZE_WATCH:
             row["size_watch"] = f"the site is {sum(sizes) // 1_000_000} MB"
         row |= {"result": "green", "up": day, "uploaded": True}
@@ -449,6 +516,8 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: 
             site = sealed(chosen)
             if held := sorted(night for night in world.away() if (site / night).is_dir()):
                 raise Red(f"the kept site holds a night that was taken down ({', '.join(held)}): nothing uploaded")
+            if withdrawn := world.taken_down(site):
+                raise Red(f"music that was taken down is on that kept night's site ({', '.join(withdrawn)}): nothing uploaded")
             if not world.signed_in():
                 raise Red("the host tool is not signed in")
             if not force:

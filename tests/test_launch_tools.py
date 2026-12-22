@@ -1003,6 +1003,27 @@ def test_live_faults(made, host):
     assert code == 1 and "rules" in line
 
 
+def test_live_inside_a_site_with_other_nights(made, host, tmp_path):
+    """The night's own files are held against the seal, the three that speak for the whole site against the site that went up."""
+    site, others = host
+    whole = tmp_path / "whole"
+    shutil.copytree(made / "PAGE", whole)
+    (whole / "LICENCES.txt").write_text("another night's piece\n" + (whole / "LICENCES.txt").read_text())
+    (site.root / "LICENCES.txt").write_bytes((whole / "LICENCES.txt").read_bytes())
+    code, line = live(made, "PAGE", site, others)
+    assert code == 1 and "LICENCES.txt" in line, line
+    code, line = live(made, "PAGE", site, others, "--in", str(whole))
+    assert code == 0 and line.startswith("live=ok"), line
+    music = json.loads((made / "SEALS.json").read_text())["music"]
+    others.wrong = {music[name]: {"status": 503} for name in ("address", "url", "licence_url")}
+    assert live(made, "PAGE", site, others)[0] == 3 and live(made, "PAGE", site, others, "--in", str(whole))[0] == 0   # a silent source is no fault of ours
+    (site.root / DAY / "index.html").write_bytes((site.root / DAY / "index.html").read_bytes() + b" ")
+    assert live(made, "PAGE", site, others, "--in", str(whole))[0] == 1
+    (whole / "privacy/index.html").unlink()
+    done = tool_run([sys.executable, str(HERE / "check_live.py"), str(made), "PAGE", "--local", site.base, "--stand-in", others.base, "--pace", "0", "--in", str(whole)], capture_output=True, text=True, env=PLAIN)
+    assert done.returncode == 2 and "--in" in done.stdout
+
+
 def test_with_the_key_an_answer_that_names_no_licence_is_not_read(made, host):
     """With the key, an unreadable Jamendo answer is "not read" (exit 3), never "no_key"; the key itself is never printed."""
     site, others = host
@@ -1833,3 +1854,207 @@ raise SystemExit(folders.run_tool("make_first", make_first.main))"""
     done = subprocess.run([sys.executable, "-c", script, *words], capture_output=True, text=True, env={**PLAIN, "JAMENDO_CLIENT_ID": "invented"})
     assert done.returncode == 2 and "asked jamendo" in done.stdout and "a later check fails" in done.stdout, done.stdout + done.stderr[-600:]
     assert not facts.exists() and not (tmp_path / "out").exists()
+
+
+# listen: the night's music record to the two files that build takes
+
+
+class Records:
+    """The private store as listen reads it: a record by its id, and the take-downs with their count, as withdrawn.checked asks."""
+
+    def __init__(self, records, taken=(), counted=True):
+        self.records = dict(records) | {each["run_id"]: each for each in taken}
+        if counted:
+            self.records["withdrawn_count"] = {"run_id": "withdrawn_count", "kind": "take_down_count", "count": len(taken), "ids": sorted(each["run_id"] for each in taken),
+                                               "at": "2026-12-19T00:00:00+00:00"}
+
+    def load_run_record(self, name):
+        return self.records.get(name)
+
+    def load_run_records(self, **_):
+        return [each for each in self.records.values() if "run_id" in each]
+
+
+class Parts:
+    """The part of the store with the nights' candidates."""
+
+    def __init__(self, held=()):
+        self.held = dict(held)
+
+    def get(self, key):
+        return self.held.get(key)
+
+
+CHOSEN = {"run_id": f"soundtrack_measured_replay:{DAY}", "kind": "soundtrack_measured_replay", "date": DAY, "reason": "chosen",
+          "title": "The Door Left Open", "track_id": "1000001", "maker_id": "77", "seconds": 412.5, "picked_by": "panel-gemini", "picked_track_id": "1000001",
+          "checked_ok": ["2000002", "1000001"], "search_lines": {"1": "Somebody is still awake and hopes for a knock."}}
+AGAIN_ROW = {**CHOSEN, "run_id": f"soundtrack_measured_replay:again1:{DAY}", "again": 1, "track_id": "2000002", "title": "Another Door"}
+# The measured choice took another track than the panel: its title and maker stand in the night's own part of the candidates.
+OTHER_FIRST = {**CHOSEN, "track_id": "2000002", "title": "Another Door", "maker_id": "88"}
+PART = {"rows": [{"n": 1, "title": "Another Door", "track": "2000002", "maker": "88"}, {"n": 2, "title": "The Door Left Open", "track": "1000001", "maker": "77"}]}
+
+
+def run_listen(world, tmp_path, monkeypatch, capsys, records, fetch=None, parts=(), **store):
+    """make_first's listen entry with a fake store and a fake Jamendo; the exit code, the printed lines, the out folder, the asks."""
+    import make_first
+    monkeypatch.setenv("JAMENDO_CLIENT_ID", "invented-client")
+    asked = []
+
+    def ask(row, day, word, taken_down):
+        asked.append((dict(row), day, word, taken_down))
+        return fetch(row, day, word) if fetch else facts_of(world["night"])
+    monkeypatch.setattr(make_first, "ask_jamendo", ask)
+    out = tmp_path / "listen-out"
+    code = make_first.listen_main([DAY, "--out", str(out), "--repo", str(world["root"]), "--main", "main"], store_of=lambda: (Records(records, **store), Parts({key: json.dumps(value) for key, value in dict(parts).items()})))
+    lines = capsys.readouterr().out.splitlines()
+    return code, lines, out, asked
+
+
+def test_listen_without_the_music_record_waits(world, tmp_path, monkeypatch, capsys):
+    """No record of the night (an again-record alone is not the night's) is exit 3 and the line that says so; nothing is written."""
+    for records in ({}, {AGAIN_ROW["run_id"]: AGAIN_ROW}):
+        code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, records)
+        assert (code, lines[-1]) == (3, "waiting: no music record") and not out.exists() and not asked, lines
+
+
+@pytest.mark.parametrize("record, said", [
+    ({"date": DAY, "reason": "none_fits", "seconds": 300.0}, "quiet: none_fits"),
+    ({"date": DAY, "reason": "chosen", "title": "The Door Left Open", "seconds": 300.0}, "quiet: no track"),
+    ({"date": DAY, "reason": "chosen", "track_id": "1000001", "seconds": 300.0}, "quiet: no track"),
+    ({"date": DAY, "reason": "Somebody is still awake and hopes for a knock.", "seconds": 300.0}, "quiet: other"),
+    ({"date": DAY, "reason": "source_withdrawn"}, "quiet: source_withdrawn"),
+])
+def test_listen_without_a_chosen_piece_is_quiet(world, tmp_path, monkeypatch, capsys, record, said):
+    """A record that ended without a piece is exit 0 and a last line that starts with quiet; no text of the store is printed."""
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
+    assert code == 0 and lines[-1].startswith("quiet") and lines[-1] == said and not out.exists() and not asked, lines
+
+
+@pytest.mark.parametrize("record", [
+    {"date": DAY, "reason": "started", "held_usd": []},
+    {key: value for key, value in CHOSEN.items() if key != "seconds"},
+    {"date": DAY, "reason": "none_fits"},
+    {"date": DAY, "reason": "chosen", "seconds": None, "track_id": "1000001", "title": "The Door Left Open"},
+    {"date": DAY, "reason": "no_new_edition"},
+    {"date": DAY, "reason": "archive_missing"},
+])
+def test_listen_waits_while_the_music_record_is_not_final(world, tmp_path, monkeypatch, capsys, record):
+    """The record is saved many times while the choice goes on, "chosen" before the last save: only the last save writes "seconds",
+    and only a withdrawn source ends without it (a night that holds nothing may run again under the same key). Anything else is exit 3 "waiting: music not final"; nothing is asked or written."""
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
+    assert (code, lines[-1]) == (3, "waiting: music not final") and not out.exists() and not asked, lines
+
+
+def test_listen_waits_for_the_panel(world, tmp_path, monkeypatch, capsys):
+    """A final record from before its panel ran is not a pick yet."""
+    record = {key: value for key, value in CHOSEN.items() if key not in ("picked_by", "picked_track_id", "checked_ok")}
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
+    assert (code, lines[-1]) == (3, "waiting: no panel") and not out.exists() and not asked, lines
+
+
+@pytest.mark.parametrize("fields, said", [
+    ({"picked_by": "none:all_barred", "picked_track_id": None}, "quiet: panel all_barred"),
+    ({"picked_by": "none:taken_down", "picked_track_id": None}, "quiet: panel taken_down"),
+    ({"picked_by": "m11:panel_error", "picked_track_id": None, "checked_ok": []}, "quiet: panel panel_error and an unchecked pick"),
+    ({"picked_by": "m11:guard_refused", "picked_track_id": None, "checked_ok": ["2000002"]}, "quiet: panel guard_refused and an unchecked pick"),
+    ({"picked_track_id": "3000003"}, "quiet: panel pick unchecked"),
+    ({"picked_track_id": None}, "quiet: panel pick unchecked"),
+    ({"picked_by": "Somebody is still awake"}, "quiet: panel other"),
+    ({"picked_by": "none:Somebody is still awake"}, "quiet: panel other"),
+])
+def test_listen_without_a_checked_pick_is_quiet(world, tmp_path, monkeypatch, capsys, fields, said):
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: {**CHOSEN, **fields}})
+    assert (code, lines[-1]) == (0, said) and not out.exists() and not asked, lines
+
+
+@pytest.mark.parametrize("by", ["m11:too_few_readers", "m11:guard_refused", "m11:fewer_than_two_checked", "m11:no_client"])
+def test_where_the_panel_could_not_decide_the_measured_pick_that_passed_its_checks_stands(world, tmp_path, monkeypatch, capsys, by):
+    record = {**CHOSEN, "picked_by": by, "picked_track_id": None}
+    code, lines, _, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
+    assert (code, lines[-1]) == (0, "music: 1000001") and asked[0][0]["track_id"] == "1000001", lines
+
+
+def test_the_panels_pick_wins_over_the_measured_one_with_the_title_that_the_choice_saw(world, tmp_path, monkeypatch, capsys):
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: OTHER_FIRST}, parts={CHOSEN["run_id"]: PART})
+    assert (code, lines[-1]) == (0, "music: 1000001"), lines
+    assert json.loads((out / "TRIAL.json").read_text()) == [{"date": DAY, "reason": "chosen", "track_id": "1000001", "title": "The Door Left Open", "maker_id": "77"}]
+
+
+def test_a_pick_whose_title_is_nowhere_is_quiet(world, tmp_path, monkeypatch, capsys):
+    for parts in ({}, {CHOSEN["run_id"]: {"rows": []}}):
+        code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: OTHER_FIRST}, parts=parts)
+        assert (code, lines[-1]) == (0, "quiet: no title to compare") and not asked and not out.exists(), lines
+
+
+def test_a_final_rerun_stands_for_a_night_that_was_killed(world, tmp_path, monkeypatch, capsys):
+    killed = {"run_id": CHOSEN["run_id"], "date": DAY, "reason": "started", "held_usd": []}
+    key = f"soundtrack_measured_replay:rerun1:{DAY}"
+    code, lines, _, _ = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: killed, key: {**OTHER_FIRST, "run_id": key, "rerun": 1}}, parts={key: PART})
+    assert (code, lines[-1]) == (0, "music: 1000001"), lines
+
+
+def test_a_piece_that_was_taken_down_never_goes_out(world, tmp_path, monkeypatch, capsys):
+    """Its marks go to the live check, and the facts are held against the list once more; a list that cannot be trusted lets nothing out."""
+    entry = {"run_id": "withdrawn:2026-01-01", "kind": "music_withdrawn", "date": "2026-01-01", "track": "https://www.jamendo.com/track/1000001", "maker": "Nobody", "names": "track"}
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: CHOSEN}, taken=[entry])
+    assert (code, lines[-1]) == (0, "quiet: taken down") and "1000001" in asked[0][3][0] and not out.exists(), lines
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: CHOSEN}, counted=False)
+    assert (code, lines) == (4, ["error: Unsure"]) and not asked and not out.exists()
+    unread = {"run_id": "withdrawn:x", "kind": "something_new"}
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: CHOSEN}, taken=[unread])
+    assert (code, lines) == (4, ["error: Unsure"]) and not asked and not out.exists()
+
+
+def test_listen_writes_the_two_files_that_build_takes(world, tmp_path, monkeypatch, capsys):
+    """With the panel's pick: TRIAL.json and FACTS.json, which build's own readers accept, from build's own Jamendo ask; never an again-row."""
+    import make_first
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: CHOSEN, AGAIN_ROW["run_id"]: AGAIN_ROW})
+    assert (code, lines[-1]) == (0, "music: 1000001"), lines
+    word = json.loads(git(world["root"], "show", "main:data/pulse_feed.json"))["entries"][1]["artwork_title"]
+    assert len(asked) == 1 and asked[0][1:3] == (DAY, word) and asked[0][0]["track_id"] == "1000001"
+    trial, facts = json.loads((out / "TRIAL.json").read_text()), json.loads((out / "FACTS.json").read_text())
+    assert isinstance(trial, list) and len(trial) == 1 and "again" not in trial[0] and trial[0]["reason"] == "chosen"
+    assert "search_lines" not in trial[0] and "2000002" not in json.dumps(trial)
+    row = make_first.chosen_row(trial, DAY)
+    assert (row["track_id"], row["title"], row["maker_id"]) == ("1000001", "The Door Left Open", "77")
+    piece, sound = make_first.music_of(facts, row, DAY, word)
+    assert facts == facts_of(world["night"]) and piece["url"].endswith("/1000001") and sound["address"] == JAMENDO
+    assert not any(text in "\n".join(lines) for text in ("Somebody", "invented-client"))
+
+
+def test_the_files_listen_writes_make_a_page(world, tmp_path, monkeypatch, capsys):
+    """build without --live takes the two files as they are, as the night's job runs it."""
+    code, lines, out, _ = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: CHOSEN})
+    assert code == 0, lines
+    made, folders = build(world, tmp_path / "built", row=json.loads((out / "TRIAL.json").read_text()), facts=json.loads((out / "FACTS.json").read_text()))
+    assert made.returncode == 0, made.stdout + made.stderr[-500:]
+
+
+def test_listen_says_error_and_nothing_else_when_something_breaks(world, tmp_path, monkeypatch, capsys):
+    """A fault, a refusal of Jamendo or facts of another track: exit 4 and the one line "error: CODE", with no text of the fault."""
+    import make_first
+
+    class Broken:
+        def load_run_record(self, name):
+            raise RuntimeError("Somebody is still awake and hopes for a knock.")
+    code = make_first.listen_main([DAY, "--out", str(tmp_path / "o"), "--repo", str(world["root"]), "--main", "main"], store_of=lambda: (Broken(), Parts()))
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 4 and lines == ["error: RuntimeError"], lines
+
+    def refuses(row, day, word):
+        raise make_first.Refused("the live check refuses the track: Somebody")
+
+    def another(row, day, word):
+        facts = facts_of(world["night"])
+        return {**facts, "piece": {**facts["piece"], "url": "https://www.jamendo.com/track/2000002"}}
+    for fetch in (refuses, another):
+        code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: CHOSEN}, fetch=fetch)
+        assert code == 4 and lines == ["error: Refused"] and len(asked) == 1 and not (out / "FACTS.json").exists() and not (out / "TRIAL.json").exists(), lines
+
+
+def test_listen_from_the_command_line_ends_with_its_own_line(tmp_path):
+    """Run as the night's job runs it, in tools/launch: no status line of the other tasks after it, and a store that is not the shared one is exit 4."""
+    env = {**PLAIN, "STATE_STORE_BACKEND": "memory"}
+    done = subprocess.run([sys.executable, "make_first.py", "listen", DAY, "--out", str(tmp_path / "o")], cwd=HERE, env=env, capture_output=True, text=True)
+    assert done.returncode == 4 and re.fullmatch(r"error: \w+", done.stdout.strip()), done.stdout + done.stderr[-500:]
+    assert len(done.stdout.splitlines()) == 1 and not (tmp_path / "o").exists()

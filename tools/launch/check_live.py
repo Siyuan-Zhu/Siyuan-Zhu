@@ -2,6 +2,10 @@
 
   check_live.py OUT NAME                                           the public site, at most one request a second
   check_live.py OUT NAME --local http://127.0.0.1:PORT --stand-in http://127.0.0.1:PORT [--pace 0]
+  check_live.py OUT NAME --in FOLDER                               the same, where the site holds other nights beside this one
+
+With --in, FOLDER is the whole site that went up: the files that speak for all nights (SHARED) are held against FOLDER's, every other against the seal.
+The source of the music is not asked then: the publisher asked it before the build, and its silence says nothing about our files.
 
 NAME is the folder that should be up: PAGE, QUIET, HIDDEN, HIDDEN-QUIET, PAGE-AND-HIDDEN or QUIET-AND-HIDDEN. One line, and an exit code:
 0 all as stored; 1 a fault; 2 wrong use; 3 something could not be read, so nothing is proven (try again in an hour, then look by hand).
@@ -50,6 +54,7 @@ def find_brotli(path: str | None = None, fallback=BROTLI_FALLBACK) -> str | None
 
 
 BROTLI = find_brotli()
+SHARED = (".htaccess", "LICENCES.txt", "privacy/index.html")  # one of each for the whole site: they change when an older night has music
 OUTSIDE = {"https://images.unsplash.com", "https://prod-1.storage.jamendo.com"}
 # None of them exists. Each leads to the newest edition; only an address with the ending of our own files stays a plain 404.
 UNKNOWN = ("/2000-01-01/", "/2026.12.18", "/index.php", "/a/", "/fonts/", "/nothing")
@@ -161,13 +166,14 @@ class _Addresses(HTMLParser):
 
 
 class Check:
-    def __init__(self, found: dict[str, bytes], facts: dict, name: str, asker: Asker) -> None:
+    def __init__(self, found: dict[str, bytes], facts: dict, name: str, asker: Asker, ask_music: bool = True) -> None:
         self.found, self.facts, self.name, self.asker = found, facts, name, asker
         self.faults: list[str] = []
         self.unsure: list[str] = []
         self.night = facts["hidden"] if name.startswith("HIDDEN") else facts["date"]
         self.music, self.licence, self.hidden, self.late = "none", "none", "not_read", 0
         self.plays = name in ("PAGE", "PAGE" + WITH_HIDDEN) or name == "HIDDEN" and facts["hidden_track"]
+        self.unasked = () if ask_music or not self.plays else {facts["music"][name] for name in ("address", "url", "licence_url")}
         self.repair = "upload " + ("HIDDEN-QUIET" if name == "HIDDEN" else name.replace("PAGE", "QUIET"))
 
     def pages(self) -> None:
@@ -270,6 +276,8 @@ class Check:
                 addresses |= {address: kind for address, kind in _Addresses(raw.decode("utf-8")).found.items() if address.startswith("http") and not address.startswith(SITE)}
         track = self.facts["music"]["url"] if self.plays else None
         for address, kind in addresses.items():
+            if address in self.unasked:
+                continue
             if kind == "music":
                 self.recording(address)
                 continue
@@ -345,6 +353,7 @@ def main() -> int:
     parser.add_argument("--local")
     parser.add_argument("--stand-in")
     parser.add_argument("--pace", type=float, default=1.0)
+    parser.add_argument("--in", dest="site", type=Path)
     options = parser.parse_args()
     try:
         for address in (options.local, options.stand_in):
@@ -355,10 +364,15 @@ def main() -> int:
         if options.pace < 1 and not options.local:
             raise Refused("never faster than one request a second")
         found, facts = checked(options.out, options.name)
+        if options.site is not None:
+            try:
+                found |= {path: (options.site / path).read_bytes() for path in SHARED}
+            except OSError:
+                raise Refused("--in names a folder without the files of the whole site") from None
     except Refused as stop:
         print(f"refused: {stop}")
         return 2
-    code, line = Check(found, facts, options.name, Asker(options.local, options.stand_in, options.pace)).run()
+    code, line = Check(found, facts, options.name, Asker(options.local, options.stand_in, options.pace), ask_music=options.site is None).run()
     print(line)
     return code
 

@@ -8,6 +8,7 @@ import pytest
 
 from src.site_publish import nightly
 from src.site_publish.nightly import Built, Red
+from src.sound.listen_page import PRIVACY_LINES, _privacy_body
 
 ET = dt.timezone(dt.timedelta(hours=-5))
 MORNING = dt.datetime(2026, 12, 20, 5, 13, tzinfo=ET)
@@ -21,6 +22,24 @@ def site(root: Path, day: str, word: str) -> Path:
     return root
 
 
+SHARED = (".htaccess", "LICENCES.txt", "privacy/index.html")
+MUSIC_RULE = "https://prod-1.storage.jamendo.com"
+
+
+def music_site(root: Path, day: str, music: bool, word="tonight") -> Path:
+    """One night as the builder makes it: the three files of the whole site speak for this night alone."""
+    site(root, day, word)
+    credit = f"{day}  Piece of {day}\n  by A Maker, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n  Jamendo: https://www.jamendo.com/track/{day[-2:]}\n\n"
+    player = '<audio src="https://prod-1.storage.jamendo.com/?trackid=1&format=mp32">' if music else ""
+    for path in ("index.html", f"{day}/index.html"):
+        (root / path).write_text(f"page {day} {word} {player}")
+    (root / ".htaccess").write_text(f'Policy "default-src \'self\'; media-src {MUSIC_RULE if music else "\'none\'"}; object-src \'none\'"\n')
+    (root / "LICENCES.txt").write_text(("Music on this site\n\n" + credit if music else "") + "Photographs: Unsplash, credited on each page.\nTypefaces: SIL\n")
+    (root / "privacy").mkdir(exist_ok=True)
+    (root / "privacy/index.html").write_text(_privacy_body(PRIVACY_LINES[music]), "utf-8")
+    return root
+
+
 class World:
     """The host is a dict: each upload replaces all of it, as hostinger up does. live_equals looks only at what a visitor can ask for, as the real one."""
 
@@ -28,6 +47,7 @@ class World:
         self.tmp, self.clock, self.edition, self.front = tmp, clock, edition, front
         self.host, self.uploads, self.signed, self.address, self.stored = {}, [], True, "https://images.unsplash.com/photo-1", 0
         self.half_red = self.build_red = self.walk_red = False
+        self.builds, self.spoils = [], None   # spoils: the step that a piece breaks
         self.break_upload = None   # "drop:<path>" loses a file on the next upload; "raise" fails the next upload halfway
 
     def now(self): return self.clock
@@ -55,13 +75,24 @@ class World:
         out.write_text("{}")
         return out
 
-    def build(self, day, half, out):
-        if self.build_red:
+    def piece(self, day, folder):
+        plays = getattr(self, "tonight_plays", False)
+        self.music = "yes" if plays else "quiet: none_fits"
+        return ["--track", "x"] if plays else []
+
+    def build(self, day, half, out, piece):
+        self.builds.append(bool(piece))
+        if self.build_red or piece and self.spoils == "build":
             raise Red("refused: the page is over the contract")
-        return Built(site(out / "QUIET", day, "tonight"), "QUIET", "seal")
+        if piece and self.spoils == "hang":
+            raise TimeoutError("a private text")
+        name = "PAGE" if piece else "QUIET"
+        if hasattr(self, "tonight_plays"):
+            return Built(music_site(out / name, day, bool(piece)), name, "seal")
+        return Built(site(out / name, day, "tonight"), name, "seal")
 
     def walk(self, built):
-        if self.walk_red:
+        if self.walk_red or built.name == "PAGE" and self.spoils == "walk":
             raise Red("walk: a host outside the two named")
 
     def upload(self, folder):
@@ -79,8 +110,12 @@ class World:
         here = all(self.host.get(p) == mine.get(p) for p in nightly.served(mine if paths is None else paths))
         return here and not any(p in self.host for p in absent)
 
-    def check_front(self, built):
-        return self.live_equals(built.folder, None)
+    def check_front(self, built, front):
+        assert nightly.files(front).items() >= {p: d for p, d in nightly.files(built.folder).items() if p not in SHARED}.items()
+        return self.live_equals(front, None)
+
+    def taken_down(self, site):
+        return [night for night in getattr(self, "withdrawn", ()) if night in nightly.playing(site)]
 
 
 def seed(kept, day="2026-12-19"):
@@ -560,3 +595,110 @@ def test_the_first_copy_is_kept_as_the_night_that_is_up_and_uploads_nothing(tmp_
     with pytest.raises(Red, match="already"):
         nightly.first(world, kept)
     assert go(world, kept, tmp_path)["result"] == "green"
+
+
+# nights with music and nights without it on one site
+
+
+def mixed(tmp_path, *nights):
+    """A host and a bucket after these nights: (day, music) in order, each published by the core itself."""
+    kept, row = tmp_path / "kept", None
+    first, *rest = nights
+    nightly.keep(kept, first[0], music_site(tmp_path / "first", first[0], first[1], "last"))
+    world = World(tmp_path)
+    world.upload(kept / first[0] / "site")
+    for day, music in rest:
+        world.clock, world.tonight_plays = dt.datetime.fromisoformat(day + "T05:13:00-05:00"), music
+        row = nightly.night(world, kept, day, tmp_path / "alerts")
+        assert row["result"] == "green", row
+    return world, kept, row
+
+
+@pytest.mark.parametrize("front", [True, False])
+@pytest.mark.parametrize("before, tonight", [(True, False), (False, True), (True, True)])
+def test_every_player_on_the_site_may_play_and_is_credited_whatever_tonight_is(tmp_path, before, tonight, front):
+    """The builder's rules forbid sound on a night without music: put up as they are, they would silence every older page with a piece."""
+    kept = tmp_path / "kept"
+    nightly.keep(kept, "2026-12-19", music_site(tmp_path / "s", "2026-12-19", before, "last"))
+    world = World(tmp_path, front=front)
+    world.upload(kept / "2026-12-19/site")
+    world.tonight_plays = tonight
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["music"] == ("yes" if tonight else "quiet: none_fits"), row
+    rules, listed, private = (world.host[path].decode() for path in SHARED)
+    assert MUSIC_RULE in rules and "'none'; object-src" not in rules and "object-src 'none'" in rules
+    for day, plays in (("2026-12-19", before), ("2026-12-20", tonight)):
+        assert (f"{day}  Piece of {day}" in listed) is plays and listed.count(f"{day}  ") == plays
+    assert listed.count("Music on this site") == 1 and listed.endswith("Photographs: Unsplash, credited on each page.\nTypefaces: SIL\n")
+    assert "Jamendo" in private and "uncredited" not in row
+
+
+def test_a_site_without_any_music_keeps_the_closed_rule(tmp_path):
+    world, _, _ = mixed(tmp_path, ("2026-12-19", False), ("2026-12-20", False))
+    assert "media-src 'none'" in world.host[".htaccess"].decode() and "Jamendo" not in world.host["LICENCES.txt"].decode()
+
+
+def test_the_credits_of_all_nights_stay_through_quiet_ones_newest_first(tmp_path):
+    world, _, row = mixed(tmp_path, ("2026-12-17", True), ("2026-12-18", False), ("2026-12-19", True), ("2026-12-20", False))
+    listed = world.host["LICENCES.txt"].decode()
+    assert [m[1] for m in nightly.CREDIT.finditer(listed)] == ["2026-12-19", "2026-12-17"] and "\n\n\n" not in listed
+
+
+def test_an_older_page_that_the_list_never_named_is_said_and_does_not_stop_the_night(tmp_path):
+    kept, old = tmp_path / "kept", music_site(tmp_path / "s", "2026-12-19", True, "last")
+    (old / "LICENCES.txt").write_text("Photographs: Unsplash, credited on each page.\n")
+    nightly.keep(kept, "2026-12-19", old)
+    world = World(tmp_path)
+    world.upload(kept / "2026-12-19/site")
+    world.tonight_plays = False
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["uncredited"] == ["2026-12-19"]
+
+
+@pytest.mark.parametrize("front", [True, False])
+def test_a_kept_site_whose_own_files_forbid_its_music_is_mended_by_a_quiet_night(tmp_path, front):
+    """What the job leaves when a quiet night's files replaced those of a night with a piece: the next quiet night must not stop on it."""
+    kept, old = tmp_path / "kept", music_site(tmp_path / "s", "2026-12-19", True, "last")
+    shutil.copyfile(music_site(tmp_path / "q", "2026-12-18", False) / ".htaccess", old / ".htaccess")
+    shutil.copyfile(tmp_path / "q/privacy/index.html", old / "privacy/index.html")
+    nightly.keep(kept, "2026-12-19", old)
+    world = World(tmp_path, front=front)
+    world.upload(kept / "2026-12-19/site")
+    world.tonight_plays = False
+    assert nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")["result"] == "green"
+    assert MUSIC_RULE in world.host[".htaccess"].decode() and "Music · Jamendo" in world.host["privacy/index.html"].decode()
+
+
+@pytest.mark.parametrize("step, why", [("build", "refused: the page is over the contract"), ("hang", "TimeoutError"), ("walk", "walk: a host outside the two named")])
+def test_a_piece_that_spoils_any_step_before_the_upload_is_left_out(tmp_path, step, why):
+    world, kept, _ = mixed(tmp_path, ("2026-12-19", False))
+    world.clock, world.tonight_plays, world.spoils = MORNING, True, step
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["music"] == f"left out: {why}" and world.builds == [True, False]
+    assert nightly.playing(kept / "2026-12-20/site") == set()
+
+
+def test_an_older_piece_that_was_taken_down_is_said_and_the_night_goes_up(tmp_path):
+    world, kept, _ = mixed(tmp_path, ("2026-12-18", True), ("2026-12-19", False))
+    world.clock, world.withdrawn = MORNING, ["2026-12-18"]
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["taken_down"] == ["2026-12-18"]
+
+
+def test_a_list_of_take_downs_that_cannot_be_read_does_not_stop_the_night(tmp_path, monkeypatch):
+    world, kept, _ = mixed(tmp_path, ("2026-12-18", True), ("2026-12-19", False))
+    def unread(site):
+        raise Red("the list of take-downs cannot be read")
+    world.clock, world.taken_down = MORNING, unread
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["taken_down"] == "the list of take-downs cannot be read"
+
+
+def test_a_rollback_never_brings_back_a_piece_that_was_taken_down(tmp_path):
+    world, kept, _ = mixed(tmp_path, ("2026-12-18", True), ("2026-12-19", False), ("2026-12-20", False))
+    world.clock, world.withdrawn, count = dt.datetime(2026, 12, 20, 14, 0, tzinfo=ET), ["2026-12-18"], len(world.uploads)
+    with pytest.raises(Red, match="taken down"):
+        nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19")
+    assert len(world.uploads) == count
+    world.withdrawn = []
+    assert nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19")["result"] == "rolled_back"

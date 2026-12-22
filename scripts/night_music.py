@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""The night's music on GitHub, after the edition and before its page is built (site_publish.yml). One line for each step; never a title or a text.
+
+  night_music.py due       is there a choice to make for today's edition? Sets due and date for the workflow's next steps
+  night_music.py list      renews the list of titles when it is a week old (free): the choice refuses a list of more than 14 days
+  night_music.py choose    the measured choice and its panel for that night (scripts/replay_by_measure.py), within MUSIC_TOTAL_USD
+
+due says no when today's edition is not on main, from 22:00 New York time, and when the night has paid for a choice: each night pays once, however
+often the workflow starts. MUSIC_TOTAL_USD is the owner's, the total of all music runs together; one start gets one night's limit of it at most.
+Exit 0 done or nothing to do, 1 stopped (the money or the month), 2 a missing setting, 3 a fault.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import replay_by_measure  # noqa: E402
+from src.sound import limits  # noqa: E402
+
+NEW_YORK = ZoneInfo("America/New_York")
+LAST_HOUR = 22          # as music_run.yml: it shares the edition's queue and must be done before the next one
+LINE = "[night-music] "
+NIGHTS_WARNED = 5       # with money for this many nights or fewer, each run says so
+
+
+def newest_edition(root: Path = ROOT) -> str | None:
+    try:
+        return max(entry["date"] for entry in json.loads((root / "data/pulse_feed.json").read_text("utf-8"))["entries"])
+    except Exception:
+        return None
+
+
+def tell(**values: str) -> None:
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with open(path, "a", encoding="utf-8") as out:
+            out.writelines(f"{name}={value}\n" for name, value in values.items())
+
+
+def due(now: datetime.datetime, store_of=replay_by_measure._firestore, root: Path = ROOT) -> int:
+    today = now.astimezone(NEW_YORK)
+    day, why = today.date().isoformat(), None
+    if today.hour >= LAST_HOUR:
+        why = "it is too late in the day"
+    elif newest_edition(root) != day:
+        why = "today's edition is not on main"
+    else:
+        record = replay_by_measure.night_record(store_of(), day)
+        if record and replay_by_measure._final(record):
+            why = "the night has its choice"
+        elif replay_by_measure._asked(record):
+            why = "a choice was started and did not end: a person looks"
+    print(LINE + f"{day} " + (f"nothing to choose: {why}" if why else "due"))
+    tell(due="false" if why else "true", date=day)
+    return 0
+
+
+def renew(now: datetime.datetime, store_of=replay_by_measure._firestore, rebuild=None) -> int:
+    """A list that could not be renewed leaves the old one in force: the choice itself says when that is too old."""
+    if rebuild is None:
+        from scripts.build_music_catalogue import rebuild_if_old as rebuild
+    word = rebuild(store_of(), now.astimezone(NEW_YORK).date())
+    print(LINE + f"list of titles: {word if re.fullmatch(r'[a-z_]{1,30}', str(word)) else 'other'}")
+    return 0
+
+
+def choose(day: str, cap_text: str, now: datetime.datetime, store_of=replay_by_measure._firestore, run=replay_by_measure.main) -> int:
+    try:
+        total = replay_by_measure._cap(cap_text)
+    except replay_by_measure.old.Refused:
+        print(LINE + "MUSIC_TOTAL_USD is not an amount that the code allows: nothing chosen")
+        return 2
+    store = store_of()
+    if replay_by_measure._dead(store.load_run_record(replay_by_measure.LOCK_ID), now):   # its run was killed; it would stop every later night
+        store.delete_run_record(replay_by_measure.LOCK_ID)
+        print(LINE + "took away the lock of a run that was killed")
+    counted = replay_by_measure._counted_by_all(store)
+    nights = max(int((total - counted) / limits.NIGHT_USD), 0)
+    if nights <= NIGHTS_WARNED:
+        print(f"::warning::the total for music has room for {nights} full nights, tonight included; after them there is no music until the owner raises it")
+    return run(["run", "--max-usd", str(min(total, counted + limits.NIGHT_USD)), day])
+
+
+def main(argv: list[str], now: datetime.datetime | None = None) -> int:
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    tasks = {"due": lambda: due(now), "list": lambda: renew(now), "choose": lambda: choose(os.environ["NIGHT"], os.environ.get("MUSIC_TOTAL_USD", ""), now)}
+    if len(argv) != 1 or argv[0] not in tasks:
+        print(LINE + "one word: due, list or choose")
+        return 2
+    try:
+        return tasks[argv[0]]()
+    except Exception as fault:   # the class only: its text may hold what must not be in a public log
+        print(LINE + f"failed: {type(fault).__name__}")
+        return 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

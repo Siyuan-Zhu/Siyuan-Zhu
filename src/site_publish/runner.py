@@ -6,6 +6,7 @@ the host token (HOSTINGER_API_TOKEN). Nothing printed here names any of them.
 """
 import datetime as dt
 import gzip
+from html import unescape
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from src.site_publish import first_copy
-from src.site_publish.nightly import Built, Red, served
+from src.site_publish.nightly import Built, Red, playing, served
 
 ET = ZoneInfo("America/New_York")
 TREE = Path(os.environ.get("GITHUB_WORKSPACE") or Path(__file__).resolve().parents[2])
@@ -103,6 +104,15 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, na
 # make_first's own lines, printed in a public log only when they have exactly these shapes
 COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
 FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
+# the last line of make_first listen when it gives no piece
+NO_MUSIC = re.compile(r"(quiet: [a-z0-9_ ]{1,80}|waiting: [a-z0-9_ ]{1,40}|error: \w{1,60})\Z")
+# the credit on a page with a piece, as the builder writes it (src/sound/listen_page.py, _music_credit)
+CREDIT = re.compile(r'<div class="music-credit">.*?<span class="nb">(?:played by )?(?P<maker>[^<]*)</span>.*?<a [^>]*href="(?P<url>[^"]*)">(?P<source>[^<]*)</a>', re.S)
+
+
+def stand_in_answers(music: dict | None) -> dict:
+    """What the local stand-in says for the track's page: the licence that the piece has. By itself it names one fixed licence."""
+    return {music["url"]: {"body": f'<a rel="license" href="{music["licence_url"]}">licence</a>'}} if music else {}
 
 
 def switch(name: str) -> bool:
@@ -179,7 +189,7 @@ def answers(port: int) -> bool:
 class RunnerWorld:
     def __init__(self):
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
-        self.photograph, self.composed, self.fallback = None, None, None
+        self.photograph, self.composed, self.fallback, self.music = None, None, None, None
         self._words = None
 
     def now(self):
@@ -216,15 +226,18 @@ class RunnerWorld:
         nights = [entry["date"] for entry in json.loads((TREE / "data/pulse_feed.json").read_text("utf-8"))["entries"] if entry["date"] >= FIRST_PAGE]
         return first_copy.read(into, TREE / "src/sound/assets", nights, os.environ.get("SITE_HIDDEN_PATH", "").strip())
 
-    def away(self) -> frozenset[str]:
-        """The nights whose whole page was taken down."""
+    def take_downs(self):
         sys.path.insert(0, str(TREE))
         from src.sound import withdrawn
         from src.state_store import get_state_store
         try:
-            return frozenset(withdrawn.checked(get_state_store(repo_root=TREE)).pages)
+            return withdrawn.checked(get_state_store(repo_root=TREE))
         except Exception:
             raise Red("the list of take-downs cannot be read") from None
+
+    def away(self) -> frozenset[str]:
+        """The nights whose whole page was taken down."""
+        return frozenset(self.take_downs().pages)
 
     def signed_in(self):
         if not os.environ.get("HOSTINGER_API_TOKEN", "").strip():
@@ -262,12 +275,32 @@ class RunnerWorld:
         self.photograph = next(made.glob("photograph*"), None)
         return out
 
-    def build(self, day, half, out: Path):
+    def piece(self, day, folder: Path) -> list:
+        """The night's piece as the words that make_first build takes, or none. listen asks Jamendo for its licence and its sound. music says what
+        came of it, for a public log: never which piece."""
+        if not switch("SITE_MUSIC"):
+            self.music = "off"
+            return []
+        try:
+            done = run(PY, LAUNCH / "make_first.py", "listen", day, "--out", folder, "--main", self.commit, "--repo", TREE, cwd=LAUNCH,
+                       env={"JAMENDO_CLIENT_ID": os.environ.get("JAMENDO_CLIENT_ID", "")}, timeout=300)
+            said = (done.stdout.strip().splitlines() or [""])[-1]
+        except subprocess.TimeoutExpired:
+            said = "error: timeout"
+        if said.startswith("music: "):
+            self.music = "yes"
+            return ["--track", folder / "TRIAL.json", "--facts", folder / "FACTS.json"]
+        self.music = said if NO_MUSIC.match(said) else "error: unknown"
+        return []
+
+    def build(self, day, half, out: Path, piece: list):
+        """PAGE with the words of piece, QUIET without any."""
+        name = "PAGE" if piece else "QUIET"
         hidden = os.environ.get("SITE_HIDDEN_PATH", "").strip()
         if not hidden:
             raise Red("no hidden path: SITE_HIDDEN_PATH is not set")
         words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
-                 "--half", half, "--out", out, "--no-music", "--hidden-path", hidden]
+                 "--half", half, "--out", out, *(piece or ["--no-music"]), "--hidden-path", hidden]
         if self.photograph:
             # make_first takes one photograph; the subject's boxes do not reach it from here
             words += ["--photograph", self.photograph]
@@ -279,16 +312,18 @@ class RunnerWorld:
         text = done.stdout + done.stderr
         if done.returncode or said_no(text, "make_first"):
             raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")
-        said = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("composed:")), None)
+        said = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith(f"composed: {name} ")), None)
         self.composed = said if said and COMPOSED.match(said) else ("not a known shape" if said else None)   # it is printed in a public log
-        fell = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("fallback:")), None)
+        fell = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith(f"fallback: {name} ")), None)
         self.fallback = fell if fell and FALLBACK.match(fell) else ("not a known shape" if fell else None)
         seals = json.loads((out / "SEALS.json").read_text())["seals"]
-        return Built(out / "QUIET", "QUIET", seals["QUIET"])
+        return Built(out / name, name, seals[name])
 
     def walk(self, built: Built):
         page, stand_in = free_port(), free_port()
-        server = subprocess.Popen([PY, LAUNCH / "local_server.py", built.folder, str(page), str(stand_in)], cwd=LAUNCH,
+        answers_as = built.folder.parent / "STAND-IN.json"   # beside the sealed folders, never in one
+        answers_as.write_text(json.dumps(stand_in_answers(json.loads((built.folder.parent / "SEALS.json").read_text()).get("music"))))
+        server = subprocess.Popen([PY, LAUNCH / "local_server.py", built.folder, str(page), str(stand_in), str(answers_as)], cwd=LAUNCH,
                                   env=tool_env({"APACHE_BIN": "/usr/sbin/apache2", "APACHE_MODULES": "/usr/lib/apache2/modules"}),
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
@@ -330,10 +365,11 @@ class RunnerWorld:
         if done.returncode:
             raise Red("the front is not as its builder sealed it")
 
-    def check_front(self, built: Built):
-        """check_live.py on the sealed folder: plain, gzip and brotli, three whole rounds. Exit 3 (could not read) is tried twice more."""
+    def check_front(self, built: Built, front: Path):
+        """check_live.py on the sealed folder, inside the whole site that went up: plain, gzip and brotli, three whole rounds. Exit 3 (could not
+        read) is tried twice more."""
         for attempt in range(3):
-            done = run(PY, LAUNCH / "check_live.py", built.folder.parent, built.name, cwd=LAUNCH, timeout=900)
+            done = run(PY, LAUNCH / "check_live.py", built.folder.parent, built.name, "--in", front, cwd=LAUNCH, timeout=900)
             if done.returncode != 3:
                 return done.returncode == 0
             time.sleep(120)
@@ -341,6 +377,21 @@ class RunnerWorld:
 
     def live_equals(self, folder: Path, paths, absent=(), rounds=ROUNDS):
         return live_equals(folder, paths, absent, rounds, ask=ask, clock=time.monotonic, nap=time.sleep)
+
+    def taken_down(self, site: Path) -> list[str]:
+        """The nights of a kept site whose piece a take-down names, by the credit on each page. Red when a credit or the list cannot be read."""
+        pieces = {}
+        for night in playing(site):
+            credit = CREDIT.search((site / night / "index.html").read_text("utf-8"))
+            if credit is None:
+                raise Red("the music credit of a kept page cannot be read")
+            pieces[night] = {name: unescape(text) for name, text in credit.groupdict().items()}
+        if not pieces:
+            return []
+        taken = self.take_downs()
+        if taken.unread or taken.nameless:
+            raise Red("the list of take-downs has an entry that nobody can read")
+        return sorted(night for night, piece in pieces.items() if taken.name(night, piece))
 
     def front_switch(self):
         return switch("SITE_FRONT")
