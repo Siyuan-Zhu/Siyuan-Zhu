@@ -1,6 +1,6 @@
 """Builds a site of generated nights for check.mjs: one for each layout, one whose lettering stands in a picture full of strokes, so that
 the place made for it can be seen, each of these once more as a night without music, and each layout once more with the longest word and the longest
-credits. python -m tests.test_drawn_browser.make_site FOLDER"""
+credits. python -m tests.test_drawn_browser.make_site FOLDER [--template-bar]"""
 from __future__ import annotations
 
 import hashlib
@@ -26,10 +26,11 @@ LONG = {"2030-04-03": ("2030-02-03", 1190, 80), "2030-04-04": ("2030-02-04", 580
 
 
 def lengthen(record: dict, day: str) -> None:
-    """The longest word, in the widest lettering, and the longest names that a record may hold."""
+    """The longest word, in the widest lettering, and the longest title and names that a record may hold."""
     record["word"] = record["piece"]["word"] = word = "Counterrevolutionary"
     record["lines"]["word"] |= {"text": word, "upper": True, "tracking": .2, "weight": 400}
     record["lines"]["word"]["font"] = max(FONTS, key=lambda font: Lettering(word.upper(), "", font, 400, .2, "corm", True).places(1)[1])
+    record["piece"]["title"] = ("The Long Road Home Through the Winter Fields " * 3)[:120].strip()
     record["photo"]["name"] = record["piece"]["maker"] = ("Wilhelmina Featherstonehaugh " * 5)[:120].strip()
     record["piece"] |= {"credit": "played by", "licence": "Public Domain Mark 1.0", "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/"}
     if day == [*LONG][-1]:
@@ -77,7 +78,8 @@ if __name__ == "__main__":
         size = width / lettering.places(1)[1]
         place = {"x": x, "size": size, "width": width, "cap": lettering.places(size)[2], "left": x, "block": width} if x else {"size": size, "width": width}
         copy(drawings, long, day, day, lettering=lettering_of(nights[long]), **place)
-    report = build_site(records, plates, folder / "site", templates={day: read_drawn(day, drawings) for day in kinds})
+    report = build_site(records, plates, folder / "site", templates={day: read_drawn(day, drawings) for day in kinds},
+                        template_bar="--template-bar" in sys.argv)
     assert not report.left_out and report.pictures[FULL]["reason"] is None
     assert all(report.pictures[day]["reason"] is None for day in LONG), report.pictures
     (folder / "long.json").write_text(json.dumps({long: NIGHTS[day][0] for long, (day, _, _) in LONG.items()}))

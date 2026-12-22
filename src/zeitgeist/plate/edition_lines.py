@@ -60,6 +60,6 @@ def measure_with_colour(plan: L.NightPlan, photo, word: str, gloss: str, date_is
         lines = [_line(*line) for line in drawn]
     if len(lines) - 1 > MAX_PHRASE_LINES:
         raise Unmeasurable("too_many_lines")
-    part = {"template": plan.template, "centred": plan.centred, "height": round(float(height), 2),
+    part = {"template": plan.template, "centred": plan.centred, "bar_style": plan.bar_style, "height": round(float(height), 2),
             "photo_width": width, "photo_height": tall, "lines": {"word": lines[0], "phrase": lines[1:]}, "ink": inks}
     return part, (facts.colour if coloured else None)

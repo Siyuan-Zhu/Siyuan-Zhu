@@ -16,7 +16,9 @@ import struct
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-W, H, SUB, REST, FINE = 1350, 900, 4, .84, .62
+from src.sound.space import SHEET_H as H, SHEET_W as W, to_sheet
+
+SUB, REST, FINE = 4, .84, .62
 GAP, PART, CELL, PAD = 10, .01, 2, 30
 HEAD = 40
 SIZES = (64, 128, 256, 512)
@@ -210,23 +212,6 @@ def place(x0: float, y0: float, side: float, R) -> list[float]:
             v = min(max(v, lo), hi - side)
         out.append(min(max(v, 0), full - side))
     return out
-
-
-def to_sheet(facts, size: tuple[int, int]):
-    """The focus and keep boxes (shares of the photograph) in units of the sheet: engrave.py cuts the photograph to 3:2 in its middle."""
-    w, h = size
-    if w / h > W / H:
-        d = int((w - h * W / H) / 2)
-        fx, fy = (lambda x: (x * w - d) / (w - 2 * d) * W), (lambda y: y * H)
-    else:
-        d = int((h - w * H / W) / 2)
-        fx, fy = (lambda x: x * W), (lambda y: (y * h - d) / (h - 2 * d) * H)
-    boxes = []
-    for x0, y0, x1, y1 in facts.keep:
-        b = [min(max(fx(x0), 0), W), min(max(fy(y0), 0), H), min(max(fx(x1), 0), W), min(max(fy(y1), 0), H)]
-        if b[2] > b[0] and b[3] > b[1]:
-            boxes.append(b)
-    return (fx(facts.focus[0]), fy(facts.focus[1])), boxes
 
 
 def crop_of(painter: Painter, facts, size) -> tuple[int, int, int]:

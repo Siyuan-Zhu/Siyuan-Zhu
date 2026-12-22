@@ -24,13 +24,15 @@ DEFAULT_SPACE = "whole"
 Box = tuple[float, float, float, float]
 # The narrowest and the widest shape, width over height, in which space.css shows the photograph, and the part of that frame's height
 # which the letters leave clear.
-FRAMES = {"edge": (0.62, 2.6), "edge, on": (0.51, 2.6), "window": (0.66, 2.6)}
+FRAMES = {"edge": (0.8, 2.6), "edge, on": (0.51, 2.6), "window": (0.66, 2.6)}
 CLEAR = {"edge": 1.0, "edge, on": 0.6, "window": 0.55}
 # For each frame, the boxes that the letters must leave clear: the named parts themselves, or only their hearts. Every crop keeps the
 # named parts whole. From edge to edge with the words under or above, no letter stands on the photograph, so its clear part is all of it.
 WORDS_CLEAR_OF = {"edge": "keep", "edge, on": "heart", "window": "keep"}
 # A crop that shows less than this of one side of a photograph is another picture.
 SEEN_LEAST = 0.33
+# The sheet that a photograph is drawn on: engrave.py cuts the photograph to this shape in its middle.
+SHEET_W, SHEET_H = 1350, 900
 # The longest word, in its own type size, that stays large on a phone's whole window, and the longest phrase under it.
 WINDOW_WORD, WINDOW_PHRASE = 9.6, 90
 DARK = 0.4
@@ -66,6 +68,10 @@ class PhotoFacts:
             for outer, inner in zip(self.keep, self.heart))
         if not inside:
             raise ValueError("each heart is one part of its own box of keep")
+
+
+# Nobody has looked at the photograph: then all of it must be seen.
+UNSEEN = PhotoFacts(keep=((0.0, 0.0, 1.0, 1.0),))
 
 
 def tones(picture) -> tuple[float, float, float]:
@@ -132,6 +138,23 @@ def hold(frame: str, ratio: float, facts: PhotoFacts) -> tuple[float, float] | N
     place = (_held((left, right), _span(clear_of, 0), (left + right) / 2, across, 1.0),
              _held(_span(facts.keep, 1), (top, bottom), (top + bottom) / 2, down, clear))
     return None if None in place else place
+
+
+def to_sheet(facts: PhotoFacts, size: tuple[float, float]) -> tuple[tuple[float, float], list[list[float]]]:
+    """The focus and keep boxes (shares of the photograph) in units of the sheet. A box that the sheet cuts away whole is left out."""
+    w, h = size
+    if w / h > SHEET_W / SHEET_H:
+        d = int((w - h * SHEET_W / SHEET_H) / 2)
+        fx, fy = (lambda x: (x * w - d) / (w - 2 * d) * SHEET_W), (lambda y: y * SHEET_H)
+    else:
+        d = int((h - w * SHEET_H / SHEET_W) / 2)
+        fx, fy = (lambda x: x * SHEET_W), (lambda y: (y * h - d) / (h - 2 * d) * SHEET_H)
+    boxes = []
+    for x0, y0, x1, y1 in facts.keep:
+        b = [min(max(fx(x0), 0), SHEET_W), min(max(fy(y0), 0), SHEET_H), min(max(fx(x1), 0), SHEET_W), min(max(fy(y1), 0), SHEET_H)]
+        if b[2] > b[0] and b[3] > b[1]:
+            boxes.append(b)
+    return (fx(facts.focus[0]), fy(facts.focus[1])), boxes
 
 
 def photo_hold(night: Night, space: str, facts: PhotoFacts | None) -> tuple[float, float] | None:

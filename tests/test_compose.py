@@ -62,6 +62,26 @@ def test_each_layout_rule_is_asked_on_its_own(name, image, present, absent, tmp_
 
 
 @SHAPED
+def test_a_drawing_whose_word_a_phone_cannot_show_is_not_offered_and_leaves_no_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(compose, "fits_a_phone", lambda night, layout, facts: layout["kind"] == "under")
+    found = candidates(night(), encoded(SKY), CALM, tmp_path)
+    assert not {SKY_NAME, FREE, INSIDE} & set(names(found)) and UNDER in names(found)
+    assert [each.name for each in tmp_path.iterdir()] == ["under"]
+
+
+@SHAPED
+def test_a_photograph_that_nobody_has_looked_at_is_drawn_whole_on_a_phone(tmp_path, plates):  # noqa: F811
+    for name in ("records", "photographs"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "records" / f"{DATE}.json").write_text(json.dumps(record()))
+    (tmp_path / "photographs" / f"{DATE}.jpg").write_bytes(encoded(SKY, "JPEG"))
+    assert main(["--records", str(tmp_path / "records"), "--plates", str(plates), "--photographs", str(tmp_path / "photographs"), "--out", str(tmp_path / "out")]) == 0
+    assert choices_of(tmp_path)["pick"] == SKY_NAME
+    style = next((tmp_path / "out" / DATE).glob("night.*.css")).read_text("utf-8")
+    assert "--from:0;--to:1350;" in style and "--large:1;" in style
+
+
+@SHAPED
 def test_a_sky_is_asked_only_for_a_lettering_on_the_middle_line(tmp_path_factory):
     plain = night(template="S1_SLEEVE", centred=False)
     found = candidates(plain, encoded(SKY), CALM, tmp_path_factory.mktemp("left"))
@@ -133,6 +153,11 @@ ALL = (SKY_NAME, FREE, INSIDE, UNDER, WHOLE, EDGE, WINDOW)
 ])
 def test_the_fixed_rule_takes_the_word_in_the_picture_then_under_it_else_the_edge_else_the_whole(have, expected):
     assert fixed_choice(named(*have)).name == expected
+
+
+@pytest.mark.parametrize("have", [ALL, (SKY_NAME, WHOLE, WINDOW), (WHOLE, WINDOW), ALL[:-1], (WHOLE, EDGE), (WHOLE,)])
+def test_with_window_first_the_whole_window_comes_before_all_and_nothing_else_changes(have):
+    assert fixed_choice(named(*have), True).name == (WINDOW if WINDOW in have else fixed_choice(named(*have)).name)
 
 
 @pytest.mark.parametrize("have, expected", [
@@ -230,6 +255,16 @@ def test_a_pick_forces_a_candidate_for_every_night_or_for_one_night(site):
 
 
 @SHAPED
+def test_the_switch_for_the_window_works_from_the_command_and_a_pick_still_comes_first(site):
+    folder, _, run = site
+    (folder / "facts" / f"{DATE}.json").write_text(json.dumps({"focus": CALM.focus, "keep": CALM.keep, "tones": CALM.tones}))
+    assert run(out="off") == 0 and choices_of(folder, "off-candidates")["pick"] == UNDER
+    assert run("--window-first", out="on") == 0 and choices_of(folder, "on-candidates")["pick"] == WINDOW
+    assert 'data-space="window"' in (folder / "on" / DATE / "index.html").read_text("utf-8")
+    assert run("--window-first", "--pick", WHOLE, out="named") == 0 and choices_of(folder, "named-candidates")["pick"] == WHOLE
+
+
+@SHAPED
 @pytest.mark.parametrize("asked", [FREE, f"{DATE}={SKY_NAME}", "2031-01-01=" + WHOLE])
 def test_a_pick_that_is_not_among_the_candidates_refuses_the_build(asked, site, capsys):
     folder, _, run = site
@@ -312,7 +347,7 @@ def test_a_drawing_that_is_not_possible_here_is_left_out_without_a_fault(monkeyp
     assert names(candidates(night(), encoded(SCREEN), CALM, tmp_path)) == [WHOLE, EDGE, WINDOW]
 
 
-@pytest.mark.parametrize("more", [["--pick", WHOLE], ["--photo-facts", "facts"], ["--candidates", "elsewhere"]])
+@pytest.mark.parametrize("more", [["--pick", WHOLE], ["--photo-facts", "facts"], ["--candidates", "elsewhere"], ["--window-first"]])
 def test_pick_facts_or_candidates_without_photographs_refuse(more, site, capsys):
     folder, run, _ = site
     more = [folder / each if each in {"facts", "elsewhere"} else each for each in more]

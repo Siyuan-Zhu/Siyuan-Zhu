@@ -173,6 +173,32 @@ def test_a_matching_night_writes_the_record_and_both_plates(tmp_path):
     assert read_night(record).date.isoformat() == DAY
 
 
+@pytest.mark.parametrize("style", ["frame", "track", None])
+def test_a_picked_style_of_bar_one_goes_into_the_record_right_after_centred(style, tmp_path):
+    root = make_root(tmp_path, "S1_ENTRY")
+    answer = handover.join(DAY, store_with({**half_of("S1_ENTRY"), "bar_style": style}), root)
+    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
+    keys = list(record)
+    assert record["bar_style"] == style and keys[keys.index("centred") + 1] == "bar_style"
+    assert read_night(record).bar_style == style
+
+
+@pytest.mark.parametrize("junk", ["Frame", "", "slider", 1, True, ["track"], {"a": 1}])
+def test_a_style_of_bar_one_that_is_not_frame_or_track_is_refused(junk, tmp_path):
+    assert_refused(make_root(tmp_path), "record_refused", store_with({**half_of(), "bar_style": junk}))
+
+
+def test_a_half_and_a_record_from_before_the_style_still_pass_without_it(tmp_path):
+    # Halves stored and records published before bar_style existed have no such key. They must still join, check and build.
+    half = half_of()
+    del half["bar_style"]
+    root = make_root(tmp_path)
+    answer = handover.join(DAY, store_with(half), root)
+    record = json.loads((root / answer[0]).read_text(encoding="utf-8"))
+    assert "bar_style" not in record and read_night(record).bar_style is None
+    assert handover.check_record(record).bar_style is None
+
+
 @pytest.mark.parametrize("template", listen_records.TEMPLATES)
 def test_every_template_gives_a_record_the_page_reader_accepts(template, tmp_path):
     root = make_root(tmp_path, template)
@@ -1287,7 +1313,7 @@ def halves_with_something_missing():
     for key in whole:
         if key not in {"written_at", "reason"}:
             yield "document without " + key, {name: value for name, value in whole.items() if name != key}
-    for key in whole["half"]:
+    for key in sorted(set(whole["half"]) - handover.OPTIONAL_KEYS):  # an optional key may be missing: the half from before it
         yield "half without " + key, {**whole, "half": {name: value for name, value in whole["half"].items() if name != key}}
     for key in whole["half"]["lines"]["word"]:
         cut_short = json.loads(json.dumps(whole))

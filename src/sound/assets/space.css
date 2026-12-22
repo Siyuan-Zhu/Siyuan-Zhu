@@ -38,9 +38,10 @@
 @media print{[data-space] .plate-in{padding-top:0}[data-space] figure{width:min(100%,150mm)}[data-space] .plate-in,[data-space] footer{width:100%}}
 
 @media screen and (min-width:701px){
-  /* Whole: the photograph comes first, and the bar may stand just below the first window. In a low window the photograph is still
+  /* Whole: the photograph, the word, the sentence and the bar are in the first window. In a low window the photograph is still
      1.25 times as wide as in the README, which shows the 1200 units of a plate 846 px wide; it is never taller than the window. */
-  [data-space="whole"] body{--below:calc(var(--phrase)*(var(--wr,2)*.95 + 1.9));--floor:min(calc(var(--pw)*.882px),calc(100svh*var(--ar)))}
+  [data-space="whole"] body{--floor:min(calc(var(--pw)*.882px),calc(100svh*var(--ar)))}
+  [data-space="whole"][data-side="left"] body{--below:calc(var(--phrase)*2.27 + var(--face)*.72 + var(--lines) + var(--m))}
   /* the bar stands at the right, its foot on the foot of the phrase */
   [data-space][data-side="left"] .plate-in{grid-template:"photo photo" var(--row,auto) "word word" auto "phrase sound" auto/minmax(0,1fr) auto;column-gap:calc(var(--phrase)*2)}
   [data-space][data-side="left"][data-place="above"] .plate-in{grid-template:"word word" auto "photo photo" var(--row,auto) "phrase sound" auto/minmax(0,1fr) auto}
@@ -61,7 +62,12 @@
   [data-space] body{--big:1.5}
   [data-space][data-side="apart"] body{--fit:var(--col)}
   [data-space="whole"] body{--W:min(100vw,calc(76svh*var(--ar)));--block:var(--col);--fit:var(--col)}
-  [data-space="whole"] .plate-in{min-height:calc(100svh - 150px);align-content:center}
+  [data-space="whole"] .plate-in{min-height:calc(100svh - 150px);align-content:start}
+  [data-space="whole"]:not([data-place="above"]) .plate-in{padding-top:0}
+  /* From edge to edge the photograph's row is as high as the photograph, and the words follow it. */
+  [data-space="edge"]:not([data-place="on"]) body{--row:auto}
+  [data-space="edge"]:not([data-place="on"]) .plate-in{min-height:0}
+  [data-space="edge"]:not([data-place="on"]) figure{height:clamp(46svh,calc(var(--least) - var(--below)),var(--tall))}
   [data-space="whole"] figure{justify-self:center;margin-inline:calc(var(--m)*-1)}
   [data-space] footer{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:0;width:var(--col);margin-top:28px}
   [data-space][data-side="centre"] footer{justify-items:center;text-align:center}[data-space][data-side="centre"] .way{justify-content:center}
@@ -73,7 +79,7 @@
   [data-space][data-photo="plate"] body{--floor:0px;--ar:var(--pr,1.2);--below:calc(var(--sound) + var(--phrase)*2 + var(--m)*.5)}
 
   /* edge to edge */
-  [data-space="edge"] body{--narrow:0.62;--wide:2.6;--block:var(--col);--row:minmax(max(46svh,calc(100vw/var(--wide))),1fr);--least:calc(100svh - var(--m)*.77);--tall:calc(100vw/var(--narrow))}
+  [data-space="edge"] body{--narrow:0.8;--wide:2.6;--block:var(--col);--row:minmax(max(46svh,calc(100vw/var(--wide))),1fr);--least:calc(100svh - var(--m)*.77);--tall:calc(100vw/var(--narrow))}
   /* The photograph takes the height that the words and the bar leave in the first window. */
   [data-space="edge"] .plate-in{padding-top:0;min-height:min(var(--least),calc(var(--tall) + var(--below)))}
   [data-space="edge"][data-place="above"] .plate-in{padding-top:var(--m)}

@@ -96,6 +96,8 @@ class Night:
     audio: str | None
     seconds: int
     shape: tuple[float, ...] | None
+    # The way the art director picked for bar 1 ("frame" or "track"); None leaves it to the date.
+    bar_style: str | None = None
 
     @property
     def layout(self) -> str:
@@ -286,6 +288,16 @@ def _music(record: Mapping, date: str, word: str) -> tuple:
     return piece, audio(recording, piece), recording["seconds"], _shape(recording)
 
 
+BAR_STYLES = ("frame", "track")
+
+
+def _bar_style(record: Mapping) -> str | None:
+    value = record.get("bar_style")
+    if value is not None and not (isinstance(value, str) and value in BAR_STYLES):
+        raise ValueError("bar_style must be frame or track")
+    return value
+
+
 def read_night(record: object) -> Night:
     """The checked edition behind one page. Raises ValueError with the reason."""
     if not isinstance(record, dict) or type(record.get("schema_version")) is not int or record["schema_version"] != SCHEMA_VERSION:
@@ -310,5 +322,5 @@ def read_night(record: object) -> Night:
         word_line=word_line, phrase_lines=phrase_lines, ink=_ink(record) if LAYOUTS[template] == "photo" else None,
         colours=_colours(record), photo_src=_form(photo, "src", photo_address), photographer=photographer,
         profile=_form(photo, "profile", PHOTO_PROFILE.fullmatch), photo_page=_form(photo, "page", PHOTO_PAGE.fullmatch),
-        piece=piece, audio=audio, seconds=seconds, shape=shape,
+        piece=piece, audio=audio, seconds=seconds, shape=shape, bar_style=_bar_style(record),
     )

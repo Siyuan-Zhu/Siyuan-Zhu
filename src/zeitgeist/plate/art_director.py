@@ -108,6 +108,16 @@ CRITIC_PROMPT = (
     "crowded: words or caption collide."
 )
 
+# The fifth call, after the critic has passed the plate: which look of the page's music line sits under it.
+BAR_PROMPT = (
+    "Under this plate, on its night's page, sits a one-line music player. Pick the look that sits better with this plate.\n"
+    "{data_note} {data}\n"
+    '"frame": a small play mark and the time close at each side of the title, one compact group, with a short line under it.\n'
+    '"track": the title rides on a thin line that runs on to the time, like a slider across the column.\n'
+    "JSON only:\n"
+    '{{"bar": "frame" | "track"}}'
+)
+
 WEAK_ENDS = frozenset("a an the of in on at to for by with from into through and or but as its".split())
 WIDOW_SHARE, RAG_SHARE = 0.30, 0.45
 
@@ -466,7 +476,10 @@ def _plan_of(option: Option, colour_on: bool, ordinal: int) -> L.NightPlan:
     return to_plan(option, colour_on=colour_on, device=L.device_for(option.template, colour_on, ordinal))
 
 
-def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -> tuple[Option, bool, int]:
+BAR_STYLES = ("frame", "track")
+
+
+def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session, ask_bar) -> tuple[Option, bool, int, Optional[str]]:
     options, required = build_options(photo, word=word, gloss=gloss, date_iso=date_iso, credit=credit, history=history)
     if len(options) < 2 or required is None:
         raise _Stop("too_few_options")
@@ -490,32 +503,41 @@ def _decide(photo, *, word, gloss, thesis, date_iso, credit, history, session) -
     chosen = by_id[pick]
     real = L.render_edition_pair(photo, word=word, gloss=gloss, date_iso=date_iso, credit=credit,
                                  plan=_plan_of(chosen, colour_on, ordinal), scale=1)[0]
-    verdict = session.ask([_jpeg(real, PLATE_PX), _jpeg(real, PHONE_PX)],
-                          ["The plate:", "The plate, phone size:"],
-                          CRITIC_PROMPT.format(data_note=DATA_NOTE, data=compare_data, flaws=" | ".join(f'"{f}"' for f in FLAWS))
-                          ).get("verdict")
+    shown = ([_jpeg(real, PLATE_PX), _jpeg(real, PHONE_PX)], ["The plate:", "The plate, phone size:"])
+    verdict = session.ask(*shown, CRITIC_PROMPT.format(data_note=DATA_NOTE, data=compare_data,
+                                                      flaws=" | ".join(f'"{f}"' for f in FLAWS))).get("verdict")
     if verdict != "ok":
         if not isinstance(verdict, str) or verdict not in FLAWS:
             raise _Stop("invalid_critic")
         if runner is None:
             raise _Stop("flaw")
-        chosen = by_id[runner]
-    return chosen, colour_on, ordinal
+        return by_id[runner], colour_on, ordinal, None  # no plate of the runner-up was seen whole: the date picks the bar
+    return chosen, colour_on, ordinal, _bar(session, shown, compare_data) if ask_bar else None
+
+
+def _bar(session: _Session, shown: tuple, data: str) -> Optional[str]:
+    """The fifth call. Any failure, lack of time or answer out of range leaves the bar to the date, never the plate."""
+    try:
+        bar = session.ask(*shown, BAR_PROMPT.format(data_note=DATA_NOTE, data=data)).get("bar")
+    except Exception:
+        return None
+    return bar if isinstance(bar, str) and bar in BAR_STYLES else None
 
 
 def outcome_line(outcome: dict) -> str:
     """The run-log line: numbers, option ids and fixed enum words only."""
-    return ("[art_director] model={model} calls={calls} fallback={fallback} pick={pick} reason={reason}"
-            .format(**outcome))
+    return ("[art_director] model={model} calls={calls} fallback={fallback} pick={pick} reason={reason} bar={bar}"
+            .format(**{"bar": "rotation", **outcome}))  # an outcome without a bar must never cost the night its plan
 
 
 def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date_iso: str, credit: str,
-                 history: Sequence[str], model: str = model_choice.NEON,
+                 history: Sequence[str], model: str = model_choice.NEON, ask_bar: bool = False,
                  client_factory: Optional[Callable[[], Any]] = None,
                  clock: Callable[[], float] = time.monotonic, outcome: Optional[dict] = None) -> Optional[L.NightPlan]:
     """The night's plan chosen by the art director, or None when rotation should decide.
 
-    Exactly four model calls on the happy path (brief, two comparisons, critic). One deadline, server failure or
+    Exactly four model calls on the happy path (brief, two comparisons, critic). With ask_bar a fifth asks which bar suits
+    the page's music line; it never changes the plate and is skipped when its time is short. One deadline, server failure or
     stalled token count per night is retried when a call's time is left (see _retryable); any other spend block or
     error ends the director with no further calls. outcome, when given, receives the numbers, ids and enum reason
     for the run log (calls counts attempts); nothing the model wrote is kept.
@@ -525,14 +547,15 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
     run_models = model_choice.active()
     used = run_models.current("art_director") if run_models else model
     session: Optional[_Session] = None
-    plan, pick, reason = None, "rotation", "none"
+    plan, pick, reason, bar = None, "rotation", "none", None
     try:
         if not used or used == model_choice.FLASH:
             raise _Stop("no_model")
         session = _Session((client_factory or _default_client_factory())(), used, clock)
-        option, colour_on, ordinal = _decide(photo, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso,
-                                             credit=credit, history=list(history or ()), session=session)
-        plan, pick = _plan_of(option, colour_on, ordinal), option.id
+        option, colour_on, ordinal, bar = _decide(photo, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso,
+                                             credit=credit, history=list(history or ()), session=session,
+                                             ask_bar=ask_bar)
+        plan, pick = replace(_plan_of(option, colour_on, ordinal), bar_style=bar), option.id
     except _Stop as stop:
         reason = stop.reason
     except SpendBlocked:
@@ -545,5 +568,5 @@ def direct_night(photo: Image.Image, *, word: str, gloss: str, thesis: str, date
     if outcome is not None:
         outcome.update({"model": used or "none", "calls": session.calls if session else 0,
                         "fallback": int(bool(run_models and run_models.fallback_fired)), "pick": pick,
-                        "reason": reason})
+                        "reason": reason, "bar": bar or "rotation"})
     return plan

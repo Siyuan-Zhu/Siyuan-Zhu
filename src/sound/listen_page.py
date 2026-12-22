@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
 from src.sound.space import (
-    DEFAULT_SPACE, PhotoFacts, dress, is_dark, longest_part, page_place, page_side, photo_hold, pick_space, veils,
+    DEFAULT_SPACE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, page_place, page_side, photo_hold, pick_space, to_sheet, veils,
 )
 
 SITE = "https://readmeproject.app"
@@ -48,7 +48,7 @@ ASSETS = Path(__file__).parent / "assets"
 PHOTO_WIDTHS = (780, 1040, 1170, 1296, 2080)
 FALLBACK_WIDTH = 1296
 # The width of the sheet that a drawing is made on.
-SHEET = 1350
+SHEET = SHEET_W
 SMALL_FONT = "darker.woff2"
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
@@ -153,6 +153,9 @@ TEMPLATE_KINDS: Mapping[str, TemplateKind] = {template: DRAWN for template in BA
 DRAWN_LAYOUTS = {"under": "under", "inside": "inside", "left free": "free", "in the sky": "sky"}
 # The largest word under a drawing on a narrow screen, as the owner chose it: on paper a share of the width of the window, on the dark ground a size.
 WORD_UNDER = {"paper": "17vw", "night": "84px"}
+# A phone of the usual width, the part of the sheet that stands in it between the margins when all of the sheet is as wide as the screen, and the
+# lowest capital in which a word in a picture is still read before its sentence.
+PHONE, PHONE_REACH, PHONE_CAPITAL = 390, 1210, 18
 LAYOUT_NUMBERS = {"x": 1350, "base": 900, "size": 400, "width": 1350, "cap": 400, "left": 1350, "block": 1350, "bearing": 1, "middle": 1}
 THEMES = {"paper": "light", "night": "dark"}
 # The squares of a drawn night for the browser's media controls, by size in px, as named in the night's folder.
@@ -300,18 +303,41 @@ def _axis(night: Night, layout: Mapping[str, object]) -> str:
     return "right" if layout["x"] + layout["width"] / 2 > SHEET / 2 else "left"
 
 
-def drawn_css(night: Night, layout: Mapping[str, object]) -> str:
+def _reach(night: Night, layout: Mapping[str, object], facts: PhotoFacts | None) -> tuple[float, float]:
+    """The part of the sheet, from left to right, that holds the word and everything that must be seen of the photograph."""
+    start, end = float(layout["x"]), float(layout["x"]) + float(layout["width"])
+    boxes = to_sheet(facts, (night.photo_width, night.photo_height))[1] if facts and layout["kind"] != "under" else []
+    return min([start, *(box[0] for box in boxes)]), max([end, *(box[2] for box in boxes)])
+
+
+def _large(layout: Mapping[str, object], reach: tuple[float, float]) -> float:
+    """How many times larger than its window a drawing stands on a narrow screen, so that the word can be read: never so large that a part of its reach is cut."""
+    width, span = float(layout["width"]), reach[1] - reach[0]
+    large = {"inside": min(1.6, PHONE_REACH / width), "in the sky": min(1.75, PHONE_REACH / width), "left free": SHEET / max(860, width + 90)}.get(layout["kind"], 1)
+    return large if span <= width else max(1, min(large, PHONE_REACH / span))
+
+
+def fits_a_phone(night: Night, layout: Mapping[str, object], facts: PhotoFacts | None) -> bool:
+    """Whether a phone can show the word, large enough, together with what must be seen. Where that is too wide to stand between the margins, the
+    drawing is as wide as the screen and nothing of it is cut. Under the picture the whole drawing is shown."""
+    reach = _reach(night, layout, facts)
+    if layout["kind"] == "under" or reach == _reach(night, layout, None):
+        return True
+    return float(layout["cap"]) * _large(layout, reach) * PHONE / SHEET >= PHONE_CAPITAL
+
+
+def drawn_css(night: Night, layout: Mapping[str, object], facts: PhotoFacts | None = None) -> str:
     """The numbers of one drawn page and its one ground, which the drawing decides and not the reader's theme. The rest is in drawn.css."""
     number, kind = {name: float(layout[name]) for name in LAYOUT_NUMBERS}, layout["kind"]
     theme, middle, width = THEMES[layout["ground"]], number["x"] + number["width"] / 2, number["width"]
-    # On a narrow screen the picture stands so much larger that the word can be read, and never so that the word is wider than the screen.
-    large = {"inside": min(1.6, 1210 / width), "in the sky": min(1.75, 1210 / width), "left free": SHEET / max(860, width + 90)}.get(kind, 1)
+    reach = _reach(night, layout, facts)
+    large = _large(layout, reach)
     half = SHEET / 2 / large
     shown = night.word.upper() if night.word_line.upper else night.word
     values = {name: number[name] for name in ("x", "base", "size", "bearing", "middle", "left", "block")} | {
-        "em": width / number["size"], "large": large, "centre": middle, "end": number["x"] + width,
+        "em": width / number["size"], "large": large, "centre": middle, "end": number["x"] + width, "from": reach[0], "to": reach[1],
         "look": min(max(middle, half), SHEET - half), "drop": int(bool(set(shown) & set("gjpqy")))}
-    rules = [f"--{name}:{_short(value)}" for name, value in values.items()] + [f"--most:{WORD_UNDER[layout['ground']]}", f"color-scheme:{theme}", _theme(night.colours[theme] | {"bg_play": night.colours[theme]["bg"]})]
+    rules = [f"--{name}:{_short(value)}" for name, value in values.items()] + [f"--loose:{'100vw' if kind == 'inside' and reach == _reach(night, layout, None) else '0px'}", f"--most:{WORD_UNDER[layout['ground']]}", f"color-scheme:{theme}", _theme(night.colours[theme] | {"bg_play": night.colours[theme]["bg"]})]
     return f'[data-layout="drawn"]{{{";".join(rules)}}}\n'
 
 
@@ -477,20 +503,20 @@ def turns(date: datetime.date) -> tuple[str, str]:
 
 
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
-               facts: PhotoFacts | None = None, marks: Mapping[str, str] | None = None, privacy_link: bool | None = None) -> str:
+               facts: PhotoFacts | None = None, marks: Mapping[str, str] | None = None, privacy_link: bool | None = None, template_bar: bool = False) -> str:
     """The whole page. files gives each asset's published path, marks each night file's name with the mark of its content (else the plain name).
-    A layout that is not known or not allowed gives the whole photograph."""
+    A layout that is not known or not allowed gives the whole photograph. A drawn page has bar 3; with template_bar it has its template's own."""
     marks = marks or {}
     space, music, layout = pick_space(night, space, facts), night.piece, picture.layout
     ground = night.colours[THEMES[layout["ground"]]]["bg"] if layout else ""
     dark, night, side = is_dark(night, space, facts), dress(night, space, facts), page_side(night)
-    bar = (3 if layout else BARS[night.template]) if music else 0
+    bar = (3 if layout and not template_bar else BARS[night.template]) if music else 0
     bar = 2 if bar == 3 and not night.shape else bar
     state = {"space": space, "place": page_place(night), "side": side, "template": night.template, "bar": bar, "state": "ready",
              "credits": "centre" if side == "centre" else "edges", "phone": turns(night.date)[0],
              "picture": "template" if picture.name else "photograph"}
     if bar == 1:
-        state["line"] = turns(night.date)[1]
+        state["line"] = night.bar_style or turns(night.date)[1]
     if picture.reason:
         state["fallback"] = picture.reason
     if layout:
@@ -626,7 +652,7 @@ def _weight(html: str, out: Path, night_files: Mapping[str, bytes]) -> tuple[int
 
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
                 templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts],
-                privacy_link: bool | None = None) -> dict[str, dict[str, object]]:
+                privacy_link: bool | None = None, template_bar: bool = False) -> dict[str, dict[str, object]]:
     files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
@@ -646,14 +672,14 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         seen = facts.get(str(night.date))
         # A drawn page has the whole photograph as its way back.
         space = DEFAULT_SPACE if picture.layout else pick_space(night, spaces.get(str(night.date)), seen)
-        css = night_css(night, space, seen) + (drawn_css(night, picture.layout) if picture.layout else "")
+        css = night_css(night, space, seen) + (drawn_css(night, picture.layout, seen) if picture.layout else "")
         marks["night.css"] = _marked("night.css", css.encode("utf-8"))
         (folder / marks["night.css"]).write_bytes(css.encode("utf-8"))
         both = {"plate.webp": plates / f"{night.date}.webp", "plate-dark.webp": dark}
         marks |= {name: _marked(name, plate.read_bytes()) for name, plate in both.items() if plate.is_file()}
         if picture.layout and night.piece:
-            marks |= _artwork(night, templates[str(night.date)], picture.layout, seen, folder)
-        html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link)
+            marks |= _artwork(night, templates[str(night.date)], picture.layout, None if seen == UNSEEN else seen, folder)
+        html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link, template_bar)
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.
         for name, plate in both.items():
@@ -702,12 +728,14 @@ def accepted_nights(records: Iterable[object], plates: Path, without_music: Coll
 
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
                kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
-               spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None) -> SiteReport:
+               spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None,
+               template_bar: bool = False) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
     templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
     night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
     piece: this is how the check of the site takes the bar off a night whose music address does not answer.
-    spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph."""
+    spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph.
+    template_bar gives each drawn night the bar of its template instead of bar 3."""
     out, templates = out.resolve(), templates or {}
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
@@ -721,7 +749,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     work = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:
         pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
-        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link)
+        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar)
         work.chmod(0o755)
         work.replace(out)
     except BaseException:
@@ -889,9 +917,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--pick", action="append", default=[], metavar="NAME or DATE=NAME",
                         help="the candidate to take for every night, or for one night; the build stops when a night does not have it")
     parser.add_argument("--candidates", type=Path, help="where the drawn candidates are kept (default: beside --out, named after it)")
+    parser.add_argument("--window-first", action="store_true", help="take the photograph in the whole window wherever the photo facts allow it")
+    parser.add_argument("--template-bar", action="store_true", help="give each drawn night the music bar of its template instead of bar 3")
     options = parser.parse_args(arguments)
-    if not options.photographs and (options.pick or options.photo_facts or options.candidates):
-        parser.error("--pick, --photo-facts and --candidates need --photographs")
+    if not options.photographs and (options.pick or options.photo_facts or options.candidates or options.window_first):
+        parser.error("--pick, --photo-facts, --candidates and --window-first need --photographs")
     records = []
     for path in sorted(options.records.glob("*.json")):
         try:
@@ -915,14 +945,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
             print(f"refused: a folder on the path of {site} or {private} cannot be searched ({fault.strerror or type(fault).__name__})", file=sys.stderr)
             return 2
         try:
-            composed = compose_nights(records, options.plates, options.photographs, options.photo_facts, private, options.pick)
+            composed = compose_nights(records, options.plates, options.photographs, options.photo_facts, private, options.pick, options.window_first)
         except ValueError as refusal:
             print(f"refused: {refusal}", file=sys.stderr)
             return 2
         drawings |= composed.drawings
         spaces, facts, choices = composed.spaces, composed.facts, composed.choices
     try:
-        report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
+        report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, template_bar=options.template_bar,
+                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
     except ValueError as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 2
