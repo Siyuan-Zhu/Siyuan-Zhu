@@ -165,7 +165,7 @@ def test_the_hash_is_of_the_whole_prompt_with_placeholders_and_the_settings_neve
     whole = feeling.build_prompt(["{post}"] * 3)
     config = json.dumps({**choice.CONFIG, "max_output_tokens": roles.TOKENS}, sort_keys=True)
     assert one.prompt_sha256 == other.prompt_sha256
-    once = f"{feeling.PROMPT_VERSION}\n{whole}\n{config}\n{roles.TOKENS}"
+    once = f"{whole}\n{config}"
     assert one.prompt_sha256 == hashlib.sha256(once.encode()).hexdigest()
     assert feeling.read_feeling(Client(GOOD), POSTS, max_tokens=9).prompt_sha256 != one.prompt_sha256
     assert feeling.TEMPLATE in feeling.build_prompt(POSTS)
