@@ -10,6 +10,7 @@ import pytest
 from scripts import take_down_edition as tool
 from src import state_store as state
 from src.game.engine import create_initial_game_state
+from src.sound import withdrawn
 from src.zeitgeist.publication import verify_publication_bundle, write_publication_manifest
 from tests.test_firestore_store import _RecordingFirestoreClient
 from tests.test_generated_publication_retry import ROOT, git
@@ -70,6 +71,7 @@ def world(tmp_path, monkeypatch):
         f"pulse_votes/{SECOND}": {"spot_on": 4, "too_sunny": 0, "too_heavy": 1}, f"editorial_executions/{THIRD}": {"stage": "published"},
         **{f"pulse_history/{entry['date']}": entry for entry in entries}})
     store = state.get_state_store(root, backend="firestore", firestore_client=client)
+    withdrawn.first_count(store)
     return root, client, store, {date: pulse["publication_id"] for date, pulse in pulses.items()}
 
 
@@ -96,8 +98,9 @@ def test_the_newest_edition_goes_and_the_one_before_it_is_shown_with_its_own_pic
     assert pulse["state_version"] == before["profile_state/daily_pulse"]["state_version"] + 1
     assert "Reed" not in json.dumps({key: value for key, value in pulse.items() if key != "recent_words"})
     assert pulse["recent_words"] == ["Reed", "Thaw"]             # a word that was used stays used
-    touched = {"profile_state/daily_pulse", "pulse_feed/v1", f"run_records/{tool.record_id(THIRD)}"}
+    touched = {"profile_state/daily_pulse", "pulse_feed/v1", f"run_records/{tool.record_id(THIRD)}", f"run_records/withdrawn:{THIRD}", f"run_records/{withdrawn.COUNT_ID}"}
     assert {path for path in client.docs if client.docs[path] != before.get(path)} == touched
+    assert withdrawn.checked(store).pages == {THIRD}
 
 
 def test_an_older_edition_leaves_the_feed_and_today_stays_as_it_is(world, tmp_path):
@@ -179,9 +182,21 @@ def test_the_same_command_finishes_a_take_down_that_did_not_reach_the_repository
     again = state.get_state_store(fresh, backend="firestore", firestore_client=client)
     assert tool.take_down(fresh, again, THIRD, ids[THIRD])["status"] == "unfinished"
     assert tool.take_down(fresh, again, THIRD, ids[THIRD], apply=True)["status"] == "taken_down"
-    assert client.docs == kept
+    assert {path for path in client.docs if client.docs[path] != kept.get(path)} == {f"run_records/withdrawn:{THIRD}", f"run_records/{withdrawn.COUNT_ID}"}
     seen = published(root, tmp_path)
     assert "Thaw" in (seen / "README.md").read_text() and not (seen / f"assets/pulse/{THIRD}.webp").exists()
+
+
+def test_a_take_down_list_without_its_count_is_said_and_the_edition_is_down_all_the_same(world, tmp_path):
+    root, client, store, ids = world
+    del client.docs[f"run_records/{withdrawn.COUNT_ID}"]
+    with pytest.raises(tool.Unfinished, match="first count"):
+        tool.take_down(root, store, THIRD, ids[THIRD], apply=True)
+    assert "Reed" not in (published(root, tmp_path) / "README.md").read_text()
+    withdrawn.first_count(store)
+    fresh = published(root, tmp_path, "fresh")
+    assert tool.take_down(fresh, state.get_state_store(fresh, backend="firestore", firestore_client=client), THIRD, ids[THIRD], apply=True)["status"] == "taken_down"
+    assert withdrawn.checked(store).pages == {THIRD}
 
 
 def test_the_command_line_takes_only_a_date_an_id_and_apply(monkeypatch, capsys):

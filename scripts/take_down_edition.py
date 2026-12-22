@@ -6,8 +6,8 @@
 
 When the newest edition goes, the one before it is shown again, with the pictures it was published with (they are read from Git
 history, so the checkout needs all of it). The store and the repository are both changed, because the public files are built from the
-store. Three things stay: Git history, the private record of used words and photographs, and the night's page on readmeproject.app,
-which is taken off the host by its own tools.
+store. The night also goes on the private take-down list, so that nothing publishes its listening page again; the page that is already
+on readmeproject.app leaves with the next upload. Git history and the private record of used words and photographs stay.
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.sound import withdrawn
 from src.state_store import _commit_documents, _normalize_mood_tally, get_state_store, git_commit_and_push_with_retry
 from src.zeitgeist.public_schema import EDITION_METADATA_FIELDS
 from src.zeitgeist.publication_commit import PublicationWorkspace
@@ -41,7 +42,7 @@ class Refused(Exception):
 
 
 class Unfinished(Exception):
-    """The store holds the change and the repository does not yet."""
+    """The store holds the change, and the repository or the take-down list does not yet."""
 
 
 def utc_now() -> datetime:
@@ -135,6 +136,11 @@ def take_down(root: Path, store, date: str, publication_id: str, *, apply: bool 
     _write(root / ".publication-recovery" / shown["publication_id"], files)
     if not git_commit_and_push_with_retry(f"fix(pulse): take the edition of {date} down [skip ci]", repo_root=root, store=store, remove=said["removed"]):
         raise Unfinished("the store is changed and the repository is not: run the same command again")
+    try:
+        withdrawn.take_down(store, withdrawn.PREFIX + date, {"kind": withdrawn.PAGE_KIND, "date": date})
+    except withdrawn.Unsure:
+        raise Unfinished("the edition is down, but its listening page may not be on the take-down list: run the same command again. If "
+                         "that says the same, the list needs its first count (scripts/make_music_right.py --first-count)") from None
     return {"status": "taken_down", **said}
 
 
