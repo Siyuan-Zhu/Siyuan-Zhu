@@ -84,7 +84,7 @@ def test_dispatch_only_with_the_eight_inputs():
 
 def test_the_lead_comparison_adds_two_inputs_and_no_other():
     on = _top_level(_text(), "on")
-    assert re.findall(r"\n      ([a-z_]+):\n", on)[8:] == ["lead_plan", "lead_max_usd"]
+    assert re.findall(r"\n      ([a-z_]+):\n", on)[8:10] == ["lead_plan", "lead_max_usd"]
     for name in ("lead_plan", "lead_max_usd"):
         assert re.search(r"\n      " + name + r":\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
 
@@ -102,7 +102,7 @@ def test_condition_permissions_concurrency_timeout_and_setup_match_the_private_r
     # It also checks who triggered it, as owner_repair.yml does: a re-run by someone else is refused.
     assert _job_header(text) == _job_header(private).replace(
         "    timeout-minutes: 15\n",
-        "    timeout-minutes: " + D + "{{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '') && 60 || 25 }}\n").replace(
+        "    timeout-minutes: " + D + "{{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '' || inputs.facts_max_usd != '') && 60 || 25 }}\n").replace(
         "github.actor == 'Siyuan-Zhu' &&", "github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&")
     assert text.count("timeout-minutes:") == 1
     assert "contents: write" not in text and "contents: read" in text
@@ -122,7 +122,7 @@ def test_the_job_checks_the_triggering_actor_beside_the_actor_as_owner_repair_do
 def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
     text, private = _text(), PRIVATE.read_text(encoding="utf-8")
     # The arms reorder through candidate_order and never use the returning-story rule, so its switch is not passed.
-    assert _step_env(text)[:-2] == [line for line in _step_env(private) if not line.startswith("ZEITGEIST_RETURNING_LEAD:")] + [
+    assert _step_env(text)[:-4] == [line for line in _step_env(private) if not line.startswith("ZEITGEIST_RETURNING_LEAD:")] + [
         "COMPARISON_ARMS: " + D + "{{ inputs.arms }}",
         "COMPARISON_REPEATS: " + D + "{{ inputs.repeats }}",
         "REFLECT: " + D + "{{ inputs.reflect }}",
@@ -133,8 +133,11 @@ def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
         "LISTEN_MAX_USD: " + D + "{{ inputs.listen_max_usd }}",
     ]
     # And, last, the two of the lead comparison.
-    assert _step_env(text)[-2:] == ["LEAD_PLAN: " + D + "{{ inputs.lead_plan }}",
-                                    "LEAD_MAX_USD: " + D + "{{ inputs.lead_max_usd }}"]
+    assert _step_env(text)[-4:-2] == ["LEAD_PLAN: " + D + "{{ inputs.lead_plan }}",
+                                      "LEAD_MAX_USD: " + D + "{{ inputs.lead_max_usd }}"]
+    # And the two of the photograph-facts trial after them.
+    assert _step_env(text)[-2:] == ["FACTS_PLAN: " + D + "{{ inputs.facts_plan }}",
+                                    "FACTS_MAX_USD: " + D + "{{ inputs.facts_max_usd }}"]
     assert PIN.findall(text) == PIN.findall(private) and len(PIN.findall(text)) == 1
 
 
@@ -149,8 +152,8 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
     assert D not in body and "inputs." not in body
     run_lines = [line for line in text.splitlines() if line.strip().startswith("run:")]
     assert all("inputs." not in line and D not in line for line in run_lines)
-    # Ten in the step's environment and one in the job's timeout.
-    assert sum("inputs." in line for line in text.splitlines()) == 11
+    # Twelve in the step's environment, one in the job's timeout and one in the facts trial's refusal outside the public repository.
+    assert sum("inputs." in line for line in text.splitlines()) == 14
     assert ('[sys.executable, "scripts/private_run.py", "--arms", os.environ.get("COMPARISON_ARMS", ""), '
             '"--repeats", os.environ.get("COMPARISON_REPEATS", "")]') in body
     assert ('[sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", '
@@ -327,6 +330,47 @@ def test_the_listening_runs_after_the_word_instructions_and_before_the_reflector
 
 def test_a_failed_maintenance_stops_before_the_listening(monkeypatch):
     calls, code = _run_the_body(monkeypatch, [1], arms="", listen_max_usd="2")
+    assert calls == [[sys.executable, *MAINTENANCE]] and code == 1
+
+
+FACTS_COMMAND = [sys.executable, "scripts/photo_facts_trial.py", "run", "--plan", "2026-12-01=abcdef", "--max-usd", "0.5"]
+
+
+def _facts_body(monkeypatch, codes, *, facts_max_usd, facts_plan=" 2026-12-01=abcdef ", **kwargs):
+    monkeypatch.setenv("FACTS_PLAN", facts_plan)
+    monkeypatch.setenv("FACTS_MAX_USD", facts_max_usd)
+    return _run_the_body(monkeypatch, codes, **kwargs)
+
+
+def test_the_facts_trial_is_skipped_only_when_both_its_inputs_are_empty(monkeypatch):
+    calls, code = _facts_body(monkeypatch, [0, 0], arms="", facts_max_usd="  ", facts_plan=" ")
+    assert calls == [[sys.executable, *MAINTENANCE]] and code == 0
+
+
+def test_the_facts_trial_alone_passes_its_exit_code(monkeypatch):
+    calls, code = _facts_body(monkeypatch, [0, 3], arms="", facts_max_usd=" 0.5 ")
+    assert calls == [[sys.executable, *MAINTENANCE], FACTS_COMMAND] and code == 3
+
+
+def test_a_plan_without_a_cap_still_runs_the_script_so_that_it_is_refused_loudly(monkeypatch):
+    calls, code = _facts_body(monkeypatch, [0, 2], arms="", facts_max_usd="")
+    assert calls == [[sys.executable, *MAINTENANCE], FACTS_COMMAND[:-1] + [""]] and code == 2
+
+
+def test_a_cap_without_a_plan_still_runs_the_script(monkeypatch):
+    calls, code = _facts_body(monkeypatch, [0, 2], arms="", facts_max_usd="0.5", facts_plan="")
+    assert calls == [[sys.executable, *MAINTENANCE], FACTS_COMMAND[:4] + ["", "--max-usd", "0.5"]] and code == 2
+
+
+def test_the_facts_trial_runs_after_the_listening_and_before_the_lead_comparison(monkeypatch):
+    calls, code = _facts_body(monkeypatch, [0, 0, 0, 2, 3], arms="", notice_max_usd="5", listen_max_usd="2",
+                              facts_max_usd="0.5", lead_max_usd="4")
+    assert calls == [[sys.executable, *MAINTENANCE], NOTICE_COMMAND, LISTEN_COMMAND, FACTS_COMMAND, LEAD_COMMAND]
+    assert code == 2
+
+
+def test_a_failed_maintenance_stops_before_the_facts_trial(monkeypatch):
+    calls, code = _facts_body(monkeypatch, [1], arms="", facts_max_usd="0.5")
     assert calls == [[sys.executable, *MAINTENANCE]] and code == 1
 
 
