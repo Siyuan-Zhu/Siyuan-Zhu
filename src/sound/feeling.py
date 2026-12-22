@@ -1,7 +1,7 @@
 """The feeling of a night's posts, read once by a model from the posts alone, as one strict JSON object.
 
 The model sees the posts only, numbered, and never the word, the sentence or any title. Its reply is checked field by field; a reply
-that does not keep the form is asked once more, so a night costs two calls at most. A refusal of the spend guard ends it
+that does not keep the form is asked once more, with the reason, so a night costs two calls at most. A refusal of the spend guard ends it
 at once. The result holds no post text, and nothing is written to any store: the caller decides what to keep.
 
 Nothing calls this module yet. A caller gives it its own NightGuard of CALLS_NEEDED calls. A cut-off reply is not asked again: the room
@@ -72,7 +72,7 @@ class Malformed:
 @dataclass(frozen=True)
 class FeelingResult:
     """feeling is the checked object or None. reason: "read", "feeling_unread_<reason>", or the code of a refusal or "call_failed".
-    prompt_sha256 covers the whole prompt (built from placeholders), its version, the config and max_tokens, never any post.
+    prompt_sha256 covers the first prompt (built from placeholders), its version, the config and max_tokens, never any post.
     refused_detail holds the spend guard's public diagnostics when it refused."""
 
     feeling: Optional[Dict[str, Any]]
@@ -155,7 +155,7 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
     """Ask for the feeling of these posts: once, and once more when the reply is malformed (not when it is cut off). No retry after a refusal of
     the spend guard (its code is the reason) or any other failure (call_failed). No posts: reason no_posts, no call."""
     prompt, sha = build_prompt(posts), _sha(max_tokens)
-    calls = 0
+    calls, again = 0, ""
 
     def done(found: Optional[Dict[str, Any]], why: str, detail: Optional[Dict[str, Any]] = None) -> FeelingResult:
         return FeelingResult(found, why, calls, sha, model, detail)
@@ -166,7 +166,7 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
     while calls < CALLS_NEEDED:
         calls += 1
         try:
-            answer = client.models.generate_content(model=model, contents=prompt, config=_config(max_tokens))
+            answer = client.models.generate_content(model=model, contents=prompt + again, config=_config(max_tokens))
             cut = "MAX_TOKENS" in (choice._finish_reason(answer) or "")
             text = answer.text
         except LimitRefused as error:
@@ -181,4 +181,6 @@ def read_feeling(client: Any, posts: Sequence[str], *, model: str = roles.MODEL,
         reason = found.reason
         if reason == "cut_off":
             break
+        # The reason also makes the second request another one: the ledger check (limits.holds_clean) takes the same request twice for a fault.
+        again = f"\nYour last reply was refused ({reason}). Reply again with only the JSON object.\n"
     return done(None, f"feeling_unread_{reason}")
