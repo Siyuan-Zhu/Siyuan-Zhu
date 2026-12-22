@@ -1,0 +1,108 @@
+name: Site publish
+run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'after the edition' }}
+
+# The night's page goes up by itself after the edition: first a canary of the night's own folder, the front only when SITE_FRONT is on.
+# Nothing is uploaded unless SITE_PUBLISH is on. The kept nights are in a private bucket; nothing goes into an artifact.
+
+on:
+  workflow_run:
+    workflows: ["Daily Zeitgeist Commissioning"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "rehearsal: the newest edition's page, built and walked here only. first copy: fills the empty bucket from the live site. Both run while SITE_PUBLISH is off, and neither uploads to the host"
+        type: choice
+        options: [rehearsal, first copy, tonight, rollback, rollback by force]
+        default: rehearsal
+      date:
+        description: "For a rollback: the kept night (YYYY-MM-DD); empty for the night before the one that is up"
+        type: string
+        required: false
+
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.SITE_PUBLISH == 'on' || inputs.action == 'rehearsal' || inputs.action == 'first copy') &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    environment: site-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: System packages for the walk and the lettering
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q apache2 brotli libraqm0 libfribidi0 libharfbuzz0b
+          sudo systemctl stop apache2 || true
+      - name: Python packages (requirements.txt pins the drawing through its lock)
+        run: pip install -r requirements.txt
+      - name: The launch tools check this runner first
+        run: python tools/launch/make_first.py doctor
+      - name: Host tool, pinned by its checksum
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO https://github.com/hostinger/api-cli/releases/download/v10.0.0/hostinger-10.0.0-linux-amd64.tar.gz
+          echo "c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc  hostinger-10.0.0-linux-amd64.tar.gz" | sha256sum -c -
+          mkdir -p hostinger-cli && tar -xzf hostinger-10.0.0-linux-amd64.tar.gz -C hostinger-cli
+          sudo find hostinger-cli -type f -name hostinger -exec install -m 0755 {} /usr/local/bin/hostinger ';'
+          hostinger --version
+      - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.SITE_PUBLISH_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+      - name: Publish the night
+        id: publish
+        timeout-minutes: 120
+        env:
+          SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
+          SITE_FRONT: ${{ vars.SITE_FRONT }}
+          SITE_STORE_PHOTO_ADDRESS: ${{ vars.SITE_STORE_PHOTO_ADDRESS }}
+          SITE_KEPT_BUCKET: ${{ vars.SITE_KEPT_BUCKET }}
+          SITE_HIDDEN_PATH: ${{ secrets.SITE_HIDDEN_PATH }}
+          PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
+          HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          STATE_STORE_BACKEND: firestore
+          GCP_PROJECT_ID: git-readme-features
+          GOOGLE_CLOUD_PROJECT: git-readme-features
+          FIRESTORE_PROJECT_ID: git-readme-features
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+          WANT_DATE: ${{ inputs.date }}
+          WANT_ACTION: ${{ inputs.action }}
+        run: python scripts/site_publish.py --inputs
+      - name: After a stop, put the night that was up back
+        if: cancelled() || failure()
+        timeout-minutes: 25
+        env:
+          SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
+          SITE_FRONT: ${{ vars.SITE_FRONT }}
+          SITE_KEPT_BUCKET: ${{ vars.SITE_KEPT_BUCKET }}
+          SITE_HIDDEN_PATH: ${{ secrets.SITE_HIDDEN_PATH }}
+          HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+          STATE_STORE_BACKEND: firestore
+          GCP_PROJECT_ID: git-readme-features
+          GOOGLE_CLOUD_PROJECT: git-readme-features
+          FIRESTORE_PROJECT_ID: git-readme-features
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+        run: python scripts/site_publish.py --after-stop

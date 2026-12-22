@@ -423,6 +423,17 @@ def test_the_workflow_is_a_readme_writer_like_the_others():
     assert text.index("scripts/listening_link.py") < text.index("scripts/build_readme.py") < text.index("scripts/publish_readme.py") < text.index("scripts/check_published.py")
 
 
+def test_the_link_follows_the_nights_publish_and_only_a_green_one():
+    text = workflow()
+    on = text[text.index("\non:"): text.index("\npermissions:")]
+    assert 'workflows: ["Site publish"]' in on and "types: [completed]" in on and "branches: [main]" in on
+    publish = (ROOT / ".github/workflows/site_publish.yml").read_text()
+    assert publish.startswith("name: Site publish\n")   # the trigger is by this name
+    job_if = text[text.index("    if: >-"): text.index("    concurrency:")]
+    # a publish that is switched off ends as skipped, a red one as failure: neither starts the link
+    assert "github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'" in job_if
+
+
 def test_the_workflow_is_valid_yaml_for_github():
     import re
     plain = re.compile(r"^\s*(?:-\s+)?[A-Za-z_-]+:\s+(?P<value>[^|>'\"\s].*)\Z")
