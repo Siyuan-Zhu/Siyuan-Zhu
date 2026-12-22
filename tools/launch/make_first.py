@@ -28,6 +28,8 @@ most 80 characters. CODE is from a-z 0-9 underscore hyphen, at most 40 character
 --compose PHOTO is the night's photograph for the branch's own choice of page (compose.py, as listen_page --photographs): for PAGE with its music
 and for QUIET without it, the drawing that puts the word in the picture, else the drawing under the picture, else a space, by the fixed rule. --photo-facts FILE gives what was seen in it.
 Each page says what was chosen: "composed: NAME PICK (REASON)". --compose takes none of --photograph, --drawings and --layout.
+--pick NAME with --compose takes that page in place of the rule's, by the name that "composed" prints ("space: light", "drawn: under"). A night
+that does not allow it is refused.
 
 TRIAL.json is what "replay_music_choice.py export" writes. It holds the track number and the title, and neither the maker, the
 licence nor the address. Those stand in FACTS.json: {"piece": ..., "recording": ...} in the form of data/soundtrack.json and
@@ -332,7 +334,7 @@ def drawing_failures_fall_back():
         yield
 
 
-def composed_options(record: dict, plates: Path, photographs: Path, facts: Path | None, work: Path) -> tuple[dict, dict]:
+def composed_options(record: dict, plates: Path, photographs: Path, facts: Path | None, work: Path, pick: str | None = None) -> tuple[dict, dict]:
     """What listen_page --photographs gives build_site for this night, by compose.compose_nights, and the choice that it made."""
     from src.sound import drawn
     from src.sound.compose import compose_nights
@@ -340,12 +342,13 @@ def composed_options(record: dict, plates: Path, photographs: Path, facts: Path 
         raise Refused(RAQM_FIX)
     try:
         with drawing_failures_fall_back():
-            found = compose_nights([record], plates, photographs, facts, work)
+            found = compose_nights([record], plates, photographs, facts, work, **({"asked": [f"{record['date']}={pick}"], "with_light": True} if pick else {}))
     except ValueError as error:
         raise Refused(f"the composition refuses the night: {error}", getattr(error, "code", "compose")) from None
     if record["date"] not in found.choices:
         raise Refused("the composition made no choice for the night")
-    return {"templates": found.drawings, "spaces": found.spaces, "facts": found.facts}, {"composed": found.choices[record["date"]]}
+    more = {"templates": found.drawings, "spaces": found.spaces, "facts": found.facts}
+    return more | ({"casts": found.casts} if pick else {}), {"composed": found.choices[record["date"]]}
 
 
 def pages_made(options: argparse.Namespace, record: dict, plates: Path, root: Path, names: tuple[str, ...]) -> dict[str, tuple[dict, dict]]:
@@ -355,7 +358,8 @@ def pages_made(options: argparse.Namespace, record: dict, plates: Path, root: Pa
         plan = builder_options(options, record, root)
         return {name: plan for name in names}
     photographs, facts = place_photograph(options, record["date"], root)
-    return {name: composed_options(record if name == "PAGE" else record | {"piece": None, "recording": None}, plates, photographs, facts, root / f"candidates-{name}")
+    return {name: composed_options(record if name == "PAGE" else record | {"piece": None, "recording": None}, plates, photographs, facts, root / f"candidates-{name}",
+                                   options.pick)
             for name in names}
 
 
@@ -569,6 +573,8 @@ def make(options: argparse.Namespace) -> str:
         raise Refused("--photograph or --drawings, not both")
     if options.compose and (options.photograph or options.drawings or options.layout):
         raise Refused("--compose chooses the page itself: not together with --photograph, --drawings or --layout")
+    if options.pick and not options.compose:
+        raise Refused("--pick needs --compose")
     if options.no_music and (options.track or options.facts or options.live or options.hidden_track or options.keep_hidden):
         raise Refused("--no-music takes no --track, --facts, --live, --hidden-track or --keep-hidden")
     if not options.no_music and not (options.track and options.facts):
@@ -873,6 +879,7 @@ def main() -> int:
     for name in ("record", "half", "photograph", "drawings", "photo-facts", "compose"):
         builds.add_argument(f"--{name}", type=Path)
     builds.add_argument("--layout")
+    builds.add_argument("--pick", help="with --compose: the page to take, by its name, in place of the rule's")
     builds.add_argument("--live", action="store_true")
     builds.add_argument("--hidden-track", action="store_true", help="the hidden page plays the trial's track from its source, with its credit, in place of the tone")
     builds.add_argument("--keep-hidden", action="store_true", help="two more folders: PAGE and QUIET that keep the hidden page at its address")

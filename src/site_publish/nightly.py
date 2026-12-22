@@ -507,7 +507,7 @@ def _night(world, kept, day, alerts, upload, last_try):
         half = world.make_half(day, address, work / "half.json")   # Red unless both plates equal main's
         steps.append("half")
         built = made(world, day, half, work)
-        for said in ("composed", "fallback", "music"):
+        for said in ("choice", "composed", "fallback", "music"):
             if getattr(world, said, None):
                 row[said] = getattr(world, said)
         steps += [("built", built.name, built.seal), "walk"]

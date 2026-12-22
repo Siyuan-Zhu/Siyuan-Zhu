@@ -333,6 +333,69 @@ def test_the_build_says_what_it_composed_and_any_fallback(tmp_path, monkeypatch)
     assert world.fallback == "QUIET drawing fell back to photograph, reason: no_room"
 
 
+def chosen_build(monkeypatch, tmp_path, choice, answers):
+    """One build with this text in the night's choice file and these answers of make_first build in turn; the world, its calls and the outcome."""
+    (tmp_path / "data/page_choice").mkdir(parents=True)
+    if choice is not None:
+        (tmp_path / "data/page_choice/2026-12-19.json").write_text(choice)
+    calls = []
+
+    def fake_run(*words, cwd=None, env=None, timeout=900):
+        words = [str(w) for w in words]
+        if words[2:3] != ["build"]:
+            return runner.subprocess.CompletedProcess(words, 0, "", "")
+        calls.append(words)
+        code, printed = answers.pop(0)
+        out = Path(words[words.index("--out") + 1])
+        assert not out.exists()
+        out.mkdir(parents=True)
+        (out / "SEALS.json").write_text(json.dumps({"seals": {"QUIET": "seal"}}))
+        return runner.subprocess.CompletedProcess(words, code, printed, "")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    monkeypatch.setattr(runner, "TREE", tmp_path)
+    monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
+    monkeypatch.setenv("PRIVATE_WORDS", "a private word")
+    world = runner.RunnerWorld()
+    world.photograph = tmp_path / "photograph.jpg"
+    try:
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out", [])
+    finally:
+        world.close()
+    return world, [words[words.index("--hidden-path") + 2:] for words in calls]
+
+
+LIGHT = "composed: QUIET space: light (the whole photograph)\n[make_first] ok\n"
+RULE = "composed: QUIET drawn: under (no quiet place)\n[make_first] ok\n"
+
+
+def test_a_chosen_page_is_built_with_what_was_seen_in_its_photograph(monkeypatch, tmp_path):
+    choice = {"pick": "space: light", "focus": [.5, .5], "keep": [], "tones": [.1, .2, .3]}
+    world, calls = chosen_build(monkeypatch, tmp_path, json.dumps(choice), [(0, LIGHT)])
+    assert calls == [["--compose", str(tmp_path / "photograph.jpg"), "--pick", "space: light", "--photo-facts", str(tmp_path / "data/page_choice/2026-12-19.json")]]
+    assert world.choice == "taken" and world.composed.startswith("QUIET space: light")
+
+
+def test_without_a_choice_the_page_is_built_as_before(monkeypatch, tmp_path):
+    world, calls = chosen_build(monkeypatch, tmp_path, None, [(0, RULE)])
+    assert calls == [["--photograph", str(tmp_path / "photograph.jpg")]] and world.choice is None
+
+
+@pytest.mark.parametrize("answer, said", [((2, "refused: private words\n[make_first] refused=2 code=compose\n"), "not taken: compose"),
+                                          ((3, "[make_first] failed=1 error=KeyError\n"), "not taken: KeyError"),
+                                          ((1, "Traceback, private words"), "not taken: no reason given"), ((0, "NOT READY TO GO PUBLIC: x\n[make_first] ok\n"), "not taken: no reason given")])
+def test_a_choice_that_cannot_be_taken_never_holds_the_page_back(monkeypatch, tmp_path, answer, said):
+    world, calls = chosen_build(monkeypatch, tmp_path, '{"pick": "space: light"}', [answer, (0, RULE)])
+    assert [words[0] for words in calls] == ["--compose", "--photograph"] and "--photo-facts" not in calls[0]
+    assert world.choice == said and world.composed.startswith("QUIET drawn: under")
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{}", '{"pick": 3}', '{"pick": "space: light --live"}', '{"pick": "space: light\\n"}'])
+def test_a_choice_file_that_is_not_right_is_left_aside_and_said(monkeypatch, tmp_path, text):
+    world, calls = chosen_build(monkeypatch, tmp_path, text, [(0, RULE)])
+    assert [words[0] for words in calls] == ["--photograph"] and world.choice == "not taken: the file is not right"
+
+
 def test_rollback_force_only_with_rollback_and_strict_words(wired, monkeypatch):
     rec = Recorder({"result": "rolled_back", "steps": []})
     monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)

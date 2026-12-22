@@ -77,6 +77,9 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None
 # make_first's own lines, printed in a public log only when they have exactly these shapes
 COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|light|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
 FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
+# a page by its name, as compose names it, and make_first's own word for why it refused
+PAGE_NAME = re.compile(r"(drawn: (in the sky|left free|inside|under)|space: (edge|light|whole|window))\Z")
+REFUSED = re.compile(r"^\[make_first\] (?:refused=\d+ code|failed=\d+ error)=([\w-]{1,40})\n", re.M)
 # the last line of make_first listen when it gives no piece
 NO_MUSIC = re.compile(r"(quiet: [a-z0-9_ ]{1,80}|waiting: [a-z0-9_ ]{1,40}|error: \w{1,60})\Z")
 # the credit on a page with a piece, as the builder writes it (src/sound/listen_page.py, _music_credit)
@@ -184,7 +187,7 @@ def answers(port: int) -> bool:
 class RunnerWorld:
     def __init__(self):
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
-        self.photograph, self.composed, self.fallback, self.music = None, None, None, None
+        self.photograph, self.composed, self.fallback, self.music, self.choice = None, None, None, None, None
         self.checked_from = "GitHub"
         self._words = None
 
@@ -312,6 +315,22 @@ class RunnerWorld:
         self.music = said if NO_MUSIC.match(said) else "error: unknown"
         return []
 
+    def chosen(self, day) -> list:
+        """The night's page as somebody chose it, as words for make_first, from data/page_choice/DATE.json: {"pick": a page by its name}, and for a
+        page that needs them what was seen in the photograph (focus, keep, tones). Nothing when there is no such file, or one that is not right."""
+        path = TREE / f"data/page_choice/{day}.json"
+        if not self.photograph or not path.exists():
+            return []
+        try:
+            given = json.loads(path.read_text("utf-8"))
+            pick = given["pick"]
+            if not PAGE_NAME.match(pick):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError):
+            self.choice = "not taken: the file is not right"
+            return []
+        return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if "focus" in given else [])]
+
     def build(self, day, half, out: Path, piece: list):
         """PAGE with the words of piece, QUIET without any."""
         name = "PAGE" if piece else "QUIET"
@@ -320,14 +339,21 @@ class RunnerWorld:
             raise Red("no hidden path: SITE_HIDDEN_PATH is not set")
         words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
                  "--half", half, "--out", out, *(piece or ["--no-music"]), "--hidden-path", hidden]
-        if self.photograph:
-            # make_first takes one photograph; the subject's boxes do not reach it from here
-            words += ["--photograph", self.photograph]
         private = {"PRIVATE_WORDS_FILE": str(self.private_words()), "SITE_HIDDEN_PATH": hidden}
         doctor = run(PY, LAUNCH / "make_first.py", "doctor", "--public", cwd=LAUNCH, env=private, timeout=300)
         if doctor.returncode:
             raise Red(f"the builder's doctor says the public build cannot run: exit {doctor.returncode}")
-        done = run(*words, cwd=LAUNCH, env=private, timeout=1800)
+        chosen, done = self.chosen(day), None
+        if chosen:
+            done = run(*words, *chosen, cwd=LAUNCH, env=private, timeout=1800)
+            if done.returncode or said_no(done.stdout + done.stderr, "make_first"):   # a choice never holds the page back
+                why = REFUSED.search(done.stdout + done.stderr)
+                self.choice, done = f"not taken: {why[1] if why else 'no reason given'}", None
+                shutil.rmtree(out, ignore_errors=True)
+            else:
+                self.choice = "taken"
+        if done is None:
+            done = run(*words, *(["--photograph", self.photograph] if self.photograph else []), cwd=LAUNCH, env=private, timeout=1800)
         text = done.stdout + done.stderr
         if done.returncode or said_no(text, "make_first"):
             raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")

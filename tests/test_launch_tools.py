@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import time
 
+import numpy as np
 from PIL import Image
 import pytest
 
@@ -215,7 +216,7 @@ def test_a_night_without_music_takes_no_trial_and_a_night_with_music_needs_one(w
 
 
 # What the cloud runner keeps of the two lines: nothing else is read.
-COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:edge|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
+COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:edge|light|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
 FELL_BACK = re.compile(r"fallback: (PAGE|QUIET) drawing fell back to photograph, reason: ([a-z0-9_-]{1,40})")
 
 
@@ -244,6 +245,32 @@ def test_compose_builds_a_page_and_says_what_it_chose(world, tmp_path):
     assert chosen["QUIET"][2].startswith("drawn: ") and chosen["PAGE"][2].startswith("drawn: "), done.stdout
     assert seals(out)["picture"]["template"] != "photograph"
     assert (out / "PAGE" / DAY / "index.html").is_file() and (out / "QUIET" / DAY / "index.html").is_file()
+
+
+def a_night_photograph(path):
+    """A dark wall with one lamp: mostly dark, as the page in the photograph's light asks."""
+    y, x = np.mgrid[0:800, 0:1200]
+    lamp = np.exp(-((x - 800) ** 2 + (y - 250) ** 2) / 9000)[..., None]
+    Image.fromarray((np.array([22, 18, 30]) + lamp * [220, 170, 90]).clip(0, 255).astype("uint8")).save(path, "WEBP", quality=92)
+    return path
+
+
+def test_a_named_page_is_taken_and_its_folder_may_go_up(world, tmp_path):
+    photo = a_night_photograph(tmp_path / "photo.webp")
+    done, out = build_quiet(world, tmp_path / "light", ["--compose", str(photo), "--pick", "space: light"])
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    assert lines_of(done, COMPOSED)["QUIET"][2] == "space: light" and seals(out)["picture"]["space"] == "light"
+    assert [path.name[:5] for path in (out / "QUIET" / DAY).glob("*.webp")].count("cast.") == 1
+    assert verify(out, "QUIET", seals(out)["seals"]["QUIET"]).returncode == 0
+    done, out = build_quiet(world, tmp_path / "drawn", ["--compose", str(a_photograph(tmp_path / "hills.webp")), "--pick", "drawn: under"])
+    assert lines_of(done, COMPOSED)["QUIET"][2] == "drawn: under", done.stdout
+
+
+@pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "compose"), (["--pick", "space: light"], "other")])
+def test_a_page_that_the_night_does_not_allow_is_refused(world, tmp_path, words, code):
+    photo = str(a_night_photograph(tmp_path / "photo.webp"))
+    done, out = build_quiet(world, tmp_path / "q", [photo if word == "PHOTO" else word for word in words])
+    assert done.returncode == 2 and done.stdout.startswith(f"refused: {code} ") and not out.exists(), done.stdout
 
 
 def test_compose_without_music_reads_the_facts_of_the_photograph(world, tmp_path):
