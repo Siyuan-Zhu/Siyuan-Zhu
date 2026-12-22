@@ -1,0 +1,113 @@
+"""The owner's one command for the cloud clock: deploy/cloud-clock/setup.sh and the reader of its plan. Stand-ins only."""
+import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+FOLDER = Path(__file__).resolve().parents[1] / "deploy" / "cloud-clock"
+MAIN_TF = (FOLDER / "terraform/main.tf").read_text("utf-8")
+spec = importlib.util.spec_from_file_location("cloud_clock_check_plan", FOLDER / "check_plan.py")
+check_plan = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check_plan)
+
+OLD = {"google.subject": "assertion.sub", "attribute.actor": "assertion.actor"}
+NEW = {**OLD, check_plan.ADDED: "assertion.repository"}
+GOOD = {"resource_changes": [
+    {"address": check_plan.PROVIDER, "change": {"actions": ["update"], "before": {"disabled": False, "attribute_mapping": OLD},
+                                                "after": {"disabled": False, "attribute_mapping": NEW}, "after_unknown": {}}},
+    {"address": "google_cloud_run_v2_job.clock", "change": {"actions": ["create"], "before": None, "after": {}}},
+    {"address": "data.google_project.this", "change": {"actions": ["read"], "before": None, "after": {}}}]}
+
+
+def changed(edit):
+    plan = copy.deepcopy(GOOD)
+    edit(plan["resource_changes"])
+    return plan
+
+
+def test_the_expected_plan_and_a_second_run_pass():
+    assert check_plan.faults(GOOD) == []
+    assert check_plan.faults(changed(lambda items: items[0]["change"].update(actions=["no-op"]))) == []
+
+
+def test_a_delete_a_replace_or_a_change_of_anything_else_stops():
+    for actions in (["delete"], ["delete", "create"], ["create", "delete"], ["update"], ["forget"]):
+        assert len(check_plan.faults(changed(lambda items: items[1]["change"].update(actions=actions)))) == 1
+
+
+def test_the_provider_may_only_gain_its_one_attribute():
+    def after(**values):
+        return changed(lambda items: items[0]["change"]["after"].update(values))
+    assert check_plan.faults(after(disabled=True))
+    assert check_plan.faults(after(attribute_mapping={**NEW, "attribute.actor": "assertion.sub"}))
+    assert check_plan.faults(after(attribute_mapping={check_plan.ADDED: "x", "google.subject": "assertion.sub"}))
+    assert check_plan.faults(after(attribute_mapping={**NEW, "attribute.more": "x"}))
+    assert check_plan.faults(changed(lambda items: items[0]["change"].update(actions=["create"])))
+    assert check_plan.faults(changed(lambda items: items[0]["change"].update(after_unknown={"attribute_mapping": True})))
+    assert check_plan.faults(changed(lambda items: items.pop(0)))
+
+
+def test_a_plan_that_cannot_be_read_stops():
+    assert check_plan.main("not json") == 1 and check_plan.main("[]") == 1 and check_plan.main('{"resource_changes": [{}]}') == 1
+
+
+def test_the_late_start_may_set_its_variable_and_the_state_is_not_on_one_computer():
+    assert "roles/run.jobsExecutorWithOverrides" in MAIN_TF and '"roles/run.invoker"' not in MAIN_TF
+    assert 'backend "gcs"' in MAIN_TF and 'required_version = ">= 1.6.0"' in MAIN_TF
+
+
+STAND_IN = """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+name, words = Path(sys.argv[0]).name, " ".join(sys.argv[1:])
+with open(os.environ["CALLS"], "a") as calls:
+    calls.write(name + " " + words + chr(10))
+if words.startswith("secrets versions describe"):
+    print(os.environ["SECRET_STATE"])
+elif "value(image_summary.digest)" in words:
+    print("sha256:abc")
+elif words.startswith("show"):
+    print(Path(os.environ["PLAN_JSON"]).read_text())
+"""
+
+
+def run(answer="yes\n", secret="ENABLED", plan=GOOD):
+    """Runs setup.sh with stand-ins for gcloud and terraform; gives its exit code, its words and the calls it made."""
+    with tempfile.TemporaryDirectory() as made:
+        folder = Path(made)
+        for name in ("gcloud", "terraform"):
+            (folder / name).write_text(STAND_IN)
+            (folder / name).chmod(0o755)
+        (folder / "plan.json").write_text(json.dumps(plan))
+        done = subprocess.run(["bash", str(FOLDER / "setup.sh")], input=answer, capture_output=True, text=True, cwd=folder,
+                              env={"PATH": f"{folder}:{os.environ['PATH']}", "HOME": made, "CALLS": str(folder / "calls"), "SECRET_STATE": secret,
+                                   "PLAN_JSON": str(folder / "plan.json")})
+        return done.returncode, done.stdout + done.stderr, (folder / "calls").read_text()
+
+
+def test_a_typed_yes_applies_the_plan_that_was_shown():
+    code, words, calls = run()
+    assert code == 0, words
+    assert calls.count("terraform apply") == 1 and "-auto-approve" not in calls
+    assert "zeitgeist-clock@sha256:abc" in calls
+
+
+def test_nothing_is_applied_without_the_yes():
+    for answer in ("no\n", "\n", "y\n", ""):
+        code, _, calls = run(answer=answer)
+        assert code != 0 and "terraform apply" not in calls
+
+
+def test_nothing_is_applied_when_the_plan_is_another_one():
+    code, words, calls = run(plan=changed(lambda items: items[1]["change"].update(actions=["delete"])))
+    assert code != 0 and "terraform apply" not in calls and "not the expected plan" in words
+
+
+def test_it_stops_before_building_when_the_token_is_not_there_and_never_reads_it():
+    for state in ("", "DISABLED", "DESTROYED"):
+        code, words, calls = run(secret=state)
+        assert code != 0 and "web form" in words and "builds submit" not in calls and "terraform" not in calls
+    assert "versions access" not in run()[2]
