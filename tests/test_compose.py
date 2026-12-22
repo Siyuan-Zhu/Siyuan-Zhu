@@ -553,3 +553,14 @@ def test_a_folder_on_the_path_that_cannot_be_searched_refuses_with_a_reason(site
         locked.chmod(0o755)
     said = capsys.readouterr().err
     assert "refused" in said and "Traceback" not in said
+
+
+def test_the_facts_file_gives_the_heart_of_each_named_part_and_without_one_each_part_is_its_own_heart(tmp_path):
+    given = {"focus": [0.5, 0.5], "keep": [[0.3, 0.2, 0.7, 0.8]], "tones": [0.1, 0.4, 0.8]}
+    (tmp_path / "plain.json").write_text(json.dumps(given))
+    (tmp_path / "heart.json").write_text(json.dumps(given | {"heart": [[0.4, 0.2, 0.6, 0.4]]}))
+    (tmp_path / "outside.json").write_text(json.dumps(given | {"heart": [[0.1, 0.1, 0.2, 0.2]]}))
+    assert compose.read_facts(tmp_path / "plain.json").heart == ((0.3, 0.2, 0.7, 0.8),)
+    assert compose.read_facts(tmp_path / "heart.json").heart == ((0.4, 0.2, 0.6, 0.4),)
+    with pytest.raises(ValueError):
+        compose.read_facts(tmp_path / "outside.json")

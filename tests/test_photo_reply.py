@@ -39,6 +39,7 @@ def test_valid_reply_maps_focus_keep_and_tones(picture):
     assert got.facts == space.PhotoFacts(
         focus=(0.4, 0.5),
         keep=((0.1, 0.1, 0.5, 0.6), (0.55, 0.2, 0.9, 0.9)),
+        heart=((0.2, 0.2, 0.4, 0.4), (0.6, 0.3, 0.8, 0.7)),
         tones=space.tones(picture),
     )
     assert got.heart == ((0.2, 0.2, 0.4, 0.4), (0.6, 0.3, 0.8, 0.7))
@@ -47,6 +48,18 @@ def test_valid_reply_maps_focus_keep_and_tones(picture):
     assert got.mood == ("calm", "warm")
     assert got.resonance == "a quiet room after the guests leave"
     assert got.confidence == "high"
+
+
+def test_the_facts_carry_the_heart_and_without_one_each_box_is_its_own(picture):
+    got = photo_reply.described(reply(), picture)
+    assert got.facts.heart == ((0.2, 0.2, 0.4, 0.4), (0.6, 0.3, 0.8, 0.7))
+    data = reply()
+    data["heart"] = [box["box"] for box in data["keep"]]
+    got = photo_reply.described(data, picture)
+    assert got.facts.heart == got.facts.keep
+    data["keep"], data["heart"] = [], []
+    got = photo_reply.described(data, picture)
+    assert got.facts.keep == () and got.facts.heart == ()
 
 
 def test_mid_confidence_is_kept(picture):
