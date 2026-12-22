@@ -3,11 +3,14 @@ that checkout. So a change of the engine or of a switch needs no new container.
 
   start.py check       the readiness check, and whether the token may write to the repository. No paid call, nothing written
   start.py night       the night's edition, published
-  start.py rehearse    a whole paid night beside the public one: its store has a name of its own and its commit stays in this container
+  start.py rehearse    a whole paid night beside the public one: each time a new store, with a staging_cloud_ name, and its commit stays in this
+                       container. It is real in two places: what it pays counts in the month's record, and its alerts go to the owner's log, where
+                       they name the test repository. The packed files of the night go to the private bucket like any night's
 
 Prints fixed words and numbers, never a key, an address with a token or an answer.
 """
 import base64
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -17,7 +20,7 @@ import urllib.request
 
 REPOSITORY = "Siyuan-Zhu/Siyuan-Zhu"
 REHEARSAL = {"TARGET_REPOSITORY": "Siyuan-Zhu/readme-live-sandbox"}   # the engine lets only this name write to a store with a staging_ name
-REHEARSAL_SWITCHES = {"TARGET_REPO_SLUG": "Siyuan-Zhu/readme-live-sandbox", "FIRESTORE_COLLECTION_PREFIX": "staging_cloud_"}
+PROJECT = "git-readme-features"
 WORK = Path("/work")
 
 
@@ -57,11 +60,12 @@ def checkout(token, rehearsal, work=WORK, git=git):
     return home
 
 
-def main(argv, env=os.environ, run=subprocess.run, checkout=checkout, variables=variables):
+def main(argv, env=os.environ, run=subprocess.run, checkout=checkout, variables=variables, now=None):
     if len(argv) != 1 or argv[0] not in ("check", "night", "rehearse"):
         print("[engine] refused: check, night or rehearse")
         return 2
     token = env.get("ENGINE_GITHUB_TOKEN", "").strip()
+    given = {name: value for name, value in env.items() if name != "ENGINE_GITHUB_TOKEN"} | {"TARGET_REPOSITORY": REPOSITORY}
     step = "the token"
     try:
         if not token:
@@ -71,7 +75,7 @@ def main(argv, env=os.environ, run=subprocess.run, checkout=checkout, variables=
         step = "the checkout"
         home = checkout(token, argv[0] == "rehearse")
         step = "the packages"
-        run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"], cwd=home, check=True, timeout=600,
+        run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"], cwd=home, env=given, check=True, timeout=600,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if argv[0] == "check":
             step = "the right to write to the repository"
@@ -79,10 +83,14 @@ def main(argv, env=os.environ, run=subprocess.run, checkout=checkout, variables=
     except Exception as fault:
         print(f"[engine] stopped at {step}: {type(fault).__name__}")
         return 1
-    given = {name: value for name, value in env.items() if name != "ENGINE_GITHUB_TOKEN"} | {"TARGET_REPOSITORY": REPOSITORY}
     if argv[0] == "rehearse":
-        given, switches = given | REHEARSAL, switches | REHEARSAL_SWITCHES
-    return run([sys.executable, "scripts/cloud_night.py", "check" if argv[0] == "check" else "night"], cwd=home,
+        store = f"staging_cloud_{(now or datetime.now(timezone.utc)):%Y%m%d%H%M%S}_"
+        given, switches = given | REHEARSAL, switches | {"TARGET_REPO_SLUG": REHEARSAL["TARGET_REPOSITORY"], "FIRESTORE_COLLECTION_PREFIX": store}
+        prepared = run([sys.executable, "scripts/prepare_cloud_rehearsal.py"], cwd=home,
+                       env=given | {"FIRESTORE_COLLECTION_PREFIX": store, "GCP_PROJECT_ID": PROJECT, "FIRESTORE_DATABASE_ID": switches.get("FIRESTORE_DATABASE_ID", "(default)")})
+        if prepared.returncode:
+            return prepared.returncode
+    return run([sys.executable, "scripts/cloud_night.py", argv[0]], cwd=home,
                env=given | {"SWITCHES": json.dumps(switches)}).returncode
 
 

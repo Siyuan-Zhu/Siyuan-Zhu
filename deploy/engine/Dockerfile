@@ -9,6 +9,6 @@ COPY requirements.txt requirements-ci.lock ./
 RUN pip install -r requirements.txt --no-cache-dir
 COPY start.py .
 USER engine
-ENV PATH=/home/engine/.local/bin:/usr/local/bin:/usr/bin:/bin
+ENV HOME=/home/engine PATH=/home/engine/.local/bin:/usr/local/bin:/usr/bin:/bin
 ENTRYPOINT ["python", "/app/start.py"]
 CMD ["check"]

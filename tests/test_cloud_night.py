@@ -50,10 +50,16 @@ def test_a_good_night_runs_the_jobs_steps_in_their_order():
     assert name == "20300102084701.tar.gz" and bucket == "a-bucket" and ".daily-outcomes/attempt.json" in paths and "data/publication_reconcile.json" in paths
 
 
-def test_every_line_that_github_runs_is_run_word_for_word():
-    _, ran, _ = night()
-    for script, _, _ in ran:
-        assert all(line.strip() in TEXT for line in script.splitlines())
+def test_every_block_that_github_runs_is_run_whole():
+    job = TEXT[TEXT.index("\n  synthesize-pulse:"):]
+    blocks = [re.sub(r"(?m)^ {10}", "", block) for block in re.findall(r"(?m)^        run: \|\n((?: {10}.*\n|\n)+)", job)]
+    single = re.findall(r"(?m)^        run: (?!\|)(.+)", job)
+    _, good, _ = night()
+    _, bad, _ = night({"refresh_daily_digest": "failure"})
+    ran = {script for script, _, _ in good + bad}
+    wanted = {block for block in blocks + single if not block.startswith("pip install ")}
+    bare = lambda texts: {"\n".join(line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")) for text in texts}
+    assert bare(ran) == bare(wanted) and any("check_runtime_configuration.py --daily" in script for script in ran)
 
 
 def test_an_edition_that_is_out_already_publishes_nothing():
@@ -103,8 +109,31 @@ def test_the_readiness_probe_lets_the_cloud_job_past_its_first_guard():
 
 
 def test_the_check_runs_the_readiness_step_alone():
-    code, ran, kept = night(words=("check",))
+    from scripts.check_runtime_configuration import configuration_errors
+    provider = "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/g"
+    code, ran, kept = night(words=("check",), env=START | {"SWITCHES": json.dumps(SWITCHES | {"GCP_WIF_PROVIDER": provider})})
     assert code == 0 and scripts_of(ran) == [[("probe_profile_readiness", "")]] and kept == []
+    env = ran[-1][1]
+    assert configuration_errors(env, daily=True, visitor=False) == [] and configuration_errors(env, daily=True, visitor=True) == ["PULSE_VOTE_SALT is required"]
+
+
+def test_the_probe_with_the_checks_own_env_gets_past_the_configuration():
+    from scripts.probe_profile_readiness import probe
+    provider = "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/g"
+    _, ran, _ = night(words=("check",), env=START | {"SWITCHES": json.dumps(SWITCHES | {"GCP_WIF_PROVIDER": provider})})
+    stages = []
+
+    def stage(name):
+        stages.append(name)
+        if name == "policy_pin":
+            raise KeyboardInterrupt   # what follows reads the real store
+    with pytest.raises(KeyboardInterrupt):
+        probe(ran[-1][1], stage=stage)
+    assert stages == ["owner_guard", "configuration", "policy_pin"]
+
+
+def test_a_rehearsal_that_made_no_edition_fails():
+    assert night(words=("rehearse",))[0] == 0 and night(words=("rehearse",), publish="false")[0] == 1
 
 
 def test_the_writer_switch_turns_the_night_off_before_a_key_is_read():
@@ -214,11 +243,11 @@ def start(monkeypatch):
     sys.modules.pop("start", None)
 
 
-def begin(start, word, env=None, **more):
+def begin(start, word, env=None, codes=None, **more):
     ran = []
     def run(words, **given):
         ran.append((words, given))
-        return subprocess.CompletedProcess(words, 0)
+        return subprocess.CompletedProcess(words, next((code for part, code in (codes or {}).items() if part in str(words)), 0))
     code = start.main([word], {"ENGINE_GITHUB_TOKEN": " the-token\n", "PATH": "/bin"} if env is None else env, run=run, checkout=lambda token, rehearsal: Path("/work/profile"),
                       variables=lambda token: dict(SWITCHES), **more)
     return code, ran
@@ -228,13 +257,32 @@ def test_the_container_hands_over_without_the_token(start):
     code, ran = begin(start, "night")
     words, given = ran[-1]
     assert code == 0 and words[1:] == ["scripts/cloud_night.py", "night"] and given["env"]["TARGET_REPOSITORY"] == "Siyuan-Zhu/Siyuan-Zhu"
-    assert "the-token" not in str(given["env"]) and json.loads(given["env"]["SWITCHES"]) == SWITCHES
+    assert all("the-token" not in str(each["env"]) and "ENGINE_GITHUB_TOKEN" not in each["env"] for _, each in ran)
+    assert json.loads(given["env"]["SWITCHES"]) == SWITCHES and begin(start, "night", codes={"cloud_night": 1})[0] == 1
+
+
+def test_the_check_tries_the_right_to_write_without_writing(start, monkeypatch):
+    asked = []
+    monkeypatch.setattr(start, "git", lambda *words, **_: asked.append(words))
+    begin(start, "check")
+    assert asked == [("push", "--dry-run", "origin", "HEAD:refs/heads/main")]
+
+    def refused(*_, **__):
+        raise subprocess.CalledProcessError(128, "git")
+    monkeypatch.setattr(start, "git", refused)
+    code, ran = begin(start, "check")
+    assert code == 1 and "cloud_night" not in str(ran)
 
 
 def test_a_rehearsal_has_a_store_and_a_name_of_its_own(start):
     from scripts.check_runtime_configuration import configuration_errors
-    _, ran = begin(start, "rehearse")
-    env = ran[-1][1]["env"]
+    _, ran = begin(start, "rehearse", now=NOW)
+    (made, before), (words, given) = ran[-2:]
+    assert made[1:] == ["scripts/prepare_cloud_rehearsal.py"] and words[1:] == ["scripts/cloud_night.py", "rehearse"]
+    env = given["env"]
+    assert before["env"]["FIRESTORE_COLLECTION_PREFIX"] == json.loads(env["SWITCHES"])["FIRESTORE_COLLECTION_PREFIX"] == "staging_cloud_20300102084701_"
+    code, stopped = begin(start, "rehearse", codes={"prepare_cloud_rehearsal": 1})
+    assert code == 1 and "cloud_night" not in str(stopped)
     switches = json.loads(env["SWITCHES"])
     assert env["TARGET_REPOSITORY"] != "Siyuan-Zhu/Siyuan-Zhu" and switches["FIRESTORE_COLLECTION_PREFIX"].startswith("staging_")
     named = {"GITHUB_REPOSITORY": env["TARGET_REPOSITORY"], "GCP_PROJECT_ID": "git-readme-features", "FIRESTORE_DATABASE_ID": "(default)", **switches,
@@ -260,20 +308,107 @@ def test_all_pages_of_the_variables_are_read(start):
     assert len(found) == 31 and found["LAST"] == "x"
 
 
-def test_a_rehearsal_publishes_into_the_container_and_the_night_to_the_profile(start, tmp_path):
+HEADER = "Authorization: Basic " + base64.b64encode(b"x-access-token:the-token").decode()
+
+
+def test_only_the_clone_and_the_checkouts_own_settings_get_the_token(start, tmp_path):
     called = []
     def git(*words, cwd=None, env=None):
-        called.append((words, cwd))
+        called.append((words, env))
     start.checkout("the-token", True, tmp_path, git)
-    assert ("remote", "set-url", "origin", str(tmp_path / "published.git")) in [words for words, _ in called] and not any(words[0] == "config" for words, _ in called)
+    assert [words[0] for words, env in called if HEADER in str(env)] == ["clone", "fetch"] and not any(HEADER in str(words) for words, _ in called)
     called.clear()
     start.checkout("the-token", False, tmp_path, git)
-    assert called[-1][0][0] == "config" and not any("set-url" in words for words, _ in called) and "the-token" not in str(called)
+    assert [words[0] for words, env in called if HEADER in str(env)] == ["clone"] and called[-1][0] == ("config", "http.https://github.com/.extraheader", HEADER)
+
+
+def sh(root, *words):
+    return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *words], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def profile(tmp_path):
+    """A small repository: an edition of Jan 1, one of Jan 2, and a change of the code after it."""
+    root = tmp_path / "github"
+    (root / "assets/pulse").mkdir(parents=True)
+    (root / "src").mkdir()
+    sh(root, "init", "-q", "-b", "main")
+    for day in ("2030-01-01", "2030-01-02"):
+        (root / "assets/pulse_manifest.json").write_text(json.dumps({"date": day}))
+        (root / f"assets/pulse/{day}.webp").write_text(day)
+        (root / "README.md").write_text(day)
+        sh(root, "add", "-A")
+        sh(root, "commit", "-qm", day)
+    (root / "src/engine.py").write_text("new")
+    sh(root, "add", "-A")
+    sh(root, "commit", "-qm", "code")
+    return root
+
+
+def test_a_rehearsals_checkout_publishes_into_the_container(start, tmp_path, profile):
+    def git(*words, cwd=None, env=None):
+        start_words = [str(profile) if str(word).startswith("https://github.com/") else word for word in words if word != "--unshallow"]
+        subprocess.run(["git", *start_words], cwd=cwd, check=True, capture_output=True)
+    home = start.checkout("the-token", True, tmp_path / "work", git)
+    assert sh(home, "remote", "get-url", "origin") == str(tmp_path / "work/published.git") and sh(tmp_path / "work/published.git", "rev-parse", "main") == sh(profile, "rev-parse", "main")
+
+
+def test_the_last_edition_goes_back_and_the_newest_code_stays(profile):
+    from datetime import date
+    from scripts import prepare_cloud_rehearsal as rehearsal
+    assert rehearsal.night_before(profile, date(2030, 1, 3)) == 0 and sh(profile, "log", "-1", "--format=%s") == "code"
+    assert rehearsal.night_before(profile, date(2030, 1, 2)) == 3
+    assert json.loads((profile / "assets/pulse_manifest.json").read_text())["date"] == "2030-01-01" and (profile / "README.md").read_text() == "2030-01-01"
+    assert not (profile / "assets/pulse/2030-01-02.webp").exists() and (profile / "src/engine.py").read_text() == "new" and sh(profile, "status", "--porcelain") == ""
+    with pytest.raises(rehearsal.Refused):
+        rehearsal.night_before(profile, date(2030, 1, 1))
+
+
+def test_a_rehearsal_is_not_prepared_where_origin_is_a_public_place(profile, capsys):
+    from scripts import prepare_cloud_rehearsal as rehearsal
+    sh(profile, "remote", "add", "origin", "https://github.com/Siyuan-Zhu/Siyuan-Zhu")
+    before = sh(profile, "rev-parse", "HEAD")
+    assert rehearsal.main({"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_20300102084701_"}, root=profile, now=NOW) == 1
+    assert "origin is not a repository in this container" in capsys.readouterr().out and sh(profile, "rev-parse", "HEAD") == before
+
+
+def test_the_rehearsals_store_makes_the_night_due_and_the_real_one_is_only_read(monkeypatch):
+    from datetime import date, timedelta
+    from scripts import migrate_release_state, prepare_cloud_rehearsal as rehearsal
+    from scripts.refresh_daily_digest import publication_due
+    from tests.test_owner_repair import FakeClient
+    client = FakeClient()
+
+    def write(given, collection, name, expected, desired):
+        assert given is client and expected is None and (collection, name) not in client.docs
+        client.docs[(collection, name)] = (desired, 0)
+    monkeypatch.setattr(migrate_release_state, "_conditional_document_write", write)
+    store = state_store.get_state_store(repo_root=ROOT, backend="firestore", firestore_client=client, collection_prefix="staging_cloud_20300102084701_")
+
+    class Real:
+        collection_prefix = ""
+        def load_orbit_roster(self):
+            return {"handles": {"kept": {}}}
+        def load_calibration(self, name):
+            return {"kept": name} if name != "orbit_realms" else None
+    written = rehearsal.fill(ROOT, store, Real())
+    assert written == len(client.docs) > 6 and all(collection.startswith("staging_cloud_20300102084701_") for collection, _ in client.docs)
+    assert client.docs[("staging_cloud_20300102084701_profile_state", "orbit_accounts")][0] == {"kept": "orbit_accounts"}
+    published = date.fromisoformat(json.loads((ROOT / "assets/pulse_manifest.json").read_text())["date"])
+    assert publication_due(ROOT, store, published + timedelta(days=1)) is True and publication_due(ROOT, store, published) is False
+    for name in ("", "staging_other_"):
+        with pytest.raises(rehearsal.Refused):
+            rehearsal.fill(ROOT, state_store.get_state_store(repo_root=ROOT, backend="firestore", firestore_client=client, collection_prefix=name), Real())
 
 
 def test_the_job_is_made_paused_and_only_the_copy_may_add_a_key():
     made = (ROOT / "deploy/cloud-clock/terraform/engine.tf").read_text("utf-8")
     assert "  paused    = true\n" in made and "ignore_changes = [paused]" in made and set(re.findall(r'"(engine-(?:gemini|bfl|unsplash|apify))"', made)) == set(cloud_night.KEYS.values())
+    assert re.findall(r'args = \["(\w+)"\]', made) == ["night"]
+    assert sorted(re.findall(r'"(roles/[\w.]+)"', made)) == ["roles/datastore.user", "roles/logging.logWriter", "roles/run.jobsExecutorWithOverrides",
+                                                            "roles/secretmanager.secretAccessor", "roles/secretmanager.secretAccessor",
+                                                            "roles/secretmanager.secretVersionAdder", "roles/storage.objectCreator"]
+    assert int(re.search(r'timeout +=? *"(\d+)s"', made)[1]) >= cloud_night.SECONDS + 600   # ten minutes for the checkout, the packages and the last steps
     assert made.count("roles/secretmanager.secretVersionAdder") == 1 and "@engine-keys" in made
     copy = (ROOT / ".github/workflows/engine_keys.yml").read_text("utf-8")
     assert "    environment: engine-keys\n" in copy and "workflow_dispatch:\n" in copy and "schedule" not in copy and "github.ref == 'refs/heads/main'" in copy

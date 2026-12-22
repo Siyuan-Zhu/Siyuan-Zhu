@@ -1,5 +1,6 @@
 # The engine's job: makes the night's edition in this project and publishes it to the profile (deploy/engine, scripts/cloud_night.py). Its timer is made
-# paused. While it is paused, GitHub makes the edition, started by the clock above.
+# paused. While it is paused, GitHub makes the edition, started by the clock above. The switch: pause zeitgeist-clock-first, then resume
+# zeitgeist-engine-night. zeitgeist-clock-second stays on: it makes the edition when the engine made none, and its green run starts the night's page.
 locals {
   # setup.sh makes these four empty; the GitHub workflow "Engine keys" copies the keys into them. So no value passes through Terraform.
   engine_keys = toset(["engine-gemini", "engine-bfl", "engine-unsplash", "engine-apify"])
@@ -54,6 +55,10 @@ resource "google_storage_bucket" "engine_recovery" {
   location                    = "us-east1"
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
+
+  soft_delete_policy {
+    retention_duration_seconds = 0
+  }
 
   lifecycle_rule {
     condition {

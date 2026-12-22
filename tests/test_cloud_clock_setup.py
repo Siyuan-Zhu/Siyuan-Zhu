@@ -57,7 +57,7 @@ def test_the_look_job_may_get_a_new_image_and_nothing_else():
 
     def plan(name, after):
         return changed(lambda items: items.append({"address": name, "change": {"actions": ["update"], "before": job("a"), "after": after, "after_unknown": {"etag": True}}}))
-    assert check_plan.faults(plan(check_plan.LOOK, job("b"))) == []
+    assert check_plan.faults(plan(check_plan.LOOK, job("b"))) == [] and check_plan.faults(plan("google_cloud_run_v2_job.engine", job("b"))) == []
     assert check_plan.faults(plan(check_plan.LOOK, job("b", "60s"))) and check_plan.faults(plan("google_cloud_run_v2_job.clock", job("b")))
 
 

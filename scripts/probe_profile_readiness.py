@@ -188,7 +188,7 @@ def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
                 'Siyuan-Zhu/readme-live-sandbox', 'Siyuan-Zhu/Siyuan-Zhu'}):
         raise RuntimeError('Owner manual dispatch required')
     stage('configuration')
-    if configuration_errors(env, daily=True, visitor=True):
+    if configuration_errors(env, daily=True, visitor=not in_cloud_job(env)):   # the visitors' votes stay with GitHub, and so does their salt
         raise RuntimeError('Incomplete reviewed configuration')
     stage('policy_pin')
     if not re.fullmatch('[a-f0-9]{64}', env.get('SPEND_POLICY_SHA256', '')):

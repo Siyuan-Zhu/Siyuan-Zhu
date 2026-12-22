@@ -3,6 +3,7 @@
 
   cloud_night.py check      the readiness check: reads only, no paid call
   cloud_night.py night      the night's edition
+  cloud_night.py rehearse   the same steps where scripts/prepare_cloud_rehearsal.py made the place ready; it fails when no edition came of it
 
 There is one description of a night, .github/workflows/daily_zeitgeist.yml. This program reads the job's steps, their conditions and their switches from
 it, so a change there holds in both places. It knows only the few forms that the file uses. With any other form it stops before the first step (exit 2)
@@ -33,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 
 from src import cloud_identity
 WORKFLOW = ".github/workflows/daily_zeitgeist.yml"
-JOBS = {"check": "profile-preflight", "night": "synthesize-pulse"}
+JOBS = {"check": "profile-preflight", "night": "synthesize-pulse", "rehearse": "synthesize-pulse"}
 PROJECT = "git-readme-features"
 # The keys that a night needs, and the secrets of the owner's project that hold them (deploy/engine; scripts/copy_engine_keys.py puts them there).
 KEYS = {"GEMINI_API_KEY": "engine-gemini", "BFL_API_KEY": "engine-bfl", "UNSPLASH_ACCESS_KEY": "engine-unsplash", "APIFY_TOKEN": "engine-apify"}
@@ -178,13 +179,13 @@ def machine(env: dict[str, str], now: datetime, commit: str) -> dict[str, str]:
 def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, keep=keep, keys=keys_from_secrets) -> int:
     env = dict(os.environ if env is None else env)
     if len(argv) != 1 or argv[0] not in JOBS:
-        print("[cloud_night] refused: check or night")
+        print("[cloud_night] refused: check, night or rehearse")
         return 2
     try:
         switches = json.loads(env["SWITCHES"])
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
         base = machine(env, now or datetime.now(timezone.utc), commit)
-        if argv[0] == "night" and switches.get("ZEITGEIST_WRITER_ENABLED") != "true":
+        if argv[0] != "check" and switches.get("ZEITGEIST_WRITER_ENABLED") != "true":
             print("[cloud_night] off: ZEITGEIST_WRITER_ENABLED is not true")
             return 0
         names = names_for(base | keys(), switches)
@@ -200,7 +201,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
                 plan.append(step)
         if not plan:
             raise Unknown("a job without steps")
-        paths = kept_paths(steps) if argv[0] == "night" else []
+        paths = kept_paths(steps) if argv[0] != "check" else []
     except (Unknown, KeyError, ValueError, OSError, subprocess.CalledProcessError) as fault:
         print(f"[cloud_night] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         return 2
@@ -224,6 +225,9 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
             print(f"[cloud_night] kept for a repair: {keep(paths, base['GITHUB_RUN_ID'] + '.tar.gz', env['RECOVERY_BUCKET'])} files", flush=True)
         except Exception as fault:   # the night is out or not, whatever happens to its receipt
             print(f"[cloud_night] the recovery files were not kept: {type(fault).__name__}", flush=True)
+    if argv[0] == "rehearse" and state["outputs"].get("digest", {}).get("publish_required") != "true":
+        print("[cloud_night] the rehearsal made no edition", flush=True)
+        return 1
     return 0 if state["ok"] else 1
 
 
