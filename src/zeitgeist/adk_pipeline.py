@@ -667,11 +667,13 @@ def collect_96h_signals(
         # Coverage depends on source metadata, not embeddings. Reject an
         # unusable corpus before model calls or cache writes; recheck afterward.
         if ig_reason or intake.switch_on(intake.LOG) or feed_health is not None:
-            intake.log_night(
+            stored = intake.log_night(
                 active_store, date_str, chosen=[name for name in curated_ig_handles if name not in blocklist_set],
                 asked=combined_ig_handles, posts=ig_items, failed=ig_failed,
                 rows=intake.as_world(active_rows.values()), health=health, reason=ig_reason, source=list_source, feeds=feed_health)
             source_health.tell_owner(active_store)
+            if intake.switch_on(source_health.COUNTS):
+                print(source_health.night_line(active_store, date_str, sources_config) if stored else source_health.NOT_STORED)
         require_live_coverage(active_rows.values())
         if embedding_run is not None:
             embedding_run.date_str = date_str

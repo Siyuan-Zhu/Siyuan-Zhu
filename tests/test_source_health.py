@@ -25,7 +25,7 @@ FEEDS = [{"id": "writer", "url": "https://writer.test/feed", "tier": "O1", "buck
 
 @pytest.fixture(autouse=True)
 def _switches_unset(monkeypatch):
-    for name in (*intake.SWITCHES, source_health.HEALTH):
+    for name in (*intake.SWITCHES, source_health.HEALTH, source_health.COUNTS):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -256,3 +256,72 @@ def test_the_command_lists_what_is_down_and_refuses_to_run_where_the_log_is_publ
     monkeypatch.setattr(report, "get_state_store", lambda **_: pytest.fail("the store was opened"))
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     assert report.main() == 2 and "Refused" in capsys.readouterr().out
+
+
+# The public line of counts
+
+DATE = "2026-12-01"
+RESERVED = {"feeds": FEEDS, "reserve_feeds": [{"kind": "k", "for": ["writer"], "feeds": [{"id": "reserve_one"}, {"id": "reserve_two"}]}]}
+
+
+def _logged(**over):
+    store = InMemoryStateStore()
+    night = {"chosen": ["zq_ann", "zq_bob", "zq_cy", "zq_di"], "asked": ["zq_ann", "zq_bob", "zq_cy"],
+             "posts": [{"source_id": "o3_ig_zq_ann"}], "failed": {"zq_bob"}, "rows": [], "health": {"instagram": "live"},
+             "reason": None, "source": "private",
+             "feeds": {"feeds": {"writer": "refused 500", "reserve_two": "refused 404", "paper": "quiet since 2026-10-01"},
+                       "stand_ins": {"reserve_one": "writer"}}, **over}
+    intake.log_night(store, DATE, **night)
+    return store
+
+
+def test_the_line_counts_every_source_and_names_none():
+    line = source_health.night_line(_logged(), DATE, RESERVED)
+    assert line == ("[sources] list=private accounts=4 read=1 empty=1 failed=1 not_read=1 silent=0 kept_copy=1 "
+                    "feeds_down=1 reserves_in=1 reserves_down=1")
+
+
+@pytest.mark.parametrize("source, shown", [("copy of 2026-11-30", "copy"), ("public", "public"), ("public-after-failure", "failed"),
+                                           ("zq_ann", "failed")])
+def test_the_line_says_where_the_list_came_from_in_a_fixed_word(source, shown):
+    line = source_health.night_line(_logged(source=source), DATE, RESERVED)
+    assert line.startswith(f"[sources] list={shown} ") and "kept_copy=0" in line and "zq" not in line
+
+
+@pytest.mark.parametrize("document", [None, {}, {"nights": {"2026-11-30": {}}}, {"nights": {DATE: {"accounts": ["zq_ann"]}}},
+                                      {"nights": {DATE: {"accounts": {"zq_ann": "zq_bob"}, "list": 7}}}])
+def test_a_night_that_was_not_stored_or_is_damaged_never_stops_the_run_and_shows_no_text(document):
+    store = SimpleNamespace(load_calibration=lambda name: document)
+    line = source_health.night_line(store, DATE, RESERVED)
+    assert line.startswith("[sources] unknown error_class=") and "zq" not in line
+
+
+def test_an_account_state_nobody_knows_is_counted_and_not_shown():
+    store = SimpleNamespace(load_calibration=lambda name: {"nights": {DATE: {"accounts": {"a": "zq_ann"}, "list": "private"}}})
+    line = source_health.night_line(store, DATE, {})
+    assert "accounts=1 read=0" in line and "zq" not in line
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_real_night_prints_the_line_once_and_only_when_asked(monkeypatch, tmp_path, capsys, on):
+    monkeypatch.setenv(source_health.COUNTS, str(int(on)))
+    monkeypatch.setenv(intake.LOG, "1")
+    monkeypatch.setenv(intake.PRIVATE_ORBIT, "1")
+    _collect(monkeypatch, tmp_path, lambda *a, **k: [], store=_store())
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[sources]")]
+    assert len(lines) == on and all(line.startswith("[sources] list=private ") and "kept_copy=1" in line for line in lines)
+
+
+def test_a_run_that_could_not_store_its_night_never_shows_the_counts_of_an_earlier_run(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv(source_health.COUNTS, "1")
+    monkeypatch.setenv(intake.LOG, "1")
+    monkeypatch.setenv(intake.PRIVATE_ORBIT, "1")
+    store = _store()
+    _collect(monkeypatch, tmp_path, lambda *a, **k: [], store=store)
+    save = store.save_calibration
+    monkeypatch.setattr(store, "save_calibration",
+                        lambda name, document: 1 / 0 if name == intake.LOG_DOCUMENT else save(name, document))
+    capsys.readouterr()
+    (tmp_path / "again").mkdir()
+    _collect(monkeypatch, tmp_path / "again", lambda *a, **k: [], store=store)
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("[sources]")] == [source_health.NOT_STORED]

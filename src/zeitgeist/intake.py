@@ -155,8 +155,8 @@ def log_night(
     store: Any, date: str, *, chosen: Sequence[str], asked: Iterable[str], posts: Sequence[Mapping[str, Any]],
     failed: Set[str], rows: Iterable[Mapping[str, Any]], health: Mapping[str, Any], reason: Optional[str], source: str,
     feeds: Optional[Mapping[str, Any]] = None,
-) -> None:
-    """Add the night to the private log. Never raises; a failure is named by its type only."""
+) -> bool:
+    """Add the night to the private log and say whether it was stored. Never raises; a failure is named by its type only."""
     try:
         document = store.load_calibration(LOG_DOCUMENT) or {}
         nights = dict(document.get("nights") or {})
@@ -185,5 +185,7 @@ def log_night(
         kept = dict(sorted(nights.items())[-LOG_NIGHTS:])
         saved = {"last_good": {"date": good[0], "accounts": good[1]}} if good else {}
         store.save_calibration(LOG_DOCUMENT, {**document, "schema_version": 1, "nights": kept, **saved})
+        return True
     except Exception as exc:
         logger.warning("Intake log not written: %s", type(exc).__name__)
+        return False
