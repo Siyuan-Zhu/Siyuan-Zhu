@@ -30,6 +30,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from src import cloud_identity
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 VALID_MOOD_KEYS: tuple[str, ...] = (
@@ -1637,6 +1639,8 @@ class _FirestoreRestClient:
             self._access_token = env_tok
             self._token_renew_at = None
             return env_tok
+        if cloud_identity.in_cloud_job(os.environ):
+            return self._keep_token(*cloud_identity.job_token())
         if os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL") and os.environ.get(
             "ACTIONS_ID_TOKEN_REQUEST_TOKEN"
         ):
@@ -2118,6 +2122,7 @@ class FirestoreStateStore:
             or os.environ.get("FIREBASE_SERVICE_ACCOUNT")
             or os.environ.get("GCP_SA_KEY")
             or os.environ.get("FIRESTORE_ACCESS_TOKEN")
+            or cloud_identity.in_cloud_job(os.environ)
         )
         if self.canonical_only:
             # A rejected explicit runtime credential must not trigger another

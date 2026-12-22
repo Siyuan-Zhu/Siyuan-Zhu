@@ -1,0 +1,31 @@
+name: Engine keys
+
+# One time, by hand: copies the four service keys of the nightly job into the owner's Secret Manager for the engine in Google Cloud. Nothing is shown,
+# and this run's sign-in can only add to those four secrets (deploy/engine/terraform). Run it again only after a key was changed here.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main' && github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' && github.repository == 'Siyuan-Zhu/Siyuan-Zhu'
+    runs-on: ubuntu-latest
+    environment: engine-keys
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Copy the keys without showing them
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
+        run: python scripts/copy_engine_keys.py

@@ -9,6 +9,7 @@ IMAGE_REGION="us-central1"
 REPOSITORY="zeitgeist-runtime"
 STATE_BUCKET="${PROJECT}-terraform-state"
 SECRET="github-dispatch-token"
+ENGINE_SECRET="engine-github-token"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 say() { printf '\n%s\n' "$*"; }
@@ -23,15 +24,17 @@ say "1 of 5  Switching on the services it needs"
 gcloud services enable run.googleapis.com cloudscheduler.googleapis.com secretmanager.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com iam.googleapis.com storage.googleapis.com --project "$PROJECT" --quiet
 
-say "2 of 5  Looking for the GitHub token in Secret Manager (its value is not read)"
-state="$(gcloud secrets versions describe latest --secret "$SECRET" --project "$PROJECT" --format='value(state)' 2>/dev/null || true)"
-[ "$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')" = "ENABLED" ] || \
-  stop "no enabled secret named $SECRET. Make it in the web form first (README, step 1), then run this again."
+say "2 of 5  Looking for the two GitHub tokens in Secret Manager (their values are not read)"
+for name in "$SECRET" "$ENGINE_SECRET"; do
+  state="$(gcloud secrets versions describe latest --secret "$name" --project "$PROJECT" --format='value(state)' 2>/dev/null || true)"
+  [ "$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')" = "ENABLED" ] || \
+    stop "no enabled secret named $name. Make it in the web form first (README, step 1), then run this again."
+done
 
 # Cloud Shell has a command named terraform that only prints how to install it.
 [[ "$(terraform version 2>/dev/null || true)" == "Terraform v"* ]] || stop "terraform is not installed here. Install version 1.6 or later from HashiCorp (README, step 2), then run this again."
 
-say "3 of 5  Building the images of the clock and of the site look"
+say "3 of 5  Building the images of the clock, the site look and the engine"
 gcloud artifacts repositories describe "$REPOSITORY" --location "$IMAGE_REGION" --project "$PROJECT" >/dev/null 2>&1 || \
   gcloud artifacts repositories create "$REPOSITORY" --repository-format docker --location "$IMAGE_REGION" --project "$PROJECT" --quiet
 images="${IMAGE_REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}"
@@ -67,11 +70,13 @@ built() {
   printf '%s@%s' "$name" "$digest"
 }
 
-mkdir "$work/clock" "$work/look"
+mkdir "$work/clock" "$work/look" "$work/engine"
 cp "$HERE/Dockerfile" "$HERE/clock.py" "$HERE/requirements.txt" "$work/clock"
 cp "$HERE/../site-look/Dockerfile" "$HERE/../../src/site_publish/look.py" "$work/look"
+cp "$HERE/../engine/Dockerfile" "$HERE/../engine/start.py" "$HERE/../../requirements.txt" "$HERE/../../requirements-ci.lock" "$work/engine"
 clock_image="$(built zeitgeist-clock "$work/clock")"
 look_image="$(built site-look "$work/look")"
+engine_image="$(built zeitgeist-engine "$work/engine")"
 
 say "4 of 5  Making the plan"
 gcloud storage buckets describe "gs://$STATE_BUCKET" >/dev/null 2>&1 || \
@@ -80,11 +85,11 @@ gcloud storage buckets update "gs://$STATE_BUCKET" --versioning --quiet
 cd "$HERE/terraform"
 terraform init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null
 plan="$work/plan"
-terraform plan -input=false -out="$plan" -var "project=$PROJECT" -var "clock_image=$clock_image" -var "look_image=$look_image"
+terraform plan -input=false -out="$plan" -var "project=$PROJECT" -var "clock_image=$clock_image" -var "look_image=$look_image" -var "engine_image=$engine_image"
 terraform show -json "$plan" | python3 -I "$HERE/check_plan.py" || stop "this is not the expected plan. Nothing was changed by it."
 
 say "5 of 5  Your yes"
 read -r -p "Type yes to make what the plan shows: " answer
 [ "$answer" = "yes" ] || stop "nothing was applied."
 terraform apply -input=false "$plan"
-say "Done. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second)."
+say "Done. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."

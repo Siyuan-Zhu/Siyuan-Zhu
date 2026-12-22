@@ -18,6 +18,7 @@ from datetime import datetime, time as dtime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from src import cloud_identity
 from src.zeitgeist.owner_reasons import Reason, resolve
 from src.zeitgeist.public_tariff_http import TRANSIENT_STATUSES
 
@@ -97,6 +98,8 @@ def promote_self_heal(cls: str, *, started_at: datetime, source: str) -> str:
 def default_token(env: Mapping[str, str]) -> str:
     if os.environ.get('ZEITGEIST_OFFLINE_DEMO') == '1':
         raise RuntimeError('owner alerts are disabled in offline demo mode')
+    if cloud_identity.in_cloud_job(env):
+        return cloud_identity.job_token()[0]
     if env.get('ACTIONS_ID_TOKEN_REQUEST_URL') and env.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN'):
         from src import state_store
         return state_store.exchange_github_oidc_token(env)

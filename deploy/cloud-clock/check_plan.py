@@ -2,7 +2,7 @@
 
   terraform show -json plan.out | python3 check_plan.py
 
-Exit 0: only new things are made, the existing GitHub provider gains one attribute at most, and the job site-look gets a new image at most. Exit 1: the plan would delete,
+Exit 0: only new things are made, the existing GitHub provider gains one attribute at most, and the jobs site-look and zeitgeist-engine get a new image at most. Exit 1: the plan would delete,
 replace or otherwise change something, and each such thing is printed by its name. Values are never printed.
 """
 
@@ -12,6 +12,7 @@ import sys
 PROVIDER = "google_iam_workload_identity_pool_provider.github"
 ADDED = "attribute.repository_environment"
 LOOK = "google_cloud_run_v2_job.site_look"
+NEW_IMAGE = (LOOK, "google_cloud_run_v2_job.engine")
 HARMLESS = (["no-op"], ["read"], ["create"])
 
 
@@ -46,7 +47,7 @@ def faults(plan):
             old.pop(ADDED, None)
             if old != new:
                 found.append(f"{name}: would change an attribute that other workflows use")
-        elif name == LOOK and actions == ["update"] and only_a_new_image(change):
+        elif name in NEW_IMAGE and actions == ["update"] and only_a_new_image(change):
             continue
         elif actions not in HARMLESS:
             found.append(f"{name}: would {' and '.join(actions)}")
@@ -63,7 +64,7 @@ def main(text):
     for line in found:
         print("stop: " + line)
     if not found:
-        print("ok: the plan only makes new things or a new image of site-look, and the GitHub provider keeps all it had")
+        print("ok: the plan only makes new things or a new image of site-look or the engine, and the GitHub provider keeps all it had")
     return 1 if found else 0
 
 

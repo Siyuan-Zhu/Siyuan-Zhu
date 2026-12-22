@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""The night in Google Cloud: runs the steps of GitHub's nightly job as the workflow file of this checkout says them.
+
+  cloud_night.py check      the readiness check: reads only, no paid call
+  cloud_night.py night      the night's edition
+
+There is one description of a night, .github/workflows/daily_zeitgeist.yml. This program reads the job's steps, their conditions and their switches from
+it, so a change there holds in both places. It knows only the few forms that the file uses. With any other form it stops before the first step (exit 2)
+and GitHub's own run, half an hour later, makes the edition.
+
+The repository variables come in SWITCHES as JSON (deploy/engine/start.py), the four service keys from the owner's Secret Manager. A step sees only the
+names that its own env lists. The job's account signs in to the store and to Secret Manager by itself (src/cloud_identity.py).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import io
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.parse
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src import cloud_identity
+WORKFLOW = ".github/workflows/daily_zeitgeist.yml"
+JOBS = {"check": "profile-preflight", "night": "synthesize-pulse"}
+PROJECT = "git-readme-features"
+# The keys that a night needs, and the secrets of the owner's project that hold them (deploy/engine; scripts/copy_engine_keys.py puts them there).
+KEYS = {"GEMINI_API_KEY": "engine-gemini", "BFL_API_KEY": "engine-bfl", "UNSPLASH_ACCESS_KEY": "engine-unsplash", "APIFY_TOKEN": "engine-apify"}
+# Secrets that the file names and this job has none of: the sign-in is the job's own account, and the salt belongs to the votes.
+WITHOUT = ("APIFY_API_TOKEN", "GCP_PROJECT_ID", "GOOGLE_CLOUD_PROJECT", "FIRESTORE_PROJECT_ID", "FIREBASE_SERVICE_ACCOUNT", "GOOGLE_APPLICATION_CREDENTIALS_JSON",
+           "PULSE_VOTE_SALT")
+MACHINE = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION")
+SECONDS = 14 * 60   # GitHub gives the job 15 minutes; the last steps need a little of them
+LAST_STEPS = 60
+
+
+class Unknown(Exception):
+    """The workflow file says something that this program doesn't know."""
+
+
+def job_steps(text: str, job: str) -> list[dict]:
+    """The steps of one job: name, id, if, env and run or uses, as they stand in the file."""
+    found = re.search(rf"(?ms)^  {re.escape(job)}:\n(.*?)(?=^  \S|\Z)", text)
+    if not found or "    steps:\n" not in found[1]:
+        raise Unknown("the job is not there")
+    steps = []
+    for block in re.split(r"(?m)^      - ", found[1].split("    steps:\n", 1)[1])[1:]:
+        lines = [line for line in ("        " + block).splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        step, at = {"env": {}}, 0
+        while at < len(lines):
+            named = re.fullmatch(r"        ([a-z-]+): ?(.*)", lines[at])
+            if not named:
+                raise Unknown("a line of a step")
+            key, value, inner = named[1], named[2], []
+            at += 1
+            while at < len(lines) and lines[at].startswith("          "):
+                inner.append(lines[at][10:])
+                at += 1
+            if key == "env":
+                for line in inner:
+                    pair = re.fullmatch(r"([A-Z][A-Z0-9_]*): (.*)", line)
+                    if not pair:
+                        raise Unknown("a line of a step's env")
+                    step["env"][pair[1]] = pair[2]
+            elif key == "run" and value == "|":
+                step["run"] = "\n".join(inner) + "\n"
+            elif key == "with":
+                step["with"] = inner
+            elif value and not inner:
+                step[key] = value
+            else:
+                raise Unknown(f"the form of {key}")
+        if set(step) - {"name", "id", "if", "env", "run", "uses", "with"} or ("run" in step) == ("uses" in step):
+            raise Unknown("the kind of a step")
+        steps.append(step)
+    return steps
+
+
+def value_of(text: str, names: dict[str, str]) -> str:
+    """A value of the file: plain, quoted, or one ${{ a || b || 'c' }}, the first part of which that isn't empty counts."""
+    if plain := re.fullmatch(r"""(["'])([^"'{}]*)\1|([\w ./:-]+)""", text):
+        return plain[2] if plain[1] else plain[3]
+    asked = re.fullmatch(r"\{\{ (.+) \}\}", text[1:]) if text[:1] == chr(36) else None
+    if not asked:
+        raise Unknown("a value")
+    for part in asked[1].split(" || "):
+        if word := re.fullmatch(r"'([^']*)'", part):
+            given = word[1]
+        elif part in names:
+            given = names[part]
+        elif re.fullmatch(r"vars\.[A-Z][A-Z0-9_]*", part):
+            given = ""       # a variable that nobody set
+        else:
+            raise Unknown("a name")
+        if given:
+            return given
+    return ""
+
+
+CONDITIONS = {None: lambda state: state["ok"], "always()": lambda state: True, "success()": lambda state: state["ok"],
+              "failure() || cancelled()": lambda state: not state["ok"],
+              "steps.digest.outputs.publish_required == 'true'": lambda state: state["ok"] and state["outputs"].get("digest", {}).get("publish_required") == "true"}
+
+
+def outputs_in(path: Path) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in path.read_text("utf-8").splitlines() if "=" in line) if path.exists() else {}
+
+
+def run_step(script: str, env: dict[str, str], seconds: float) -> str:
+    """success, failure, or cancelled when the time is over. As on GitHub, the first command that fails ends the step."""
+    process = subprocess.Popen(["bash", "-e", "-c", script], cwd=ROOT, env=env, start_new_session=True)
+    try:
+        return "success" if process.wait(timeout=max(1, seconds)) == 0 else "failure"
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        return "cancelled"
+
+
+def kept_paths(steps: list[dict]) -> list[str]:
+    """What GitHub's job keeps of a night for a repair: the paths of its last step."""
+    lines = steps[-1].get("with", [])
+    if "path: |" not in lines:
+        raise Unknown("the step that keeps the recovery files")
+    return [line.strip() for line in lines[lines.index("path: |") + 1:]]
+
+
+def keep(paths: list[str], name: str, bucket: str, opener=urllib.request.urlopen, token=cloud_identity.job_token) -> int:
+    """The night's receipt and recovery files as one packed file into the private bucket. Returns how many went."""
+    files = sorted({each for path in paths for found in ROOT.glob(path.rstrip("/")) for each in (found.rglob("*") if found.is_dir() else [found]) if each.is_file()})
+    if files:
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+            for each in files:
+                tar.add(each, each.relative_to(ROOT).as_posix())
+        opener(urllib.request.Request(
+            f"https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o?uploadType=media&ifGenerationMatch=0&name={urllib.parse.quote(name, safe='')}",
+            data=packed.getvalue(), method="POST", headers={"Authorization": "Bearer " + token()[0], "Content-Type": "application/gzip"}), timeout=60).close()
+    return len(files)
+
+
+def keys_from_secrets() -> dict[str, str]:
+    token = cloud_identity.job_token()[0]
+    return {name: cloud_identity.secret(PROJECT, kept, token) for name, kept in KEYS.items()}
+
+
+def names_for(env: dict[str, str], switches: dict[str, str]) -> dict[str, str]:
+    names = {"github.repository": env["GITHUB_REPOSITORY"], "github.event.schedule": "", "github.run_id": env["GITHUB_RUN_ID"], "github.run_attempt": "1"}
+    names |= {f"vars.{name}": value for name, value in switches.items()}
+    return names | {f"secrets.{name}": env.get(name, "") for name in KEYS} | {f"secrets.{name}": "" for name in WITHOUT}
+
+
+def machine(env: dict[str, str], now: datetime, commit: str) -> dict[str, str]:
+    """What every step sees: the machine, and the names by which GitHub's run is known. The run's number is its start, so it is new each time."""
+    kept = {name: env[name] for name in MACHINE if name in env}
+    return kept | {"GITHUB_REPOSITORY": env["TARGET_REPOSITORY"], "GITHUB_RUN_ID": now.strftime("%Y%m%d%H%M%S"), "GITHUB_RUN_ATTEMPT": "1",
+                   "GITHUB_REF_NAME": env.get("TARGET_BRANCH") or "main", "GITHUB_SHA": commit, "GITHUB_EVENT_NAME": "schedule"}
+
+
+def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, keep=keep, keys=keys_from_secrets) -> int:
+    env = dict(os.environ if env is None else env)
+    if len(argv) != 1 or argv[0] not in JOBS:
+        print("[cloud_night] refused: check or night")
+        return 2
+    try:
+        switches = json.loads(env["SWITCHES"])
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+        base = machine(env, now or datetime.now(timezone.utc), commit)
+        if argv[0] == "night" and switches.get("ZEITGEIST_WRITER_ENABLED") != "true":
+            print("[cloud_night] off: ZEITGEIST_WRITER_ENABLED is not true")
+            return 0
+        names = names_for(base | keys(), switches)
+        steps = job_steps((ROOT / WORKFLOW).read_text("utf-8"), JOBS[argv[0]])
+        plan = []
+        for step in steps:
+            if step.get("if") not in CONDITIONS:
+                raise Unknown("a condition")
+            outcomes = {f"steps.{each['id']}.outcome": "" for each in steps if "id" in each}
+            for value in step["env"].values():
+                value_of(value, names | outcomes)
+            if "run" in step and not step["run"].startswith("pip install "):   # the packages are installed before this program starts
+                plan.append(step)
+        if not plan:
+            raise Unknown("a job without steps")
+        paths = kept_paths(steps) if argv[0] == "night" else []
+    except (Unknown, KeyError, ValueError, OSError, subprocess.CalledProcessError) as fault:
+        print(f"[cloud_night] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
+        return 2
+    state, ends = {"ok": True, "outputs": {}}, clock() + SECONDS
+    for number, step in enumerate(plan):
+        name = step.get("name", step.get("run", "")).strip()[:80]
+        wanted, outcome = CONDITIONS[step.get("if")](state), "skipped"
+        if wanted:
+            kept = ROOT / ".git" / f"cloud-night-{number}"
+            given = {key: value_of(value, names) for key, value in step["env"].items()}
+            seconds = max(ends - clock(), LAST_STEPS if step.get("if") else 1)
+            print(f"[cloud_night] {name}", flush=True)
+            outcome = run(step["run"], base | given | {"GITHUB_OUTPUT": str(kept)}, seconds)
+            state["outputs"][step.get("id")] = outputs_in(kept)
+            kept.unlink(missing_ok=True)
+            state["ok"] = state["ok"] and outcome == "success"
+        names[f"steps.{step.get('id')}.outcome"] = outcome
+        print(f"[cloud_night] {name}: {outcome}", flush=True)
+    if paths:
+        try:
+            print(f"[cloud_night] kept for a repair: {keep(paths, base['GITHUB_RUN_ID'] + '.tar.gz', env['RECOVERY_BUCKET'])} files", flush=True)
+        except Exception as fault:   # the night is out or not, whatever happens to its receipt
+            print(f"[cloud_night] the recovery files were not kept: {type(fault).__name__}", flush=True)
+    return 0 if state["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
