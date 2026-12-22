@@ -14,13 +14,15 @@ import secrets
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import run_record
 
 SCHEMA_VERSION = 1
 KIND = "holdout_seal"
 OPEN_KIND = "holdout_open"
+INTAKE_MISSING_KIND = "holdout_intake_missing"
+INTAKE_MISSING_ID = INTAKE_MISSING_KIND  # never the seal id: this record must not be read as a seal
 # The files that make the choice by measure: a changed hash says the method changed since the night was sealed.
 METHOD_FILES = ("src/sound/roles.py", "src/sound/measured_night.py", "src/sound/measured.py", "src/sound/choice.py")
 RECORD_LIMIT = 100000
@@ -61,10 +63,33 @@ def method_sha256(root: Path) -> str:
     return digest.hexdigest()
 
 
+def intake_gap(edition: Any) -> Optional[Tuple[int, int]]:
+    """(expected, found) when the group names more posts than the intake rows gave, else None."""
+    if edition is None or edition.expected is None or len(edition.posts) == edition.expected:
+        return None
+    return edition.expected, len(edition.posts)
+
+
+def record_intake_missing(store: Any, day: str, edition: Any, gap: Tuple[int, int]) -> None:
+    """The counts-only record of a night whose intake rows are missing, written once: an earlier one stays."""
+    made = run_record.create_run_record(store, f"{INTAKE_MISSING_ID}:{day}", {
+        "kind": INTAKE_MISSING_KIND, "status": "intake_missing", "date": day, "expected": gap[0], "found": gap[1],
+        "edition_run_id": edition.run_id})
+    if made is None:
+        raise NotStored("intake_missing_not_stored")
+
+
 def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, method_sha256: str,
                now: Callable[[], datetime]) -> str:
-    """Seal the night once: "sealed", "exists" (the first seal stays), or "no_posts" (nothing is written)."""
-    if edition is None or not edition.posts:
+    """Seal the night once: "sealed", "exists" (the first seal stays, and tonight's posts and edition run are the same),
+    "exists_differs" (the first seal stays, and they are not), "no_posts" (nothing is written), or "intake_missing" (the group
+    names more posts than the intake rows gave: nothing is sealed, a counts-only record says so)."""
+    if edition is None:
+        return "no_posts"
+    if (gap := intake_gap(edition)) is not None:
+        record_intake_missing(store, day, edition, gap)
+        return "intake_missing"
+    if not edition.posts:
         return "no_posts"
     ids = [str(post_id) for post_id in edition.post_ids]
     if len(ids) != len(edition.posts):
@@ -81,7 +106,11 @@ def seal_night(store: Any, day: str, *, edition: Any, edition_commit: str, metho
     made = run_record.create_run_record(store, seal_id(day), document)
     if made is None:
         raise NotStored("seal_not_stored")
-    return "sealed" if made else "exists"
+    if made:
+        return "sealed"
+    first = store.load_run_record(seal_id(day)) or {}
+    same = (first.get("posts_sha256") == document["posts_sha256"] and first.get("edition_run_id") == document["edition_run_id"])
+    return "exists" if same else "exists_differs"
 
 
 def open_sealed(store: Any, day: str, *, why: str, who: str, now: Callable[[], datetime]) -> Dict[str, Any]:
