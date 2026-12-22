@@ -4,8 +4,8 @@ whole   the whole photograph, larger than on the plate. It is the way back when 
 edge    the photograph from edge to edge of the window.
 window  the photograph in the whole window, with a ground for the letters that grows out of it.
 
-A layout is ruled out only when something would be lost: a face or the subject would leave the window or lie under the letters, or the
-word would not fit. Nothing here says which of the allowed layouts is best.
+A layout is ruled out only when something would be lost: a named part would leave the window, the letters would cover what must stay clear
+of them, or the word would not fit. Nothing here says which of the allowed layouts is best.
 
 No crop ever cuts what is named (keep). Where the letters stand on the photograph, the whole window keeps every named part clear of
 them; the photograph from edge to edge with its words on it keeps only the heart of each part clear, and the letters may cover the rest.
