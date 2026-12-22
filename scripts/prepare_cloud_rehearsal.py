@@ -7,7 +7,9 @@ night reads: the roster, the accounts, the realms and the director's calibration
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from calendar import monthrange
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -21,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 MANIFEST = "assets/pulse_manifest.json"
 CODE = ("src/", "scripts/", "tests/", "tools/", "deploy/", ".github/")
+NIGHT_USD = Decimal("0.60")   # kept free for each real night still to come this month, and for the rehearsal. One costs about 0.43
 PREFIX = re.compile(r"staging_cloud_[0-9]{14}_\Z")
 
 
@@ -30,6 +33,34 @@ class Refused(Exception):
 
 def git(root: Path, *words: str) -> str:
     return subprocess.run(["git", *words], cwd=root, check=True, capture_output=True, text=True, timeout=120).stdout
+
+
+def shortage(ledger: dict, now: datetime) -> str | None:
+    """Why a rehearsal could leave the real nights short, or None. It pays from the same month and from the same credits as they do."""
+    from src.zeitgeist import automatic_spend as spend
+    month_ends = datetime(now.year, now.month, monthrange(now.year, now.month)[1], tzinfo=timezone.utc) + timedelta(days=1)
+
+    def nights_until(end: datetime) -> int:
+        """The night that ends early on the day after `now`, and each later one that begins before `end`."""
+        return sum(1 for day in range(1, 40) if (now + timedelta(days=day)).replace(hour=8, minute=0) < end)
+    if spend.money(ledger["cash_ceiling_usd"]) - spend.cash_exposure(ledger) < NIGHT_USD * (1 + nights_until(month_ends)):
+        return "the month has no room for it"
+    for provider in ledger.get("credit_only_providers", []):
+        account, by_run, used, open_charges = ledger["providers"][provider], {}, Decimal(0), Decimal(0)
+        for record in ledger["reservations"].values():
+            if record["provider"] == provider and not record.get("credit_excluded"):
+                held, known = spend.money(record["max_gross_usd"]), spend._known(record)
+                if run := record.get("execution_owner"):
+                    by_run[run] = by_run.get(run, Decimal(0)) + held
+                used += spend.money(record["actual_gross_usd"]) if known else held
+                open_charges += Decimal(0) if known else held
+        if provider == "apify" and open_charges:
+            return "a charge of an earlier night is still open"   # it stops every night once the credit that it belongs to has ended
+        left = min(spend.money(account["credit_baseline_usd"]) - used, spend.money(account["remaining_credit_usd"]) - open_charges)
+        ends = min(month_ends, spend._time(account["allowance_expires_at"])) if provider == "apify" else month_ends
+        if left < max(by_run.values(), default=Decimal(0)) * (1 + nights_until(ends)):   # measured by the dearest night in the record
+            return f"the credit at {provider} could run out before the real nights are made"
+    return None
 
 
 def night_before(root: Path, today: date) -> int:
@@ -81,12 +112,24 @@ def fill(root: Path, store, real) -> int:
     return written
 
 
-def main(env=os.environ, root: Path = ROOT, now: datetime | None = None) -> int:
+def month_record(now: datetime) -> dict:
+    """The real spending record of this month, read and never written."""
+    from src.zeitgeist.automatic_spend_runtime import PrivateFirestoreStore
+    found = PrivateFirestoreStore().read(now.astimezone(timezone.utc).strftime("%Y-%m"))
+    if not found.exists:
+        raise Refused("the month has no spending record")
+    return found.to_dict()
+
+
+def main(env=os.environ, root: Path = ROOT, now: datetime | None = None, ledger=month_record) -> int:
     from src.state_store import get_state_store
     try:
         if "://" in (origin := git(root, "remote", "get-url", "origin").strip()) or not Path(origin).is_dir():
             raise Refused("origin is not a repository in this container")
-        files = night_before(root, (now or datetime.now(ZoneInfo("America/New_York"))).date())
+        now = now or datetime.now(ZoneInfo("America/New_York"))
+        if short := shortage(ledger(now), now.astimezone(timezone.utc)):
+            raise Refused(short)
+        files = night_before(root, now.date())
         git(root, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/main")
         git(root, "fetch", "--quiet", "origin", "main")
         documents = fill(root, get_state_store(repo_root=root, backend="firestore", collection_prefix=env.get("FIRESTORE_COLLECTION_PREFIX", "")),

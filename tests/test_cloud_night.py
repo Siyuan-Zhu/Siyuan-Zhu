@@ -373,6 +373,43 @@ def test_a_rehearsal_is_not_prepared_where_origin_is_a_public_place(profile, cap
     assert "origin is not a repository in this container" in capsys.readouterr().out and sh(profile, "rev-parse", "HEAD") == before
 
 
+def record(spent="7.00", credit="2.00", ends="2026-12-26T00:00:00.000Z", night="0.12", charge=None):
+    """The month's record after two nights, as the guard keeps it: Gemini paid in cash, the other two from their credits."""
+    def paid(provider, run, held, actual):
+        known = {"status": "settled", "actual_gross_usd": actual, "billing_reference": "x"} if actual else {"status": "reserved"}
+        return {"provider": provider, "execution_owner": run, "max_gross_usd": held, **known}
+    held = [paid("gemini", "github-1-1", spent, spent), paid("bfl", "github-1-1", "0.05", "0.05"), paid("apify", "github-1-1", night, "0.10"),
+            paid("apify", "github-2-1", "0.05", "0.03")] + ([paid("apify", "github-3-1", "0.12", None)] if charge else [])
+    return {"cash_ceiling_usd": "30.00", "credit_only_providers": ["apify", "bfl"], "reservations": dict(enumerate(held)), "providers": {
+        "gemini": {"credit_baseline_usd": "0"}, "bfl": {"credit_baseline_usd": "5.00", "remaining_credit_usd": "4.95"},
+        "apify": {"credit_baseline_usd": "5.00", "remaining_credit_usd": credit, "allowance_expires_at": ends}}}
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({}, None),
+    ({"spent": "24.60"}, None),             # eight nights and the rehearsal at 0.60: 5.40 of the 30.00
+    ({"spent": "24.61"}, "the month has no room for it"),
+    ({"credit": "0.48"}, None),             # the nights of Dec 24, 25 and the rehearsal at 0.12, with one in hand
+    ({"credit": "0.35"}, "the credit at apify could run out before the real nights are made"),
+    ({"credit": "0.48", "ends": "2027-01-20T00:00:00.000Z"}, "the credit at apify could run out before the real nights are made"),
+    ({"charge": True}, "a charge of an earlier night is still open"),
+])
+def test_a_rehearsal_is_refused_when_the_real_nights_could_fall_short(change, reason):
+    from scripts import prepare_cloud_rehearsal as rehearsal
+    assert rehearsal.shortage(record(**change), datetime(2026, 12, 23, 18, tzinfo=timezone.utc)) == reason
+
+
+def test_a_refused_rehearsal_changes_nothing(profile, capsys):
+    from scripts import prepare_cloud_rehearsal as rehearsal
+    place = profile.parent / "published.git"
+    sh(profile.parent, "init", "--quiet", "--bare", str(place))
+    sh(profile, "remote", "add", "origin", str(place))
+    before = sh(profile, "rev-parse", "HEAD")
+    assert rehearsal.main({"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_20300102084701_"}, root=profile, now=NOW, ledger=lambda now: record(charge=True)) == 1
+    assert "a charge of an earlier night is still open" in capsys.readouterr().out
+    assert sh(profile, "rev-parse", "HEAD") == before and sh(place, "for-each-ref") == ""
+
+
 def test_the_rehearsals_store_makes_the_night_due_and_the_real_one_is_only_read(monkeypatch):
     from datetime import date, timedelta
     from scripts import migrate_release_state, prepare_cloud_rehearsal as rehearsal
