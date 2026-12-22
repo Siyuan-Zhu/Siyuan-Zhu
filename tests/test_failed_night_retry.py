@@ -72,6 +72,13 @@ class Night:
     def alerts(self):
         return [(entry['class'], entry['code']) for entry in self.sent if entry['class'] != 'heartbeat']
 
+    def place(self, trigger):
+        """The machine's own variables, in the process and as the run is given them."""
+        env = {'GITHUB_RUN_ID': str(1000 + self.runs), 'GITHUB_RUN_ATTEMPT': '1'}
+        for name, value in env.items():
+            self.patch.setenv(name, value)
+        return {**env, 'GITHUB_EVENT_NAME': trigger}
+
     def run(self, generation, *, minutes=0, trigger='schedule', commit='a' * 40, killed=False):
         """One workflow run up to and including its owner notice; returns (error, commands, receipt)."""
         self.now = self.start + timedelta(minutes=minutes)
@@ -79,10 +86,7 @@ class Night:
         self.root = root = self.tmp / ('checkout' + str(self.runs))
         for name in ('assets', 'data'):
             shutil.copytree(ROOT / name, root / name)
-        env = {'GITHUB_RUN_ID': str(1000 + self.runs), 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_SHA': commit,
-               'GITHUB_EVENT_NAME': trigger, 'SPEND_POLICY_SHA256': 'pinned'}
-        self.patch.setenv('GITHUB_RUN_ID', env['GITHUB_RUN_ID'])
-        self.patch.setenv('GITHUB_RUN_ATTEMPT', '1')
+        env = {**self.place(trigger), 'GITHUB_SHA': commit, 'SPEND_POLICY_SHA256': 'pinned'}
         commands, at_kill = [], {}
 
         def runner(command, **kwargs):
