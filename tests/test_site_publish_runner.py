@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import site_publish
-from src.site_publish import nightly, runner
+from src.site_publish import look, nightly, runner
 from src.sound import listen_page, withdrawn
 from src.zeitgeist.soundtrack import LICENCES
 
@@ -133,6 +133,11 @@ def test_a_night_pulls_the_bucket_writes_through_and_pushes_at_the_end(wired, mo
 def test_red_exits_non_zero_so_the_run_fails_and_github_tells_the_owner(wired, monkeypatch):
     monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "red", "why": "x", "steps": []}).night)
     assert site_publish.main([]) == 1
+
+
+def test_a_page_that_nobody_could_check_fails_the_run_and_says_that_it_is_probably_up(wired, monkeypatch, capsys):
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "unseen", "why": "It is probably up", "steps": []}).night)
+    assert site_publish.main([]) == 1 and '::error::"It is probably up"' in capsys.readouterr().out
 
 
 def test_a_night_that_is_up_with_an_older_piece_that_was_taken_down_fails_the_run(wired, monkeypatch, capsys):
@@ -354,7 +359,7 @@ def test_a_big_healthy_site_passes_without_running_out_of_time(tmp_path):
         clock.t += 1.0          # a paced request
         return files.get(path)
     assert runner.live_equals(folder, None, (), 3, ask=ask, clock=clock, nap=clock.nap)
-    marked = [p for p in files if runner.MARKED.match(p)]
+    marked = [p for p in files if look.MARKED.match(p)]
     assert marked and all(asked.count((p, "identity")) == 1 and (p, "gzip") not in asked for p in marked)
 
 

@@ -5,12 +5,12 @@ Everything private comes from the environment: the hidden path (SITE_HIDDEN_PATH
 the host token (HOSTINGER_API_TOKEN). Nothing printed here names any of them.
 """
 import datetime as dt
-import gzip
 from html import unescape
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -20,19 +20,15 @@ import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
-from src.site_publish import first_copy
-from src.site_publish.nightly import Built, Red, Unread, playing, served
+from src.site_publish import first_copy, look
+from src.site_publish.look import ROUNDS
+from src.site_publish.nightly import Built, Red, Unread, Unseen, playing, served
 
 ET = ZoneInfo("America/New_York")
 TREE = Path(os.environ.get("GITHUB_WORKSPACE") or Path(__file__).resolve().parents[2])
 LAUNCH = TREE / "tools/launch"
 PY = sys.executable
-SITE = "https://readmeproject.app"
 DOMAIN = "readmeproject.app"
-AGENT = "Mozilla/5.0 (compatible; site-check/1.0)"  # the same one check_live.py uses
-OLD_COPY_WAIT = 300
-FORMS, ROUNDS = ("identity", "gzip", "br"), 3
-BROTLI = shutil.which("brotli")
 FIRST_PAGE = "2026-12-19"   # the first night with a listening page
 
 
@@ -63,42 +59,19 @@ def said_no(text: str, tool: str) -> bool:
     return any(line.startswith("refused") for line in text.splitlines())
 
 
-NIGHT = re.compile(r"(\d{4}-\d{2}-\d{2})/")
-MARKED = re.compile(r"(?:a|\d{4}-\d{2}-\d{2})/.+\.[0-9a-f]{10}\.[a-z0-9]+\Z")   # a content-marked file: its name changes with its bytes
-
-
-def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, nap) -> bool:
-    """Each of our files (or the paths given) is served with our bytes, and no path in absent answers with a page.
-    Each check must hold rounds times in a row; a page of an older night once in each form, and a content-marked file once and plain, since its
-    name changes with its bytes. So the check grows by seconds a night. A check that holds is not asked again. It gives up only after OLD_COPY_WAIT seconds with no check newly holding."""
-    mine = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
-    checks = {}
-    newest = max((found[1] for path in mine if (found := NIGHT.match(path))), default="")
-    for path in served(mine if paths is None else paths):
-        older = (found := NIGHT.match(path)) and found[1] < newest
-        for form in (("identity",) if MARKED.match(path) else FORMS):
-            checks[(path, form, "here")] = 1 if older or MARKED.match(path) else rounds
-    for path in served(absent):
-        checks[(path, "identity", "gone")] = rounds
-    streak, last_progress = {key: 0 for key in checks}, clock()
-    while True:
-        open_checks = [key for key in checks if streak[key] < checks[key]]
-        if not open_checks:
-            return True
-        progressed = False
-        for key in open_checks:
-            path, form, want = key
-            body = ask(path, form)
-            holds = body == mine.get(path) if want == "here" else body is None
-            streak[key] = streak[key] + 1 if holds else 0
-            if holds and streak[key] >= checks[key]:
-                progressed = True
-        if progressed:
-            last_progress = clock()
-        elif clock() - last_progress > OLD_COPY_WAIT:
-            return False
-        if any(streak[key] < checks[key] for key in checks):
-            nap(5)
+def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None, ask=look.ask, clock=time.monotonic, nap=time.sleep) -> bool:
+    """Each of our files (or the paths given) is served with our bytes, and no path in absent answers with a page. When this machine gets no answer
+    at all, elsewhere(checks) gives the word of a second place: equal, not equal, or no answer from there either, which is Unseen."""
+    mine = {p.relative_to(folder).as_posix(): look.fingerprint(p.read_bytes()) for p in folder.rglob("*") if p.is_file()}
+    asked = look.checks(mine, served(mine if paths is None else paths), served(absent), rounds)
+    if elsewhere is None:
+        return look.equal(asked, ask=ask, clock=clock, nap=nap)
+    word = look.verdict(asked, ask=ask, clock=clock, nap=nap)
+    if word == "no answer":
+        word = elsewhere(asked)
+    if word == "no answer":
+        raise Unseen("neither GitHub nor Google Cloud gets an answer from the site")
+    return word == "equal"
 
 
 # make_first's own lines, printed in a public log only when they have exactly these shapes
@@ -138,36 +111,34 @@ class Bucket:
                 raise Red("the kept nights could not be written to the bucket")
 
 
-class _Stay(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
+class SecondPlace:
+    """The job in Google Cloud that looks at the site for this runner (look.second_look). Asked with a list of paths and fingerprints; gives its word."""
 
+    WAIT = 2400   # the job may take 30 minutes, and starts within a few
 
-_OPEN = urllib.request.build_opener(_Stay)
+    def __init__(self, bucket: str, job: str, token=lambda: run("gcloud", "auth", "print-access-token", timeout=60).stdout.strip(),
+                 open_=urllib.request.urlopen, clock=time.monotonic, nap=time.sleep):
+        self.notes, self.job, self.token, self.open, self.clock, self.nap = look.Notes(bucket, token, open_), job, token, open_, clock, nap
 
-
-def ask(path: str, form: str) -> bytes | None:
-    """One paced request. The body as a browser reads it, or None for anything but a 200 (a 404, a redirect, no answer)."""
-    address = SITE + "/" + (path[: -len("index.html")] if path.endswith("index.html") else path)
-    try:
-        request = urllib.request.Request(address, headers={"User-Agent": AGENT, "Accept-Encoding": form})
-        with _OPEN.open(request, timeout=30) as answer:
-            body, packing = answer.read(20_000_000), answer.headers.get("Content-Encoding", "identity")
-        if answer.status != 200:
-            return None
-        if packing == "gzip":
-            return gzip.decompress(body)
-        if packing == "br":
-            if not BROTLI:
-                raise Red("this runner has no brotli to read the host's brotli copy")
-            return subprocess.run([BROTLI, "-d", "-c"], input=body, capture_output=True, check=True).stdout
-        return body
-    except Red:
-        raise
-    except Exception:
-        return None
-    finally:
-        time.sleep(1)
+    def __call__(self, asked: dict) -> str:
+        """A fault on the way there is not a word about the site: it counts as no answer. One failed look into the bucket is only a missed look."""
+        name = f"{int(time.time()):08x}{secrets.token_hex(4)}"
+        try:
+            self.notes.put("ask/" + name, look.packed(asked))
+            self.open(urllib.request.Request(f"https://run.googleapis.com/v2/{self.job}:run", data=b"{}", method="POST",
+                                             headers={"Authorization": "Bearer " + self.token(), "Content-Type": "application/json"}), timeout=60).close()
+        except Exception:
+            return "no answer"
+        until = self.clock() + self.WAIT
+        while self.clock() < until:
+            self.nap(15)
+            try:
+                if self.notes.names("word/" + name):
+                    word = self.notes.get("word/" + name).decode()
+                    return word if word in look.WORDS else "no answer"
+            except Exception:
+                pass
+        return "no answer"
 
 
 def free_port() -> int:
@@ -191,6 +162,7 @@ class RunnerWorld:
     def __init__(self):
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
         self.photograph, self.composed, self.fallback, self.music = None, None, None, None
+        self.checked_from = "GitHub"
         self._words = None
 
     def now(self):
@@ -375,18 +347,32 @@ class RunnerWorld:
         if done.returncode:
             raise Red("the front is not as its builder sealed it")
 
-    def check_front(self, built: Built, front: Path):
+    def check_front(self, built: Built, front: Path) -> bool | None:
         """check_live.py on the sealed folder, inside the whole site that went up: plain, gzip and brotli, three whole rounds. Exit 3 (could not
-        read) is tried twice more."""
+        read) is tried twice more. None when this machine gets no answer from the site and there is a second place to ask."""
         for attempt in range(3):
             done = run(PY, LAUNCH / "check_live.py", built.folder.parent, built.name, "--in", front, cwd=LAUNCH, timeout=900)
             if done.returncode != 3:
                 return done.returncode == 0
+            if self.elsewhere() is not None and look.silent({("LICENCES.txt", "identity"): None, ("privacy/index.html", "identity"): None}):
+                return None
             time.sleep(120)
         return False
 
     def live_equals(self, folder: Path, paths, absent=(), rounds=ROUNDS):
-        return live_equals(folder, paths, absent, rounds, ask=ask, clock=time.monotonic, nap=time.sleep)
+        """checked_from says afterwards which place gave the answer."""
+        place = self.elsewhere()
+        self.checked_from = "GitHub"
+
+        def there(asked):
+            self.checked_from = "Google Cloud"
+            return place(asked)
+        return live_equals(folder, paths, absent, rounds, elsewhere=place and there)
+
+    def elsewhere(self):
+        """The second place to look from, when its switch is on and it is there."""
+        bucket, job = (os.environ.get(name, "").strip() for name in ("SITE_LOOK_BUCKET", "SITE_LOOK_JOB"))
+        return SecondPlace(bucket.removeprefix("gs://"), job) if switch("SITE_SECOND_LOOK") and bucket and job else None
 
     def taken_down(self, site: Path) -> list[str]:
         """The nights of a kept site whose piece a take-down names, by the credit on each page. Unread, with the nights that are named for sure,

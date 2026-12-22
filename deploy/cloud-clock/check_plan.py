@@ -2,7 +2,7 @@
 
   terraform show -json plan.out | python3 check_plan.py
 
-Exit 0: only new things are made, and the existing GitHub provider gains one attribute at most. Exit 1: the plan would delete,
+Exit 0: only new things are made, the existing GitHub provider gains one attribute at most, and the job site-look gets a new image at most. Exit 1: the plan would delete,
 replace or otherwise change something, and each such thing is printed by its name. Values are never printed.
 """
 
@@ -11,7 +11,17 @@ import sys
 
 PROVIDER = "google_iam_workload_identity_pool_provider.github"
 ADDED = "attribute.repository_environment"
+LOOK = "google_cloud_run_v2_job.site_look"
 HARMLESS = (["no-op"], ["read"], ["create"])
+
+
+def only_a_new_image(change):
+    """Whether an update of a job changes nothing but its container's image. What Google fills in by itself is not known before."""
+    def rest(state):
+        state = json.loads(json.dumps(state or {}))
+        state["template"][0]["template"][0]["containers"][0].pop("image")
+        return {key: value for key, value in state.items() if not change.get("after_unknown", {}).get(key) is True}
+    return rest(change["before"]) == rest(change["after"])
 
 
 def faults(plan):
@@ -36,6 +46,8 @@ def faults(plan):
             old.pop(ADDED, None)
             if old != new:
                 found.append(f"{name}: would change an attribute that other workflows use")
+        elif name == LOOK and actions == ["update"] and only_a_new_image(change):
+            continue
         elif actions not in HARMLESS:
             found.append(f"{name}: would {' and '.join(actions)}")
     if not provider_seen:
@@ -51,7 +63,7 @@ def main(text):
     for line in found:
         print("stop: " + line)
     if not found:
-        print("ok: the plan only makes new things, and the GitHub provider keeps all it had")
+        print("ok: the plan only makes new things or a new image of site-look, and the GitHub provider keeps all it had")
     return 1 if found else 0
 
 

@@ -148,6 +148,7 @@ def main(argv: list[str]) -> int:
         except Exception:
             print("the night's record could not be saved in the store")
     if row.get("result") not in GOOD:
+        print(f"::error::{masked(row.get('why', 'no reason given'))}")
         if not (rehearse or copy):
             try:
                 save_alert(night, masked(row.get("why", "")))

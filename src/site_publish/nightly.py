@@ -45,6 +45,10 @@ class Unread(Red):
         self.nights = nights
 
 
+class Unseen(Red):
+    """No place that looks for us gets any answer from the site, so what is up is not known to be wrong."""
+
+
 def served(paths) -> list[str]:
     """The paths a visitor can ask for: none with a part that starts with a dot (.htaccess, the host tool's .hostinger/)."""
     return [p for p in paths if not any(part.startswith(".") for part in p.split("/"))]
@@ -376,13 +380,14 @@ def start(log: Log, row: dict) -> None:
 
 
 def unfinished(rows: list[dict]) -> bool:
-    """An upload started and not ended green or back up: a red after an upload, or an 'uploading' line with no end after it. A red that says
+    """An upload started and not ended green or back up: a red after an upload, or an 'uploading' line with no end after it. One that nobody could
+    check is ended: the next run settles it first. A red that says
     that nothing was uploaded ends a start: no try gets that far while an earlier one is open."""
     started = False
     for r in rows:
         if r.get("result") == "uploading":
             started = True
-        elif r.get("result") in UP_RESULTS or r.get("result") == "red" and r.get("uploaded") is False:
+        elif r.get("result") in (*UP_RESULTS, "unseen") or r.get("result") == "red" and r.get("uploaded") is False:
             started = False
         elif r.get("result") == "red" and (r.get("uploaded") or started):
             return True
@@ -457,7 +462,7 @@ def _night(world, kept, day, alerts, upload, last_try):
     if upload and unfinished(earlier):
         return {**row, "result": "blocked", "why": "an upload this morning did not end green: a person looks first"}
     work = kept / (f".{day}" + ("" if upload else "-rehearsal"))
-    last_up, uploaded = None, False
+    last_up, uploaded, sent = None, False, None
     try:
         if not world.edition_ready(day):
             if now.time() < last_try:
@@ -472,7 +477,14 @@ def _night(world, kept, day, alerts, upload, last_try):
             except Exception as fault:
                 row["seal"] = f"failed {type(fault).__name__}"
         if upload:
-            if (kept / day).is_dir() and world.live_equals(sealed(kept / day), None):
+            if day in world.away():                        # Red when the list of take-downs cannot be read
+                raise Red("this night was taken down")
+            canary_only = (unchecked(log) or {}).get("front") is False and world.front_switch()
+            if (left := settled(world, kept, alerts)) is not None:
+                row["settled"] = left
+                if log.up() == day and not canary_only:
+                    return {**row, "result": "recovered", "up": day}
+            if not canary_only and (kept / day).is_dir() and world.live_equals(sealed(kept / day), None):
                 row |= {"result": "recovered", "up": day}       # an earlier run put it up and stopped before its log line
                 log.write(row)
                 return row
@@ -533,7 +545,7 @@ def _night(world, kept, day, alerts, upload, last_try):
             return row
         alert(alerts, day, f"{row['at']} nightly page: uploading; if no later line says green or back up, a person looks")
         start(log, row)
-        uploaded = True
+        uploaded, sent = True, canary
         world.upload(canary)
         if not world.live_equals(canary, None, absent=sorted(set(gone(last_up, canary)) | cut - files(canary).keys())):
             raise Red("the canary is not on the host as made")
@@ -544,9 +556,17 @@ def _night(world, kept, day, alerts, upload, last_try):
             front = work / "front"
             carried(built.folder, last_up, day, front)
             front_built = Built(front, built.name, built.seal)
+            sent = front
             world.upload(front)
-            if not world.check_front(built, front) or not world.live_equals(front, None, absent=gone(canary, front)):
+            asked = world.check_front(built, front)
+            if asked is False or not world.live_equals(front, None, absent=gone(canary, front)):
                 raise Red("the front is not on the host as sealed")
+            if asked is None and world.checked_from == "GitHub":       # GitHub sees the site again
+                asked = world.check_front(built, front)
+                if not asked:
+                    raise Red("the front is not on the host as sealed")
+            if asked is None:
+                row["rules"] = "not checked"                           # the second place compares files only
             steps.append("front")
             kept_site = keep(kept, day, front)
         else:
@@ -563,8 +583,16 @@ def _night(world, kept, day, alerts, upload, last_try):
             row["taken_down"] = str(unread)
         if sum(sizes) > SIZE_WATCH:
             row["size_watch"] = f"the site is {sum(sizes) // 1_000_000} MB"
-        row |= {"result": "green", "up": day, "uploaded": True}
+        row |= {"result": "green", "up": day, "uploaded": True, "checked_from": world.checked_from}
         log.write(row)
+    except Unseen as blind:
+        if not uploaded:
+            return _stopped(world, log, alerts, day, row, steps, blind, False, None, None, None, None)
+        keep(kept, day, sent)
+        row |= {"result": "unseen", "was_up": up, "front": sent.name == "front", "uploaded": True, "why": f"{blind}, so tonight's page could not be checked. It is probably up. Nothing more is uploaded, and it is checked before the next page goes up"}
+        alert(alerts, day, f"{row['at']} nightly page: {row['why']}")
+        log.write(row)
+        return row
     except Exception as stop:
         return _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up if last_up is not None else None,
                         replaced=locals().get("canary") if uploaded else None, front=locals().get("front_built"))
@@ -575,6 +603,45 @@ def _night(world, kept, day, alerts, upload, last_try):
     except Exception as tidy:
         row["tidy"] = f"failed {type(tidy).__name__}"
     return row
+
+
+def unchecked(log: Log) -> dict | None:
+    """The row of the last upload when nobody could check it: day is the kept night that was sent, was_up the one before it."""
+    ends = [r for r in log.rows() if r.get("result") in (*UP_RESULTS, "unseen") or r.get("result") == "red" and r.get("uploaded")]
+    return ends[-1] if ends and ends[-1]["result"] == "unseen" else None
+
+
+def settled(world, kept: Path, alerts: Path) -> str | None:
+    """An upload that nobody could check, looked at again: it is up as made, or the night before it goes back up. Says which; None when none is
+    open. Unseen while there is still no answer, Red when neither is up."""
+    log = Log(kept)
+    left = unchecked(log)
+    if left is None:
+        return None
+    day, up = left["day"], left["was_up"]
+    site, row = sealed(kept / day), {"day": day, "at": world.now().isoformat(timespec="seconds"), "steps": ["looked again"]}
+    if world.live_equals(site, None, absent=gone(sealed(kept / up), site)):
+        log.write({**row, "result": "recovered", "up": day})
+        (alerts / f"ALERT-{day}.txt").unlink(missing_ok=True)
+        return f"{day} is up as made"
+    may_upload(world)
+    clear(world, kept, up)
+    start(log, row)
+    try:
+        ok, fault = back_up(world, kept / up, [site]), None
+    except Unseen as blind:
+        log.write({**row, "day": up, "was_up": up, "result": "unseen", "uploaded": True, "why": f"{blind}: {up} was uploaded again and could not be checked"})
+        raise
+    except Exception as stop:
+        ok, fault = False, stop
+    finally:
+        if day != up and not left.get("rollback"):
+            shutil.rmtree(kept / day, ignore_errors=True)   # it was never right
+    if not ok:
+        log.write({**row, "result": "red", "uploaded": True, "why": "SITE MAY BE BROKEN"})
+        raise Red(f"{day} is not up as made, and {up} did not go back up: SITE MAY BE BROKEN") from fault
+    log.write({**row, "result": "rolled_back", "up": up})
+    return f"{day} was not up as made: {up} is back up"
 
 
 def back_up(world, night: Path, replaced: list[Path], also=frozenset()) -> bool:
@@ -591,18 +658,25 @@ def back_up(world, night: Path, replaced: list[Path], also=frozenset()) -> bool:
     return up
 
 
+def way_back(world, night: Path, replaced: list[Path]) -> tuple[bool, str]:
+    """back_up in place of an upload that failed, and the words for the alert."""
+    try:
+        ok = back_up(world, night, replaced)
+    except Unseen:
+        return False, "; last night was uploaded again and could not be checked"
+    except Exception:
+        ok = False
+    return ok, "; last night is back up" if ok else "; SITE MAY BE BROKEN: last night did not go back up"
+
+
 def _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up, replaced, front):
     why = str(stop) if isinstance(stop, Red) else f"unexpected {type(stop).__name__}"
     row |= {"result": "red", "why": why, "uploaded": uploaded}
     line = f"{row['at']} nightly page: {why}"
     if uploaded and last_up is not None:
-        ok = False
-        try:
-            ok = back_up(world, log.path.parent / up, [replaced, front.folder if front is not None else None])
-        except Exception:
-            pass
+        ok, said = way_back(world, log.path.parent / up, [replaced, front.folder if front is not None else None])
         steps.append(("way_back", up, ok))
-        line += "; last night is back up" if ok else "; SITE MAY BE BROKEN: last night did not go back up"
+        line += said
     alert(alerts, day, line)
     log.write(row)
     return row
@@ -618,20 +692,16 @@ def recover(world, kept: Path, alerts: Path, day: str) -> dict:
         if not rows or rows[-1].get("result") != "uploading":   # a red after an upload already went back up in the run itself
             return {**row, "result": "nothing_to_recover"}
         up = log.up() or ([p.name for p in kept_nights(kept) if p.name < day] or [None])[-1]
-        ok = False
-        try:
-            if up and (kept / up).is_dir():
-                try:
-                    clear(world, kept, up)
-                except Red:
-                    pass   # the run that was stopped cleared it before its upload; a broken site is worse than waiting for the list
-                ok = back_up(world, kept / up, [p for p in (kept / f".{day}" / "canary", kept / f".{day}" / "front") if p.exists()])
-        except Exception:
-            ok = False
+        ok, said = False, "; SITE MAY BE BROKEN: last night did not go back up"
+        if up and (kept / up).is_dir():
+            try:
+                clear(world, kept, up)
+            except Exception:
+                pass   # the run that was stopped cleared it before its upload; a broken site is worse than waiting for the list
+            ok, said = way_back(world, kept / up, [p for p in (kept / f".{day}" / "canary", kept / f".{day}" / "front") if p.exists()])
         row |= {"result": "red", "uploaded": True, "why": "the run was stopped during an upload",
                 "steps": ["recover", ("way_back", up, ok)]}
-        alert(alerts, day, f"{row['at']} nightly page: the run was stopped during an upload"
-              + ("; last night is back up" if ok else "; SITE MAY BE BROKEN: last night did not go back up"))
+        alert(alerts, day, f"{row['at']} nightly page: the run was stopped during an upload{said}")
         log.write(row)
         return row
 
@@ -645,8 +715,10 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: 
         now = world.now()
         row = {"at": now.isoformat(timespec="seconds"), "steps": ["rollback"]}
         try:
+            if not force:
+                settled(world, kept, alerts)   # so that the log says what is up
+            up = (unchecked(log) or {}).get("day") or log.up()
             if day is None:
-                up = log.up()
                 earlier = [p for p in nights if up is None or p.name < up]
                 if not earlier:
                     raise Red("no earlier kept night")
@@ -656,7 +728,6 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: 
                 if chosen not in nights:
                     raise Red(f"no kept night {day}")
             row["day"] = chosen.name
-            up = log.up()
             again = chosen.name == up
             if chosen.name in world.away() and not again:
                 raise Red("that night was taken down: nothing uploaded")
@@ -695,6 +766,11 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: 
                 # was_up may have been cleared already, so its loose paths are asked for too: they may still answer
                 if not back_up(world, chosen, [kept_as(was_up)[1]] if was_up else [], loose(was_up) if was_up else frozenset()):
                     raise Red(f"the kept night {chosen.name} is not on the host as kept")
+            except Unseen as blind:
+                row |= {"result": "unseen", "was_up": up or chosen.name, "rollback": True, "uploaded": True, "why": f"{blind}: the kept night {chosen.name} was uploaded and could not be checked"}
+                log.write(row)
+                alert(alerts, chosen.name, f"{row['at']} rollback: {row['why']}")
+                return row
             except Exception as failed:
                 ok = False
                 try:

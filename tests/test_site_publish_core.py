@@ -43,6 +43,7 @@ def music_site(root: Path, day: str, music: bool, word="tonight") -> Path:
 
 class World:
     """The host is a dict: each upload replaces all of it, as hostinger up does. live_equals looks only at what a visitor can ask for, as the real one."""
+    checked_from = "GitHub"
 
     def __init__(self, tmp, clock=MORNING, edition=True, front=True):
         self.tmp, self.clock, self.edition, self.front = tmp, clock, edition, front
@@ -940,3 +941,173 @@ def test_a_rollback_never_brings_back_a_piece_that_was_taken_down(tmp_path):
     assert len(world.uploads) == count
     world.withdrawn = []
     assert nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19")["result"] == "rolled_back"
+
+
+# An upload that nobody could check
+
+def unseen_after(w, uploads):
+    """From this upload on, no place gets an answer from the site."""
+    see = w.live_equals
+
+    def look(folder, paths, absent=(), rounds=3):
+        if len(w.uploads) >= uploads:
+            raise nightly.Unseen("neither GitHub nor Google Cloud gets an answer from the site")
+        return see(folder, paths, absent, rounds)
+    w.live_equals = look
+    return see
+
+
+def next_day(w, kept, tmp_path):
+    w.clock = MORNING + dt.timedelta(days=1)
+    return nightly.night(w, kept, "2026-12-21", tmp_path / "alerts")
+
+
+@pytest.mark.parametrize("uploads", [1, 2])
+def test_an_upload_that_nobody_can_check_stays_and_nothing_more_goes_up(tmp_path, kept, uploads):
+    w = World(tmp_path); up_now(w, kept); unseen_after(w, uploads)
+    row = go(w, kept, tmp_path)
+    assert row["result"] == "unseen" and w.uploads == ["canary", "front"][:uploads]
+    assert "probably up" in row["why"] and nightly.files(nightly.sealed(kept / "2026-12-20")) == w.host
+    assert "BROKEN" not in (tmp_path / "alerts" / "ALERT-2026-12-20.txt").read_text() and nightly.Log(kept).up() is None
+
+
+def test_when_nobody_can_see_what_is_up_nothing_is_uploaded(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); unseen_after(w, 0)
+    row = go(w, kept, tmp_path)
+    assert row["result"] == "red" and w.uploads == [] and not nightly.unfinished([row])
+
+
+def test_the_next_night_finds_the_unchecked_page_right_and_goes_on(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see
+    row = next_day(w, kept, tmp_path)
+    assert row["result"] == "green" and row["settled"] == "2026-12-20 is up as made" and nightly.Log(kept).up() == "2026-12-21"
+    assert b"2026-12-20" in w.host["2026-12-20/index.html"] and not (tmp_path / "alerts" / "ALERT-2026-12-20.txt").exists()
+
+
+def test_the_next_night_puts_the_last_checked_night_back_when_the_page_is_wrong(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see; w.host.pop("2026-12-20/plate.webp")
+    row = next_day(w, kept, tmp_path)
+    assert row["result"] == "green" and "2026-12-19 is back up" in row["settled"] and w.uploads == ["canary", "front", "site", "canary", "front"]
+    assert "2026-12-20/index.html" not in w.host and not (kept / "2026-12-20").exists()
+
+
+def test_the_same_night_started_again_only_looks(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see
+    assert go(w, kept, tmp_path)["result"] == "recovered" and w.uploads == ["canary", "front"]
+    assert go(w, kept, tmp_path)["result"] == "already_done"
+
+
+def test_while_nobody_can_see_it_the_next_night_uploads_nothing(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path)
+    assert next_day(w, kept, tmp_path)["result"] == "red" and w.uploads == ["canary", "front"]
+    w.live_equals = see
+    assert next_day(w, kept, tmp_path)["result"] == "green"
+
+
+def test_a_rollback_that_nobody_can_check_uploads_once_and_the_next_night_goes_on(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); go(w, kept, tmp_path); w.uploads.clear(); see = unseen_after(w, 1)
+    assert nightly.rollback(w, kept, tmp_path / "alerts")["result"] == "unseen" and w.uploads == ["site"]
+    w.live_equals = see
+    row = next_day(w, kept, tmp_path)
+    assert row["result"] == "green" and row["settled"] == "2026-12-19 is up as made" and (kept / "2026-12-20").is_dir()
+
+
+def test_a_wrong_rollback_that_nobody_could_check_never_costs_a_kept_night(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); go(w, kept, tmp_path); see = unseen_after(w, 3)
+    nightly.rollback(w, kept, tmp_path / "alerts")
+    w.live_equals = see; w.host.pop("index.html")
+    assert "2026-12-20 is back up" in next_day(w, kept, tmp_path)["settled"] and (kept / "2026-12-19").is_dir()
+
+
+@pytest.mark.parametrize("fault, result, words", [("raise", "red", "SITE MAY BE BROKEN"), ("drop:index.html", "red", "SITE MAY BE BROKEN"), ("blind", "unseen", "could not be checked")])
+def test_a_way_back_of_the_next_night_that_fails_is_said_as_an_upload(tmp_path, kept, fault, result, words):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see; w.host.pop("2026-12-20/plate.webp")
+    if fault == "blind":
+        unseen_after(w, 3)
+    else:
+        w.break_upload = fault
+    assert next_day(w, kept, tmp_path)["result"] == "red"
+    upload = [row for row in nightly.Log(kept).rows() if row.get("uploaded")][-1]
+    assert upload["result"] == result and words in upload["why"] and w.uploads == ["canary", "front", "site"]
+    w.live_equals = see
+    if fault == "blind":
+        assert next_day(w, kept, tmp_path)["result"] == "green"
+
+
+def test_a_canary_that_nobody_could_check_is_not_yet_the_nights_page(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 1)
+    go(w, kept, tmp_path); w.live_equals = see
+    row = go(w, kept, tmp_path)
+    assert row["result"] == "green" and w.uploads == ["canary", "canary", "front"] and b"tonight" in w.host["index.html"]
+
+
+def test_an_unchecked_night_that_is_taken_down_is_not_called_right(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see; w.taken = ["2026-12-20"]
+    assert "taken down" in go(w, kept, tmp_path)["why"]
+    nightly.rollback(w, kept, tmp_path / "alerts", "2026-12-20")
+    assert "2026-12-20/index.html" not in w.host
+
+
+def test_before_the_edition_an_unchecked_page_is_looked_at_and_nothing_goes_up(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see; w.host.pop("2026-12-20/plate.webp"); w.edition = False
+    with pytest.raises(Red, match="between 02:30"):
+        nightly.settled(w, kept, tmp_path / "alerts")
+    assert w.uploads == ["canary", "front"]
+
+
+def test_an_unchecked_page_is_not_right_while_a_file_of_the_night_before_still_answers(tmp_path, kept):
+    old = "2026-12-19/plate.0123456789.webp"
+    with_more = tmp_path / "more"
+    nightly.keep_copy(nightly.sealed(kept / "2026-12-19"), with_more)
+    (with_more / old).write_bytes(b"old")
+    nightly.keep(kept, "2026-12-19", with_more)
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see
+    tonight = nightly.sealed(kept / "2026-12-20")
+    (tonight / old).unlink(); (kept / "2026-12-20/SEAL").write_text(nightly.seal(tonight))   # tonight's site without that file, and the host still has it
+    assert old in w.host and "2026-12-19 is back up" in nightly.settled(w, kept, tmp_path / "alerts")
+
+
+def test_a_way_back_of_the_next_night_takes_nothing_up_that_was_taken_down_and_can_be_found_after_a_stop(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see; w.host.pop("2026-12-20/plate.webp")
+    cleared, clear = [], nightly.clear
+    lines = []
+    w.upload = lambda folder, up=w.upload: lines.append(nightly.Log(kept).rows()[-1]["result"]) or up(folder)
+    try:
+        nightly.clear = lambda world, where, name: cleared.append((name, len(lines))) or clear(world, where, name)
+        nightly.settled(w, kept, tmp_path / "alerts")
+    finally:
+        nightly.clear = clear
+    assert cleared[0] == ("2026-12-19", 0) and lines == ["uploading"]
+
+
+def test_a_rollback_looks_first_at_an_upload_that_nobody_could_check(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    go(w, kept, tmp_path); w.live_equals = see
+    row = nightly.rollback(w, kept, tmp_path / "alerts")
+    assert (row["result"], row["up"]) == ("rolled_back", "2026-12-19") and "recovered" in [r["result"] for r in nightly.Log(kept).rows()]
+
+
+@pytest.mark.parametrize("sees_again, walked, result", [("GitHub", True, "green"), ("GitHub", False, "red"), ("GitHub", None, "red"), ("Google Cloud", None, "green")])
+def test_the_front_needs_its_own_check_unless_only_the_second_place_sees_it(tmp_path, kept, sees_again, walked, result):
+    w = World(tmp_path); up_now(w, kept); w.checked_from = sees_again
+    answers = iter([None, walked])
+    w.check_front = lambda built, front: next(answers)
+    row = go(w, kept, tmp_path)
+    assert row["result"] == result and (row.get("rules") == "not checked") is (sees_again == "Google Cloud")
+    assert result == "red" or row["checked_from"] == sees_again
+
+
+def test_a_way_back_that_nobody_can_check_is_not_called_broken(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); w.break_upload = "drop:2026-12-20/plate.webp"; unseen_after(w, 2)
+    assert go(w, kept, tmp_path)["result"] == "red"
+    told = (tmp_path / "alerts" / "ALERT-2026-12-20.txt").read_text()
+    assert "uploaded again and could not be checked" in told and "BROKEN" not in told
