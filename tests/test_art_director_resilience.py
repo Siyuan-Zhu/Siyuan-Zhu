@@ -79,7 +79,7 @@ def test_the_fifth_call_s_bar_reaches_the_plan_through_the_real_guard_in_exactly
     script[4] = {"bar": "track"}
     guard, api, dispatched = _guarded([_says(json.dumps(step), number) for number, step in enumerate(script)], counter(1400))
     outcome = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model=NEON_MODEL, client_factory=lambda: api, outcome=outcome)
     assert plan is not None, outcome
     assert plan.bar_style == "track"
@@ -164,7 +164,7 @@ client.generate_content = late
 built = AD.build_options(_photo(), word=WORD, gloss=GLOSS, date_iso=DAY, credit=CREDIT, history=[])
 AD.build_options = lambda *a, **k: built
 outcome = {{}}
-AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                 model="test-model", client_factory=lambda: client, outcome=outcome)
 print("returned", outcome["reason"], flush=True)
 """

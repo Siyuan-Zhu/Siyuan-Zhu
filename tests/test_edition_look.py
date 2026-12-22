@@ -590,7 +590,28 @@ def test_plan_fits_keeps_every_line_forty_eight_pixels_from_the_edges() -> None:
     assert L.plan_fits(short, "Relic", GLOSS, "2026-12-02", CREDIT)
 
 
+@pytest.mark.parametrize("written, on", [({}, False), ({"bar": False}, False), ({"bar": "true"}, False), ({"bar": 1}, False),
+                                         ({"bar": True}, True)])
+def test_the_paid_question_for_the_bar_reaches_the_director_only_when_the_switch_file_says_true(tmp_path, monkeypatch, written, on) -> None:
+    from src.zeitgeist import visual_router
+
+    _live(monkeypatch)
+    calls = _fake_director(monkeypatch)
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "edition_look.json").write_text(json.dumps({"look": "s1", "director": True, **written}), encoding="utf-8")
+    assert visual_router.edition_look_bar_enabled(tmp_path) is on
+    _router_run(tmp_path, switch=False)
+    assert [call["ask_bar"] for call in calls] == [on]
+
+
+def test_no_switch_file_leaves_the_bar_unasked(tmp_path) -> None:
+    from src.zeitgeist import visual_router
+
+    assert visual_router.edition_look_bar_enabled(tmp_path) is False
+
+
 def test_shipped_switch_turns_the_director_on() -> None:
     switch = json.loads((Path(__file__).resolve().parents[1] / "assets" / "edition_look.json").read_text())
     assert switch["look"] == "s1" and switch["director"] is True
+    assert "bar" not in switch                                    # one more paid call a night, so it waits for the owner's word
     assert switch.get("lettering", "v1") in L.LETTERINGS

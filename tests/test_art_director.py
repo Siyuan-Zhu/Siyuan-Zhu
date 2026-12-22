@@ -194,7 +194,7 @@ def _run(script, *, clock=None, **kw):
     if clock is not None:
         args["clock"] = clock
     args.update(kw)
-    return AD.direct_night(_photo(), **args), client
+    return AD.direct_night(_photo(), **{"ask_bar": True, **args}), client
 
 
 def _images(call):
@@ -370,7 +370,7 @@ def test_any_other_error_returns_none() -> None:
 
     def boom():
         raise RuntimeError("no client")
-    assert AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    assert AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", client_factory=boom) is None
 
 
@@ -405,6 +405,14 @@ def test_a_fifth_call_that_fails_or_answers_junk_keeps_the_pick_and_leaves_the_b
     assert plan is not None and plan.bar_style is None and plan.template == chosen.template and len(client.calls) == 5
     assert (outcome["pick"], outcome["reason"], outcome["bar"]) == (a, "none", "rotation")
     assert AD.outcome_line(outcome).endswith(" bar=rotation")
+
+
+def test_a_night_that_does_not_ask_for_the_bar_pays_for_four_calls_and_leaves_it_to_the_date() -> None:
+    required, a, b, short, script = _happy()
+    outcome: dict = {}
+    plan, client = _run(script[:4], ask_bar=False, outcome=outcome)
+    assert plan is not None and plan.bar_style is None and len(client.calls) == 4
+    assert (outcome["pick"], outcome["calls"], outcome["bar"]) == (a, 4, "rotation")
 
 
 def test_a_flaw_that_moves_to_the_runner_up_asks_no_fifth_call() -> None:
@@ -583,7 +591,7 @@ def test_default_client_factory_wraps_the_client_with_the_spend_guard(monkeypatc
 def test_default_client_factory_without_a_key_stops_the_director(monkeypatch) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", outcome=outcome)
     assert plan is None and outcome["reason"] == "no_key"
 
@@ -606,7 +614,7 @@ def test_a_call_that_outlasts_the_budget_returns_none_at_once_and_makes_no_more_
     client.generate_content = slow
     outcome: dict = {}
     started = time.monotonic()
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", client_factory=lambda: client, outcome=outcome)
     assert plan is None and outcome["reason"] == "time" and outcome["calls"] == 1
     assert time.monotonic() - started < 1.4 + 0.5    # returned without waiting for the slow call
@@ -657,7 +665,7 @@ def _timed_night(durations):
 
     client.generate_content = timed
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="test-model", client_factory=lambda: client, clock=clock, outcome=outcome)
     return plan, outcome
 
@@ -703,7 +711,7 @@ def hang(**kw):
     return answer(**kw)
 client.generate_content = hang
 outcome = {{}}
-plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                        model="test-model", client_factory=lambda: client, outcome=outcome)
 print("returned", plan is None, outcome["reason"], flush=True)
 """
@@ -742,7 +750,7 @@ def test_a_late_answer_is_ignored(monkeypatch) -> None:
 
     client.generate_content = slow
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", client_factory=lambda: client, outcome=outcome)
     before = dict(outcome)
     time.sleep(1.5)                   # the abandoned call answers now
@@ -815,7 +823,7 @@ def test_retry_waits_for_a_call_slot() -> None:
 
     client.generate_content = timed
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="test-model", client_factory=lambda: client, clock=clock, outcome=outcome)
     assert plan is None and outcome["reason"] == "time" and outcome["calls"] == 1
 

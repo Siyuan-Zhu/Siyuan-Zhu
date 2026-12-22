@@ -353,6 +353,15 @@ def edition_look_director_enabled(root: Path) -> bool:
             and os.environ.get("ZEITGEIST_LIVE_LLM") == "1" and bool(os.environ.get("GEMINI_API_KEY", "").strip()))
 
 
+def edition_look_bar_enabled(root: Path) -> bool:
+    """True when the switch file lets the art director pick the bar of the page's music line, one more paid call a night."""
+    try:
+        data = json.loads((Path(root) / EDITION_LOOK_SWITCH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("bar") is True
+
+
 def edition_look_lettering(root: Path) -> str:
     """The lettering the switch file asks for ("v2"); anything else or no file means "v1"."""
     try:
@@ -420,7 +429,8 @@ def encode_plate(plate) -> bytes:
     raise ValueError("plate exceeds the byte budget at every quality and size")
 
 
-def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso: str, history, credit: str):
+def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso: str, history, credit: str,
+                       bar: bool = False):
     """The art director's plan, or None for rotation. Prints one line of numbers, ids and enum words."""
     outcome: Dict[str, Any] = {}
     plan = None
@@ -429,7 +439,7 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
 
         plan = art_director.direct_night(
             hero_img, word=word, gloss=gloss, thesis=thesis, date_iso=date_iso, credit=credit,
-            history=list(history or ()), outcome=outcome)
+            history=list(history or ()), outcome=outcome, ask_bar=bar)
         if outcome:
             print(art_director.outcome_line(outcome), flush=True)
     except Exception:  # the director never costs an edition
@@ -439,7 +449,7 @@ def _art_director_plan(hero_img, *, word: str, gloss: str, thesis: str, date_iso
 
 
 def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, history, credit: str,
-                         director: bool = False, thesis: str = "", lettering: str = "v1",
+                         director: bool = False, bar: bool = False, thesis: str = "", lettering: str = "v1",
                          drawn: Optional[dict] = None):
     """Plan and draw the S1 plates; any failure returns None so the current look renders instead.
 
@@ -459,7 +469,7 @@ def _render_edition_look(hero_img, *, word: str, gloss: str, date_iso: str, hist
                     plans = []
                     if director and li == 0:
                         chosen = _art_director_plan(hero_img, word=word, gloss=gloss, thesis=thesis,
-                                                    date_iso=date_iso, history=history, credit=credit)
+                                                    date_iso=date_iso, history=history, credit=credit, bar=bar)
                         if chosen is not None:
                             plans.append(replace(chosen, lettering=lett))
                     plans.append(None)  # rotation
@@ -1984,6 +1994,7 @@ def select_and_render_pulse_assets(
             history=_edition_history(root, archetype_history_30d, resolved_date),
             credit=_edition_credit(attribution, visual_medium, credit_label),
             director=edition_look_director_enabled(root),
+            bar=edition_look_bar_enabled(root),
             thesis=thesis,
             lettering=edition_look_lettering(root),
             **({"drawn": drawn} if listen else {}),
