@@ -3,6 +3,7 @@
 A night's page is the whole photograph, the photograph from edge to edge, the photograph in the whole window (space.py), or a drawing of
 the photograph with the word in it, under it or in a free place (drawn.py). candidates() makes every one of them that is possible;
 fixed_choice() picks one by a rule that does not look at the picture; record() says what was possible and what was picked, and why.
+The whole photograph is refused on a night when its word or its sentence would stand below the first screen of a window (fold.py).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import tempfile
 from typing import Iterable
 from urllib.parse import urlsplit
 
-from src.sound import drawn
+from src.sound import drawn, fold
 from src.sound.edition import JAMENDO_HOST, Night
 from src.sound.engrave import MAX_BYTES
 from src.sound.listen_page import SealedFiles, SiteReport, accepted_nights, read_drawn
@@ -32,6 +33,7 @@ NOT_POSSIBLE = "is not possible here"
 # What the picture itself says against a drawing (engrave.NoDrawing and breaks_marks): the night is whole and keeps its photograph spaces.
 # Any other reason is a fault of the file or the machine, and stops the build.
 PICTURE_SAYS_NO = frozenset({"one_tone", "noise", "no_strokes", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "too_small"})
+WHOLE_BELOW_FOLD = "whole_below_fold"
 SPACE_REASONS = {
     "whole": "the whole photograph, the way back that every night has",
     "edge": "the photograph from edge to edge: nothing of the night is lost",
@@ -65,12 +67,14 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in allowed(night, facts)]
 
 
-def fixed_choice(found: list[Candidate]) -> Candidate:
+def fixed_choice(found: list[Candidate], refused: Iterable[str] = ()) -> Candidate:
     """The rule until the art director is proven, which never takes the whole window, the same for a night with music and a night without:
     the drawing that puts the word in the picture (in the sky, then left free, then inside), else the drawing under the picture,
-    else the photograph from edge to edge when it is allowed, else the whole photograph."""
+    else the photograph from edge to edge when it is allowed, else the whole photograph. A refused candidate is passed over;
+    when nothing else is left, the whole photograph is still the way back."""
     by_name = {each.name: each for each in found}
-    for name in (*IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole"):
+    order = (*IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole")
+    for name in (*(name for name in order if name not in refused), "space: whole"):
         if name in by_name:
             return by_name[name]
     raise ValueError("no candidate that the fixed rule can take")
@@ -207,9 +211,13 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
             raise ValueError(f"{date}: the candidates cannot be made in {work} ({fault.strerror or type(fault).__name__})") from fault
         music, name = has_music(night), by_date.get(date, every)
         used = used or (every is not None and date not in by_date)
+        below = fold.below(night)
+        refused = {"space: whole": {"code": WHOLE_BELOW_FOLD, "windows": below}} if below else {}
         if name is None:
-            pick = fixed_choice(found)
+            pick = fixed_choice(found, refused)
             why = fixed_reason(pick, music)
+            if pick.name in refused:
+                why += f"; {WHOLE_BELOW_FOLD} at {', '.join(below)}, but nothing else can be taken"
         else:
             pick = next((each for each in found if each.name == name), None)
             if pick is None:
@@ -223,7 +231,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
             composed.spaces[date] = pick.name.removeprefix("space: ")
             if facts:
                 composed.facts[date] = facts
-        composed.choices[date] = record_of(found, pick, why)
+        composed.choices[date] = record_of(found, pick, why) | ({"refused": refused} if refused else {})
     if every is not None and not used:
         raise ValueError(f"--pick {every!r} was used by no night: none has a record and a photograph here that is not named by its own DATE=")
     if unknown := sorted(set(by_date) - seen):
