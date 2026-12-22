@@ -60,7 +60,9 @@ def _deps():
         commit=store._commit_documents, Conflict=store.PublicationConflict,
         Unknown=store.PublicationOutcomeUnknown,
         owner_alert=importlib.import_module('src.zeitgeist.owner_alert'),
-        spend=importlib.import_module('src.zeitgeist.automatic_spend_runtime'),
+        observe=importlib.import_module('src.zeitgeist.automatic_spend_runtime').observe_provider_metadata,
+        free_stuck_month=importlib.import_module('src.zeitgeist.automatic_spend_runtime').free_stuck_month,
+        PrivateStore=importlib.import_module('src.zeitgeist.automatic_spend_runtime').PrivateFirestoreStore,
         Reason=reasons.Reason, resolve=reasons.resolve,
         SpendBlocked=importlib.import_module('src.zeitgeist.spend_guard').SpendBlocked)
 
@@ -216,9 +218,9 @@ def free_month_plan(env, now, spend_store, *, apply=False) -> dict:
     """The change of month that never reached the store; free_stuck_month holds the proof."""
     deps = _deps()
     if spend_store is None:
-        spend_store = deps.spend.PrivateFirestoreStore()
+        spend_store = deps.PrivateStore()
     try:
-        plan = deps.spend.free_stuck_month(spend_store, expected_policy_sha=env.get('SPEND_POLICY_SHA256', ''), now=now, apply=apply)
+        plan = deps.free_stuck_month(spend_store, expected_policy_sha=env.get('SPEND_POLICY_SHA256', ''), now=now, apply=apply)
     except deps.SpendBlocked:
         raise Refusal('month') from None
     return {'action': 'free-month', 'plan_sha256': plan['plan_sha256'], 'handoff_id': plan['handoff_id']}
@@ -366,7 +368,7 @@ def check_credentials(env, now, spend_store=None) -> bool:
             raise RuntimeError('policy missing')
         with owner_alert.captured_preflight() as holder:
             try:
-                deps.spend.observe_provider_metadata(policy, env, now)
+                deps.observe(policy, env, now)
             except deps.SpendBlocked:
                 failed = True  # a credential failure raises B1 inside; the holder has the report
     except Exception:
