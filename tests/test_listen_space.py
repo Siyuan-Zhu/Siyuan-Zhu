@@ -177,9 +177,28 @@ def test_the_whole_photograph_is_clearly_larger_than_in_the_readme_in_every_wind
         assert f"--pw:{edition(template).photo_width:g};" in night_css(edition(template))
 
 
+def test_the_whole_photograph_leaves_room_for_the_sentence_in_the_first_window():
+    # Two readers of 17 past nights, 22 Dec 2026: on a wide screen the sentence was cut by the lower edge, or stood below it.
+    wide = block("screen and (min-width:701px)")
+    for rule in re.findall(r'\[data-space="whole"\](?:\[data-side="\w+"\])? body\{([^}]*)\}', wide):
+        assert "--below" not in rule or all(name in rule for name in ("--phrase", "--face", "--lines")), rule
+
+
 def test_from_edge_to_edge_the_photograph_takes_the_height_that_is_left_and_not_its_own_shape():
     # page.css gives every figure the photograph's shape, so that nothing moves when the photograph comes.
     assert "aspect-ratio:auto" in re.search(r'\[data-space="edge"\] figure\{[^}]+\}', STYLE)[0]
+
+
+def test_on_a_phone_the_photograph_is_not_cut_to_a_strip_and_no_page_shows_above_it():
+    # Two faults of the first phone pages: from edge to edge a phone saw 41 per cent of a 3:2 photograph, and the whole photograph had
+    # 20 px of page above it.
+    assert FRAMES["edge"][0] / 1.5 >= .53
+    phone = block("screen and (max-width:700px)")
+    rule = re.search(r'\[data-space="whole"\] \.plate-in\{([^}]*)\}', phone)[1]
+    assert "align-content:start" in rule and '[data-space="whole"]:not([data-place="above"]) .plate-in{padding-top:0}' in phone
+    # The photograph's row is as high as the photograph: a row that stretches left 80 px of empty page between it and the word.
+    edge = re.search(r'\[data-space="edge"\]:not\(\[data-place="on"\]\) \.plate-in\{([^}]*)\}', phone)[1]
+    assert "min-height:0" in edge and re.search(r'\[data-space="edge"\]:not\(\[data-place="on"\]\) figure\{height:clamp\(', phone)
 
 
 def test_without_music_no_room_is_kept_for_a_bar():

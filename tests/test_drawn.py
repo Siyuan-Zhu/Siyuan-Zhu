@@ -165,7 +165,7 @@ def test_the_strokes_round_the_word_are_cut_first_and_are_full_near_the_letters(
     assert lay[0] == 0 and lay[1] == pytest.approx(.22 + .78 * 30000 / 65535, abs=1e-4)
     tones = np.frombuffer(made, "u1", -1, 8 + 12 * 3 + 5 * 60).reshape(3, -1)
     assert tones[0].max() > 180 and (tones[1] == 120).all()
-    assert (tones[2].max() > 120) == (kind == "in the sky"), "only a sky lets no gap stay"
+    assert tones[2].max() > 120, "a dark gap stays beside a letter"  # until 22 Dec 2026 only a sky closed it
     untouched = slice(8 + 12 * 3, 8 + 12 * 3 + 5 * 60)
     assert made[untouched] == raw[untouched] and made[8:8 + 10 * 3] == raw[8:8 + 10 * 3]
 

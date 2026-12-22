@@ -14,17 +14,20 @@
 12 On a narrow screen nothing under the drawing stands at the right                             test_on_a_narrow_screen_...
 13 The widest word of each layout stands whole in every window                                  test_the_widest_word_of_each_layout_...
 14 A drawn night has bar 3, or its template's own bar when the build asks for that              test_a_drawn_night_has_the_bar_of_its_template_...
+15 On a narrow screen the word and what must be seen of the photograph are in view together      test_what_must_be_seen_..., test_the_built_page_...
+16 Where a phone cannot hold both, or only with a small word, the layout is not offered          test_a_layout_that_a_phone_cannot_hold_...
 What only a browser can show (arrival, colour, failures, widths, paper, calm) is in tests/test_drawn_browser.
 """
 import gzip
 import hashlib
 import json
 import re
+from dataclasses import replace
 
 import pytest
 
 from src.sound.edition import read_night
-from src.sound.listen_page import ASSETS, BARS, DRAWN, TEMPLATE_KINDS, SealedFiles, _axis, build_site, drawn_css, lettering_of, main
+from src.sound.listen_page import ASSETS, BARS, DRAWN, TEMPLATE_KINDS, SealedFiles, _axis, build_site, drawn_css, fits_a_phone, lettering_of, main
 from src.sound.space import PhotoFacts
 from tests.listen_records import TEMPLATES
 from tests.test_listen_page import Page, marked, night, plates, sealed  # noqa: F401
@@ -269,6 +272,54 @@ def test_the_widest_word_of_each_layout_stands_whole_in_every_window(kind, width
                 assert above + top * scale >= 0, (across, down, above + top * scale)
             if kind == "left free":  # the picture is the window: no edge of it shows
                 assert left <= .01 and left + 1350 * scale >= across - .01 and above <= .01, (across, down)
+
+
+# The word at one side of the picture and what must be seen at the other or above it, as shares of the photograph (900 x 600, the shape of the sheet).
+FAR_APART = [(700.0, 560.0, (.0, .0, 1.0, 1.0)), (700.0, 560.0, (.24, .41, .47, .85)), (100.0, 400.0, (.6, .3, .8, .7)), (400.0, 500.0, (.3, .5, .4, .9)), (300.0, 420.0, (.05, .5, .2, .8))]
+
+
+@pytest.mark.parametrize("x, width, box", FAR_APART)
+@pytest.mark.parametrize("kind, slug", [("left free", "free"), ("in the sky", "sky"), ("inside", "inside")])
+@pytest.mark.parametrize("template", ["S1_PLATE", "S1_ENTRY"])
+def test_what_must_be_seen_stays_in_a_narrow_window_with_the_word(x, width, box, kind, slug, template):
+    # 19 December 2026 on a phone: the word stood at the right margin, and the figure that its sentence is about was cut away.
+    record = replace(read_night(night(template)), photo_width=900, photo_height=600)
+    numbers = NUMBERS | {"kind": kind, "ground": "night", "x": x, "width": width, "size": width / 7, "cap": width / 10}
+    for across, down in PHONES:
+        _, scale, left, _ = word_place(drawn_css(record, numbers, PhotoFacts(keep=(box,))), slug, _axis(record, numbers), across, down)
+        for start, end in ((box[0] * 1350, box[2] * 1350), (x, x + width)):
+            assert left + start * scale >= -.01 and left + end * scale <= across + .01, (across, down, start, left, scale)
+        assert left + x * scale >= 8 and left + (x + width) * scale <= across - 8, "the word touches the edge"
+        if kind != "inside":  # the drawing with the word inside runs out into the page; of the others no edge may show
+            assert left <= .01 and left + 1350 * scale >= across - .01, (across, down)
+
+
+@pytest.mark.parametrize("kind", ["under", "left free", "in the sky", "inside"])
+def test_without_facts_the_page_is_the_same_as_before(kind):
+    record, numbers = read_night(night()), NUMBERS | {"kind": kind, "ground": "night"}
+    assert drawn_css(record, numbers) == drawn_css(record, numbers, None) == drawn_css(record, numbers, PhotoFacts())
+
+
+@pytest.mark.parametrize("numbers, box, expected", [
+    ({"x": 700.0, "width": 560.0, "cap": 76.0}, (.24, .41, .47, .85), True),
+    ({"x": 900.0, "width": 400.0, "cap": 76.0}, (.0, .4, .1, .6), True),      # the word at one end and the face at the other: the whole drawing is shown
+    ({"x": 900.0, "width": 400.0, "cap": 60.0}, (.0, .4, .1, .6), False),     # the same, and the word would be smaller than can be read calmly
+    ({"x": 700.0, "width": 560.0, "cap": 46.0}, (.2, .41, .47, .85), False),
+    ({"x": 700.0, "width": 560.0, "cap": 46.0}, None, True),
+])
+@pytest.mark.parametrize("kind", ["left free", "in the sky", "inside"])
+def test_a_layout_that_a_phone_cannot_hold_is_not_offered(numbers, box, expected, kind):
+    record = replace(read_night(night()), photo_width=900, photo_height=600)
+    facts = PhotoFacts(keep=(box,)) if box else None
+    assert fits_a_phone(record, NUMBERS | {"kind": kind} | numbers, facts) is expected
+    assert fits_a_phone(record, NUMBERS | {"kind": "under"} | numbers, facts), "under the picture the whole drawing is shown"
+
+
+def test_the_built_page_knows_what_must_be_seen(tmp_path, plates):  # noqa: F811
+    record = night()
+    facts = {DATE: PhotoFacts(keep=((.05, .4, .15, .6),))}
+    build_site([record], plates, tmp_path / "site", templates={DATE: drawn(record, "left free")}, facts=facts)
+    assert "--from:400;" not in marked(tmp_path / "site" / DATE, "night.css").read_text("utf-8")
 
 
 def test_the_style_of_the_drawn_page_never_touches_the_photograph_page():

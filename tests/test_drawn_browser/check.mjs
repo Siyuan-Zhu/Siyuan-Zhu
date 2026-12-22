@@ -140,7 +140,9 @@ for (const [day, kind] of Object.entries(nights)) {
         const columns = widths.map((width, n) => { const left = box0.left + parseFloat(grid.paddingLeft) + widths.slice(0, n).reduce((a, b) => a + b + gap, 0); return [left, left + width]; });
         const inColumn = (each, box) => document.documentElement.dataset.phone === 'entry' && each.startsWith('dl') && columns.some(([left, right]) => Math.abs(mid ? (box.left + box.right - left - right) / 2 : box.left - left) <= 3);
         return ['.word', '.phrase', '.title', 'dl > div', 'dl > .music-credit', '.fdate', '.way'].flatMap((each) => { // Bar 1 is one group: its title follows the mark, so the group is measured.
-          const part = document.querySelector(each === '.title' && document.documentElement.dataset.bar === '1' ? '.bar' : each); range.selectNodeContents(part); const box = range.getBoundingClientRect();
+          const group = each === '.title' && document.documentElement.dataset.bar === '1', part = document.querySelector(group ? '.time' : each); range.selectNodeContents(part); const last = range.getBoundingClientRect();
+          // From the drawn mark, not from the wider place where it is pressed, to the end of the time.
+          const box = group ? {left: document.querySelector('.mark svg').getBoundingClientRect().left, right: last.right, top: last.top} : last;
           return box.top < under || Math.abs(mid ? (box.left + box.right - innerWidth) / 2 : box.left - edge) <= 3 || inColumn(each, box) ? [] : [[each, box.left, box.right]]; }); })()`);
       check(name + ': the lines under the drawing are centred or begin at the left margin', column.length === 0, column);
     }

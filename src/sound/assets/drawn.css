@@ -63,7 +63,9 @@
   [data-layout="drawn"] .way{justify-self:end}
   [data-layout="drawn"] .sound{margin:calc(var(--u)*30) 0 calc(var(--u)*14)}
   /* The track of bar 1 can be pressed up to 19 px under its line: the credits stay clear of that. */
-  [data-layout="drawn"][data-bar="1"]:not([data-drawing="sky"]) .sound{margin-bottom:max(20px,calc(var(--u)*14))}
+  [data-layout="drawn"][data-bar="1"]:is([data-drawing="free"],[data-drawing="inside"]) .sound{margin-bottom:max(20px,calc(var(--u)*14))}
+  /* Under the drawing it takes the height that a night without music keeps free, so that the word stands in one place on every night. */
+  [data-layout="drawn"][data-bar="1"][data-drawing="under"] .sound{min-height:calc(var(--t)*1.22 + 28px)}
   [data-layout="drawn"] .phrase{text-align:center}
   /* A night without music. Under the drawing and in the sky the bar's place stays free, so that nothing else moves; left free, the sentence goes down
      to where its neighbours at two sides have it, and more of the picture is seen. */
@@ -137,13 +139,14 @@
   [data-layout="drawn"] .way{order:4}
   [data-layout="drawn"][data-drawing="under"] .word{font-size:min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em)));margin-top:24px}
   [data-layout="drawn"][data-drawing="under"] .phrase{margin-top:calc(28px + var(--drop)*14px)}
-  [data-layout="drawn"][data-drawing="inside"][data-axis="left"] body{--fx:calc(var(--m) - var(--x)*var(--s))}
-  [data-layout="drawn"][data-drawing="inside"][data-axis="right"] body{--fx:calc(100vw - var(--m) - var(--end)*var(--s))}
-  [data-layout="drawn"][data-drawing="inside"][data-axis="mid"] body{--fx:calc(50vw - var(--centre)*var(--s))}
-  [data-layout="drawn"][data-drawing="free"] body{--s:max(calc(100vw/1350),min(calc((100vw - 2*var(--m))/(var(--em)*var(--size))),max(calc(46svh/900),min(calc(var(--large)*100vw/1350),calc(64svh/900)))))}
-  [data-layout="drawn"][data-drawing="free"][data-axis="left"] body{--fx:min(0px,max(100vw - var(--s)*1350,var(--m) - var(--x)*var(--s)))}
-  [data-layout="drawn"][data-drawing="free"][data-axis="right"] body{--fx:min(0px,max(100vw - var(--s)*1350,100vw - var(--m) - var(--end)*var(--s)))}
-  [data-layout="drawn"][data-drawing="free"][data-axis="mid"] body{--fx:min(0px,max(100vw - var(--s)*1350,50vw - var(--centre)*var(--s)))}
+  /* What must be seen of the photograph and the word, --from to --to, stand in the window together; within that the word goes to its margin or the middle.
+     --loose is how far an edge of the drawing may stand in the window: one with the word inside runs out into the page. */
+  [data-layout="drawn"]:not([data-drawing="under"]) body{--near:calc(var(--m) - var(--from)*var(--s));--far:calc(100vw - var(--m) - var(--to)*var(--s));
+    --fx:min(var(--loose),max(100vw - var(--s)*1350 - var(--loose),clamp(var(--near),var(--want),var(--far))))}
+  [data-layout="drawn"]:not([data-drawing="under"])[data-axis="left"] body{--want:calc(var(--m) - var(--x)*var(--s))}
+  [data-layout="drawn"]:not([data-drawing="under"])[data-axis="right"] body{--want:calc(100vw - var(--m) - var(--end)*var(--s))}
+  [data-layout="drawn"]:not([data-drawing="under"])[data-axis="mid"] body{--want:calc(50vw - var(--centre)*var(--s))}
+  [data-layout="drawn"][data-drawing="free"] body{--s:max(calc(100vw/1350),min(calc((100vw - 2*var(--m))/(var(--to) - var(--from))),max(calc(46svh/900),min(calc(var(--large)*100vw/1350),calc(64svh/900)))))}
 }
 /* Paper is always the narrow page, and the drawing keeps its ground there: a word in the picture keeps its colour too, or black would stand on black. */
 @media print{

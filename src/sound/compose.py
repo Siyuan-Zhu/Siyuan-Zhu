@@ -21,8 +21,8 @@ from urllib.parse import urlsplit
 from src.sound import drawn
 from src.sound.edition import JAMENDO_HOST, Night
 from src.sound.engrave import MAX_BYTES
-from src.sound.listen_page import SealedFiles, SiteReport, accepted_nights, read_drawn
-from src.sound.space import PhotoFacts, allowed
+from src.sound.listen_page import SealedFiles, SiteReport, accepted_nights, fits_a_phone, read_drawn
+from src.sound.space import UNSEEN, PhotoFacts, allowed
 
 # The drawn layouts as drawn.py names them, in the order that they are made in, with the folder that each one is made in.
 DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": "under"}
@@ -56,21 +56,21 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
     for kind, short in DRAWN.items():
         (folder / short).mkdir(parents=True, exist_ok=True)
         made = drawn.draw_night(photograph, night, folder / short, kind)
-        if made.kind == kind:
+        if made.kind == kind and fits_a_phone(night, vars(made), facts or UNSEEN):
             found.append(Candidate(f"drawn: {kind}", folder / short, made.reason))
             continue
         shutil.rmtree(folder / short, ignore_errors=True)
-        if not (made.reason.endswith(NOT_POSSIBLE) or made.reason in PICTURE_SAYS_NO):  # draw_night gives the photograph for a fault too
+        if not (made.kind == kind or made.reason.endswith(NOT_POSSIBLE) or made.reason in PICTURE_SAYS_NO):  # draw_night gives the photograph for a fault too
             raise ValueError(f"the drawing of {kind} failed ({made.reason}): the build stops and no layout is hidden")
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in allowed(night, facts)]
 
 
-def fixed_choice(found: list[Candidate]) -> Candidate:
-    """The rule until the art director is proven, which never takes the whole window, the same for a night with music and a night without:
-    the drawing that puts the word in the picture (in the sky, then left free, then inside), else the drawing under the picture,
-    else the photograph from edge to edge when it is allowed, else the whole photograph."""
+def fixed_choice(found: list[Candidate], window_first: bool = False) -> Candidate:
+    """The rule for a night with music and a night without: the drawing that puts the word in the picture (in the sky, then left free, then
+    inside), else the drawing under the picture, else the photograph from edge to edge when it is allowed, else the whole photograph.
+    With window_first the photograph in the whole window comes before all of them when it is allowed; without it that page is never taken."""
     by_name = {each.name: each for each in found}
-    for name in (*IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole"):
+    for name in (*(["space: window"] if window_first else []), *IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole"):
         if name in by_name:
             return by_name[name]
     raise ValueError("no candidate that the fixed rule can take")
@@ -178,7 +178,8 @@ def read_photograph(path: Path, date: str) -> bytes:
     return data
 
 
-def compose_nights(records: Iterable[object], plates: Path, photographs: Path, fact_folder: Path | None, work: Path, asked: Iterable[str] = ()) -> Composed:
+def compose_nights(records: Iterable[object], plates: Path, photographs: Path, fact_folder: Path | None, work: Path, asked: Iterable[str] = (),
+                   window_first: bool = False) -> Composed:
     """Make the candidates of every night that has a photograph in photographs (DATE.jpg, DATE.jpeg or DATE.webp) and pick one for each. A night
     without a photograph is left as it is, the photograph page. Raises ValueError when the choice cannot be made as asked.
 
@@ -209,7 +210,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         music, name = has_music(night), by_date.get(date, every)
         used = used or (every is not None and date not in by_date)
         if name is None:
-            pick = fixed_choice(found)
+            pick = fixed_choice(found, window_first)
             why = fixed_reason(pick, music)
         else:
             pick = next((each for each in found if each.name == name), None)
@@ -220,6 +221,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
             if (given := read_drawn(date, pick.files)) is None:
                 raise ValueError(f"{date}: the drawing of {pick.name} cannot be read")
             composed.drawings[date] = given
+            composed.facts[date] = facts or UNSEEN
         else:
             composed.spaces[date] = pick.name.removeprefix("space: ")
             if facts:
