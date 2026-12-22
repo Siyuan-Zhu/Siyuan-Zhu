@@ -3,7 +3,7 @@
    away when the drawing cannot be shown; nothing here touches the photograph page. --drawn says to the script that this file is here. */
 [data-layout="drawn"]{--drawn:1;--wide:0;overflow:hidden auto}
 [data-layout="drawn"][data-state]{background:var(--bg)}
-[data-layout="drawn"] body{--u:clamp(.8px,calc(100svh/900),1.3px);--phrase:max(21px,calc(var(--u)*31));--t:max(17px,calc(var(--u)*18));--m:clamp(20px,3vw,48px);
+[data-layout="drawn"] body{--u:clamp(.8px,calc(100svh/900),1.3px);--phrase:max(21px,calc(var(--u)*31));--t:max(17px,calc(var(--u)*20));--m:clamp(20px,3vw,48px);
   position:relative;min-height:100svh;overflow:clip}
 [data-layout="drawn"] :is(.plate,.plate-in,footer,.cred,dl){display:contents}
 [data-layout="drawn"] figure{grid-area:auto;position:absolute;left:var(--fx);top:var(--fy);width:calc(var(--s)*1350);height:calc(var(--s)*900)}
@@ -73,8 +73,8 @@
   [data-layout="drawn"][data-bar="0"][data-drawing="under"] body::after{margin:calc(var(--u)*30) 0 calc(var(--u)*14)}
   [data-layout="drawn"][data-bar="0"][data-drawing="free"][data-axis="mid"] .phrase{margin-bottom:max(20px,calc(var(--u)*19))}
 
-  /* Under: the whole drawing, which runs out into the page, and the words under it. */
-  [data-layout="drawn"][data-drawing="under"] body{--s:min(calc(100vw/1350),calc((100svh - max(var(--u)*272,250px))/900));--fx:calc(50vw - var(--s)*675);--fy:calc(var(--u)*-30)}
+  /* Under: the whole drawing, with the loose ends of its lines on all four sides in the window, and the words under it. */
+  [data-layout="drawn"][data-drawing="under"] body{--s:min(calc(100vw/1350),calc((100svh - max(var(--u)*302,280px))/900));--fx:calc(50vw - var(--s)*675);--fy:0px}
   [data-layout="drawn"][data-drawing="under"] .word{font-size:calc(var(--u)*var(--size));margin-block:0 calc(var(--u)*(34 + var(--drop)*.2*var(--size)))}
 
   /* Left free: the picture is the window, cut equally at its two ends, and less at the one where a word would be cut. A plate that sets word and sentence

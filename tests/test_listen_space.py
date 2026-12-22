@@ -184,6 +184,20 @@ def test_the_whole_photograph_leaves_room_for_the_sentence_in_the_first_window()
         assert "--below" not in rule or all(name in rule for name in ("--phrase", "--face", "--lines")), rule
 
 
+def test_the_title_of_the_piece_grows_with_the_sentence():
+    # A reader of past nights, 22 Dec 2026: beside a sentence of 29 px and more a title of 16 px was called tiny.
+    def size(name, window):
+        least, share, most = map(float, re.search(name + r"clamp\(([\d.]+)px,([\d.]+)vw,([\d.]+)px\)", STYLE).groups())
+        return min(max(least, share * window / 100), most)
+
+    for window in (1280, 1440, 1920):
+        assert size(r"--t:", window) >= .57 * size(r"--phrase:max\(17px,calc\(", window)
+    assert size("--t:", 390) == 16
+    # The time beside the title grows with it, in each way that a bar is drawn.
+    times = re.findall(r"\.time\{[^}]*?font(?:-size)?:([^;}]+)", (ASSETS / "page.css").read_text("utf-8"))
+    assert len(times) == 5 and all("em" in each for each in times), times
+
+
 def test_from_edge_to_edge_the_photograph_takes_the_height_that_is_left_and_not_its_own_shape():
     # page.css gives every figure the photograph's shape, so that nothing moves when the photograph comes.
     assert "aspect-ratio:auto" in re.search(r'\[data-space="edge"\] figure\{[^}]+\}', STYLE)[0]

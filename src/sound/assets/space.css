@@ -3,7 +3,7 @@
    html[data-place]: the plate has its word under the photograph, above it or on it. html[data-side]: its letters stand in the centre, at the left, or apart.
    The window sets the sizes; type, colours, side and order come from the plate. First what is plain, also on paper; then the screen. */
 [data-space]{overflow-x:clip}
-[data-space] body{--m:clamp(20px,3vw,52px);--phrase:max(17px,calc(clamp(22px,2vw,38px)*var(--pf,46)/46));--t:clamp(15px,1.12vw,18px);--sound:calc(var(--t)*1.22 + 28px);--rise:calc(var(--phrase)*1.8);
+[data-space] body{--m:clamp(20px,3vw,52px);--phrase:max(17px,calc(clamp(22px,2vw,38px)*var(--pf,46)/46));--t:clamp(16px,1.25vw,22px);--sound:calc(var(--t)*1.22 + 28px);--rise:calc(var(--phrase)*1.8);
   --col:calc(100vw - 2*var(--m));--big:1.15;--face:calc(var(--phrase)*var(--wr,2)*var(--big));
   /* the height that the first window keeps for the words, line by line, and for the bar */
   --lines:calc(var(--phrase)*(.72 + (var(--pl,1) - 1)*1.28));--below:calc(var(--phrase)*2.27 + var(--face)*.72 + var(--lines) + var(--rise) + var(--sound) + var(--m)*.25);

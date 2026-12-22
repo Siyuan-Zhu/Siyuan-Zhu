@@ -1218,7 +1218,7 @@ def test_the_bar_is_as_tall_as_the_chosen_one_and_stands_8_px_below_its_title():
     outside, _ = _split_media(STYLE)
     assert '"mark track time" 20px/' in outside and "row-gap:8px" in outside.split(".bar{")[1].split("}")[0]
     assert ".track svg{position:absolute;left:0;right:0;top:12px;width:100%;height:20px" in outside
-    assert ".time{grid-area:time;display:grid;font:500 15px/1 Corm" in outside and "width:13px;height:14px" in outside
+    assert ".time{grid-area:time;display:grid;font:500 max(15px,.85em)/1 Corm" in outside and "width:max(13px,.74em);height:max(14px,.8em)" in outside
 
 
 def test_the_credits_are_set_in_the_chosen_small_capitals():

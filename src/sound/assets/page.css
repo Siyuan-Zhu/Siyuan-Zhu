@@ -85,7 +85,7 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 @media (prefers-reduced-motion:no-preference){.bar[data-wait] .mark svg{animation:wait .9s ease-in-out infinite alternate}}
 @keyframes wait{to{opacity:.72}}
 @media (prefers-reduced-motion:reduce){.bar[data-wait] .mark svg{opacity:.72}}
-.mark svg{position:relative;top:4px;display:block;width:13px;height:14px;overflow:visible}
+.mark svg{position:relative;top:4px;display:block;width:max(13px,.74em);height:max(14px,.8em);overflow:visible}
 .mark .pause,.bar[data-state=plays] .mark .play{display:none}.bar[data-state=plays] .mark .pause{display:block}
 .track{grid-area:track;position:relative;height:20px;padding:12px 0;margin:-12px 0;box-sizing:content-box;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
 .track svg{position:absolute;left:0;right:0;top:12px;width:100%;height:20px;display:block}
@@ -95,7 +95,7 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .track .line::before{content:"";top:-.25px;height:1.5px;right:auto;width:calc(var(--p)*100%);background:var(--accent)}
 .track .dot{position:absolute;top:50%;left:calc(var(--p)*100%);width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .15s}
 .bar:not([data-state=ready]) .dot,.track:hover .dot,.track:focus-visible .dot{opacity:1}
-.time{grid-area:time;display:grid;font:500 15px/1 Corm,Georgia,serif;font-variant-numeric:lining-nums tabular-nums;color:var(--quiet);white-space:nowrap;text-align:right}
+.time{grid-area:time;display:grid;font:500 max(15px,.85em)/1 Corm,Georgia,serif;font-variant-numeric:lining-nums tabular-nums;color:var(--quiet);white-space:nowrap;text-align:right}
 .time::after{content:attr(data-full);height:0;visibility:hidden}
 :focus{outline:none}:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 /* The place to press on the line is 44 px high; its frame is lower, so that it does not cross the title above it. */
@@ -552,8 +552,8 @@ html[data-bar="1"][data-line="frame"] .bar .mark:focus-visible svg{outline:2px s
 /* The time ends the line, on the same baseline, a size smaller (never under 12 px). */
 [data-bar="1"][data-line="track"] .time{align-self:last baseline;transform:none;font-size:max(12px,.86em)}
 [data-bar="1"][data-line="track"] .time::after{order:-1}
-/* Wide windows: the title at the size of bars 2 and 3, the time at their 15 px. */
-@media screen and (min-width:701px){[data-bar="1"][data-line="track"] .bar{font-size:1em}[data-bar="1"][data-line="track"] .time{font-size:15px}}
+/* Wide windows: the title and the time at the size of bars 2 and 3. */
+@media screen and (min-width:701px){[data-bar="1"][data-line="track"] .bar{font-size:1em}[data-bar="1"][data-line="track"] .time{font-size:max(15px,.85em)}}
 /* Wide windows, the bar at the right of the phrase: the title stands on the phrase's last baseline, so the two are one line across the page. */
 @media screen and (min-width:701px){[data-space][data-side="left"]:not([data-place="on"])[data-bar="1"][data-line="track"] .bar{top:calc(.2915em + .28em + 3px)}}
 @media (forced-colors:active){[data-bar="1"][data-line="track"] .track .line::before,[data-bar="1"][data-line="track"] .track .dot,[data-bar="1"][data-line="track"] .bar:not([data-state=ready]) .track .dot{background:Highlight}}
