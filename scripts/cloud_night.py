@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -201,20 +202,20 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         print(f"[cloud_night] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         return 2
     state, ends = {"ok": True, "outputs": {}}, clock() + SECONDS
-    for number, step in enumerate(plan):
-        name = step.get("name", step.get("run", "")).strip()[:80]
-        wanted, outcome = CONDITIONS[step.get("if")](state), "skipped"
-        if wanted:
-            kept = ROOT / ".git" / f"cloud-night-{number}"
-            given = {key: value_of(value, names) for key, value in step["env"].items()}
-            seconds = max(ends - clock(), LAST_STEPS if step.get("if") else 1)
-            print(f"[cloud_night] {name}", flush=True)
-            outcome = run(step["run"], base | given | {"GITHUB_OUTPUT": str(kept)}, seconds)
-            state["outputs"][step.get("id")] = outputs_in(kept)
-            kept.unlink(missing_ok=True)
-            state["ok"] = state["ok"] and outcome == "success"
-        names[f"steps.{step.get('id')}.outcome"] = outcome
-        print(f"[cloud_night] {name}: {outcome}", flush=True)
+    with tempfile.TemporaryDirectory() as folder:
+        for number, step in enumerate(plan):
+            name = step.get("name", step.get("run", "")).strip()[:80]
+            wanted, outcome = CONDITIONS[step.get("if")](state), "skipped"
+            if wanted:
+                told = Path(folder) / str(number)
+                given = {key: value_of(value, names) for key, value in step["env"].items()}
+                seconds = max(ends - clock(), LAST_STEPS if step.get("if") else 1)
+                print(f"[cloud_night] {name}", flush=True)
+                outcome = run(step["run"], base | given | {"GITHUB_OUTPUT": str(told)}, seconds)
+                state["outputs"][step.get("id")] = outputs_in(told)
+                state["ok"] = state["ok"] and outcome == "success"
+            names[f"steps.{step.get('id')}.outcome"] = outcome
+            print(f"[cloud_night] {name}: {outcome}", flush=True)
     if paths:
         try:
             print(f"[cloud_night] kept for a repair: {keep(paths, base['GITHUB_RUN_ID'] + '.tar.gz', env['RECOVERY_BUCKET'])} files", flush=True)
