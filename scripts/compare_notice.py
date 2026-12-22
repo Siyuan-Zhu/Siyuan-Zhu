@@ -124,6 +124,8 @@ class Budget:
         self.spent = spent
         self.calls = 0
         self.last: Optional[Decimal] = None
+        # True when the last call's cost came from its reply's usage, even when that equals the reserve.
+        self.settled = False
         # Runs once a call is admitted and before it is made.
         self.before_call: Callable[[], None] = lambda: None
         self._counted: Mapping[str, Any] = {}
@@ -138,6 +140,7 @@ class Budget:
         self.spent += cost
         self.calls += 1
         self.last = cost
+        self.settled = False
         self._counted = counted
 
     def settle(self, reply: Any) -> None:
@@ -146,6 +149,7 @@ class Budget:
         if used is not None and self.last is not None:
             self.spent += used - self.last
             self.last = used
+            self.settled = True
 
     def release(self) -> None:
         """Give back the last admission when its call was refused before it was made."""

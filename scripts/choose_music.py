@@ -86,6 +86,7 @@ class Edition:
     posts: List[str]
     run_id: str = ""
     post_ids: Tuple[str, ...] = ()
+    expected: Optional[int] = None  # how many posts the group names; None when not known
 
 
 def _archive_parts(store: Any, meta_id: str) -> Dict[str, List[Any]]:
@@ -138,7 +139,7 @@ def read_edition(store: Any, day: str) -> Edition:
             raise ValueError("no word")
     except Exception:
         raise choice.Stop("archive_missing") from None
-    return Edition(word, phrase, posts, str(daily[0]["run_id"]), tuple(post_ids))
+    return Edition(word, phrase, posts, str(daily[0]["run_id"]), tuple(post_ids), len(group["item_hashes"]))
 
 
 class _ListedOnce:
