@@ -106,14 +106,17 @@
   [data-space="edge"][data-place="on"] .sound{grid-area:5/1;margin-top:calc(var(--phrase)*1.1)}
 
   /* In the light. night.css names the picture of the light (--cast), which cast.py lays out in widths of the photograph: 3 across, .35 over it and .85 under it.
-     The words that stand in it have the ink. While the piece plays the light follows its loudness, a little and slowly. */
-  [data-space="light"] body{overflow:clip;--top:clamp(14px,4svh,44px);--one:clamp(20px,5svh,48px);--two:clamp(16px,3.2svh,30px);--three:clamp(18px,4svh,40px);
+     Packed, the picture misses the ground by a shade, so its lower end fades out. The words that stand in it have the ink. While the piece plays the light follows its loudness, a little and slowly. */
+  [data-space="light"] body{overflow:clip;--top:clamp(14px,4svh,44px);--one:clamp(20px,5svh,48px);--two:clamp(16px,3.2svh,30px);--three:clamp(18px,4svh,40px);--high:53svh;
     /* what the first window keeps under the photograph: the air, the word at its largest, the sentence and the bar */
     --under:calc(var(--top) + var(--one) + 9.2svh + var(--two) + var(--lines) + var(--three) + var(--sound) + 12px);
-    --W:min(var(--col),940px,53svh*var(--ar),max(120px,100svh - var(--under))*var(--ar));--block:max(var(--W),min(var(--col),calc(var(--phrase)*24)));min-height:100svh;display:flex;flex-direction:column}
+    --W:min(var(--col),940px,var(--high)*var(--ar),max(120px,100svh - var(--under))*var(--ar));--block:max(var(--W),min(var(--col),calc(var(--phrase)*24)));min-height:100svh;display:flex;flex-direction:column}
+  /* without a piece the photograph has the place of the bar too, above the line of the credits */
+  [data-space="light"][data-bar="0"] body{--high:max(53svh,min(62svh,100svh - 304px))}
   [data-space="light"] .plate-in{grid-template:"photo" auto "word" auto "phrase" auto "sound" auto/minmax(0,1fr);padding-top:var(--top);min-height:0}
   [data-space="light"] :is(figure,figure img){position:relative}
-  [data-space="light"] figure::before{content:"";position:absolute;left:-100%;top:calc(var(--W)*-.35);width:300%;height:calc(var(--W)*(1.2 + 1/var(--ar)));background:var(--cast) center/100% 100% no-repeat;opacity:.86;pointer-events:none}
+  [data-space="light"] figure::before{content:"";position:absolute;left:-100%;top:calc(var(--W)*-.35);width:300%;height:calc(var(--W)*(1.2 + 1/var(--ar)));background:var(--cast) center/100% 100% no-repeat;
+    mask:linear-gradient(#000 60%,#0000);opacity:.86;pointer-events:none}
   [data-space="light"] :is(.word,.phrase,.sound,footer){position:relative;z-index:1}
   [data-space="light"] .word{font-size:min(10.5svh,19vw,104px,calc(var(--W)*1.06/var(--wl,6)));white-space:nowrap;margin-block:var(--one) 0}
   [data-space="light"] .phrase{margin-top:var(--two)}
