@@ -193,7 +193,8 @@ def test_a_malformed_reply_is_asked_once_more():
     client = Client({**GOOD, "sure": "x"}, GOOD)
     result = feeling.read_feeling(client, POSTS)
     assert (result.feeling, result.reason, result.calls) == (GOOD, "read", 2)
-    assert client.prompts[0] == client.prompts[1]
+    first, second = client.prompts
+    assert second == first + "\nYour last reply was refused (bad_value). Reply again with only the JSON object.\n"
 
 
 def test_no_posts_is_no_call():
