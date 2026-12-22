@@ -993,8 +993,23 @@ def _rebind_credential(ledger, provider, account, pinned, fresh, observed_at):
     account['credential_fingerprint'] = token
 
 
-def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
+def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now, spare_instagram=False):
+    """A refresh candidate. With `spare_instagram`, a failed check of Apify closes Apify alone and the rest goes on."""
+    options, checking = {'expected_policy_sha': expected_policy_sha, 'now': now}, []
+    try:
+        return _prepare_refresh(ledger, policy, observation, checking=checking, **options)
+    except Exception:  # an answer with a missing part fails in many ways, and none of them confirms the service
+        # Only what Apify answered. The month's own limits are checked after the accounts.
+        if not spare_instagram or checking != ['apify']:
+            raise
+    return _prepare_refresh(ledger, policy, observation, closed='apify', **options)
+
+
+def _prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now, closed=None, checking=None):
     """Fresh authenticated metadata + unchanged approved policy -> pure candidate.
+
+    `checking` names the provider whose answer is being judged, and is empty before and after that. A `closed`
+    provider keeps its account and its holds as they are, and the guard refuses it new requests.
 
     `price_snapshots` are normalized primary-provider tariff observations collected
     by the read-only driver. A changed digest blocks; it never invents a new rate.
@@ -1017,6 +1032,12 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
         account = candidate['providers'][provider]
         if any(account.get(key) != pinned['account'][key] for key in pinned_keys(provider)):
             raise SpendBlocked('Pinned provider identity, tariff or request policy changed')
+        if provider == closed:
+            since = account.get('unconfirmed', {}).get('since', observation['observed_at'])
+            account['unconfirmed'] = {'since': since, 'observed_at': observation['observed_at']}
+            continue
+        if checking is not None:
+            checking[:] = [provider]
         fresh = observation.get(provider, {})
         disabled = set()
         verified = (gemini_metadata_verified(fresh, account['operation_caps_usd']) if provider == 'gemini'
@@ -1140,6 +1161,7 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
                 baseline, confirmed = observed_credit, money(0)
         account['remaining_credit_usd'] = str(observed_credit)
         account['credit_baseline_usd'] = str(min(baseline, observed_credit+confirmed))
+        account.pop('unconfirmed', None)
         account['automatic_observed_at'] = observation['observed_at']
         account['automatic_observation_sha256'] = digest(observation)
         if provider == 'apify' and pinned.get('actor_build_mode', 'pinned') == 'newest_safe':
@@ -1155,20 +1177,24 @@ def prepare_refresh(ledger, policy, observation, *, expected_policy_sha, now):
                 for key in ('fallback_build', 'fallback_build_id', 'fallback_observation_sha256'):
                     account.pop(key, None)
         # Preserve real manual observation timestamps and references exactly.
+    if checking is not None:
+        checking.clear()
     assert_credit_only_funding(candidate, now=now)
     if cash_exposure(candidate) > money(policy['cash_ceiling_usd']):
         raise SpendBlocked('Retained liabilities exhaust the approved monthly cash ceiling')
     return {'before_sha256': digest(ledger), 'policy_sha256': expected_policy_sha, 'after': candidate}
 
 
-def prepare_month_handoff(source, policy, observation, *, expected_policy_sha, source_identity, now):
+def prepare_month_handoff(source, policy, observation, *, expected_policy_sha, source_identity, now,
+                          spare_instagram=False):
     """One CAS batch freezes old source and creates the absent UTC-month ledger."""
     month_start = now.astimezone(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     prior = (month_start-timedelta(seconds=1)).strftime('%Y-%m'); month = month_start.strftime('%Y-%m')
     if any(source_identity.get(k) != v for k,v in TARGET.items()) or source_identity.get('document_id') != prior or not source_identity.get('update_time') or source.get('month') != prior:
         raise SpendBlocked('Immediately preceding exact canonical source revision required')
     _time(source_identity['update_time'])
-    destination = prepare_refresh(source, policy, observation, expected_policy_sha=expected_policy_sha, now=now)['after']
+    destination = prepare_refresh(source, policy, observation, expected_policy_sha=expected_policy_sha, now=now,
+                                  spare_instagram=spare_instagram)['after']
     pending = {}
     for key, record in destination.get('reservations', {}).items():
         if _known(record):

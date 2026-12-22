@@ -199,6 +199,8 @@ class AutomaticBudgetGuard(BudgetGuard):
         import hmac
         if not hmac.compare_digest(str(account.get('credential_fingerprint', '')), self._credential_fingerprint(provider)):
             raise SpendBlocked('Runtime credential does not match verified provider account')
+        if account.get('unconfirmed'):
+            raise SpendBlocked('Provider could not be confirmed at the last check')
         duration = account['max_request_duration_seconds']
         observed = self._timestamp(account.get('automatic_observed_at'))
         if not observed <= now or not now + timedelta(seconds=duration) < observed + timedelta(hours=24):

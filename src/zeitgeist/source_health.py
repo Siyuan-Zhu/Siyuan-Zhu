@@ -1,29 +1,30 @@
 """Which feeds gave something new tonight, who stands in for a broken one, and when a person must act.
 
-Two switches, both off by default. ZEITGEIST_SOURCE_HEALTH records and changes no post. ZEITGEIST_STAND_INS lets a
-reserve feed of the same kind take a broken feed's place. Feeds are free to read, so a failing one is tried again
+Three switches, all off by default. ZEITGEIST_SOURCE_HEALTH records and changes no post. ZEITGEIST_STAND_INS lets a
+reserve feed of the same kind take a broken feed's place. ZEITGEIST_SOURCE_COUNTS prints one line of numbers. Feeds are free to read, so a failing one is tried again
 every night and counts as healthy the first night it works.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from . import owner_alert
 from .collectors import TIER_WEIGHTS, _resolve_source_tier
-from .intake import LOG_DOCUMENT, switch_on
+from .intake import HEALTH, LOG_DOCUMENT, nights_on_feeds_alone, switch_on
 
 logger = logging.getLogger(__name__)
 
-HEALTH = "ZEITGEIST_SOURCE_HEALTH"
 STAND_INS = "ZEITGEIST_STAND_INS"
+COUNTS = "ZEITGEIST_SOURCE_COUNTS"
 QUIET_DAYS = 30
 ALERT_NIGHTS = 7
 RESERVE_HOURS = 96  # as long as a world feed's posts are stored; an older link may be one such a feed brought
 OK, QUIET, NO_DATES = "ok", "quiet since ", "no dates"
-LIST = "account list"
+LIST, ALONE, OVER = "account list", "feeds alone", "feeds alone over"
 
 
 def state(answer: Union[str, Sequence[Mapping[str, Any]]], now: datetime) -> str:
@@ -132,9 +133,40 @@ def nights_failing(nights: Mapping[str, Mapping[str, Any]], part: str, name: str
     return count
 
 
+# An earlier run of the same night may be in the log, and its counts are not this run's.
+NOT_STORED = "[sources] unknown error_class=NotStored"
+
+
+def night_line(store: Any, date: str, config: Mapping[str, Any]) -> str:
+    """How many of the night's sources answered, for the public log: numbers and fixed words, never a name.
+
+    It is read back from the private log, and only after this run stored its night. `kept_copy` is 1 when the
+    account list of this very night is the copy a later bad night would use. `reserves_in` is how many reserves
+    took a broken feed's place, and `reserves_down` how many could not have. Never raises.
+    """
+    try:
+        document = store.load_calibration(LOG_DOCUMENT) or {}
+        night = document["nights"][date]
+        accounts = Counter(night["accounts"].values())
+        reserves = {feed["id"] for feed in reserve_feeds(config)}
+        down = {name for name, why in (night.get("feeds") or {}).items() if broken(why)}
+        source = {"private": "private", "public": "public"}.get(night["list"], "copy" if night["list"].startswith("copy of ") else "failed")
+        numbers = {
+            "accounts": sum(accounts.values()), "read": accounts["read"], "empty": accounts["empty"],
+            "failed": accounts["failed"], "not_read": accounts["not-read"], "silent": len(night.get("silent") or ()),
+            "kept_copy": int((document.get("last_good") or {}).get("date") == date),
+            "feeds_down": len(down - reserves), "reserves_in": len(night.get("stand_ins") or ()),
+            "reserves_down": len(down & reserves),
+        }
+        return f"[sources] list={source} " + " ".join(f"{name}={int(number)}" for name, number in numbers.items())
+    except Exception as exc:
+        return f"[sources] unknown error_class={type(exc).__name__}"
+
+
 def tell_owner(store: Any, notify: Callable[..., bool] = owner_alert.notify) -> bool:
     """One private email when a source has failed seven nights in a row, and no other until it has worked again.
-    Another on the first night the account list could not be read, and no other until it has been.
+    Others on the first night the account list could not be read, on the first night on feeds alone, and when the
+    nights allowed on feeds alone are over; none of them again until that has ended.
 
     The log keeps who was told about, so a second run on the same date or a night without a reading sends nothing.
     That is written after sending: if the write fails, a second email is better than none. No source is named.
@@ -147,13 +179,17 @@ def tell_owner(store: Any, notify: Callable[..., bool] = owner_alert.notify) -> 
         newest = nights[max(nights)] if nights else {}
         failing = {f"{part}:{name}": nights_failing(nights, part, name)
                    for part in ("feeds", "accounts") for name in newest.get(part) or ()}
-        unread = newest.get("list") not in (None, "private", "public")
-        told = [name for name in document.get("told") or () if failing.get(name) or (unread and name == LIST)]
+        alone = newest.get("feeds_alone") or 0
+        states = {LIST: ("account-list-unreadable", newest.get("list") not in (None, "private", "public")),
+                  ALONE: ("feeds-alone", 1 <= alone <= nights_on_feeds_alone()),
+                  OVER: ("feeds-alone-over", alone > nights_on_feeds_alone())}
+        told = [name for name in document.get("told") or () if failing.get(name) or states.get(name, (None, False))[1]]
         due = [name for name, count in failing.items() if count >= ALERT_NIGHTS and name not in told]
         sent = bool(due) and notify(stage="sources", code="sources-failing")
         kept = told + due if sent else told
-        if unread and LIST not in told and notify(stage="sources", code="account-list-unreadable"):
-            sent, kept = True, [*kept, LIST]
+        for name, (code, true) in states.items():
+            if true and name not in told and notify(stage="sources", code=code):
+                sent, kept = True, [*kept, name]
         if kept != (document.get("told") or []):
             store.save_calibration(LOG_DOCUMENT, {**document, "told": kept})
         return sent
