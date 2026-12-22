@@ -84,7 +84,7 @@ resource "google_cloud_run_v2_job" "engine" {
     template {
       service_account = google_service_account.engine.email
       max_retries     = 0
-      timeout         = "1500s"
+      timeout         = "1800s"   # five minutes each for the checkout and the packages, 14 for the night, and room for the last steps
 
       containers {
         image = var.engine_image

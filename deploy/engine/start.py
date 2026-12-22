@@ -75,7 +75,7 @@ def main(argv, env=os.environ, run=subprocess.run, checkout=checkout, variables=
         step = "the checkout"
         home = checkout(token, argv[0] == "rehearse")
         step = "the packages"
-        run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"], cwd=home, env=given, check=True, timeout=600,
+        run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"], cwd=home, env=given, check=True, timeout=300,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if argv[0] == "check":
             step = "the right to write to the repository"

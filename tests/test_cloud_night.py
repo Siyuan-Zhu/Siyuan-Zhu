@@ -43,8 +43,9 @@ def scripts_of(ran):
     return [re.findall(r"scripts/(\w+)\.py(?: --outcome (\w+))?", script)[-1:] for script, _, _ in ran]
 
 
-def test_a_good_night_runs_the_jobs_steps_in_their_order():
+def test_a_good_night_runs_the_jobs_steps_in_their_order(capsys):
     code, ran, kept = night()
+    assert "[cloud_night] run 20300102084701 of zeitgeist-engine-x1" in capsys.readouterr().out
     assert code == 0 and scripts_of(ran) == [[], [("refresh_daily_digest", "")], [("publish_readme", "")], [("complete_daily_outcome", "")], [("owner_alert_step", "success")]]
     ((paths, name, bucket),) = kept
     assert name == "20300102084701.tar.gz" and bucket == "a-bucket" and ".daily-outcomes/attempt.json" in paths and "data/publication_reconcile.json" in paths
@@ -408,7 +409,7 @@ def test_the_job_is_made_paused_and_only_the_copy_may_add_a_key():
     assert sorted(re.findall(r'"(roles/[\w.]+)"', made)) == ["roles/datastore.user", "roles/logging.logWriter", "roles/run.jobsExecutorWithOverrides",
                                                             "roles/secretmanager.secretAccessor", "roles/secretmanager.secretAccessor",
                                                             "roles/secretmanager.secretVersionAdder", "roles/storage.objectCreator"]
-    assert int(re.search(r'timeout +=? *"(\d+)s"', made)[1]) >= cloud_night.SECONDS + 600   # ten minutes for the checkout, the packages and the last steps
+    assert int(re.search(r'timeout +=? *"(\d+)s"', made)[1]) >= cloud_night.SECONDS + 300 + 300 + 5 * cloud_night.LAST_STEPS   # the checkout, the packages, the last steps
     assert made.count("roles/secretmanager.secretVersionAdder") == 1 and "@engine-keys" in made
     copy = (ROOT / ".github/workflows/engine_keys.yml").read_text("utf-8")
     assert "    environment: engine-keys\n" in copy and "workflow_dispatch:\n" in copy and "schedule" not in copy and "github.ref == 'refs/heads/main'" in copy

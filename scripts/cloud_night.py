@@ -205,6 +205,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
     except (Unknown, KeyError, ValueError, OSError, subprocess.CalledProcessError) as fault:
         print(f"[cloud_night] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         return 2
+    print(f"[cloud_night] run {base['GITHUB_RUN_ID']} of {base.get('CLOUD_RUN_EXECUTION', 'no execution')}", flush=True)   # the holds carry the first name, the claim the second
     state, ends = {"ok": True, "outputs": {}}, clock() + SECONDS
     with tempfile.TemporaryDirectory() as folder:
         for number, step in enumerate(plan):
