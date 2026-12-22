@@ -657,6 +657,19 @@ def test_a_night_whose_whole_page_was_taken_down_is_away(monkeypatch):
     assert runner.RunnerWorld().away() == {"2026-12-18"}
 
 
+def test_the_list_of_take_downs_is_counted_once(monkeypatch):
+    monkeypatch.setattr("src.state_store.get_state_store", lambda **_: object())
+    for number, said in ((0, "counted"), (3, "counted"), (None, "counted before")):
+        monkeypatch.setattr(withdrawn, "first_count", lambda store: number)
+        assert runner.RunnerWorld().first_count() == said
+    def unsure(store):
+        raise withdrawn.Unsure("a private text")
+    monkeypatch.setattr(withdrawn, "first_count", unsure)
+    with pytest.raises(nightly.Red, match="cannot be counted") as stop:
+        runner.RunnerWorld().first_count()
+    assert "private" not in str(stop.value)
+
+
 def test_a_kept_page_whose_credit_cannot_be_read_stops_a_rollback(tmp_path):
     site = kept_site(tmp_path / "s")
     (site / "2026-12-18/index.html").write_text("<audio>")

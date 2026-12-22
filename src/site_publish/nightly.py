@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import tempfile
 
 from src.sound.edition import JAMENDO_HOST
 from src.sound.listen_page import PRIVACY_LINES, _privacy_body
@@ -255,16 +256,18 @@ def start(log: Log, row: dict) -> None:
     """The line that an upload starts, saved before the upload: without it a killed run could not be found and put back."""
     log.write({**row, "result": "uploading"})
     if log.push_failed:
+        log.write({**row, "result": "red", "uploaded": False, "why": "the start could not be saved"})   # so the next try is not held back
         raise Red("the start of the upload could not be saved: nothing uploaded")
 
 
 def unfinished(rows: list[dict]) -> bool:
-    """An upload started and not ended green or back up: a red after an upload, or an 'uploading' line with no end after it."""
+    """An upload started and not ended green or back up: a red after an upload, or an 'uploading' line with no end after it. A red that says
+    that nothing was uploaded ends a start: no try gets that far while an earlier one is open."""
     started = False
     for r in rows:
         if r.get("result") == "uploading":
             started = True
-        elif r.get("result") in UP_RESULTS:
+        elif r.get("result") in UP_RESULTS or r.get("result") == "red" and r.get("uploaded") is False:
             started = False
         elif r.get("result") == "red" and (r.get("uploaded") or started):
             return True
@@ -278,19 +281,23 @@ def alert(alerts: Path, day: str, line: str) -> None:
 
 
 def first(world, kept: Path) -> dict:
-    """The first kept night: the site that is up, read from the host and checked against it. Nothing is uploaded."""
+    """The first kept night: the site that is up, read from the host and checked against it. Nothing is uploaded. It also counts the list of
+    take-downs when nobody did, because no page is made while the list is not counted."""
     with alone(kept):
+        counted = world.first_count()
         if kept_nights(kept):
             raise Red("there is a kept night already")
         copy = kept / ".first"
         shutil.rmtree(copy, ignore_errors=True)
         copy.mkdir(parents=True)
-        up = world.first_copy(copy)[-1]
+        there, missing = world.first_copy(copy)
+        up = there[-1]
         if not world.live_equals(copy, None, rounds=1):
             raise Red("the copy is not what the host serves")
         keep(kept, up, copy)
         shutil.rmtree(copy)
-        row = {"day": up, "at": world.now().isoformat(timespec="seconds"), "steps": ["first_copy"], "result": "green", "up": up, "uploaded": False}
+        row = {"day": up, "at": world.now().isoformat(timespec="seconds"), "steps": ["first_copy"], "result": "green", "up": up, "uploaded": False,
+               "take_downs": counted, "nights": there, "not_on_the_site": missing}
         Log(kept).write(row)
         return row
 
@@ -344,7 +351,7 @@ def _night(world, kept, day, alerts, upload, last_try):
                 return row
             raise Red("no edition on main by 07:13")
         steps.append("edition")
-        if upload:   # a rehearsal writes nothing to the private store
+        if upload:   # a rehearsal seals nothing
             try:
                 row["seal"] = world.seal(day)          # the holdout's seal comes before anything reads the night, and never stops the page
             except Exception as fault:
@@ -361,9 +368,7 @@ def _night(world, kept, day, alerts, upload, last_try):
             raise Red("this night was taken down")
         address = world.photo_address(day)
         if not address:
-            if not upload:
-                raise Red("no photo address in the store, and a rehearsal writes none")
-            world.store_photo_address(day)
+            world.store_photo_address(day)              # also for a rehearsal: Red while its own switch is off
             address = world.photo_address(day)
             if not address:
                 raise Red("no address of the night's photograph")
@@ -446,10 +451,24 @@ def _night(world, kept, day, alerts, upload, last_try):
 
 
 def back_up(world, last_up: Path, replaced: list[Path]) -> bool:
-    """Last night's kept site up again, checked: all its files as kept, and none of the replaced folders' own files left."""
-    world.upload(last_up)
-    absent = sorted({p for folder in replaced if folder is not None and folder.exists() for p in gone(folder, last_up)})
-    return world.live_equals(last_up, None, absent=absent)
+    """Last night's kept site up again, checked: all its files as kept but the nights taken down since, and none of the replaced folders' own
+    files left. A list of take-downs that cannot be read does not leave a broken site up. A front page that was taken down stays down."""
+    try:
+        away = world.away()
+    except Exception:
+        away = frozenset()
+    if away and front_night(last_up) in away:
+        return False
+    with tempfile.TemporaryDirectory(prefix="way-back-") as made:
+        site = last_up
+        if any((last_up / night).is_dir() for night in away):
+            site = Path(made) / "site"
+            keep_copy(last_up, site)
+            for night in away:
+                shutil.rmtree(site / night, ignore_errors=True)
+        world.upload(site)
+        absent = sorted({p for folder in (*replaced, last_up) if folder is not None and folder.exists() for p in gone(folder, site)})
+        return world.live_equals(site, None, absent=absent)
 
 
 def _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up, replaced, front):

@@ -222,7 +222,16 @@ class RunnerWorld:
             return f"failed exit {done.returncode}"
         return word
 
-    def first_copy(self, into: Path) -> list[str]:
+    def first_count(self) -> str:
+        sys.path.insert(0, str(TREE))
+        from src.sound import withdrawn
+        from src.state_store import get_state_store
+        try:
+            return "counted before" if withdrawn.first_count(get_state_store(repo_root=TREE)) is None else "counted"
+        except Exception:
+            raise Red("the list of take-downs cannot be counted") from None
+
+    def first_copy(self, into: Path) -> tuple[list[str], list[str]]:
         nights = [entry["date"] for entry in json.loads((TREE / "data/pulse_feed.json").read_text("utf-8"))["entries"] if entry["date"] >= FIRST_PAGE]
         return first_copy.read(into, TREE / "src/sound/assets", nights, os.environ.get("SITE_HIDDEN_PATH", "").strip())
 

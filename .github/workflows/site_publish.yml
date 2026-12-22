@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "rehearsal: the newest edition's page, built and walked here only. first copy: fills the empty bucket from the live site. Both run while SITE_PUBLISH is off, and neither uploads to the host"
+        description: "rehearsal: the newest edition's page, built and walked here only. first copy: fills the empty bucket from the live site and counts the list of take-downs if nobody did; it goes before the first rehearsal. Both run while SITE_PUBLISH is off, and neither uploads to the host"
         type: choice
         options: [rehearsal, first copy, tonight, rollback, rollback by force]
         default: rehearsal

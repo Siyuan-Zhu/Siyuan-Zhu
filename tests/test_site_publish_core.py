@@ -396,10 +396,30 @@ def test_an_unfinished_upload_blocks_even_after_a_later_rehearsal_row(tmp_path, 
     assert go(w, kept, tmp_path)["result"] == "blocked" and w.uploads == []
 
 
-def test_a_rehearsal_writes_nothing_to_the_store(tmp_path, kept):
+def test_a_rehearsal_seals_nothing_and_stores_a_missing_photo_address(tmp_path, kept):
     w = World(tmp_path); up_now(w, kept); w.address = None
     row = go(w, kept, tmp_path, upload=False)
-    assert row["result"] == "red" and "rehearsal writes none" in row["why"] and w.stored == 0 and not hasattr(w, "sealed_at")
+    assert row["result"] == "walked" and w.stored == 1 and w.uploads == [] and not hasattr(w, "sealed_at")
+
+
+@pytest.mark.parametrize("upload", [True, False])
+def test_with_the_address_switch_off_no_try_stores_one(tmp_path, kept, upload):
+    w = World(tmp_path); up_now(w, kept); w.address = None
+    def off(day):
+        raise Red("the job may not write one")
+    w.store_photo_address = off
+    row = go(w, kept, tmp_path, upload=upload)
+    assert row["result"] == "red" and "may not write one" in row["why"] and w.uploads == []
+
+
+def test_the_way_back_never_puts_up_a_front_page_that_was_taken_down(tmp_path, kept):
+    nightly.keep(kept, "2026-12-19", music_site(tmp_path / "last", "2026-12-19", False, "last"))   # its front page is the page of its night
+    w = World(tmp_path)
+    up_now(w, kept)
+    w.taken = ["2026-12-19"]
+    nightly.Log(kept).write({"day": "2026-12-20", "result": "uploading"})
+    row = nightly.recover(w, kept, tmp_path / "alerts", "2026-12-20")
+    assert row["steps"][-1] == ("way_back", "2026-12-19", False) and w.uploads == []
 
 
 def test_a_forced_rollback_repairs_a_site_left_unknown(tmp_path, kept):
@@ -523,6 +543,46 @@ def test_nothing_is_uploaded_when_the_start_of_the_upload_cannot_be_saved(tmp_pa
     assert world.uploads == []
 
 
+def test_a_start_that_could_not_be_saved_does_not_hold_the_next_try(tmp_path, kept, monkeypatch):
+    world = World(tmp_path)
+    up_now(world, kept)
+    saves = iter([OSError, None, None, None, None])
+    def save(folder):
+        if fault := next(saves, None):
+            raise fault
+    monkeypatch.setattr(nightly, "ON_WRITE", save)
+    assert go(world, kept, tmp_path)["result"] == "red" and world.uploads == []
+    assert go(world, kept, tmp_path)["result"] == "green"
+
+
+@pytest.mark.parametrize("way", ["a failed night", "a stop"])
+def test_the_way_back_leaves_out_a_night_that_was_taken_down(tmp_path, kept, way):
+    seed(kept, "2026-12-18")
+    shutil.copytree(kept / "2026-12-18/site/2026-12-18", kept / "2026-12-19/site/2026-12-18")
+    (kept / "2026-12-19/SEAL").write_text(nightly.seal(kept / "2026-12-19/site"))
+    world = World(tmp_path)
+    up_now(world, kept)
+    world.taken = ["2026-12-18"]
+    if way == "a failed night":
+        world.break_upload = "raise"
+        assert go(world, kept, tmp_path)["steps"][-1] == ("way_back", "2026-12-19", True)
+    else:
+        nightly.Log(kept).write({"day": "2026-12-20", "result": "uploading"})
+        assert nightly.recover(world, kept, tmp_path / "alerts", "2026-12-20")["steps"][-1] == ("way_back", "2026-12-19", True)
+    assert not any(path.startswith("2026-12-18/") for path in world.host) and "2026-12-19/index.html" in world.host
+    assert (kept / "2026-12-19/site/2026-12-18").is_dir()   # the kept copy stays as it was sealed
+
+
+def test_a_list_of_take_downs_that_cannot_be_read_does_not_stop_the_way_back(tmp_path, kept):
+    world = World(tmp_path)
+    up_now(world, kept)
+    nightly.Log(kept).write({"day": "2026-12-20", "result": "uploading"})
+    def unread():
+        raise Red("the list of take-downs cannot be read")
+    world.away = unread
+    assert nightly.recover(world, kept, tmp_path / "alerts", "2026-12-20")["steps"][-1] == ("way_back", "2026-12-19", True)
+
+
 def test_a_rollback_that_is_cut_is_put_back_after_the_stop(tmp_path, kept):
     seed(kept, "2026-12-18")
     world = World(tmp_path)
@@ -589,9 +649,12 @@ def test_the_first_copy_is_kept_as_the_night_that_is_up_and_uploads_nothing(tmp_
         for path, data in world.host.items():
             (into / path).parent.mkdir(parents=True, exist_ok=True)
             (into / path).write_bytes(data)
-        return ["2026-12-18", "2026-12-19"]
-    world.first_copy = first_copy
-    assert nightly.first(world, kept)["up"] == "2026-12-19" and world.uploads == []
+        return ["2026-12-18", "2026-12-19"], ["2026-12-17"]
+    world.first_copy, counted = first_copy, iter(["counted", "counted before"])
+    world.first_count = lambda: next(counted)
+    row = nightly.first(world, kept)
+    assert row["up"] == "2026-12-19" and row["nights"] == ["2026-12-18", "2026-12-19"] and world.uploads == []
+    assert row["not_on_the_site"] == ["2026-12-17"] and row["take_downs"] == "counted"
     with pytest.raises(Red, match="already"):
         nightly.first(world, kept)
     assert go(world, kept, tmp_path)["result"] == "green"
