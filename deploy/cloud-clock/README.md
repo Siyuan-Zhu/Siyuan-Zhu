@@ -19,6 +19,8 @@ The second start covers a night that never started. It does not repeat a night t
 git clone --depth 1 https://github.com/Siyuan-Zhu/Siyuan-Zhu && Siyuan-Zhu/deploy/cloud-clock/setup.sh
 ```
 
+   Cloud Shell no longer brings Terraform. When the script says that it is missing, install it from [HashiCorp's page](https://developer.hashicorp.com/terraform/install) into `~/bin`, check its SHA-256 and run the script with `PATH="$HOME/bin:$PATH"` in front. Version 1.9.8 worked on Dec 22, 2026. When the images are refused, the script prints the three rights that the build account needs.
+
 3. **Read the plan and type yes.** The script stops by itself when the plan would delete something or change more of the existing GitHub provider than the one added attribute. Nobody else runs it.
 
 4. **For the second place to look,** set three repository variables on GitHub: `SITE_LOOK_BUCKET` and `SITE_LOOK_JOB` with the values that the script prints at its end, and `SITE_SECOND_LOOK` with the word `on`.

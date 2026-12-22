@@ -76,11 +76,16 @@ from pathlib import Path
 name, words = Path(sys.argv[0]).name, " ".join(sys.argv[1:])
 with open(os.environ["CALLS"], "a") as calls:
     calls.write(name + " " + words + chr(10))
-if words.startswith("secrets versions describe"):
+if words == "version":
+    print(os.environ["TERRAFORM_SAYS"])
+elif "value(projectNumber)" in words:
+    print("1234")
+elif words.startswith("secrets versions describe"):
     print(os.environ["SECRET_STATE"])
 elif words.startswith("builds submit"):
     with open(os.environ["CALLS"], "a") as calls:
         calls.write("built from " + " ".join(sorted(path.name for path in Path(sys.argv[3]).iterdir())) + chr(10))
+    sys.exit(os.environ["BUILD"] == "refused")
 elif words.startswith("artifacts docker images describe") and "value(" not in words:
     sys.exit(1)
 elif "value(image_summary.digest)" in words:
@@ -90,7 +95,7 @@ elif words.startswith("show"):
 """
 
 
-def run(answer="yes\n", secret="ENABLED", plan=GOOD):
+def run(answer="yes\n", secret="ENABLED", plan=GOOD, terraform="Terraform v1.9.8", build="made"):
     """Runs setup.sh with stand-ins for gcloud and terraform; gives its exit code, its words and the calls it made."""
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)
@@ -100,6 +105,7 @@ def run(answer="yes\n", secret="ENABLED", plan=GOOD):
         (folder / "plan.json").write_text(json.dumps(plan))
         done = subprocess.run(["bash", str(FOLDER / "setup.sh")], input=answer, capture_output=True, text=True, cwd=folder,
                               env={"PATH": f"{folder}:{os.environ['PATH']}", "HOME": made, "CALLS": str(folder / "calls"), "SECRET_STATE": secret,
+                                   "TERRAFORM_SAYS": terraform, "BUILD": build,
                                    "PLAN_JSON": str(folder / "plan.json")})
         return done.returncode, done.stdout + done.stderr, (folder / "calls").read_text()
 
@@ -135,3 +141,15 @@ def test_it_stops_before_building_when_the_token_is_not_there_and_never_reads_it
         code, words, calls = run(secret=state)
         assert code != 0 and "web form" in words and "builds submit" not in calls and "terraform" not in calls
     assert "versions access" not in run()[2]
+
+
+def test_a_stand_in_that_only_says_how_to_install_terraform_stops_before_anything_is_made():
+    code, words, calls = run(terraform="To install terraform, run: sudo apt-get install terraform")
+    assert code != 0 and "terraform is not installed here" in words and "builds submit" not in calls and "terraform init" not in calls
+
+
+def test_a_refused_build_names_the_three_rights_and_gives_none_itself():
+    code, words, calls = run(build="refused")
+    assert code != 0 and "terraform plan" not in calls and "add-iam-policy-binding" not in calls
+    for right in ("roles/storage.objectViewer", "roles/artifactregistry.writer", "roles/logging.logWriter"):
+        assert f"serviceAccount:1234-compute@developer.gserviceaccount.com --role {right}" in words

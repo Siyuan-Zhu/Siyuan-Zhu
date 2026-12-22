@@ -28,6 +28,9 @@ state="$(gcloud secrets versions describe latest --secret "$SECRET" --project "$
 [ "$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')" = "ENABLED" ] || \
   stop "no enabled secret named $SECRET. Make it in the web form first (README, step 1), then run this again."
 
+# Cloud Shell has a command named terraform that only prints how to install it.
+[[ "$(terraform version 2>/dev/null || true)" == "Terraform v"* ]] || stop "terraform is not installed here. Install version 1.6 or later from HashiCorp (README, step 2), then run this again."
+
 say "3 of 5  Building the images of the clock and of the site look"
 gcloud artifacts repositories describe "$REPOSITORY" --location "$IMAGE_REGION" --project "$PROJECT" >/dev/null 2>&1 || \
   gcloud artifacts repositories create "$REPOSITORY" --repository-format docker --location "$IMAGE_REGION" --project "$PROJECT" --quiet
@@ -35,12 +38,30 @@ images="${IMAGE_REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# The project's Compute Engine account builds the images, and it may hold no rights for that. This names them and changes none.
+no_build() {
+  local number member
+  number="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
+  member="serviceAccount:${number}-compute@developer.gserviceaccount.com"
+  cat >&2 <<TEXT
+
+If Google wrote above that the account ${member#serviceAccount:} has no access, it needs these three rights:
+
+gcloud storage buckets add-iam-policy-binding gs://${PROJECT}_cloudbuild --member $member --role roles/storage.objectViewer
+gcloud artifacts repositories add-iam-policy-binding $REPOSITORY --location $IMAGE_REGION --project $PROJECT --member $member --role roles/artifactregistry.writer
+gcloud projects add-iam-policy-binding $PROJECT --member $member --role roles/logging.logWriter --condition None
+
+Wait two minutes after them.
+TEXT
+  stop "the image was not built. Run this again once Google's reason above is settled."
+}
+
 # built NAME FOLDER: the image of this folder, built when it is not there yet. Prints its address with its digest.
 built() {
   local name="$images/$1" tag digest
   tag="$(cd "$2" && cat Dockerfile $(ls | grep -v '^Dockerfile') | sha256sum | cut -c1-12)"
   gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" >/dev/null 2>&1 || \
-    gcloud builds submit "$2" --project "$PROJECT" --tag "$name:$tag" --quiet >&2
+    gcloud builds submit "$2" --project "$PROJECT" --tag "$name:$tag" --quiet >&2 || no_build
   digest="$(gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" --format='value(image_summary.digest)')"
   [ -n "$digest" ] || stop "the image $1 was not found after the build."
   printf '%s@%s' "$name" "$digest"
