@@ -48,7 +48,7 @@ gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1
 gcloud scheduler jobs resume zeitgeist-engine-night --location us-east1
 ```
 
-`zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine made no edition, that run makes it. When the edition is out, the run pays nothing, and its green end starts the night's page. The way back is the same two lines with `pause` and `resume` changed over.
+`zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine stopped before it paid for anything, that run makes the edition. When it stopped later, that run stops too: somebody has to look, and the last edition and the last page stay up. So look at 04:25 after the first nights. When the edition is out, the run pays nothing, and its green end starts the night's page. The way back is the same two lines with `pause` and `resume` changed over.
 
 ## Undo
 
