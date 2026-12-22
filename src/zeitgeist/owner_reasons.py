@@ -178,7 +178,9 @@ REASONS = {
         'Nothing to do.'),
     'sources-failing': _r('owner-act', 'A source has failed seven nights in a row',
         'The edition is not held up.',
-        'Run scripts/source_health.py on your Mac to see which one. Then give it a new address or replace it.'),
+        'Search the log of the night run on GitHub for "Failed to fetch curated feed": a feed that gave no answer is '
+        'named there. If none is, it is an empty feed or a chosen account, and the private record names it. '
+        'Then give it a new address or replace it.'),
     'account-list-unreadable': _r('owner-act', 'The private list of accounts could not be read',
         'The edition is not held up. It uses the list of the last night on which it could be read, if there is one.',
         'Look in the private list for a typing mistake, correct it and write it again.'),

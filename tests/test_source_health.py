@@ -192,6 +192,15 @@ def test_the_email_text_is_fixed_and_known_to_the_alert(code):
     assert resolve(stage="sources", code=code) == (code, REASONS[code])
 
 
+def test_the_email_about_a_failing_source_points_to_the_line_the_collector_logs(caplog):
+    from src.zeitgeist.owner_reasons import REASONS
+
+    client = SimpleNamespace(get=_raises(OSError("down")))
+    collectors._fetch_single_feed(client, FEEDS[0], 1.0, datetime.now(timezone.utc))
+    phrase = REASONS["sources-failing"].fix.split('"')[1]
+    assert any(line.startswith(f"{phrase} {FEEDS[0]['id']} ") for line in caplog.messages)
+
+
 # Every account gets its turn
 
 
