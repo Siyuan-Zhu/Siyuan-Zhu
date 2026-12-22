@@ -438,6 +438,7 @@ def test_the_workflow_checks_out_main_with_history_for_the_seal():
 
 def test_the_host_tool_is_pinned_by_its_checksum():
     assert "hostinger-10.0.0-linux-amd64.tar.gz" in TEXT
+    assert "          hostinger version\n" in TEXT   # this version has no --version
     assert "c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc" in TEXT and "sha256sum -c" in TEXT
 
 
@@ -465,6 +466,40 @@ def test_the_bucket_tool_sees_no_secret(monkeypatch, tmp_path):
     monkeypatch.setattr(runner.subprocess, "run", lambda words, **more: seen.update(more["env"]) or runner.subprocess.CompletedProcess(words, 0, "", ""))
     runner.Bucket("gs://invented").pull(tmp_path / "kept")
     assert "PATH" in seen and "HOSTINGER_API_TOKEN" not in seen
+
+
+PLAN = {"url": f"https://{runner.DOMAIN}", "target": runner.DOMAIN, "dryRun": True, "reachable": True, "data": {"created": False, "overwritesContent": True}}
+
+
+def host(monkeypatch, code, said):
+    """The host tool, answering with this exit code and these words; gives the words it was called with."""
+    asked = []
+    monkeypatch.setenv("HOSTINGER_API_TOKEN", " a-token ")
+    monkeypatch.setattr(runner, "run", lambda *words, **more: asked.append((words, more)) or runner.subprocess.CompletedProcess(words, code, said, ""))
+    return asked
+
+
+def test_the_token_is_tried_with_a_plan_that_uploads_nothing(monkeypatch):
+    asked = host(monkeypatch, 0, json.dumps(PLAN))
+    assert runner.RunnerWorld.signed_in(None) is True
+    ((words, more),) = asked
+    assert words[:2] == ("hostinger", "up") and "--dry-run" in words and "--yes" not in words and "--create" not in words
+    assert words[words.index("--domain") + 1] == runner.DOMAIN and more["env"] == {"HOSTINGER_API_TOKEN": "a-token"}
+
+
+def test_a_token_that_the_host_refuses_or_none_at_all_is_not_signed_in(monkeypatch):
+    asked = host(monkeypatch, 3, "")
+    assert runner.RunnerWorld.signed_in(None) is False and len(asked) == 1
+    monkeypatch.setenv("HOSTINGER_API_TOKEN", " ")
+    assert runner.RunnerWorld.signed_in(None) is False and len(asked) == 1
+
+
+@pytest.mark.parametrize("code, said", [(1, ""), (0, ""), (0, "[]"), (0, json.dumps(PLAN | {"target": "example.com"})), (0, json.dumps(PLAN | {"dryRun": False})),
+                                        (0, json.dumps(PLAN | {"data": {"created": True}})), (1, '{"error": "private words"}')])
+def test_a_plan_that_fails_or_is_not_of_our_site_is_red_and_its_words_stay_out(monkeypatch, code, said):
+    host(monkeypatch, code, said)
+    with pytest.raises(nightly.Red, match=rf"^the host tool could not look the site up \(exit {code}\)$"):
+        runner.RunnerWorld.signed_in(None)
 
 
 def test_no_public_artifact_is_uploaded():

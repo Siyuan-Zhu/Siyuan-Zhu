@@ -222,9 +222,24 @@ class RunnerWorld:
         return frozenset(self.take_downs().pages)
 
     def signed_in(self):
-        if not os.environ.get("HOSTINGER_API_TOKEN", "").strip():
+        """Whether the host takes our token, asked with a plan of an upload: it looks the site up and changes nothing. "auth status" says only that
+        a token is set, never that it is a right one. Red when the plan fails for another reason."""
+        token = os.environ.get("HOSTINGER_API_TOKEN", "").strip()
+        if not token:
             return False
-        return run("hostinger", "auth", "status", "--no-input", env={"HOSTINGER_API_TOKEN": os.environ["HOSTINGER_API_TOKEN"]}, timeout=60).returncode == 0
+        with tempfile.TemporaryDirectory(prefix="plan-") as made:
+            (Path(made) / "index.html").write_text("a plan, never uploaded")
+            done = run("hostinger", "up", made, "--domain", DOMAIN, "--type", "static", "--dry-run", "--no-input", "--format", "json", cwd=made,
+                       env={"HOSTINGER_API_TOKEN": token}, timeout=120)
+        if done.returncode == 3:
+            return False
+        try:
+            plan = json.loads(done.stdout)
+            if done.returncode == 0 and plan["dryRun"] is True and plan["target"] == DOMAIN and plan["data"]["created"] is False:
+                return True
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise Red(f"the host tool could not look the site up (exit {done.returncode})")   # its words are not repeated
 
     def photo_address(self, day):
         sys.path.insert(0, str(TREE))
