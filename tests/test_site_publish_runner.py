@@ -181,6 +181,14 @@ def test_a_night_that_is_up_with_an_older_piece_that_was_taken_down_fails_the_ru
     assert site_publish.main([]) == 1 and "::error::" in capsys.readouterr().out
 
 
+def test_a_held_night_is_no_failure_unless_something_that_was_taken_down_is_still_up(wired, monkeypatch, capsys):
+    row = {"result": "held", "why": "nobody chose this night's page", "steps": []}
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder(row).night)
+    assert site_publish.main([]) == 0 and "nobody chose" in capsys.readouterr().out
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder(row | {"taken_down": ["2026-12-18"]}).night)
+    assert site_publish.main([]) == 1
+
+
 def test_the_hidden_path_is_never_printed_even_when_a_row_carries_it(wired, monkeypatch, capsys):
     row = {"result": "red", "why": f"the canary is not on the host: {HIDDEN}/index.html", "steps": [("x", HIDDEN)]}
     monkeypatch.setattr(site_publish, "nightly_night", Recorder(row).night)

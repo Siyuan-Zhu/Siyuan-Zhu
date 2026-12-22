@@ -20,6 +20,7 @@ from src.sound.listen_page import PRIVACY_LINES, _privacy_body
 from src.sound.space import arrangement_of
 
 KEEP = 7
+TAKEN = "taken"   # what the night's row says of a page that somebody chose and that was built
 LAST_TRY = dt.time(7, 13)
 QUIET_FROM = dt.time(2, 30)          # from here until the edition is on main, nothing is uploaded
 UP_RESULTS = ("green", "recovered", "rolled_back")
@@ -451,13 +452,16 @@ def last_arrangement(kept: Path, day: str, up: str | None) -> str | None:
 
 def made(world, day: str, half, work: Path) -> Built:
     """Tonight's page, built and walked: with its piece when it has one that may go out, else without music. Whatever fails with the
-    piece, the page is made again without it."""
+    piece, the chosen page too, is made again without it."""
     if piece := world.piece(day, work / "music"):
         try:
-            return walked(world, day, half, work / "out", piece)
+            built = walked(world, day, half, work / "out", piece)
+            if not world.choice or world.choice == TAKEN:
+                return built
+            world.music = f"left out: the chosen page with it was {world.choice}"
         except Exception as fault:
             world.music = "left out: " + (str(fault) if isinstance(fault, Red) else type(fault).__name__)
-            world.keep_choice()   # the piece may have been the fault: without it the chosen page gets its try
+        world.keep_choice()   # the piece may have been the fault: without it the chosen page gets its try
     return walked(world, day, half, work / "out-quiet", [])
 
 
@@ -481,6 +485,21 @@ def tell(row: dict, world) -> None:
         row.pop(said, None)
         if getattr(world, said, None):
             row[said] = getattr(world, said)
+
+
+def night_up(log: Log, kept: Path, day: str) -> str | None:
+    """The night that is up: the one that the log names, else the newest kept one before this night."""
+    return log.up() or ([night.name for night in kept_nights(kept) if night.name < day] or [None])[-1]
+
+
+def still_there(world, night: Path) -> list[str] | str | None:
+    """The nights on the site that were taken down, or whose piece was: also those that are out of its kept copy and maybe still on the host. The
+    reason, when nobody can say."""
+    try:
+        site, waiting = sealed(night), {page[1] for path in loose(night) if (page := NIGHT_PAGE.fullmatch(path))}
+        return sorted({*world.taken_down(site), *(day for day in world.away() if (site / day).is_dir()), *waiting}) or None
+    except Red as unread:
+        return str(unread)
 
 
 def _night(world, kept, day, alerts, upload, last_try):
@@ -550,7 +569,7 @@ def _night(world, kept, day, alerts, upload, last_try):
             row["result"] = "walked"
             log.write(row)
             return row
-        up = log.up() or ([p.name for p in kept_nights(kept) if p.name < day] or [None])[-1]
+        up = night_up(log, kept, day)
         if up is None or not (kept / up).is_dir():
             raise Red("no kept folder of the night that is up: the job cannot know what is up")
         if changed := clear(world, kept, up):
@@ -566,6 +585,12 @@ def _night(world, kept, day, alerts, upload, last_try):
         unknown = [] if (last_up / day / "index.html").exists() else [day + "/index.html"]   # tonight's page up, but not in the kept night: unknown
         if not is_up(world, kept / up, unknown):
             raise Red(f"what is up is not the kept night {up}: nothing uploaded")
+        if row.get("choice") != TAKEN:   # the page that is up stays, and a run after the choice is on main puts this night up
+            row |= {"result": "held", "why": f"the chosen page was {row['choice']}" if "choice" in row else "nobody chose this night's page"}
+            if left := still_there(world, kept / up):
+                row["taken_down"] = left
+            log.write(row)
+            return row
         if not (last_up / "index.html").exists() and not world.front_switch():
             raise Red("every older night was taken down, so tonight's page has to be the front page: SITE_FRONT is off")
         steps.append(("up_is_known", up))
@@ -610,11 +635,8 @@ def _night(world, kept, day, alerts, upload, last_try):
         row |= {"site_files": len(sizes), "site_bytes": sum(sizes)}
         if missing := uncredited(kept_site):
             row["uncredited"] = missing
-        try:
-            if left := sorted({*world.taken_down(kept_site), *(night for night in world.away() if (kept_site / night).is_dir())}):
-                row["taken_down"] = left
-        except Red as unread:
-            row["taken_down"] = str(unread)
+        if left := still_there(world, kept / day):
+            row["taken_down"] = left
         if sum(sizes) > SIZE_WATCH:
             row["size_watch"] = f"the site is {sum(sizes) // 1_000_000} MB"
         row |= {"result": "green", "up": day, "uploaded": True, "checked_from": world.checked_from}
@@ -725,7 +747,7 @@ def recover(world, kept: Path, alerts: Path, day: str) -> dict:
         rows = log.rows()
         if not rows or rows[-1].get("result") != "uploading":   # a red after an upload already went back up in the run itself
             return {**row, "result": "nothing_to_recover"}
-        up = log.up() or ([p.name for p in kept_nights(kept) if p.name < day] or [None])[-1]
+        up = night_up(log, kept, day)
         ok, said = False, "; SITE MAY BE BROKEN: last night did not go back up"
         if up and (kept / up).is_dir():
             try:

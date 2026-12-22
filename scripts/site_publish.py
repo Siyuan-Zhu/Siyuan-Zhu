@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The night's page goes up by itself, on a GitHub runner after the edition (see src/site_publish/nightly.py).
+"""The night's page goes up on a GitHub runner after the edition, once data/page_choice/DATE.json names it (see src/site_publish/nightly.py).
 
   site_publish.py                      the night of today (ET): canary on the hidden address, the front only if SITE_FRONT is on
   site_publish.py --rehearse           main's newest edition up to the local walk; no bucket, no upload
@@ -28,7 +28,7 @@ from src.site_publish import nightly  # noqa: E402
 
 nightly_night, nightly_rollback, nightly_recover, nightly_first = nightly.night, nightly.rollback, nightly.recover, nightly.first
 WORK = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "site-publish"
-GOOD = ("green", "recovered", "waiting", "already_done", "walked", "rolled_back", "nothing_to_recover")
+GOOD = ("green", "recovered", "waiting", "already_done", "walked", "rolled_back", "nothing_to_recover", "held")
 
 
 def today() -> str:
@@ -155,8 +155,8 @@ def main(argv: list[str]) -> int:
             except Exception:
                 print("the alert could not be saved in the store")
         return 1
-    if row.get("taken_down"):   # the page is up; the run fails so that GitHub tells the owner
-        print("::error::an older night on the site still plays music that was taken down, or the list of take-downs cannot be read")
+    if row.get("taken_down"):   # nothing else went wrong; the run fails so that GitHub tells the owner
+        print("::error::a night or a piece that was taken down is still on the site, or nobody can say whether one is")
         return 1
     return 0
 
