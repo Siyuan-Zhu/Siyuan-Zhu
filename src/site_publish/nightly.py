@@ -17,6 +17,7 @@ import tempfile
 
 from src.sound.edition import JAMENDO_HOST
 from src.sound.listen_page import PRIVACY_LINES, _privacy_body
+from src.sound.space import arrangement_of
 
 KEEP = 7
 LAST_TRY = dt.time(7, 13)
@@ -439,25 +440,47 @@ def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, las
         return row
 
 
+def last_arrangement(kept: Path, day: str, up: str | None) -> str | None:
+    """Where the page before this night had its words: the night that is up, else the newest kept one before it. None when that cannot be said."""
+    try:
+        before = kept / up if up and up < day else [night for night in kept_nights(kept) if night.name < day][-1]
+        return arrangement_of((sealed(before) / before.name / "index.html").read_text("utf-8"))
+    except (IndexError, OSError, ValueError, Red):
+        return None
+
+
 def made(world, day: str, half, work: Path) -> Built:
     """Tonight's page, built and walked: with its piece when it has one that may go out, else without music. Whatever fails with the
-    piece, the page is made again without it. A chosen page that does not pass its walk makes way for the usual one."""
+    piece, the page is made again without it."""
     if piece := world.piece(day, work / "music"):
         try:
-            built = world.build(day, half, work / "out", piece)
-            world.walk(built)
-            return built
+            return walked(world, day, half, work / "out", piece)
         except Exception as fault:
             world.music = "left out: " + (str(fault) if isinstance(fault, Red) else type(fault).__name__)
-    built = world.build(day, half, work / "out-quiet", [])      # Red on any refusal or NOT READY
+            world.keep_choice()   # the piece may have been the fault: without it the chosen page gets its try
+    return walked(world, day, half, work / "out-quiet", [])
+
+
+def walked(world, day: str, half, out: Path, piece: list) -> Built:
+    """One page that passed its walk; Red on any fault. When another page than the usual one does not pass, whether it was chosen or taken to avoid a
+    repeat, the usual one takes its place and keeps the piece."""
+    built = world.build(day, half, out, piece)
     try:
-        world.walk(built)                                       # Red on any fault
+        world.walk(built)
     except Exception:
         if not world.drop_choice():
             raise
-        built = world.build(day, half, work / "out-usual", [])
+        built = world.build(day, half, out.with_name(out.name + "-usual"), piece)
         world.walk(built)
     return built
+
+
+def tell(row: dict, world) -> None:
+    """Into the night's row: what the world says of the page that it built last."""
+    for said in ("choice", "turn", "composed", "fallback", "music"):
+        row.pop(said, None)
+        if getattr(world, said, None):
+            row[said] = getattr(world, said)
 
 
 def _night(world, kept, day, alerts, upload, last_try):
@@ -512,10 +535,9 @@ def _night(world, kept, day, alerts, upload, last_try):
         work.mkdir(parents=True)
         half = world.make_half(day, address, work / "half.json")   # Red unless both plates equal main's
         steps.append("half")
+        world.before = last_arrangement(kept, day, log.up())
         built = made(world, day, half, work)
-        for said in ("choice", "composed", "fallback", "music"):
-            if getattr(world, said, None):
-                row[said] = getattr(world, said)
+        tell(row, world)
         steps += [("built", built.name, built.seal), "walk"]
         if upload:
             try:
@@ -539,6 +561,7 @@ def _night(world, kept, day, alerts, upload, last_try):
             world.music = row["music"] = why
             built = world.build(day, half, work / "out-late", [])
             world.walk(built)
+            tell(row, world)
         last_up, cut = sealed(kept / up), loose(kept / up)
         unknown = [] if (last_up / day / "index.html").exists() else [day + "/index.html"]   # tonight's page up, but not in the kept night: unknown
         if not is_up(world, kept / up, unknown):

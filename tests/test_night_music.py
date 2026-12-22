@@ -1,5 +1,6 @@
 """scripts/night_music.py: the night's music on GitHub. Fakes only: no store, no model, no money."""
 import datetime
+from decimal import Decimal
 import json
 from pathlib import Path
 
@@ -85,24 +86,48 @@ def test_a_feed_that_cannot_be_read_is_no_edition(tmp_path, output):
     assert night_music.due(MORNING, lambda: pytest.fail("the store is not asked"), tmp_path) == 0 and output()["due"] == "false"
 
 
-def choose(store, total="10.00", code=0):
+def choose(store, amount="6.00", code=0):
     calls = []
-    assert night_music.choose(DAY, total, MORNING, lambda: store, run=lambda words: calls.append(words) or code) == code
+    assert night_music.choose(DAY, amount, MORNING, lambda: store, run=lambda words: calls.append(words) or code) == code
     return calls
 
 
-def test_one_start_gets_one_nights_limit_and_never_more_than_the_owners_total(capsys):
-    assert choose(Store(), " 10.00 ") == [["run", "--max-usd", "0.75", DAY]] and "warning" not in capsys.readouterr().out
-    spent = [night(f"2026-12-{day:02}", held_usd=["0.75"]) for day in range(1, 10)]
-    assert choose(Store(*spent)) == [["run", "--max-usd", "7.50", DAY]]
-    assert "::warning::the total for music has room for 4 full nights" in capsys.readouterr().out   # 10.00 less 6.75
-    assert choose(Store(*spent), "7.00") == [["run", "--max-usd", "7.00", DAY]]
-    assert "room for 0 full nights" in capsys.readouterr().out
+def paid(day, cost, **fields):
+    return night(f"2026-{day}", paid_from="month", held_usd=[cost], **fields)
 
 
-@pytest.mark.parametrize("total", ["", "0", "-1", "abc", "NaN", "Infinity", "10.01", "1e9"])
-def test_without_an_amount_that_the_code_allows_nothing_is_asked(total):
-    assert night_music.choose(DAY, total, MORNING, lambda: pytest.fail("no store"), run=lambda words: pytest.fail("no choice")) == 2
+def test_a_start_names_the_owners_amount_for_the_month_and_the_night(capsys):
+    assert choose(Store(), " 6.00 ") == [["run", "--month-usd", "6.00", DAY]] and "warning" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("day, records, said", [
+    ("2026-12-10", [paid(f"12-{n:02}", "0.10") for n in range(1, 11)], None),                      # 5.00 left, 21 nights at 0.10
+    ("2026-12-10", [paid(f"12-{n:02}", "0.30") for n in range(1, 11)], "lasts for about 10 more nights, and 21 are still to come"),
+    ("2026-12-20", [paid(f"12-{n:02}", "0.30") for n in range(1, 21)], "is used up"),
+    ("2026-12-31", [paid(f"12-{n:02}", "0.30") for n in range(12, 32)], None),                     # nothing is still to come
+    ("2026-12-10", [paid(f"11-{n:02}", "0.30") for n in range(1, 21)], None),                      # another month
+    ("2026-12-10", [night(f"2026-12-{n:02}", held_usd=["0.75"]) for n in range(1, 9)], None),       # tests have their own purse
+    ("2026-12-10", [], None),
+    ("2026-12-20", [paid(f"12-{n:02}", "0.50" if n % 2 else "0") for n in range(1, 21)], "lasts for about 2 more nights, and 11 are still to come"),   # 1.00 left
+])
+def test_a_run_warns_before_the_months_money_is_used_up(day, records, said, capsys):
+    warning = night_music.month_warning(replay_by_measure.month_costs(Store(*records), day), Decimal("6.00"), day)
+    assert warning is None if said is None else said in warning
+
+
+def test_the_warning_is_printed_and_a_fault_in_it_does_not_fail_the_choice(monkeypatch, capsys):
+    choose(Store(*(paid(f"12-{n:02}", "0.75") for n in range(1, 9))))
+    assert "::warning::the month's money for music is used up" in capsys.readouterr().out
+    choose(Store(), "0.10")   # less than one night needs, and nothing spent yet
+    assert "used up" in capsys.readouterr().out
+    monkeypatch.setattr(replay_by_measure, "month_costs", lambda store, day: 1 / 0)
+    choose(Store())
+    assert "the month's money not counted: ZeroDivisionError" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("amount", ["", "0", "-1", "abc", "NaN", "Infinity", "7.76", "1e9"])
+def test_without_an_amount_that_the_code_allows_nothing_is_asked(amount):
+    assert night_music.choose(DAY, amount, MORNING, lambda: pytest.fail("no store"), run=lambda words: pytest.fail("no choice")) == 2
 
 
 def test_a_choice_that_stopped_makes_the_step_fail():
@@ -140,7 +165,7 @@ def voted(day, quiet):
 def with_vote(monkeypatch, value, *records):
     calls = []
     monkeypatch.setenv("NIGHT", DAY)
-    monkeypatch.setenv("MUSIC_TOTAL_USD", "10.00")
+    monkeypatch.setenv("MUSIC_MONTH_USD", "6.00")
     monkeypatch.setenv("MUSIC_VOTE", value)
     real = night_music.choose
     monkeypatch.setattr(night_music, "choose", lambda *a, **k: real(*a, store_of=lambda: Store(*records), run=lambda words: calls.append(words) or 0, **k))

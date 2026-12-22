@@ -5,6 +5,8 @@ edge    the photograph from edge to edge of the window.
 window  the photograph in the whole window, with a ground for the letters that grows out of it.
 light   the whole photograph on the night's dark ground, with its own light on the page under it (cast.py). It is offered only when asked for.
 
+The layouts off the middle, which an art director composes for one night, are in scene.py. They too are offered only when asked for.
+
 A layout is ruled out only when something would be lost: a named part would leave the window, the letters would cover what must stay clear
 of them, or the word would not fit. Nothing here says which of the allowed layouts is best.
 
@@ -16,9 +18,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import math
+import re
+from typing import Mapping
 import unicodedata
 
 from src.sound.edition import TEXT_CONTRAST, Night, contrast
+from src.sound.scene import SCENES, takes_scene, word_width
 
 SPACES = ("whole", "edge", "window")
 DEFAULT_SPACE = "whole"
@@ -55,17 +60,18 @@ class PhotoFacts:
 
     Places are shares of the photograph, from its left and its top. keep holds what must be seen whole: each face, and the subject where
     it can be named. heart holds, for each box of keep, the part of it that matters most, inside it; without hearts each box is its own
-    heart. tones are the darkest, the middle and the lightest grey of the part where letters may stand, as tones() gives them.
+    heart. home is another, far light in the photograph, to which a scene's own light goes with the piece (scene.py). tones are the darkest, the middle and the lightest grey of the part where letters may stand, as tones() gives them.
     """
 
     focus: tuple[float, float] = (0.5, 0.5)
     keep: tuple[Box, ...] = ()
     tones: tuple[float, float, float] = (0.0, 0.5, 1.0)
     heart: tuple[Box, ...] = ()
+    home: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         boxes = all(len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1 for box in (*self.keep, *self.heart))
-        if not boxes or not all(0 <= value <= 1 for value in (*self.focus, *self.tones)) or len(self.focus) != 2 or len(self.tones) != 3:
+        if not boxes or not all(0 <= value <= 1 for value in (*self.focus, *self.tones, *(self.home or ()))) or len(self.focus) != 2 or len(self.home or (0, 0)) != 2 or len(self.tones) != 3:
             raise ValueError("the facts of the photograph are not shares of it")
         if not self.heart:
             object.__setattr__(self, "heart", self.keep)
@@ -99,6 +105,29 @@ def page_side(night: Night) -> str:
     if night.layout == "plate" or (night.layout == "bleed" and night.centred) or (night.layout == "photo" and any(line.align == "center" for line in lines)):
         return "centre"
     return "apart" if night.layout == "bleed" and night.phrase_lines[0].align == "right" else "left"
+
+
+def place_and_side(night: Night, space: object) -> tuple[str, str]:
+    """Where a page in this space has its words. In the light they stand under the photograph and on its middle line, whatever the plate does. A
+    scene is an arrangement of its own."""
+    if space in SCENES:
+        return str(space), "left"
+    return ("under", "centre") if space == LIGHT else (page_place(night), page_side(night))
+
+
+def arrangement(marks: Mapping[str, str]) -> str | None:
+    """Where a reader finds the words of a page, from the page's own marks (drawing, place, side); None when it has none. A drawing with the word
+    under it and a photograph with the word on its middle line are the same: how the picture is made does not count, nor its frame."""
+    drawing = marks.get("drawing")
+    if drawing:
+        return "under, centre" if drawing == "under" else f"in the drawing, {drawing}"
+    return f"{marks['place']}, {marks['side']}" if "place" in marks and "side" in marks else None
+
+
+def arrangement_of(page: str) -> str | None:
+    """The same, read from a finished page."""
+    tag = re.search(r"<html\b[^>]*>", page)
+    return arrangement(dict(re.findall(r'\bdata-(\w+)="([a-z]+)"', tag[0]))) if tag else None
 
 
 def ems(text: str, upper: bool, tracking: float) -> float:
@@ -188,12 +217,14 @@ def pick_space(night: Night, asked: object, facts: PhotoFacts | None) -> str:
     """The layout that was asked for when it is allowed. Else the whole photograph."""
     if asked == LIGHT and takes_light(night):
         return LIGHT
+    if asked in SCENES and takes_scene(night, asked, facts.heart if facts else None):
+        return asked
     return asked if isinstance(asked, str) and asked in allowed(night, facts) else DEFAULT_SPACE
 
 
 def is_dark(night: Night, space: str, facts: PhotoFacts | None) -> bool:
     """Whether the page takes its dark colours for every reader, because its letters or its ground grow out of a dark photograph."""
-    if space == LIGHT:
+    if space == LIGHT or space in SCENES:
         return True
     if page_place(night) == "on":
         # The edition measured the photograph under its letters: light ink stands on a dark place.
@@ -228,7 +259,10 @@ def veils(colours: dict, space: str, facts: PhotoFacts) -> tuple[float, float]:
 
 
 def longest_part(night: Night, space: str) -> float:
-    """The width that must fit on one line: the whole word of the whole window and in the light, elsewhere the longest of its parts."""
+    """The width that must fit on one line: the whole word of the whole window and in the light, elsewhere the longest of its parts. A scene sets the
+    word by its true width."""
+    if space in SCENES:
+        return word_width(night)
     word = night.word_line
     parts = [word.text] if space in ("window", LIGHT) else word.text.split()
     return math.ceil(max(ems(part, word.upper, word.tracking) for part in parts) * 100) / 100

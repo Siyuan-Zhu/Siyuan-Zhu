@@ -14,6 +14,10 @@ and no more, naming the key it supersedes, and never the plain key, whose holds 
 nothing is written, and once a rerun exists a plain run leaves the night alone. It may take a lock older than 95 minutes, which the job's 90 cannot leave alive. night_record(store, day) gives
 the readers the record to use.
 
+run --month-usd N DATE is the way of the nightly music: one night, paid from a purse of its own. N is what the nights of that night's month may
+cost together, limits.MONTH_USD at most. Such a record says paid_from "month". It never counts in the total of the tests above, and no test counts
+in the month.
+
 These records have a kind, a lock and a money total of their own: the nights of replay_music_choice.py are neither read nor
 touched here. The month's ceiling is the same one.
 
@@ -68,6 +72,7 @@ PRACTICE_ID = re.compile(r"2026-\d\d-\d\d(-g[1-9]\d?)?", re.ASCII)
 PRACTICE_MOST = 30
 # What forget leaves behind: the sum already counted, so the total outlives the nights it forgot.
 KEPT_ID = f"{KIND}:forgotten"
+MONTH_PURSE = "month"  # paid_from of a night that the monthly amount pays
 # The total over all starts, for every paid music test together (counted spend plus what a run may still hold).
 MAX_USD = Decimal("10.00")
 AGAIN = 3
@@ -166,9 +171,19 @@ def quiet_share(store: Any) -> Tuple[int, int]:
     return sum(night["picked_by"] in QUIET for night in newest), len(newest)
 
 
+def _by_month(record: Optional[Dict[str, Any]]) -> bool:
+    return (record or {}).get("paid_from") == MONTH_PURSE
+
+
 def _counted_by_all(store: Any) -> Decimal:
-    """What the replayed nights and the practice evenings count together: the total is over both."""
-    return sum((limits.counted(record) for practice in (False, True) for record in _stored(store, practice)), Decimal("0"))
+    """What the replayed nights and the practice evenings count together: the total is over both. The nights that the month pays are not in it."""
+    return sum((limits.counted(record) for practice in (False, True) for record in _stored(store, practice) if not _by_month(record)), Decimal("0"))
+
+
+def month_costs(store: Any, day: str) -> List[Decimal]:
+    """What each night of this night's month has counted in the month's purse, the newest last."""
+    nights = [record for record in _stored(store) if _by_month(record) and str(record.get("date"))[:7] == day[:7]]
+    return [limits.counted(record) for record in sorted(nights, key=lambda record: str(record["date"]))]
 
 
 def practice_evenings(store: Any) -> Dict[str, Night]:
@@ -185,7 +200,7 @@ def practice_evenings(store: Any) -> Dict[str, Night]:
 def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[Dict[str, Any]], *, room: Optional[Decimal] = None,
                  again: int = 0, month_usd: Optional[Decimal] = None, keep: bool = True,
                  practice: Optional[Dict[str, Night]] = None, rerun: int = 0, decoy: Optional[str] = None,
-                 vote: bool = False) -> Dict[str, Any]:
+                 vote: bool = False, by_month: bool = False) -> Dict[str, Any]:
     """One night through the night's own by_measure(). Returns its record, which is stored as it goes unless keep is False.
 
     history holds the replayed nights; the tracks of those before this night are not offered. room is the money left, and
@@ -204,7 +219,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
         raise ValueError("a decoy is only for a practice evening")
     key = replay_id(day, again, is_practice, rerun)
     record: Dict[str, Any] = {"record_schema": 1, "kind": PRACTICE_KIND if is_practice else KIND, "date": day, "reason": "started", "held_usd": [],
-                              **({"again": again} if again else {}),
+                              **({"again": again} if again else {}), **({"paid_from": MONTH_PURSE} if by_month else {}),
                               **({"rerun": rerun, "supersedes": replay_id(day, rerun=rerun - 1)} if rerun else {})}
     one = threading.RLock()  # the readers are asked side by side, and each call is noted
 
@@ -393,14 +408,14 @@ def _failed(record: Dict[str, Any]) -> bool:
 def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, now: Callable[[], datetime], again: bool = False,
                max_minutes: Decimal = old.DEFAULT_MINUTES, clock: Callable[[], float] = time.monotonic,
                practice: bool = False, rerun: bool = False, log: Callable[[str], None] = lambda line: None, jury_only: bool = False,
-               decoys: Optional[Dict[str, str]] = None, vote: bool = False) -> Dict[str, int]:
+               decoys: Optional[Dict[str, str]] = None, vote: bool = False, by_month: bool = False) -> Dict[str, int]:
     """Replay each date not yet stored, or with again each date once more, or with rerun each waiting date once more, within
     max_usd over all starts; with jury_only, run the panel alone on each final night that M11 picked. Counts only; log takes a
     line for each rerun, each refused rerun, each night judged again and a dead lock taken.
 
     With practice the ids are those of practice evenings, and decoys may give one of them a decoy for the panel. With jury_only only
     the panel is asked, for each final night whose panel has not picked (rejudge_night). With vote a piece needs four in five of the
-    panel's readers, or the night has no music."""
+    panel's readers, or the night has no music. With by_month max_usd is for the nights of one month (month_costs)."""
     counts = {"nights": 0, "calls": 0, "stopped": 0}
     token = secrets.token_hex(8)
 
@@ -423,7 +438,7 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 
     try:
         _replay_nights(store, deps, sorted(dates), max_usd, now, again, max_minutes, clock, counts, ours, practice, rerun, log,
-                       jury_only, decoys or {}, vote)
+                       jury_only, decoys or {}, vote, by_month)
     finally:
         if ours():
             store.delete_run_record(LOCK_ID)
@@ -433,14 +448,14 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, now: Callable[[], datetime], again: bool,
                    max_minutes: Decimal, clock: Callable[[], float], counts: Dict[str, int], ours: Callable[[], bool],
                    practice: bool = False, rerun: bool = False, log: Callable[[str], None] = lambda line: None,
-                   jury_only: bool = False, decoys: Optional[Dict[str, str]] = None, vote: bool = False) -> None:
+                   jury_only: bool = False, decoys: Optional[Dict[str, str]] = None, vote: bool = False, by_month: bool = False) -> None:
     began, today, failed = clock(), now().astimezone(night.NEW_YORK).date(), 0
     made = measured_night.whole(catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision))
     evenings = practice_evenings(store) if practice else None
     for day in dates:
         if jury_only:
             key, found = _judged_night(store, day, practice)
-            if not _rejudgeable(found):
+            if not _rejudgeable(found) or _by_month(found):  # the total of the tests never pays for a night of the month
                 continue
         elif rerun:
             turn = _rerun_turn(store, day)
@@ -459,10 +474,12 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         # Before each night: the time, the lock, and the sum read again, over the replayed nights and the practice evenings.
         # A rerun has a key of its own, so the night it supersedes keeps its holds in the sum.
         stored = [] if practice else _nights(_stored(store))
-        own = limits.counted(store.load_run_record(key) or {})
-        spent = _counted_by_all(store) - own
+        held_before = store.load_run_record(key) or {}
+        own = limits.counted(held_before)
+        spent = (sum(month_costs(store, day), Decimal("0")) if by_month else _counted_by_all(store)) - (own if _by_month(held_before) is by_month else 0)
         figure, cap = old.month_reading(deps.base_guard, today)
         room, ceiling = max_usd - spent, old.month_ceiling(now(), cap)
+        room = min(room, limits.NIGHT_USD) if by_month else room  # one night never needs the whole month's rest under the ceiling
         stop = (old.STOP_TIME if Decimal(str(clock() - began)) >= max_minutes * 60 else
                 old.STOP_LOCKED if not ours() else
                 old.STOP_MONTH if figure is None or ceiling is None or figure + max(room, Decimal("0")) > ceiling else
@@ -478,7 +495,8 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
                     if rerun:
                         log(f"{LINE}rerun={turn} supersedes={replay_id(day, rerun=turn - 1)}")
                     record = replay_night(store, deps, made, day, stored, room=room, month_usd=figure, practice=evenings,
-                                          again=0 if rerun else turn, rerun=turn if rerun else 0, decoy=(decoys or {}).get(day), vote=vote)
+                                          again=0 if rerun else turn, rerun=turn if rerun else 0, decoy=(decoys or {}).get(day), vote=vote,
+                                          by_month=by_month)
             except OSError:
                 stop = old.STOP_UNSTORED
             else:
@@ -534,12 +552,13 @@ def offline_rows(store: Any, deps: Any, dates: Sequence[str], today: date) -> Li
 
 
 def forget(store: Any, parts: Any = None) -> int:
-    """Delete the stored nights, but keep one record with the sum they counted. A night's private part goes before it.
+    """Delete the stored nights, but keep one record with the sum they counted. A night's private part goes before it. The nights that the
+    month pays stay: they are the nights' own music.
 
     Raises Refused while a lock exists, and OSError, with nothing deleted, when the sum could not be kept."""
     if store.load_run_record(LOCK_ID) is not None:
         raise old.Refused(old.REFUSE_LOCKED)
-    records = [record for practice in (False, True) for record in _stored(store, practice)]
+    records = [record for practice in (False, True) for record in _stored(store, practice) if not _by_month(record)]
     total = sum((limits.counted(record) for record in records), Decimal("0"))
     if not run_record.write_run_record(store, KEPT_ID, {
             "record_schema": 1, "kind": KIND, "date": "forgotten", "reason": "forgotten", "held_usd": [str(total)],
@@ -556,12 +575,12 @@ def forget(store: Any, parts: Any = None) -> int:
 # the command
 
 
-def _cap(text: str) -> Decimal:
+def _cap(text: str, most: Decimal = MAX_USD) -> Decimal:
     try:
         cap = Decimal(text)
     except ArithmeticError:
         raise old.Refused(old.REFUSE_CAP) from None
-    if not cap.is_finite() or not 0 < cap <= MAX_USD:
+    if not cap.is_finite() or not 0 < cap <= most:
         raise old.Refused(old.REFUSE_CAP)
     return cap
 
@@ -626,7 +645,13 @@ def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
         if args.jury_only and (args.again or args.rerun):
             raise old.Refused(REFUSE_JURY_AGAIN)
         decoys = _decoys(args.decoys, args.practice)
-        cap, days = _cap(args.max_usd), (_evenings if args.practice else _days)(args.dates)
+        by_month = args.month_usd is not None
+        if by_month and (args.again or args.practice or args.rerun or args.jury_only or args.decoys):
+            raise old.Refused(old.REFUSE_DATES)
+        cap = _cap(args.month_usd, limits.MONTH_USD) if by_month else _cap(args.max_usd)
+        days = (_evenings if args.practice else _days)(args.dates)
+        if by_month and len(days) != 1:
+            raise old.Refused(old.REFUSE_DATES)
         if not set(decoys) <= set(days):
             raise old.Refused(REFUSE_DECOYS)
         store = _firestore()
@@ -636,7 +661,7 @@ def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
         said: List[str] = []
         counts = run_replay(store, deps, days, max_usd=cap, again=args.again, practice=args.practice, rerun=args.rerun,
                             now=lambda: datetime.now(night.NEW_YORK), log=said.append, jury_only=args.jury_only, decoys=decoys,
-                            vote=args.vote)
+                            vote=args.vote, by_month=by_month)
         stopped = counts["stopped"]
         code = 3 if stopped in (old.STOP_UNSTORED, old.STOP_HOLD, old.STOP_LOCKED) else 1 if stopped else 0
         lines = [LINE + " ".join(f"{name}={count}" for name, count in counts.items()), *said, *report_lines(store, days, args.practice)]
@@ -665,7 +690,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
     runner = modes.add_parser("run")
-    runner.add_argument("--max-usd", required=True)
+    money = runner.add_mutually_exclusive_group(required=True)
+    money.add_argument("--max-usd")
+    money.add_argument("--month-usd")
     runner.add_argument("--again", action="store_true")
     runner.add_argument("--practice", action="store_true")
     runner.add_argument("--rerun", action="store_true")

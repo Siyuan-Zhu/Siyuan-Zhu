@@ -1,5 +1,6 @@
 """The GitHub side of the night's publish: the kept nights in a bucket, the switches, what is printed, and the workflow file.
 Fakes only: no bucket, no host, no store, no network."""
+import datetime
 import json
 from pathlib import Path
 import re
@@ -9,7 +10,8 @@ import pytest
 
 from scripts import site_publish
 from src.site_publish import look, nightly, runner
-from src.sound import listen_page, withdrawn
+from src.sound import compose, listen_page, withdrawn
+from src.sound.scene import SCENES
 from src.zeitgeist.soundtrack import LICENCES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -336,8 +338,9 @@ def test_the_build_says_what_it_composed_and_any_fallback(tmp_path, monkeypatch)
     assert world.fallback == "QUIET drawing fell back to photograph, reason: no_room"
 
 
-def chosen_build(monkeypatch, tmp_path, choice, answers):
-    """One build with this text in the night's choice file and these answers of make_first build in turn; the world, its calls and the outcome."""
+def chosen_build(monkeypatch, tmp_path, choice, answers, before=None):
+    """One build with this text in the night's choice file and these answers of make_first build in turn (its exit, its words, its page), after a
+    page with its words at before; the world, its calls and the outcome."""
     (tmp_path / "data/page_choice").mkdir(parents=True)
     if choice is not None:
         (tmp_path / "data/page_choice/2026-12-19.json").write_text(choice)
@@ -348,13 +351,15 @@ def chosen_build(monkeypatch, tmp_path, choice, answers):
         if words[2:3] != ["build"]:
             return runner.subprocess.CompletedProcess(words, 0, "", "")
         calls.append(words)
-        code, printed = answers.pop(0)
+        code, printed, *page = answers.pop(0)
         if code == "slow":
             raise runner.subprocess.TimeoutExpired(words, timeout)
         out = Path(words[words.index("--out") + 1])
         assert not out.exists()
         out.mkdir(parents=True)
         (out / "SEALS.json").write_text(json.dumps({"seals": {"QUIET": "seal"}}))
+        (out / "QUIET/2026-12-19").mkdir(parents=True)
+        (out / "QUIET/2026-12-19/index.html").write_text(page[0] if page else "")
         return runner.subprocess.CompletedProcess(words, code, printed, "")
 
     monkeypatch.setattr(runner, "run", fake_run)
@@ -362,7 +367,7 @@ def chosen_build(monkeypatch, tmp_path, choice, answers):
     monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
     monkeypatch.setenv("PRIVATE_WORDS", "a private word")
     world = runner.RunnerWorld()
-    world.photograph = tmp_path / "photograph.jpg"
+    world.photograph, world.before = tmp_path / "photograph.jpg", before
     try:
         world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out", [])
     finally:
@@ -404,6 +409,71 @@ def test_a_dropped_choice_stays_dropped_for_the_run(monkeypatch, tmp_path):
 def test_a_choice_file_that_is_not_right_is_left_aside_and_said(monkeypatch, tmp_path, text):
     world, calls = chosen_build(monkeypatch, tmp_path, text, [(0, RULE)])
     assert [words[0] for words in calls] == ["--photograph"] and world.choice == "not taken: the file is not right"
+
+
+def test_a_choice_file_that_never_ends_stops_nothing(monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "TREE", tmp_path)
+    (tmp_path / "data/page_choice").mkdir(parents=True)
+    (tmp_path / "data/page_choice/2026-12-19.json").write_text("[" * 200_000)
+    assert runner.RunnerWorld.choice_file("2026-12-19") == {}
+
+
+def test_after_a_fault_of_the_piece_a_choice_may_be_tried_again(monkeypatch, tmp_path):
+    world, _ = chosen_build(monkeypatch, tmp_path, '{"pick": "space: light"}', [(0, LIGHT)])
+    assert world.drop_choice() and world.chosen("2026-12-19") == []
+    world.keep_choice()
+    assert "--pick" in world.chosen("2026-12-19") and world.choice is None and not world.drop_choice()
+
+
+def test_every_choice_file_in_this_repository_can_be_taken():
+    files = sorted((runner.TREE / "data/page_choice").glob("*.json"))
+    assert files
+    for path in files:
+        given = runner.RunnerWorld.choice_file(path.stem)
+        assert datetime.date.fromisoformat(path.stem) and set(given) <= {"pick", "music", "focus", "home", "keep", "heart", "tones", "dress"}, path.name
+        if "pick" in given:
+            assert runner.PAGE_NAME.match(given["pick"]), path.name
+        facts = compose.read_facts(path) if "focus" in given else None
+        if given.get("pick") in {f"space: {scene}" for scene in SCENES}:
+            assert facts and facts.heart is not None and compose.dress_beside(path), path.name
+
+
+def test_the_log_can_name_every_layout_with_its_reason():
+    for space, reason in compose.SPACE_REASONS.items():
+        assert runner.COMPOSED.match(f"QUIET space: {space} ({reason})") and runner.PAGE_NAME.match(f"space: {space}"), space
+
+
+REPEAT, OTHER = '<html data-drawing="under">', '<html data-place="under" data-side="apart">'
+
+
+@pytest.mark.parametrize("before, answers, built, turn", [
+    ("above, left", [(0, RULE, REPEAT)], ["--photograph"], None),                                                          # not alike: built once, as ever
+    (None, [(0, RULE, REPEAT)], ["--photograph"], None),
+    ("under, centre", [(0, RULE, REPEAT), (0, LIGHT, OTHER)], ["--photograph", "--compose"], "another arrangement than the last page"),
+    ("under, centre", [(0, RULE, REPEAT), (0, LIGHT, REPEAT)], ["--photograph", "--compose"], "like the last page: no other fits"),
+    ("under, centre", [(0, RULE, REPEAT), (2, "[make_first] refused=2 code=compose\n", REPEAT)], ["--photograph", "--compose"], "like the last page: compose"),
+])
+def test_only_a_page_like_the_last_one_makes_the_job_look_for_another(monkeypatch, tmp_path, before, answers, built, turn):
+    world, calls = chosen_build(monkeypatch, tmp_path, None, answers, before)
+    assert [words[0] for words in calls] == built and world.turn == turn and world.choice is None
+    assert world.composed.startswith("QUIET space: light" if turn == "another arrangement than the last page" else "QUIET drawn: under")
+    if len(calls) == 2:
+        assert calls[1] == ["--compose", str(tmp_path / "photograph.jpg"), "--unlike", "under, centre"]
+
+
+def test_a_choice_by_hand_stands_though_it_is_like_the_last_page(monkeypatch, tmp_path):
+    world, calls = chosen_build(monkeypatch, tmp_path, '{"pick": "space: light"}', [(0, LIGHT, REPEAT)], "under, centre")
+    assert len(calls) == 1 and world.choice == "taken" and world.turn is None
+
+
+def test_another_page_that_fails_its_walk_makes_way_for_the_usual_one(monkeypatch, tmp_path):
+    answers = [(0, RULE, REPEAT), (0, LIGHT, OTHER)]
+    world, _ = chosen_build(monkeypatch, tmp_path, None, answers, "under, centre")
+    assert world.drop_choice() and world.turn == "like the last page: the walk" and not world.drop_choice()
+    answers.append((0, RULE, REPEAT))   # one more build, and no look for another
+    world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out-usual", [])
+    world.close()
+    assert world.composed.startswith("QUIET drawn: under") and world.turn == "like the last page: the walk"
 
 
 def test_rollback_force_only_with_rollback_and_strict_words(wired, monkeypatch):
@@ -745,7 +815,7 @@ def test_a_piece_gives_the_build_its_two_files_and_the_page_with_the_player(tmp_
         world.close()
     assert (made.name, made.seal, made.folder.name) == ("PAGE", "seal of PAGE", "PAGE")
     assert made.quiet == tmp_path / "out/QUIET"   # its page without the piece, for the day that a take-down names it
-    assert world.music == "yes"   # never which: the log is public
+    assert world.music == "yes, licence not read"   # never which: the log is public
     build = next(words for words, _ in calls if words[2:3] == ["build"])
     assert build[build.index("--track") + 1].endswith("TRIAL.json") and build[build.index("--facts") + 1].endswith("FACTS.json")
     assert "--no-music" not in build and "--live" not in build and {w for w in build if w.startswith("--")} <= MAKE_FIRST_BUILD_FLAGS
@@ -769,6 +839,34 @@ def test_the_music_switched_off_asks_nobody(tmp_path, monkeypatch):
     world = runner.RunnerWorld()
     assert world.piece("2026-12-19", tmp_path / "music") == [] and world.music == "off"
     assert not any(words[2:3] == ["listen"] for words, _ in calls)
+
+
+@pytest.mark.parametrize("licence, said", [
+    ("CC BY 3.0", "CC BY 3.0"), ("CC BY 4.0 DE", "CC BY 4.0 DE"), ("CC0 1.0", "CC0 1.0"), ("A title or a name", "licence not a known name"),
+    ("CC BY 3.0\nand more", "licence not a known name"), (3, "licence not a known name")])
+def test_the_public_log_names_the_licence_of_the_piece_and_nothing_else_of_it(tmp_path, licence, said):
+    facts = tmp_path / "FACTS.json"
+    facts.write_text(json.dumps({"piece": {"title": "A private title", "licence": licence}}))
+    assert runner.RunnerWorld.licence(facts) == said
+
+
+@pytest.mark.parametrize("text, plays", [('{"music": true}', True), ('{"music": false}', False), ('{"music": "on"}', False), ('{"music": 1}', False),
+                                         ('[true]', False), ("not json", False)])
+def test_one_named_night_may_play_its_piece_while_the_switch_is_off(tmp_path, monkeypatch, text, plays):
+    calls = tools(monkeypatch)
+    monkeypatch.setenv("SITE_MUSIC", "off")
+    monkeypatch.setattr(runner, "TREE", tmp_path)
+    (tmp_path / "data/page_choice").mkdir(parents=True)
+    (tmp_path / "data/page_choice/2026-12-19.json").write_text(text)
+    world = runner.RunnerWorld()
+    assert bool(world.piece("2026-12-19", tmp_path / "music")) is plays and world.music == ("yes, licence not read" if plays else "off")
+    assert world.piece("2026-12-20", tmp_path / "music") == []   # the next night is not named
+    assert sum(words[2:3] == ["listen"] for words, _ in calls) == plays
+
+
+def test_a_file_that_only_asks_for_music_is_no_choice_of_a_page(monkeypatch, tmp_path):
+    world, calls = chosen_build(monkeypatch, tmp_path, '{"music": true}', [(0, "")])[:2]
+    assert world.choice is None and len(calls) == 1 and "--pick" not in calls[0]
 
 
 def test_the_local_stand_in_names_the_licence_of_the_piece():
@@ -883,7 +981,7 @@ def test_every_paid_step_of_the_music_job_runs_only_when_a_choice_is_due_and_wit
         if "secrets." in step:
             assert "if: steps.due.outputs.due == 'true'" in step, step.splitlines()[0]
     chosen = [step for step in steps if "night_music.py choose" in step]
-    assert len(chosen) == 1 and "MUSIC_TOTAL_USD: " + chr(36) + "{{ vars.MUSIC_TOTAL_USD }}" in chosen[0]
+    assert len(chosen) == 1 and "MUSIC_MONTH_USD: " + chr(36) + "{{ vars.MUSIC_MONTH_USD }}" in chosen[0]
     assert "MUSIC_VOTE: " + chr(36) + "{{ vars.MUSIC_VOTE }}" in chosen[0]
     assert [step.splitlines()[0] for step in steps if "GEMINI_API_KEY" in step] == ["name: Refresh the spend ledger", "name: Choose the night's music"]
 

@@ -216,7 +216,7 @@ def test_a_night_without_music_takes_no_trial_and_a_night_with_music_needs_one(w
 
 
 # What the cloud runner keeps of the two lines: nothing else is read.
-COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:edge|light|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
+COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:corner|edge|light|spine|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
 FELL_BACK = re.compile(r"fallback: (PAGE|QUIET) drawing fell back to photograph, reason: ([a-z0-9_-]{1,40})")
 
 
@@ -266,11 +266,35 @@ def test_a_named_page_is_built_and_its_files_are_ones_that_may_go_up(world, tmp_
     assert lines_of(done, COMPOSED)["QUIET"][2] == "drawn: under", done.stdout
 
 
+def test_a_scene_is_built_in_the_dress_of_its_choice_file(world, tmp_path):
+    choice = tmp_path / "choice.json"
+    choice.write_text(json.dumps({"pick": "space: corner", "focus": [0.7, 0.2], "home": [0.4, 0.6], "keep": [], "tones": [0, 0.1, 0.3], "dress": {
+        "bg": "#101112", "ink": "#eeeeee", "quiet": "#a0a0a0", "accent": "#ffe2a0", "word": "#e9dcc0", "font": "instr"}}))
+    photo = str(a_night_photograph(tmp_path / "photo.webp"))
+    done, out = build_quiet(world, tmp_path / "scene", ["--compose", photo, "--pick", "space: corner", "--photo-facts", str(choice)])
+    assert lines_of(done, COMPOSED)["QUIET"][2] == "space: corner", done.stdout
+    style = "".join(path.read_text("utf-8") for path in (out / "QUIET" / DAY).glob("night*.css"))
+    assert "--bg:#101112" in style and "--hx:40%" in style
+
+
 @pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "compose"), (["--pick", "space: light"], "other")])
 def test_a_page_that_the_night_does_not_allow_is_refused(world, tmp_path, words, code):
     photo = str(a_night_photograph(tmp_path / "photo.webp"))
     done, out = build_quiet(world, tmp_path / "q", [photo if word == "PHOTO" else word for word in words])
     assert done.returncode == 2 and done.stdout.startswith(f"refused: {code} ") and not out.exists(), done.stdout
+
+
+def test_after_a_page_like_its_own_the_night_takes_another_arrangement(world, tmp_path):
+    photo = str(a_photograph(tmp_path / "photo.webp"))   # by the usual rule this night has its word inside the drawing
+    done, _ = build_quiet(world, tmp_path / "other", ["--compose", photo, "--unlike", "in the drawing, inside"])
+    assert lines_of(done, COMPOSED)["QUIET"][2] == "drawn: under", done.stdout
+
+
+@pytest.mark.parametrize("words", [["--unlike", "under, centre"], ["--compose", "PHOTO", "--pick", "space: whole", "--unlike", "under, centre"]])
+def test_the_place_of_the_last_page_needs_the_rule(world, tmp_path, words):
+    photo = str(a_night_photograph(tmp_path / "photo.webp"))
+    done, out = build_quiet(world, tmp_path / "q", [photo if word == "PHOTO" else word for word in words])
+    assert done.returncode == 2 and done.stdout.startswith("refused: other ") and not out.exists(), done.stdout
 
 
 def test_compose_without_music_reads_the_facts_of_the_photograph(world, tmp_path):

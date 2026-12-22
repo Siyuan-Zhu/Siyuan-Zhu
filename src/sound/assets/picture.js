@@ -4,6 +4,8 @@
   const photograph = $('figure img');
   let plate = null;
   const arrived = () => photograph.complete && photograph.naturalWidth;
+  // Without the photograph the page is the plain one.
+  const leave = () => { root.dataset.space = 'whole'; root.removeAttribute('data-alone'); $('.alone')?.remove(); };
   // Neither picture comes: the figure keeps its place and its ground, and nothing in it looks broken.
   const none = () => {
     if (arrived() || root.dataset.photo === 'plate') return;
@@ -12,7 +14,7 @@
     blank.className = 'blank';
     photograph.replaceWith(blank);
     root.dataset.photo = 'none';
-    root.dataset.space = 'whole';
+    leave();
   };
   // The plate loads first and then takes the place, so that the words never leave before it is there.
   const usePlate = () => {
@@ -23,7 +25,7 @@
       if (arrived()) return;
       photograph.replaceWith(plate);
       root.dataset.photo = 'plate';
-      root.dataset.space = 'whole';
+      leave();
     }, {once: true});
     image.addEventListener('error', none, {once: true});
   };
@@ -33,6 +35,19 @@
     setTimeout(() => { if (!photograph.naturalWidth) usePlate(); }, 5000);
     setTimeout(() => { if (!photograph.complete) usePlate(); }, 12000);
   };
+  // In a scene the word lies on the photograph. A press on the photograph shows it alone; the next press, or Escape, brings the word back.
+  const alone = () => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'alone';
+    button.setAttribute('aria-label', 'Show the photograph without the word');
+    const turn = (on) => { root.toggleAttribute('data-alone', on); button.setAttribute('aria-pressed', on); };
+    button.addEventListener('click', () => turn(!root.hasAttribute('data-alone')));
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') turn(false); });
+    turn(false);
+    $('figure').append(button);
+  };
+  if (root.dataset.space === 'corner' || root.dataset.space === 'spine') alone();
   // While a drawing stands in its place the photograph is not asked for, so nothing is wrong when it does not come.
   if (root.dataset.layout === 'drawn') document.addEventListener('photograph', watch, {once: true}); else watch();
 })();

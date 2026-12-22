@@ -453,7 +453,8 @@ def test_the_command_reruns_a_killed_night_in_actions_and_takes_its_dead_lock(co
     (("run", "--max-usd", "1"), old.REFUSE_DATES), (("run", "--max-usd", "1", "yesterday"), old.REFUSE_DATES),
     (("run", "--max-usd", "1", *(f"2026-11-{n:02d}" for n in range(1, 16))), old.REFUSE_DATES),
     (("run", "--max-usd", "1", "--rerun", "--again", D1), old.REFUSE_DATES), (("run", "--max-usd", "1", "--rerun", "--practice", "2026-11-24-g1"), old.REFUSE_DATES),
-    (("run", "--max-usd", "1", "--jury-only", "--rerun", D1), rm.REFUSE_JURY_AGAIN)])
+    (("run", "--max-usd", "1", "--jury-only", "--rerun", D1), rm.REFUSE_JURY_AGAIN), (("run", "--month-usd", "7.76", D1), old.REFUSE_CAP),
+    (("run", "--month-usd", "1", D1, D2), old.REFUSE_DATES), (("run", "--month-usd", "1", "--rerun", D1), old.REFUSE_DATES)])
 def test_a_wrong_limit_and_wrong_nights_are_refused(command, argv, refused):
     assert command(*argv) == (2, f"[replay_by_measure] refused={refused}\n")
 
@@ -483,6 +484,41 @@ def test_forget_refuses_while_a_lock_exists_and_unlock_takes_the_lock_alone(comm
     assert command("unlock") == (0, "[replay_by_measure] unlocked=1\n")
     assert command("forget") == (0, "[replay_by_measure] forgotten=1\n")
     assert old._store().load_run_record(rm.KEPT_ID)["held_usd"] != ["0"]
+
+
+def test_the_month_and_the_tests_have_purses_of_their_own():
+    store = filled()
+    assert replay(store, fakes(), [D1], by_month=True)["nights"] == 1
+    paid = store.load_run_record(rm.replay_id(D1))
+    assert paid["paid_from"] == "month" and sum(rm.month_costs(store, D1)) > 0 and rm._counted_by_all(store) == 0
+    assert replay(store, fakes(), [D2])["nights"] == 1   # a test
+    assert "paid_from" not in store.load_run_record(rm.replay_id(D2)) and rm._counted_by_all(store) > 0
+    assert len(rm.month_costs(store, D1)) == 1 and rm.month_costs(store, "2027-01-01") == []
+
+
+def test_a_month_without_enough_money_starts_no_night_and_another_month_does():
+    store = filled()
+    run_record.write_run_record(store, rm.replay_id("2026-12-01"), {"kind": rm.KIND, "date": "2026-12-01", "paid_from": "month", "held_usd": ["0.80"]})
+    assert replay(store, fakes(), [D1], cap="1.00", by_month=True) == {"nights": 0, "calls": 0, "stopped": old.STOP_CAP}
+    store.delete_run_record(rm.replay_id("2026-12-01"))
+    run_record.write_run_record(store, rm.replay_id("2026-11-01"), {"kind": rm.KIND, "date": "2026-11-01", "paid_from": "month", "held_usd": ["0.80"]})
+    assert replay(store, fakes(), [D1], cap="1.00", by_month=True)["nights"] == 1
+
+
+def test_the_rest_of_the_month_is_not_held_against_the_ceiling(monkeypatch):
+    """The ceiling asks what this start may still spend: one night of the month, not all that the month has left."""
+    monkeypatch.setattr(old, "month_reading", lambda guard, today: (Decimal("0"), Decimal("30.00")))
+    monkeypatch.setattr(old, "month_ceiling", lambda now, cap: Decimal("0.75"))
+    assert replay(filled(), fakes(), [D1], cap="6.00", by_month=True)["nights"] == 1
+    assert replay(filled(), fakes(), [D1], cap="6.00")["stopped"] == old.STOP_MONTH
+
+
+def test_forget_and_the_panel_of_the_tests_leave_the_nights_of_the_month_alone():
+    store = filled()
+    replay(store, fakes(), [D1], by_month=True)
+    before = store.load_run_record(rm.replay_id(D1))
+    assert replay(store, fakes(), [D1], jury_only=True)["nights"] == 0
+    assert rm.forget(store) == 0 and store.load_run_record(rm.replay_id(D1)) == before
 
 
 def test_the_cap_over_all_starts_is_10_00():

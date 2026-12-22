@@ -32,8 +32,9 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
+from src.sound.scene import SCENES, Dress, worn
 from src.sound.space import (
-    DEFAULT_SPACE, LIGHT, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, page_place, page_side, photo_hold, pick_space, to_sheet, veils,
+    DEFAULT_SPACE, LIGHT, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
 )
 
 SITE = "https://readmeproject.app"
@@ -272,8 +273,12 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         "wt": _short(word.tracking) + "em", "wr": _short(word.size / phrase.size), "wl": _short(longest_part(night, space)),
         "pl": len(night.phrase_lines), "pw": _short(night.photo_width),
     }
-    if place := photo_hold(night, space, facts) if space not in (DEFAULT_SPACE, LIGHT) else None:
+    if place := photo_hold(night, space, facts) if space not in (DEFAULT_SPACE, LIGHT, *SCENES) else None:
         values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%"}
+    if space in SCENES:
+        values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
+        if facts.home:
+            values |= {"hx": _short(facts.home[0] * 100) + "%", "hy": _short(facts.home[1] * 100) + "%", "far": 1}
     if space == LIGHT and cast:
         values["cast"] = f"url({cast})"
 
@@ -387,7 +392,7 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
         return escape(marks.get(name, name))
 
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
-    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT) else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT, *SCENES) else f"(max-width:760px) 110vw, max(100vw,{tall})"
     if picture.name and picture.companion:
         # Under a drawing the photograph waits: a browser loads it only when the page shows it, or has no script.
         asked = 'loading="lazy"' if picture.layout else 'fetchpriority="high"'
@@ -410,9 +415,15 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
     return shown + f'<template class="still"><picture>{other}<img src="{folder}{plate}" alt="{escape(night.alt)}" width="{GRID}" height="{round(night.height)}"></picture></template>'
 
 
-def _phrase_html(night: Night) -> str:
-    text = " <br>".join(escape(line.text) for line in night.phrase_lines)
-    return text[:-1] + '<span class="stop">.</span>' if text.endswith(".") else text
+# In a narrow column a line does not end on one of these: the word goes with the one after it.
+_BOUND = re.compile(r"\b(a|an|and|as|at|but|by|for|from|in|into|of|on|or|the|to|with) (?=\S)", re.IGNORECASE)
+
+
+def _phrase_html(night: Night, narrow: bool = False) -> str:
+    lines = [escape(_BOUND.sub("\\1\u00a0", line.text) if narrow else line.text) for line in night.phrase_lines]
+    if lines[-1].endswith("."):
+        lines[-1] = lines[-1][:-1] + '<span class="stop">.</span>'
+    return " ".join(f'<span class="part">{line}</span>' for line in lines) if narrow else " <br>".join(lines)
 
 
 def _mark_svg(bar: int) -> str:
@@ -450,20 +461,23 @@ def _sound_html(night: Night, bar: int, art: Sequence[str] = ()) -> str:
     )
 
 
-def _music_credit(raw: Mapping[str, object]) -> str:
+def _music_credit(raw: Mapping[str, object], narrow: bool = False) -> str:
+    """In a narrow column the first dot goes to the next line with what follows it."""
     piece = {name: escape(str(value)) for name, value in raw.items()}
     maker = piece["maker"] if piece["credit"] == "by" else f'{piece["credit"]} {piece["maker"]}'
-    return (f'<span class="nb">{maker}</span> · <span class="end"><a class="nb" href="{piece["url"]}">{piece["source"]}</a> · '
-            f'<a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a></span>')
+    links = f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> · <a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>'
+    name = f'<span class="nb">{maker}</span>'
+    return f'{name} <span class="end">· {links}</span>' if narrow else f'{name} · <span class="end">{links}</span>'
 
 
-def _credits_html(night: Night, privacy_link: bool | None = None) -> str:
-    music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
+def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False) -> str:
+    music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece, narrow)}</dd></div>' if night.piece else ""
     # On a night with music, by the owner's word (19 Dec 2026, 18:12), for Jamendo's API terms 3.1; the privacy page is always on the site.
     # The link carries the night, so that the privacy page can lead back to it (privacy.js).
     privacy = f'<a id="privacy" href="{PRIVACY_PATH}?from={night.date}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
-    photograph = (f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a> · '
-                  f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>')
+    unsplash = f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>'
+    photograph = f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a>' + (
+        f' <span class="end">· {unsplash}</span>' if narrow else f" · {unsplash}")
     # One wording on every template. The music comes last, so that the place kept for it falls at the foot of the credits.
     return (f'<footer><div class="cred"><time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time><dl id="credits">'
             f'<div><dt class="caps">Photograph:</dt><dd>{photograph}</dd></div>{music}</dl></div>'
@@ -513,12 +527,12 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
     space, music, layout = pick_space(night, space, facts), night.piece, picture.layout
     ground = night.colours[THEMES[layout["ground"]]]["bg"] if layout else ""
     dark, night = is_dark(night, space, facts), dress(night, space, facts)
-    # In the light the words stand under the photograph and on its middle line, whatever the plate does.
-    place, side = ("under", "centre") if space == LIGHT else (page_place(night), page_side(night))
-    bar = (3 if layout and not template_bar else BARS[night.template]) if music else 0
+    place, side = place_and_side(night, space)
+    # The scenes place the bar themselves (space.css): upright strokes beside the upright word, a plain line under the lying one.
+    bar = (3 if layout and not template_bar or space == "spine" else 2 if space in SCENES else BARS[night.template]) if music else 0
     bar = 2 if bar == 3 and not night.shape else bar
     state = {"space": space, "place": place, "side": side, "template": night.template, "bar": bar, "state": "ready",
-             "credits": "centre" if side == "centre" else "edges", "phone": turns(night.date)[0],
+             "credits": "centre" if side == "centre" else "edges", **({} if space in SCENES else {"phone": turns(night.date)[0]}),
              "picture": "template" if picture.name else "photograph"}
     if bar == 1:
         state["line"] = night.bar_style or turns(night.date)[1]
@@ -561,8 +575,8 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <link rel="stylesheet" href="{files['space.css']}">
 {style}<link rel="stylesheet" href="{folder}{escape(marks.get("night.css", "night.css"))}">
-<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark, marks)}<p class="phrase"{italic}>{_phrase_html(night)}</p>{sound}</div></div></main>
-{_credits_html(night, privacy_link)}
+<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark, marks)}<p class="phrase"{italic}>{_phrase_html(night, space == "spine")}</p>{sound}</div></div></main>
+{_credits_html(night, privacy_link, space in SCENES)}
 <i id="end" hidden></i>
 {scripts}</html>
 """
@@ -657,7 +671,8 @@ def _weight(html: str, out: Path, night_files: Mapping[str, bytes]) -> tuple[int
 
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
                 templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts],
-                privacy_link: bool | None = None, template_bar: bool = False, casts: Mapping[str, bytes] = MappingProxyType({})) -> dict[str, dict[str, object]]:
+                privacy_link: bool | None = None, template_bar: bool = False, casts: Mapping[str, bytes] = MappingProxyType({}),
+                dresses: Mapping[str, Dress] = MappingProxyType({})) -> dict[str, dict[str, object]]:
     files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
@@ -676,7 +691,10 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
                 own[picture.companion] = given.ink
         seen = facts.get(str(night.date))
         # A drawn page has the whole photograph as its way back.
-        space = DEFAULT_SPACE if picture.layout else pick_space(night, spaces.get(str(night.date)), seen)
+        asked, newest = spaces.get(str(night.date)), night is ordered[0]
+        dressed = worn(night, dresses.get(str(night.date))) if asked in SCENES else night
+        space = DEFAULT_SPACE if picture.layout else pick_space(dressed, asked, seen)
+        night = dressed if space in SCENES else night
         if space == LIGHT and not (light := casts.get(str(night.date))):
             space = DEFAULT_SPACE
         if space == LIGHT:
@@ -695,7 +713,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         for name, plate in both.items():
             if name in marks and f"/{marks[name]}" in html:
                 shutil.copyfile(plate, folder / marks[name])
-        if night is ordered[0]:
+        if newest:
             (out / "index.html").write_text(html, "utf-8")
         sent, on_disk = _weight(html, out, own | {"night.css": css.encode("utf-8")})
         notes[str(night.date)] = {"template": picture.name or "photograph", "space": space, "reason": picture.reason, "bytes": sent, "disk_bytes": on_disk,
@@ -739,14 +757,14 @@ def accepted_nights(records: Iterable[object], plates: Path, without_music: Coll
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
                kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
                spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None,
-               template_bar: bool = False, casts: Mapping[str, bytes] | None = None) -> SiteReport:
+               template_bar: bool = False, casts: Mapping[str, bytes] | None = None, dresses: Mapping[str, Dress] | None = None) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
     templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
     night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
     piece: this is how the check of the site takes the bar off a night whose music address does not answer.
     spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph.
     template_bar gives each drawn night the bar of its template instead of bar 3. casts holds the picture of the light (cast.py) for a night in
-    the layout "light"; without it that night gets the whole photograph."""
+    the layout "light"; without it that night gets the whole photograph. dresses holds the colours and the lettering of a night in a scene (scene.py)."""
     out, templates = out.resolve(), templates or {}
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
@@ -760,7 +778,8 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     work = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:
         pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
-        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar, casts or {})
+        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar, casts or {},
+                                      dresses or {})
         work.chmod(0o755)
         work.replace(out)
     except BaseException:
@@ -930,7 +949,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--candidates", type=Path, help="where the drawn candidates are kept (default: beside --out, named after it)")
     parser.add_argument("--window-first", action="store_true", help="take the photograph in the whole window wherever the photo facts allow it")
     parser.add_argument("--template-bar", action="store_true", help="give each drawn night the music bar of its template instead of bar 3")
-    parser.add_argument("--with-light", action="store_true", help='offer "space: light", the photograph with its own light on the page; it is taken only by --pick')
+    parser.add_argument("--with-light", action="store_true", help='offer the pages that only --pick takes: "space: light", and the scenes of scene.py for a photograph with facts')
     options = parser.parse_args(arguments)
     if not options.photographs and (options.pick or options.photo_facts or options.candidates or options.window_first or options.with_light):
         parser.error("--pick, --photo-facts, --candidates, --window-first and --with-light need --photographs")
@@ -941,7 +960,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
     drawings = {path.stem: files for path in sorted(options.drawings.glob("*.bin")) if (files := read_drawn(path.stem, options.drawings))} if options.drawings else {}
-    spaces, facts, choices, casts, private = {}, {}, {}, {}, None
+    spaces, facts, choices, casts, dresses, private = {}, {}, {}, {}, {}, None
     if options.photographs:
         from src.sound.compose import compose_nights, is_inside
         site = options.out.resolve()
@@ -962,10 +981,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
             print(f"refused: {refusal}", file=sys.stderr)
             return 2
         drawings |= composed.drawings
-        spaces, facts, choices, casts = composed.spaces, composed.facts, composed.choices, composed.casts
+        spaces, facts, choices, casts, dresses = composed.spaces, composed.facts, composed.choices, composed.casts, composed.dresses
     try:
         report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, template_bar=options.template_bar,
-                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link], casts=casts)
+                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link], casts=casts, dresses=dresses)
     except ValueError as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 2

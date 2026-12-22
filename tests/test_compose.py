@@ -13,8 +13,8 @@ import pytest
 from src.sound import compose, drawn
 from src.sound.compose import Candidate, candidates, fixed_choice
 from src.sound.edition import read_night
-from src.sound.listen_page import main, read_drawn
-from src.sound.space import PhotoFacts
+from src.sound.listen_page import build_site, main, read_drawn
+from src.sound.space import PhotoFacts, arrangement_of
 from tests import listen_records
 from tests.test_drawn import PAPER, SCREEN, SHAPED, SKY, crowded
 from tests.test_engrave import encoded
@@ -170,6 +170,47 @@ def test_with_window_first_the_whole_window_comes_before_all_and_nothing_else_ch
 ])
 def test_without_music_the_page_takes_the_drawing_too(have, expected):
     assert fixed_choice(named(*have)).name == expected
+
+
+MIDDLE, APART = {"centred": True}, {"centred": False}
+
+
+@pytest.mark.parametrize("changes, have, before, expected", [
+    (APART, (UNDER, WHOLE), None, UNDER),
+    (APART, (UNDER, WHOLE), "under, centre", WHOLE),               # a page with its word in the middle was up last
+    (APART, (UNDER, EDGE, WHOLE), "under, centre", EDGE),
+    (APART, (UNDER, WHOLE), "under, apart", UNDER),
+    (MIDDLE, (UNDER, WHOLE), "under, centre", UNDER),              # both pages of this night have it in the middle: nothing else to take
+    (APART, (UNDER, WINDOW), "under, centre", UNDER),              # the rule never takes the whole window, also not to avoid a repeat
+    (APART, (UNDER, "space: light"), "under, centre", UNDER),
+    (APART, (SKY_NAME, FREE, UNDER, WHOLE), "in the drawing, sky", FREE),
+    (APART, (SKY_NAME, UNDER, WHOLE), "in the drawing, free", SKY_NAME),
+])
+def test_after_a_page_the_rule_takes_another_arrangement_when_it_has_one(changes, have, before, expected):
+    base = listen_records.night("S1_BLEED")
+    tonight = read_night(base | changes | {"lines": base["lines"] | {"phrase": [line | {"align": "right"} for line in base["lines"]["phrase"]]}})
+    assert fixed_choice(compose.unlike(tonight, named(*have), before)).name == expected
+
+
+@SHAPED
+def test_a_finished_page_says_the_arrangement_that_was_planned_for_it(tmp_path, plates):  # noqa: F811
+    tonight = read_night(record())
+    for number, each in enumerate(candidates(tonight, encoded(SKY), None, tmp_path / "made")):
+        out = tmp_path / f"out-{number}"
+        chosen = {"templates": {DATE: read_drawn(DATE, each.files)}} if each.files else {"spaces": {DATE: each.name.removeprefix("space: ")}}
+        assert not build_site([record()], plates, out, **chosen).left_out
+        assert arrangement_of((out / DATE / "index.html").read_text("utf-8")) == compose.arrangement_of(tonight, each), each.name
+
+
+@pytest.mark.parametrize("page, found", [
+    ('<!doctype html><html lang="en" data-space="light" data-place="under" data-side="centre"><body data-side="left">', "under, centre"),
+    ('<html data-place="under" data-side="left" data-drawing="under">', "under, centre"),
+    ('<html data-place="under" data-side="left" data-drawing="free">', "in the drawing, free"),
+    ('<html data-place="above" data-side="left">', "above, left"),
+    ('<html data-place="above">', None), ("<html>", None), ("", None),
+])
+def test_the_arrangement_is_read_from_the_marks_of_a_page(page, found):
+    assert arrangement_of(page) == found
 
 
 def test_the_reason_still_says_with_or_without_music():
