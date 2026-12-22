@@ -1,6 +1,6 @@
 """Builds a site of generated nights for check.mjs: one for each layout, one whose lettering stands in a picture full of strokes, so that
 the place made for it can be seen, each of these once more as a night without music, and each layout once more with the longest word and the longest
-credits. python -m tests.test_drawn_browser.make_site FOLDER"""
+credits. python -m tests.test_drawn_browser.make_site FOLDER [--template-bar]"""
 from __future__ import annotations
 
 import hashlib
@@ -77,7 +77,8 @@ if __name__ == "__main__":
         size = width / lettering.places(1)[1]
         place = {"x": x, "size": size, "width": width, "cap": lettering.places(size)[2], "left": x, "block": width} if x else {"size": size, "width": width}
         copy(drawings, long, day, day, lettering=lettering_of(nights[long]), **place)
-    report = build_site(records, plates, folder / "site", templates={day: read_drawn(day, drawings) for day in kinds})
+    report = build_site(records, plates, folder / "site", templates={day: read_drawn(day, drawings) for day in kinds},
+                        template_bar="--template-bar" in sys.argv)
     assert not report.left_out and report.pictures[FULL]["reason"] is None
     assert all(report.pictures[day]["reason"] is None for day in LONG), report.pictures
     (folder / "long.json").write_text(json.dumps({long: NIGHTS[day][0] for long, (day, _, _) in LONG.items()}))

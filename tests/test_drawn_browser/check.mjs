@@ -139,12 +139,19 @@ for (const [day, kind] of Object.entries(nights)) {
         const footer = document.querySelector('footer'), grid = getComputedStyle(footer), box0 = footer.getBoundingClientRect(), widths = grid.display === 'grid' ? grid.gridTemplateColumns.split(' ').map(parseFloat) : [], gap = parseFloat(grid.columnGap) || 0;
         const columns = widths.map((width, n) => { const left = box0.left + parseFloat(grid.paddingLeft) + widths.slice(0, n).reduce((a, b) => a + b + gap, 0); return [left, left + width]; });
         const inColumn = (each, box) => document.documentElement.dataset.phone === 'entry' && each.startsWith('dl') && columns.some(([left, right]) => Math.abs(mid ? (box.left + box.right - left - right) / 2 : box.left - left) <= 3);
-        return ['.word', '.phrase', '.title', 'dl > div', 'dl > .music-credit', '.fdate', '.way'].flatMap((each) => { const part = document.querySelector(each); range.selectNodeContents(part); const box = range.getBoundingClientRect();
+        return ['.word', '.phrase', '.title', 'dl > div', 'dl > .music-credit', '.fdate', '.way'].flatMap((each) => { // Bar 1 is one group: its title follows the mark, so the group is measured.
+          const part = document.querySelector(each === '.title' && document.documentElement.dataset.bar === '1' ? '.bar' : each); range.selectNodeContents(part); const box = range.getBoundingClientRect();
           return box.top < under || Math.abs(mid ? (box.left + box.right - innerWidth) / 2 : box.left - edge) <= 3 || inColumn(each, box) ? [] : [[each, box.left, box.right]]; }); })()`);
       check(name + ': the lines under the drawing are centred or begin at the left margin', column.length === 0, column);
     }
     stood[day + width] = {...now, ...await page.ask(places)};
     check(name + ': word, sentence and small lines are clear of each other', stood[day + width].apart, stood[day + width]);
+    const bar = await page.ask(`(() => { const track = document.querySelector('.track'), box = document.querySelector('.bar').getBoundingClientRect(), data = document.documentElement.dataset;
+      track.scrollIntoView({block: 'center'}); const {left, width, top, bottom} = track.getBoundingClientRect(); let high = 0;
+      for (let y = top + .5; y < bottom; y++) if (document.elementFromPoint(left + width / 2, y)?.closest('.track')) high++;
+      scrollTo(0, 0); return {high, end: innerWidth - parseFloat(getComputedStyle(document.body).paddingRight) - box.right, side: data.drawing === 'free' && data.axis !== 'mid'}; })()`);
+    check(name + ': 24 px of the track can be pressed', bar.high >= 24, bar);
+    if (width >= 960 && bar.side) check(name + ': the bar ends at the margin of the page', Math.abs(bar.end) <= 2, bar);
     if (width === 1440) check(name + ': the word comes first, then the sentence, then the music', now.seen.word <= now.seen.phrase && now.seen.phrase < now.seen.sound, now.seen);
   });
 }

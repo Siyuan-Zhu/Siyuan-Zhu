@@ -477,14 +477,14 @@ def turns(date: datetime.date) -> tuple[str, str]:
 
 
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
-               facts: PhotoFacts | None = None, marks: Mapping[str, str] | None = None, privacy_link: bool | None = None) -> str:
+               facts: PhotoFacts | None = None, marks: Mapping[str, str] | None = None, privacy_link: bool | None = None, template_bar: bool = False) -> str:
     """The whole page. files gives each asset's published path, marks each night file's name with the mark of its content (else the plain name).
-    A layout that is not known or not allowed gives the whole photograph."""
+    A layout that is not known or not allowed gives the whole photograph. A drawn page has bar 3; with template_bar it has its template's own."""
     marks = marks or {}
     space, music, layout = pick_space(night, space, facts), night.piece, picture.layout
     ground = night.colours[THEMES[layout["ground"]]]["bg"] if layout else ""
     dark, night, side = is_dark(night, space, facts), dress(night, space, facts), page_side(night)
-    bar = (3 if layout else BARS[night.template]) if music else 0
+    bar = (3 if layout and not template_bar else BARS[night.template]) if music else 0
     bar = 2 if bar == 3 and not night.shape else bar
     state = {"space": space, "place": page_place(night), "side": side, "template": night.template, "bar": bar, "state": "ready",
              "credits": "centre" if side == "centre" else "edges", "phone": turns(night.date)[0],
@@ -626,7 +626,7 @@ def _weight(html: str, out: Path, night_files: Mapping[str, bytes]) -> tuple[int
 
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
                 templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts],
-                privacy_link: bool | None = None) -> dict[str, dict[str, object]]:
+                privacy_link: bool | None = None, template_bar: bool = False) -> dict[str, dict[str, object]]:
     files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
@@ -653,7 +653,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         marks |= {name: _marked(name, plate.read_bytes()) for name, plate in both.items() if plate.is_file()}
         if picture.layout and night.piece:
             marks |= _artwork(night, templates[str(night.date)], picture.layout, seen, folder)
-        html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link)
+        html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link, template_bar)
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.
         for name, plate in both.items():
@@ -702,12 +702,14 @@ def accepted_nights(records: Iterable[object], plates: Path, without_music: Coll
 
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
                kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
-               spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None) -> SiteReport:
+               spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None,
+               template_bar: bool = False) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
     templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
     night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
     piece: this is how the check of the site takes the bar off a night whose music address does not answer.
-    spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph."""
+    spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph.
+    template_bar gives each drawn night the bar of its template instead of bar 3."""
     out, templates = out.resolve(), templates or {}
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
@@ -721,7 +723,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     work = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:
         pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
-        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link)
+        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar)
         work.chmod(0o755)
         work.replace(out)
     except BaseException:
@@ -889,6 +891,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--pick", action="append", default=[], metavar="NAME or DATE=NAME",
                         help="the candidate to take for every night, or for one night; the build stops when a night does not have it")
     parser.add_argument("--candidates", type=Path, help="where the drawn candidates are kept (default: beside --out, named after it)")
+    parser.add_argument("--template-bar", action="store_true", help="give each drawn night the music bar of its template instead of bar 3")
     options = parser.parse_args(arguments)
     if not options.photographs and (options.pick or options.photo_facts or options.candidates):
         parser.error("--pick, --photo-facts and --candidates need --photographs")
@@ -922,7 +925,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         drawings |= composed.drawings
         spaces, facts, choices = composed.spaces, composed.facts, composed.choices
     try:
-        report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
+        report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, template_bar=options.template_bar,
+                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
     except ValueError as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 2

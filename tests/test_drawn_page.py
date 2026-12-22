@@ -13,6 +13,7 @@
 11 No word is larger than on the page that was chosen for its night, or for its kind             test_no_word_is_larger_...
 12 On a narrow screen nothing under the drawing stands at the right                             test_on_a_narrow_screen_...
 13 The widest word of each layout stands whole in every window                                  test_the_widest_word_of_each_layout_...
+14 A drawn night has bar 3, or its template's own bar when the build asks for that              test_a_drawn_night_has_the_bar_of_its_template_...
 What only a browser can show (arrival, colour, failures, widths, paper, calm) is in tests/test_drawn_browser.
 """
 import gzip
@@ -23,7 +24,7 @@ import re
 import pytest
 
 from src.sound.edition import read_night
-from src.sound.listen_page import ASSETS, DRAWN, TEMPLATE_KINDS, SealedFiles, _axis, build_site, drawn_css, lettering_of, main
+from src.sound.listen_page import ASSETS, BARS, DRAWN, TEMPLATE_KINDS, SealedFiles, _axis, build_site, drawn_css, lettering_of, main
 from src.sound.space import PhotoFacts
 from tests.listen_records import TEMPLATES
 from tests.test_listen_page import Page, marked, night, plates, sealed  # noqa: F401
@@ -287,3 +288,28 @@ def test_an_upper_case_word_under_a_drawing_stands_on_the_middle_with_its_letter
     rules = re.findall(r'\[data-layout="drawn"\]\[data-drawing="under"\] \.word\{([^}]*)\}', css)
     assert rules and not any(re.search(r"(^|;)margin(-right|-inline)?:", rule) for rule in rules)
     assert ".word[data-upper]{text-transform:uppercase;margin-right:calc(var(--wt,0)*-1)}" in (ASSETS / "page.css").read_text("utf-8")
+
+
+@pytest.mark.parametrize("template", sorted(BARS))
+def test_a_drawn_night_has_the_bar_of_its_template_only_when_asked(template, tmp_path, plates):  # noqa: F811
+    record = night(template)
+
+    def root(name, given, **more):
+        build_site([record], plates, tmp_path / name, templates={DATE: given} if given else {}, **more)
+        return Page((tmp_path / name / DATE / "index.html").read_text("utf-8")).all("html")[0]
+
+    assert root("off", drawn(record))["data-bar"] == "3" and "data-line" not in root("off-again", drawn(record), template_bar=False)
+    on = root("on", drawn(record), template_bar=True)
+    assert on["data-bar"] == str(BARS[template]) and ("data-line" in on) == (BARS[template] == 1)
+    assert root("photograph", None, template_bar=True) == root("photograph-off", None)
+
+
+def test_the_command_can_ask_for_the_templates_bar(tmp_path, plates, monkeypatch):  # noqa: F811
+    from src.sound import listen_page
+
+    asked = []
+    monkeypatch.setattr(listen_page, "build_site", lambda *a, **more: asked.append(more["template_bar"]) or listen_page.SiteReport())
+    (tmp_path / "records").mkdir()
+    for flags in ([], ["--template-bar"]):
+        assert main(["--records", str(tmp_path / "records"), "--plates", str(plates), "--out", str(tmp_path / "out"), *flags]) == 0
+    assert asked == [False, True]
