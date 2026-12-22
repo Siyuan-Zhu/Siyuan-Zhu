@@ -12,7 +12,8 @@ name: Comparison Run
 # up to that many dollars (0.50 in all starts together, counted from the stored records; it refuses unless the store is Firestore),
 # stores one private record per night, and prints numbers, dates and fixed words only. With lead_max_usd set,
 # scripts/compare_lead.py asks the Director and the photo judge about the past nights in lead_plan again, each with its
-# themes in the order the plan gives, up to that many dollars, and stores one private record per night and order. With reflect set to "true"
+# themes in the order the plan gives, up to that many dollars, and stores one private record per night and order. With replay_nights set,
+# scripts/replay_lead.py alone runs: it is free, reads the archive of that many nights and writes nothing. With reflect set to "true"
 # the reflector then runs on the newest record of the named arm and stores its numbers on that record. The log carries
 # numbers and public model names only.
 on:
@@ -75,6 +76,11 @@ on:
         default: ""
       facts_max_usd:
         description: "Ask Gemini to mark the photographs, up to this many dollars (0.50 at most); empty skips it"
+        type: string
+        required: false
+        default: ""
+      replay_nights:
+        description: "Free, and alone: which theme would have led on this many past nights if announcements gave way (60 at most)"
         type: string
         required: false
         default: ""
@@ -172,11 +178,14 @@ jobs:
           LEAD_MAX_USD: ${{ inputs.lead_max_usd }}
           FACTS_PLAN: ${{ inputs.facts_plan }}
           FACTS_MAX_USD: ${{ inputs.facts_max_usd }}
+          REPLAY_NIGHTS: ${{ inputs.replay_nights }}
         shell: python
         run: |
           import os
           import subprocess
           import sys
+          if os.environ.get("REPLAY_NIGHTS", "").strip():
+              sys.exit(subprocess.run([sys.executable, "scripts/replay_lead.py", "--nights", os.environ.get("REPLAY_NIGHTS", "").strip()]).returncode)
           maintenance = [sys.executable, "scripts/maintain_spend_control.py", "--apply", "--private-report", "/tmp/private-spend-maintenance/evidence.json"]
           code = subprocess.run(maintenance).returncode
           if code != 0:
