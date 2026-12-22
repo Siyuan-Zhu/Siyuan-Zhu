@@ -19,7 +19,7 @@ on:
         options: [rehearsal, first copy, tonight, rollback, rollback by force]
         default: rehearsal
       date:
-        description: "For a rollback: the kept night (YYYY-MM-DD); empty for the night before the one that is up"
+        description: "For a rollback: the kept night (YYYY-MM-DD); empty for the night before the one that is up. The night that is up itself: takes off at once what a take-down names"
         type: string
         required: false
 

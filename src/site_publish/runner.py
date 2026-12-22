@@ -21,7 +21,7 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from src.site_publish import first_copy
-from src.site_publish.nightly import Built, Red, playing, served
+from src.site_publish.nightly import Built, Red, Unread, playing, served
 
 ET = ZoneInfo("America/New_York")
 TREE = Path(os.environ.get("GITHUB_WORKSPACE") or Path(__file__).resolve().parents[2])
@@ -132,9 +132,10 @@ class Bucket:
             raise Red("the kept nights could not be read from the bucket")
 
     def push(self, kept: Path):
-        if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", "--delete-unmatched-destination-objects",
-                     r"--exclude=(^|/)\.", str(kept), self.where]):
-            raise Red("the kept nights could not be written to the bucket")
+        """The sites first, then the seals and the log that point at them, then what is to go: a push that breaks off anywhere leaves whole nights."""
+        for words in ([r"--exclude=^\.|^(.*/)?SEAL\Z|^LOG\.jsonl\Z"], [r"--exclude=^\."], ["--delete-unmatched-destination-objects", r"--exclude=^\."]):
+            if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", *words, str(kept), self.where]):
+                raise Red("the kept nights could not be written to the bucket")
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):
@@ -326,7 +327,7 @@ class RunnerWorld:
         fell = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith(f"fallback: {name} ")), None)
         self.fallback = fell if fell and FALLBACK.match(fell) else ("not a known shape" if fell else None)
         seals = json.loads((out / "SEALS.json").read_text())["seals"]
-        return Built(out / name, name, seals[name])
+        return Built(out / name, name, seals[name], out / "QUIET" if piece else None)   # with a piece make_first builds both
 
     def walk(self, built: Built):
         page, stand_in = free_port(), free_port()
@@ -388,19 +389,26 @@ class RunnerWorld:
         return live_equals(folder, paths, absent, rounds, ask=ask, clock=time.monotonic, nap=time.sleep)
 
     def taken_down(self, site: Path) -> list[str]:
-        """The nights of a kept site whose piece a take-down names, by the credit on each page. Red when a credit or the list cannot be read."""
-        pieces = {}
+        """The nights of a kept site whose piece a take-down names, by the credit on each page. Unread, with the nights that are named for sure,
+        when a credit or a part of the list cannot be read; Red when the list cannot be read at all."""
+        pieces, unread = {}, None
         for night in playing(site):
             credit = CREDIT.search((site / night / "index.html").read_text("utf-8"))
             if credit is None:
-                raise Red("the music credit of a kept page cannot be read")
+                unread = "the music credit of a kept page cannot be read"
+                continue
             pieces[night] = {name: unescape(text) for name, text in credit.groupdict().items()}
         if not pieces:
+            if unread:
+                raise Unread(unread, [])
             return []
         taken = self.take_downs()
         if taken.unread or taken.nameless:
-            raise Red("the list of take-downs has an entry that nobody can read")
-        return sorted(night for night, piece in pieces.items() if taken.name(night, piece))
+            unread = "the list of take-downs has an entry that nobody can read"
+        nights = sorted(night for night, piece in pieces.items() if taken.name(night, piece))
+        if unread:
+            raise Unread(unread, nights)
+        return nights
 
     def front_switch(self):
         return switch("SITE_FRONT")

@@ -47,14 +47,14 @@ def test_kept_nights_round_trip_through_the_bucket_and_work_files_stay_out(tmp_p
     assert nightly.sealed(again / "2026-12-19") == again / "2026-12-19" / "site"
 
 
-def test_the_bucket_rsync_command_excludes_work_files_and_deletes_what_was_pruned():
+def test_a_push_brings_the_sites_then_what_points_at_them_and_deletes_last():
     calls = []
-    bucket = runner.Bucket("gs://b/kept", run=lambda words: calls.append(words) or 0)
-    bucket.push(Path("/k"))
-    words = calls[0]
-    assert words[:3] == ["gcloud", "storage", "rsync"] and "--recursive" in words
-    assert "--delete-unmatched-destination-objects" in words and words[-2:] == ["/k", "gs://b/kept"]
-    assert any(w.startswith("--exclude=") and "\\." in w for w in words)
+    runner.Bucket("gs://b/kept", run=lambda words: calls.append(words) or 0).push(Path("/k"))
+    assert all(words[:3] == ["gcloud", "storage", "rsync"] and "--recursive" in words and words[-2:] == ["/k", "gs://b/kept"] for words in calls)
+    left_out = [re.compile(next(word for word in words if word.startswith("--exclude="))[10:]) for words in calls]
+    paths = [".2026-12-20/half.json", "LOG.jsonl", "2026-12-19/SEAL", "quiet/2026-12-19/SEAL", "2026-12-19/site/.htaccess", "2026-12-19/site/index.html"]
+    assert [[path for path in paths if not each.match(path)] for each in left_out] == [paths[4:], paths[1:], paths[1:]]
+    assert ["--delete-unmatched-destination-objects" in words for words in calls] == [False, False, True]
 
 
 def _site(root: Path) -> Path:
@@ -586,6 +586,7 @@ def test_a_piece_gives_the_build_its_two_files_and_the_page_with_the_player(tmp_
     finally:
         world.close()
     assert (made.name, made.seal, made.folder.name) == ("PAGE", "seal of PAGE", "PAGE")
+    assert made.quiet == tmp_path / "out/QUIET"   # its page without the piece, for the day that a take-down names it
     assert world.music == "yes"   # never which: the log is public
     build = next(words for words, _ in calls if words[2:3] == ["build"])
     assert build[build.index("--track") + 1].endswith("TRIAL.json") and build[build.index("--facts") + 1].endswith("FACTS.json")
@@ -686,7 +687,7 @@ def test_a_list_of_take_downs_that_cannot_be_trusted_stops_the_upload(tmp_path, 
     with pytest.raises(nightly.Red, match="cannot be read"):
         runner.RunnerWorld().taken_down(kept_site(tmp_path / "s"))
     monkeypatch.setattr(withdrawn, "checked", lambda store: Taken(unread=["x"]))
-    with pytest.raises(nightly.Red, match="nobody can read"):
+    with pytest.raises(nightly.Unread, match="nobody can read"):
         runner.RunnerWorld().taken_down(kept_site(tmp_path / "t"))
 
 

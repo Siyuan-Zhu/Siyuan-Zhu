@@ -53,8 +53,11 @@ def due(now: datetime.datetime, store_of=replay_by_measure._firestore, root: Pat
     elif newest_edition(root) != day:
         why = "today's edition is not on main"
     else:
-        record = replay_by_measure.night_record(store_of(), day)
-        if record and replay_by_measure._final(record):
+        store = store_of()
+        record = replay_by_measure.night_record(store, day)
+        if (store.load_run_record(f"site_publish:{day}") or {}).get("result") in ("green", "recovered"):
+            why = "the page of the night is up already"
+        elif record and replay_by_measure._final(record):
             why = "the night has its choice"
         elif replay_by_measure._asked(record):
             why = "a choice was started and did not end: a person looks"

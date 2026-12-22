@@ -88,7 +88,8 @@ class World:
             raise TimeoutError("a private text")
         name = "PAGE" if piece else "QUIET"
         if hasattr(self, "tonight_plays"):
-            return Built(music_site(out / name, day, bool(piece)), name, "seal")
+            quiet = music_site(out / "QUIET", day, False) if piece and getattr(self, "makes_quiet", False) else None
+            return Built(music_site(out / name, day, bool(piece)), name, "seal", quiet)
         return Built(site(out / name, day, "tonight"), name, "seal")
 
     def walk(self, built):
@@ -130,7 +131,7 @@ def kept(tmp_path):
 
 
 def up_now(world, kept, day="2026-12-19"):
-    world.host = nightly.files(kept / day / "site")
+    world.host = nightly.files(nightly.sealed(kept / day))
 
 
 def go(w, kept, tmp_path, **kw):
@@ -570,7 +571,7 @@ def test_the_way_back_leaves_out_a_night_that_was_taken_down(tmp_path, kept, way
         nightly.Log(kept).write({"day": "2026-12-20", "result": "uploading"})
         assert nightly.recover(world, kept, tmp_path / "alerts", "2026-12-20")["steps"][-1] == ("way_back", "2026-12-19", True)
     assert not any(path.startswith("2026-12-18/") for path in world.host) and "2026-12-19/index.html" in world.host
-    assert (kept / "2026-12-19/site/2026-12-18").is_dir()   # the kept copy stays as it was sealed
+    assert world.host == nightly.files(nightly.sealed(kept / "2026-12-19"))   # it is out of the kept copy too, so no later run needs the list
 
 
 def test_a_list_of_take_downs_that_cannot_be_read_does_not_stop_the_way_back(tmp_path, kept):
@@ -639,7 +640,7 @@ def test_a_front_page_that_was_taken_down_needs_a_new_front(tmp_path, kept):
     up_now(world, kept)
     world.taken = ["2026-12-19"]
     row = go(world, kept, tmp_path)
-    assert row["result"] == "red" and "rollback comes first" in row["why"] and world.uploads == []
+    assert row["result"] == "red" and "SITE_FRONT is off" in row["why"] and world.uploads == []
 
 
 def test_the_first_copy_is_kept_as_the_night_that_is_up_and_uploads_nothing(tmp_path):
@@ -663,12 +664,13 @@ def test_the_first_copy_is_kept_as_the_night_that_is_up_and_uploads_nothing(tmp_
 # nights with music and nights without it on one site
 
 
-def mixed(tmp_path, *nights):
+def mixed(tmp_path, *nights, makes_quiet=False):
     """A host and a bucket after these nights: (day, music) in order, each published by the core itself."""
     kept, row = tmp_path / "kept", None
     first, *rest = nights
     nightly.keep(kept, first[0], music_site(tmp_path / "first", first[0], first[1], "last"))
     world = World(tmp_path)
+    world.makes_quiet = makes_quiet
     world.upload(kept / first[0] / "site")
     for day, music in rest:
         world.clock, world.tonight_plays = dt.datetime.fromisoformat(day + "T05:13:00-05:00"), music
@@ -746,6 +748,178 @@ def test_an_older_piece_that_was_taken_down_is_said_and_the_night_goes_up(tmp_pa
     world.clock, world.withdrawn = MORNING, ["2026-12-18"]
     row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
     assert row["result"] == "green" and row["taken_down"] == ["2026-12-18"]
+
+
+THREE = ("2026-12-17", False), ("2026-12-18", True), ("2026-12-19", False)
+
+
+@pytest.mark.parametrize("front", [True, False])
+def test_an_older_night_whose_piece_was_taken_down_gets_its_page_without_music(tmp_path, front):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    world.clock, world.front, world.withdrawn = MORNING, front, ["2026-12-18"]
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["cleared"] == ["2026-12-18"] and "taken_down" not in row
+    assert world.host["2026-12-18/index.html"] == b"page 2026-12-18 tonight " and b"Piece of" not in world.host["LICENCES.txt"]
+    assert world.host == nightly.files(kept / "2026-12-20/site")
+
+
+def test_a_piece_is_taken_off_at_once_by_putting_up_the_same_night_again(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE[:2], makes_quiet=True)
+    world.withdrawn = ["2026-12-18"]
+    assert nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-18")["result"] == "rolled_back"
+    assert world.host["index.html"] == world.host["2026-12-18/index.html"] == b"page 2026-12-18 tonight "
+    assert world.host == nightly.files(nightly.sealed(kept / "2026-12-18"))   # the kept copy is the quiet one now
+    world.clock, world.tonight_plays = MORNING, False
+    assert nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")["result"] == "green"
+
+
+def test_an_older_night_is_taken_off_at_once_the_same_way(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE)
+    world.taken = ["2026-12-18"]
+    row = nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19")
+    assert row["result"] == "rolled_back" and row["cleared"] == ["2026-12-18"]
+    assert not any(path.startswith("2026-12-18/") for path in world.host) and b"Piece of" not in world.host["LICENCES.txt"]
+    assert not (nightly.sealed(kept / "2026-12-19") / "2026-12-18").exists()
+
+
+def test_the_way_back_is_without_a_piece_that_was_taken_down_and_the_next_night_knows_it(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    world.clock, world.withdrawn, world.break_upload = MORNING, ["2026-12-18"], "raise"
+    assert nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")["steps"][-1] == ("way_back", "2026-12-19", True)
+    assert b"<audio" not in world.host["2026-12-18/index.html"]
+    world.clock = MORNING + dt.timedelta(days=1)
+    assert nightly.night(world, kept, "2026-12-21", tmp_path / "alerts")["result"] == "green"
+
+
+def test_a_quiet_copy_that_is_not_as_it_was_sealed_is_not_used(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    (kept / "quiet/2026-12-18/site/2026-12-18/index.html").write_text("changed")
+    world.clock, world.withdrawn = MORNING, ["2026-12-18"]
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["taken_down"] == ["2026-12-18"] and "cleared" not in row
+
+
+def unreadable(site):
+    raise Red("the list of take-downs has an entry that nobody can read")
+
+
+@pytest.mark.parametrize("away", ["2026-12-17", "2026-12-19"])
+@pytest.mark.parametrize("fault", ["raise", "drop:2026-12-20/plate.webp", "front"])
+def test_a_night_taken_down_stays_away_when_the_upload_fails_and_the_music_cannot_be_judged(tmp_path, away, fault):
+    """The second one is the front page's own night: the newest night left takes its place."""
+    world, kept, _ = mixed(tmp_path, *THREE)
+    world.clock, world.taken, world.taken_down = MORNING, [away], unreadable
+    if fault == "front":
+        world.check_front = lambda built, front: False
+    else:
+        world.break_upload = fault
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "red" and row["steps"][-1] == ("way_back", "2026-12-19", True)
+    assert not any(path.startswith(away) for path in world.host)
+    assert world.host["index.html"] == world.host["2026-12-18/index.html" if away == "2026-12-19" else "2026-12-19/index.html"]
+
+
+@pytest.mark.parametrize("then", ["undone", "unreadable"])
+def test_after_a_way_back_that_took_a_piece_off_the_next_night_does_not_need_the_same_list(tmp_path, then):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    world.clock, world.withdrawn, world.break_upload = MORNING, ["2026-12-18"], "raise"
+    assert nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")["steps"][-1][-1] is True
+    world.withdrawn, world.clock = [], MORNING + dt.timedelta(days=1)
+    if then == "unreadable":
+        world.taken_down = unreadable
+    assert nightly.night(world, kept, "2026-12-21", tmp_path / "alerts")["result"] == "green"
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_piece_with_no_quiet_page_does_not_hold_back_another_take_down(tmp_path, force):
+    world, kept, _ = mixed(tmp_path, ("2026-12-16", True), *THREE, makes_quiet=True)
+    world.withdrawn, world.taken = ["2026-12-16"], ["2026-12-17"]
+    row = nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19", force=force)
+    assert row["result"] == "rolled_back" and row["cleared"] == ["2026-12-17"] and row["taken_down"] == ["2026-12-16"]
+    assert not any(path.startswith("2026-12-17") for path in world.host)
+
+
+def test_a_night_that_stays_the_front_page_for_days_can_be_taken_down(tmp_path):
+    world, kept, _ = mixed(tmp_path, ("2026-12-17", False))
+    world.front, world.tonight_plays = False, False
+    world.clock = MORNING - dt.timedelta(days=2)
+    assert nightly.night(world, kept, "2026-12-18", tmp_path / "alerts")["result"] == "green"
+    world.taken, world.clock = ["2026-12-17"], world.clock.replace(hour=14)
+    assert nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-18")["result"] == "rolled_back"
+    assert world.host["index.html"] == b"page 2026-12-18 tonight " and not any(path.startswith("2026-12-17") for path in world.host)
+
+
+def test_a_take_down_during_the_build_counts_for_the_same_night(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE)
+    world.clock, build = MORNING, world.build
+    def slow(*words):
+        world.taken = ["2026-12-17"]
+        return build(*words)
+    world.build = slow
+    assert nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")["cleared"] == ["2026-12-17"]
+    assert not any(path.startswith("2026-12-17") for path in world.host)
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_rollback_is_red_when_the_night_it_leaves_still_answers(tmp_path, force):
+    """Taken down first, so it is out of its own kept copy already; the host, or its cache, keeps the old page."""
+    world, kept, _ = mixed(tmp_path, *THREE)
+    world.taken, live_equals = ["2026-12-19"], world.live_equals
+    world.live_equals = lambda folder, paths, absent=(), rounds=3: live_equals(folder, paths, absent, rounds) and "2026-12-19/index.html" not in absent
+    with pytest.raises(Red, match="not on the host as kept"):
+        nightly.rollback(world, kept, tmp_path / "alerts", force=force)
+
+
+def test_a_copy_to_the_bucket_that_breaks_off_leaves_a_whole_night(tmp_path):
+    kept = tmp_path / "kept"
+    first = nightly.keep(kept, "2026-12-19", music_site(tmp_path / "s", "2026-12-19", False, "first"))
+    before = (kept / "2026-12-19/SEAL").read_text()
+    shutil.copytree(first, tmp_path / "first")
+    later = nightly.keep(kept, "2026-12-19", music_site(tmp_path / "t", "2026-12-19", False, "later"), ["index.html"])
+    assert nightly.sealed(kept / "2026-12-19") == later and nightly.loose(kept / "2026-12-19") == {"index.html"}
+    assert sorted(path.name[:5] for path in (kept / "2026-12-19").iterdir()) == ["LOOSE", "SEAL", "site-"]
+    shutil.copytree(tmp_path / "first", kept / "2026-12-19/site")   # the bucket has both sites, and the seal is the old one
+    (kept / "2026-12-19/SEAL").write_text(before)
+    assert nightly.sealed(kept / "2026-12-19") == kept / "2026-12-19/site" and not nightly.loose(kept / "2026-12-19")
+
+
+def test_one_entry_that_nobody_can_read_does_not_hold_back_the_pieces_that_are_named(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    def in_part(site):
+        raise nightly.Unread("the list of take-downs has an entry that nobody can read", [n for n in ["2026-12-18"] if n in nightly.playing(site)])
+    world.clock, world.taken_down = MORNING, in_part
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["cleared"] == ["2026-12-18"] and "nobody can read" in row["taken_down"] and b"<audio" not in world.host["2026-12-18/index.html"]
+
+
+def test_tonights_piece_taken_down_during_the_build_is_left_out(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    world.clock, world.tonight_plays, walk = MORNING, True, world.walk
+    def slow(built):
+        world.withdrawn = ["2026-12-20"]
+        walk(built)
+    world.walk = slow
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "green" and row["music"] == "left out: taken down" and "taken_down" not in row
+    assert "2026-12-20" not in nightly.playing(kept / "2026-12-20/site")
+
+
+def test_after_a_checked_upload_every_file_counts_again(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE)
+    world.taken = ["2026-12-18"]
+    nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19")
+    world.host["LICENCES.txt"], world.clock, count = b"changed by somebody", MORNING, len(world.uploads)
+    row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
+    assert row["result"] == "red" and "not the kept night" in row["why"] and len(world.uploads) == count
+
+
+def test_a_rollback_without_a_readable_list_uploads_nothing(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE)
+    count, answers = len(world.uploads), iter([frozenset()])
+    world.away = lambda: next(answers)   # it answers once and then no more
+    with pytest.raises(Red):
+        nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19")
+    assert len(world.uploads) == count
 
 
 def test_a_list_of_take_downs_that_cannot_be_read_does_not_stop_the_night(tmp_path, monkeypatch):

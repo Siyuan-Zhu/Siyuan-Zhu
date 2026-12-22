@@ -1,7 +1,7 @@
 """The night's page goes up by itself: canary first, then the front, with the way back.
 
 Everything outside (clock, store, builder, host) comes through World, so the tests can stand in for each part.
-The site that is up is always one kept folder, sealed: kept/DATE/site with kept/DATE/SEAL. The log says which one is up.
+The site that is up is always one kept folder, sealed: kept/DATE/site with kept/DATE/SEAL (kept_as). The log says which one is up.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,6 +34,15 @@ class Built:
     folder: Path   # the sealed folder that would be the whole site tonight
     name: str      # PAGE or QUIET
     seal: str
+    quiet: Path | None = None   # the same night without its piece, when it has one
+
+
+class Unread(Red):
+    """The list of take-downs, or a page's credit, could be read in part. nights: those whose piece is named for sure."""
+
+    def __init__(self, why: str, nights: list[str]):
+        super().__init__(why)
+        self.nights = nights
 
 
 def served(paths) -> list[str]:
@@ -78,6 +87,12 @@ def uncredited(folder: Path) -> list[str]:
     return sorted(nights - {match[1] for match in CREDIT.finditer((folder / "LICENCES.txt").read_text("utf-8"))})
 
 
+def with_credits(text: str, credits: dict[str, str]) -> str:
+    """The site's list of credits with these pieces, newest night first, and the rest of it as it is."""
+    rest = CREDIT.sub("", text.removeprefix(CREDITS)).lstrip("\n")
+    return (CREDITS + "\n".join(credits[night] for night in sorted(credits, reverse=True)) + "\n" if credits else "") + rest
+
+
 def for_all_nights(into: Path, other: Path) -> None:
     """The builder makes one night, so its rules, list of credits and privacy page speak for that night alone. On a site with other nights they
     must let every player load its sound, credit every piece and name the music's host. into has one side's three files, other the other side's."""
@@ -89,8 +104,7 @@ def for_all_nights(into: Path, other: Path) -> None:
     listed, others = ((side / "LICENCES.txt").read_text("utf-8") for side in (into, other))
     credits = {match[1]: match[0] for text in (others, listed) for match in CREDIT.finditer(text) if match[1] in nights}
     if credits:
-        rest = CREDIT.sub("", listed.removeprefix(CREDITS)).lstrip("\n")
-        (into / "LICENCES.txt").write_text(CREDITS + "\n".join(credits[night] for night in sorted(credits, reverse=True)) + "\n" + rest, "utf-8")
+        (into / "LICENCES.txt").write_text(with_credits(listed, credits), "utf-8")
     quiet, music = (_privacy_body(PRIVACY_LINES[plays]) for plays in (False, True))
     for side in (into, other):   # tonight's page is always in the builder's present words; an older one may not be
         page = (side / "privacy/index.html").read_text("utf-8").replace(quiet, music)
@@ -103,25 +117,21 @@ def for_all_nights(into: Path, other: Path) -> None:
 SIZE_WATCH = 500_000_000   # the site grows by one night a day; past this the night's row says so
 
 
-def of_a_night(path: str, nights) -> bool:
-    return "/" in path and path.split("/", 1)[0] in nights
-
-
 def front_night(site: Path) -> str | None:
     """The night that the front page shows."""
     front = (site / "index.html").read_bytes()
     return next((page.parent.name for page in site.glob("*-*-*/index.html") if page.read_bytes() == front), None)
 
 
-def carried(front: Path, last: Path, day: str, into: Path, away=frozenset()) -> None:
-    """Tonight's front with every night and marked file of the site that is up: no past /DATE/ page is dropped but a night taken down (away).
-    Tonight's own night is the builder's; a marked file with one name and two contents is refused."""
+def carried(front: Path, last: Path, day: str, into: Path) -> None:
+    """Tonight's front with every night and marked file of the site that is up (last): no past /DATE/ page is dropped. Tonight's own
+    night is the builder's; a marked file with one name and two contents is refused."""
     keep_copy(front, into)
     mine, old = files(front), files(last)
     for path, data in old.items():
         top = path.split("/", 1)[0]
         is_night = len(top) == 10 and top[4] == "-" and top != day and "/" in path
-        if not (is_night or path.startswith("a/")) or of_a_night(path, away):
+        if not (is_night or path.startswith("a/")):
             continue
         if path in mine:
             if mine[path] != data and path.startswith("a/"):
@@ -136,17 +146,16 @@ def keep_copy(source: Path, into: Path) -> None:
     shutil.copytree(source, into, ignore=lambda d, names: [n for n in names if n == HOST_TOOL])
 
 
-def union(last: Path, tonight: Path, day: str, into: Path, away=frozenset()) -> list[str]:
-    """Last night's site with tonight's night folder and its marked files beside it, and without the nights taken down (away). Returns the paths
-    that are tonight's."""
+def union(last: Path, tonight: Path, day: str, into: Path) -> list[str]:
+    """Last night's site with tonight's night folder and its marked files beside it. Returns the paths that are tonight's."""
     if into.exists():
         raise Red("the canary folder is there already")
     keep_copy(last, into)
-    for night in away:
-        shutil.rmtree(into / night, ignore_errors=True)
     old, new, added = files(last), files(tonight), []
     if day + "/index.html" not in new:
         raise Red("tonight's folder has no page of its night")
+    if "index.html" not in old:   # every older night was taken down
+        shutil.copyfile(tonight / day / "index.html", into / "index.html")
     for path, data in new.items():
         if not (path.startswith(day + "/") or path.startswith("a/")):
             continue
@@ -216,24 +225,130 @@ def kept_nights(kept: Path) -> list[Path]:
     return sorted(p for p in kept.iterdir() if p.is_dir() and len(p.name) == 10 and p.name[4] == "-") if kept.exists() else []
 
 
-def keep(kept: Path, day: str, folder: Path) -> Path:
-    """Tonight's site into kept/day with its seal, in one rename."""
-    fresh = kept / f".{day}-new"
+def kept_as(night: Path) -> tuple[str, Path, Path]:
+    """A kept night's seal, its site and its list of loose paths. The first copy of a night is in site/. A later one, with something taken out, goes
+    beside it in a folder with its seal's name, and the SEAL file, written last, says which one counts: a copy to the bucket that breaks off
+    halfway leaves a whole night there, the earlier or the later one."""
+    mark = (night / "SEAL").read_text().strip() if (night / "SEAL").exists() else ""
+    later = night / f"site-{mark[:12]}"
+    return mark, later if mark and later.is_dir() else night / "site", night / f"LOOSE-{mark[:12]}.json"
+
+
+def keep(kept: Path, day: str, folder: Path, loose=()) -> Path:
+    """A site into kept/day with its seal. loose: the paths in which the host may still differ from it."""
+    night, fresh = kept / day, kept / f".{day}-new"
     shutil.rmtree(fresh, ignore_errors=True)
-    (fresh).mkdir(parents=True)
+    fresh.mkdir(parents=True)
     keep_copy(folder, fresh / "site")
-    (fresh / "SEAL").write_text(seal(fresh / "site"))
-    shutil.rmtree(kept / day, ignore_errors=True)
-    os.replace(fresh, kept / day)
-    return kept / day / "site"
+    mark = seal(fresh / "site")
+    (fresh / "SEAL").write_text(mark)
+    if loose:
+        (fresh / f"LOOSE-{mark[:12]}.json").write_text(json.dumps(sorted(loose)))
+    if not night.exists():
+        os.replace(fresh, night)
+        return night / "site"
+    old = [path for path in night.iterdir() if path.name != "SEAL"]
+    site = night / f"site-{mark[:12]}"
+    if site in old:   # the same site again: what is there may have been changed since
+        shutil.rmtree(site)
+    os.replace(fresh / "site", site)
+    for name in [path.name for path in fresh.glob("LOOSE-*")] + ["SEAL"]:
+        os.replace(fresh / name, night / name)
+    for path in old:
+        if path != site and path.name != f"LOOSE-{mark[:12]}.json":
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+    shutil.rmtree(fresh)
+    return site
 
 
 def sealed(night: Path) -> Path:
     """A kept night's site, only when it is still as it was sealed."""
-    site, mark = night / "site", night / "SEAL"
-    if not mark.exists() or seal(site) != mark.read_text().strip():
+    mark, site, _ = kept_as(night)
+    if not mark or not site.is_dir() or seal(site) != mark:
         raise Red(f"the kept night {night.name} is not as it was sealed")
     return site
+
+
+def keep_quiet(kept: Path, day: str, built: Built) -> None:
+    """The files that tonight's page without its piece has of its own, kept for the day that a take-down names the piece."""
+    if built.quiet is None:
+        return
+    with_piece = files(built.folder)
+    with tempfile.TemporaryDirectory(prefix="quiet-") as made:
+        for path, data in files(built.quiet).items():
+            if (path.startswith((day + "/", "a/"))) and with_piece.get(path) != data:
+                (Path(made) / path).parent.mkdir(parents=True, exist_ok=True)
+                (Path(made) / path).write_bytes(data)
+        keep(kept / "quiet", day, Path(made))
+
+
+def cleared(kept: Path, site: Path, into: Path, away, withdrawn) -> tuple[Path, list[str]]:
+    """A kept site without the nights taken down (away), and with the page without music for each night whose piece was taken down (withdrawn)
+    and that has one kept. Returns the site itself when there is nothing to do, else the new folder, and the nights that it changed. With no
+    night left it has no front page."""
+    quiet = {}
+    for night in set(withdrawn) - set(away):
+        try:
+            quiet[night] = files(sealed(kept / "quiet" / night))
+        except Red:
+            continue   # none kept, or not as it was kept: the caller finds the piece still there and says so
+    changed = sorted({night for night in away if (site / night).is_dir()} | set(quiet))
+    if not changed:
+        return site, []
+    front = front_night(site)
+    keep_copy(site, into)
+    for night in changed:
+        if night not in quiet:
+            shutil.rmtree(into / night)
+            continue
+        for path, data in quiet[night].items():
+            (into / path).parent.mkdir(parents=True, exist_ok=True)
+            (into / path).write_bytes(data)
+    if front in changed:   # a night without its piece stays the front page; for one that is away the newest night left takes its place
+        left = [front] if front in quiet else sorted(page.parent.name for page in into.glob("*-*-*/index.html"))[-1:]
+        (into / "index.html").unlink()
+        for night in left:
+            shutil.copyfile(into / night / "index.html", into / "index.html")
+    if (listed := into / "LICENCES.txt").exists():
+        text = listed.read_text("utf-8")
+        listed.write_text(with_credits(text, {match[1]: match[0] for match in CREDIT.finditer(text) if match[1] not in changed}), "utf-8")
+    return into, changed
+
+
+def loose(night: Path) -> set[str]:
+    """The paths in which the host may still differ from a kept night, because the kept copy was cleared and the host maybe not yet."""
+    paths = kept_as(night)[2]
+    return set(json.loads(paths.read_text())) if paths.exists() else set()
+
+
+def clear(world, kept: Path, name: str) -> list[str]:
+    """Take out of a kept night what was taken down since, before anything is made from it: so neither the next site nor a way back can bring it
+    up again, also when the list cannot be read later. Returns the nights that changed. Red when the list cannot be read now."""
+    site, away = sealed(kept / name), world.away()
+    try:
+        withdrawn = world.taken_down(site)
+    except Red as unread:
+        withdrawn = getattr(unread, "nights", [])   # those that are named for sure; the night's last check reads the list again and says so
+    with tempfile.TemporaryDirectory(prefix="clear-") as made:
+        clean, changed = cleared(kept, site, Path(made) / "site", away, withdrawn)
+        if changed:
+            old, new = files(site), files(clean)
+            keep(kept, name, clean, loose(kept / name) | {path for path in old.keys() | new.keys() if old.get(path) != new.get(path)})
+    return changed
+
+
+def named(world, site: Path, night: str) -> bool:
+    """Whether a take-down names the piece of this night of a site."""
+    try:
+        return night in world.taken_down(site)
+    except Red as unread:
+        return night in getattr(unread, "nights", [])
+
+
+def is_up(world, night: Path, absent=()) -> bool:
+    """Whether the host has this kept night, apart from what was cleared in it."""
+    site = sealed(night)
+    return world.live_equals(site, [path for path in files(site) if path not in loose(night)], absent=absent, rounds=1)
 
 
 def prune(kept: Path, up: str | None) -> list[str]:
@@ -381,6 +496,11 @@ def _night(world, kept, day, alerts, upload, last_try):
             if getattr(world, said, None):
                 row[said] = getattr(world, said)
         steps += [("built", built.name, built.seal), "walk"]
+        if upload:
+            try:
+                keep_quiet(kept, day, built)
+            except Exception as fault:
+                row["quiet_copy"] = f"failed {type(fault).__name__}"   # the page goes up all the same
         if not upload:
             row["result"] = "walked"
             log.write(row)
@@ -388,19 +508,26 @@ def _night(world, kept, day, alerts, upload, last_try):
         up = log.up() or ([p.name for p in kept_nights(kept) if p.name < day] or [None])[-1]
         if up is None or not (kept / up).is_dir():
             raise Red("no kept folder of the night that is up: the job cannot know what is up")
-        last_up = sealed(kept / up)
+        if changed := clear(world, kept, up):
+            row["cleared"] = changed
+        if day in world.away():                         # the list again: the build takes minutes
+            raise Red("this night was taken down")
+        if built.quiet is not None and named(world, built.folder, day):   # tonight's own piece, taken down since the build began
+            world.music = row["music"] = "left out: taken down"
+            built = world.build(day, half, work / "out-late", [])
+            world.walk(built)
+        last_up, cut = sealed(kept / up), loose(kept / up)
         unknown = [] if (last_up / day / "index.html").exists() else [day + "/index.html"]   # tonight's page up, but not in the kept night: unknown
-        still = [path for path in files(last_up) if not of_a_night(path, away)]   # a night taken down may be gone from the host already
-        if not world.live_equals(last_up, still, absent=unknown, rounds=1):
+        if not is_up(world, kept / up, unknown):
             raise Red(f"what is up is not the kept night {up}: nothing uploaded")
-        if front_night(last_up) in away and not world.front_switch():
-            raise Red("the front page is a night that was taken down: a rollback comes first")
+        if not (last_up / "index.html").exists() and not world.front_switch():
+            raise Red("every older night was taken down, so tonight's page has to be the front page: SITE_FRONT is off")
         steps.append(("up_is_known", up))
         may_upload(world)
         canary = work / "canary"
-        tonight = union(last_up, built.folder, day, canary, away)
+        tonight = union(last_up, built.folder, day, canary)
         canary_seal = seal(canary)
-        if canary_seal == seal(last_up) and not world.front_switch():
+        if canary_seal == seal(last_up) and not cut and not world.front_switch():
             row |= {"result": "green", "up": up, "uploaded": False, "why": "nothing new: what is up already holds tonight's page"}
             log.write(row)
             return row
@@ -408,14 +535,14 @@ def _night(world, kept, day, alerts, upload, last_try):
         start(log, row)
         uploaded = True
         world.upload(canary)
-        if not world.live_equals(canary, None, absent=gone(last_up, canary)):
+        if not world.live_equals(canary, None, absent=sorted(set(gone(last_up, canary)) | cut - files(canary).keys())):
             raise Red("the canary is not on the host as made")
         steps.append(("canary", canary_seal, len(tonight)))
         if world.front_switch():
             may_upload(world)
             world.verify(built)                                     # the builder's own seal, right before the upload
             front = work / "front"
-            carried(built.folder, last_up, day, front, away)
+            carried(built.folder, last_up, day, front)
             front_built = Built(front, built.name, built.seal)
             world.upload(front)
             if not world.check_front(built, front) or not world.live_equals(front, None, absent=gone(canary, front)):
@@ -430,8 +557,8 @@ def _night(world, kept, day, alerts, upload, last_try):
         if missing := uncredited(kept_site):
             row["uncredited"] = missing
         try:
-            if withdrawn := world.taken_down(kept_site):
-                row["taken_down"] = withdrawn
+            if left := sorted({*world.taken_down(kept_site), *(night for night in world.away() if (kept_site / night).is_dir())}):
+                row["taken_down"] = left
         except Red as unread:
             row["taken_down"] = str(unread)
         if sum(sizes) > SIZE_WATCH:
@@ -450,25 +577,18 @@ def _night(world, kept, day, alerts, upload, last_try):
     return row
 
 
-def back_up(world, last_up: Path, replaced: list[Path]) -> bool:
-    """Last night's kept site up again, checked: all its files as kept but the nights taken down since, and none of the replaced folders' own
-    files left. A list of take-downs that cannot be read does not leave a broken site up. A front page that was taken down stays down."""
-    try:
-        away = world.away()
-    except Exception:
-        away = frozenset()
-    if away and front_night(last_up) in away:
+def back_up(world, night: Path, replaced: list[Path], also=frozenset()) -> bool:
+    """A kept night up again, checked: all its files as kept, and none left of the replaced folders' own files, of what was cleared in it, or of
+    these other paths (also). What was taken down is out of the kept night already (clear). Without a front page nothing goes up."""
+    site = sealed(night)
+    if not (site / "index.html").exists():
         return False
-    with tempfile.TemporaryDirectory(prefix="way-back-") as made:
-        site = last_up
-        if any((last_up / night).is_dir() for night in away):
-            site = Path(made) / "site"
-            keep_copy(last_up, site)
-            for night in away:
-                shutil.rmtree(site / night, ignore_errors=True)
-        world.upload(site)
-        absent = sorted({p for folder in (*replaced, last_up) if folder is not None and folder.exists() for p in gone(folder, site)})
-        return world.live_equals(site, None, absent=absent)
+    world.upload(site)
+    absent = {path for folder in replaced if folder is not None and folder.exists() for path in gone(folder, site)}
+    up = world.live_equals(site, None, absent=sorted(absent | (loose(night) | also) - files(site).keys()))
+    if up:
+        kept_as(night)[2].unlink(missing_ok=True)   # the host is proven equal in every file
+    return up
 
 
 def _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up, replaced, front):
@@ -478,7 +598,7 @@ def _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up, r
     if uploaded and last_up is not None:
         ok = False
         try:
-            ok = back_up(world, last_up, [replaced, front.folder if front is not None else None])
+            ok = back_up(world, log.path.parent / up, [replaced, front.folder if front is not None else None])
         except Exception:
             pass
         steps.append(("way_back", up, ok))
@@ -500,9 +620,12 @@ def recover(world, kept: Path, alerts: Path, day: str) -> dict:
         up = log.up() or ([p.name for p in kept_nights(kept) if p.name < day] or [None])[-1]
         ok = False
         try:
-            last_up = sealed(kept / up) if up and (kept / up).is_dir() else None
-            if last_up is not None:
-                ok = back_up(world, last_up, [p for p in (kept / f".{day}" / "canary", kept / f".{day}" / "front") if p.exists()])
+            if up and (kept / up).is_dir():
+                try:
+                    clear(world, kept, up)
+                except Red:
+                    pass   # the run that was stopped cleared it before its upload; a broken site is worse than waiting for the list
+                ok = back_up(world, kept / up, [p for p in (kept / f".{day}" / "canary", kept / f".{day}" / "front") if p.exists()])
         except Exception:
             ok = False
         row |= {"result": "red", "uploaded": True, "why": "the run was stopped during an upload",
@@ -514,7 +637,8 @@ def recover(world, kept: Path, alerts: Path, day: str) -> dict:
 
 
 def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: bool = False) -> dict:
-    """Upload a kept night again (default: the one before the one that is up) and check it.
+    """Upload a kept night again (default: the one before the one that is up) and check it, without what was taken down since. With the night that
+    is up as day, this takes a night or a piece off the site at once.
     force: what is up is not proven first, and the hours before the edition do not hold it back: the one way to repair a broken site."""
     with alone(kept):
         log, nights = Log(kept), kept_nights(kept)
@@ -532,27 +656,44 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: 
                 if chosen not in nights:
                     raise Red(f"no kept night {day}")
             row["day"] = chosen.name
+            up = log.up()
+            again = chosen.name == up
+            if chosen.name in world.away() and not again:
+                raise Red("that night was taken down: nothing uploaded")
+            if changed := clear(world, kept, chosen.name):
+                row["cleared"] = changed
             site = sealed(chosen)
-            if held := sorted(night for night in world.away() if (site / night).is_dir()):
-                raise Red(f"the kept site holds a night that was taken down ({', '.join(held)}): nothing uploaded")
-            if withdrawn := world.taken_down(site):
-                raise Red(f"music that was taken down is on that kept night's site ({', '.join(withdrawn)}): nothing uploaded")
+            if not (site / "index.html").exists():
+                raise Red("every night of that kept site was taken down: nothing uploaded")
+            try:
+                left = world.taken_down(site)
+            except Red as unread:
+                if not again:
+                    raise
+                left = str(unread)
+            if left and not again:
+                raise Red(f"music that was taken down is on that kept night's site ({', '.join(left)}): nothing uploaded")
+            if left:
+                row["taken_down"] = left   # it is up already, and what else was taken down still goes
             if not world.signed_in():
                 raise Red("the host tool is not signed in")
             if not force:
                 may_upload(world)
-            up = log.up()
-            now_up = sealed(kept / up) if up and (kept / up).is_dir() else None
+            was_up = now_up = kept / up if up and (kept / up).is_dir() else None
             if force:
                 row["steps"].append("forced")
                 now_up = None
-            elif now_up is None or not world.live_equals(now_up, None, rounds=1):
-                raise Red("what is up is not a kept night: nothing uploaded")
             else:
+                if now_up is not None:
+                    clear(world, kept, up)
+                    sealed(now_up)
+                if now_up is None or not is_up(world, now_up):
+                    raise Red("what is up is not a kept night: nothing uploaded")
                 row["steps"].append(("up_is_known", up))
             start(log, row)
             try:
-                if not back_up(world, site, [now_up]):
+                # was_up may have been cleared already, so its loose paths are asked for too: they may still answer
+                if not back_up(world, chosen, [kept_as(was_up)[1]] if was_up else [], loose(was_up) if was_up else frozenset()):
                     raise Red(f"the kept night {chosen.name} is not on the host as kept")
             except Exception as failed:
                 ok = False

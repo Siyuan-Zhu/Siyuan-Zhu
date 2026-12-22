@@ -54,6 +54,12 @@ def test_a_night_is_never_chosen_or_paid_for_twice(root, output, record):
     assert night_music.due(MORNING, lambda: Store(record), root) == 0 and output()["due"] == "false"
 
 
+@pytest.mark.parametrize("result, due", [("green", "false"), ("recovered", "false"), ("red", "true"), ("waiting", "true")])
+def test_no_piece_is_paid_for_after_the_page_is_up(root, output, result, due):
+    page = {"run_id": f"site_publish:{DAY}", "kind": "site_publish", "date": DAY, "result": result}
+    assert night_music.due(MORNING, lambda: Store(page), root) == 0 and output()["due"] == due
+
+
 def test_a_killed_choice_asks_for_a_person(root, output, capsys):
     killed = {key: value for key, value in night(reason="started").items() if key != "seconds"}
     night_music.due(MORNING, lambda: Store(killed), root)
