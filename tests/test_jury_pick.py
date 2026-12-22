@@ -340,3 +340,43 @@ def test_input_is_not_modified():
     pick(order, ballots)
     assert ballots == before
     assert order == ORDER
+
+
+# the vote: a piece needs four of the five readers, and a reader who did not answer counts against none
+
+
+def voted(fits_by_reader, ranking=("a", "b", "c"), harmful=()):
+    return [{"reader": f"r{n}", "ranking": list(ranking), "harmful": list(harmful), "fits": list(fits)} for n, fits in enumerate(fits_by_reader, 1)]
+
+
+@pytest.mark.parametrize("voters, yes, picked", [(5, 4, "a"), (5, 3, None), (4, 3, "a"), (4, 2, None), (3, 2, "a"), (3, 1, None)])
+def test_with_the_vote_a_piece_is_out_when_two_readers_say_that_it_does_not_fit(voters, yes, picked):
+    result = pick(["a", "b", "c"], voted([("a",)] * yes + [()] * (voters - yes)), vote=True)
+    assert (result["picked"], result["reason"]) == (picked, "picked" if picked else "none_fits") and result["fits"] == {"a": yes, "b": 0, "c": 0}
+
+
+def test_the_best_ranked_of_the_fitting_pieces_plays_also_when_a_better_ranked_one_does_not_fit():
+    assert pick(["a", "b", "c"], voted([("c", "b")] * 5), vote=True)["picked"] == "b"
+
+
+def test_a_harmful_piece_stays_out_however_well_it_fits():
+    result = pick(["a", "b", "c"], voted([("a",)] * 5, harmful=("a",)), vote=True)
+    assert (result["picked"], result["reason"]) == (None, "none_fits")
+
+
+def test_all_barred_keeps_its_own_name_with_the_vote():
+    assert pick(["a", "b", "c"], voted([("a",)] * 5, harmful=("a", "b", "c")), vote=True)["reason"] == "all_barred"
+
+
+@pytest.mark.parametrize("fits", [None, "a", ["z"], ["a", "a"], [1]])
+def test_a_ballot_without_a_sound_vote_does_not_count_and_too_few_is_never_a_quiet_night(fits):
+    ballots = voted([("a",)] * 5)
+    for ballot in ballots[:3]:
+        ballot["fits"] = fits
+    result = pick(["a", "b", "c"], ballots, vote=True)
+    assert (result["valid"], result["reason"]) == (2, "too_few_readers")
+
+
+def test_without_the_vote_a_ballot_s_fits_are_not_read():
+    result = pick(["a", "b", "c"], voted([()] * 5))
+    assert result["picked"] == "a" and "fits" not in result

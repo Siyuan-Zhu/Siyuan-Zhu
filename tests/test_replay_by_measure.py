@@ -681,9 +681,9 @@ def test_a_take_down_reaches_a_practice_record_and_its_part():
 class Panelled(Model):
     """Model, and the panel's readers too: each ranks the pieces in the order it was shown them, or raises jury when it is an error."""
 
-    def __init__(self, jury=None):
+    def __init__(self, jury=None, fits=True):
         super().__init__(readers=[lambda prompt: {str(n): {"night": "none"} for n in range(1, 30)}] * 60)
-        self.jury, self.panel_prompts = jury, []
+        self.jury, self.fits, self.panel_prompts = jury, fits, []
 
     def generate_content(self, **kwargs):
         if "listening jury" not in kwargs["contents"]:
@@ -692,7 +692,8 @@ class Panelled(Model):
         if isinstance(self.jury, BaseException):
             raise self.jury
         letters = [line[0] for line in kwargs["contents"].split("\nPieces:\n", 1)[1].splitlines()]
-        return reply({"ranking": letters, "harmful": [], "top_reason": "r", "harm_reasons": {}})
+        voted = {"fits": letters if self.fits else []} if '3. List as "fits"' in kwargs["contents"] else {}
+        return reply({"ranking": letters, "harmful": [], "top_reason": "r", "harm_reasons": {}, **voted})
 
 
 class Watched(InMemoryStateStore):
@@ -816,9 +817,55 @@ def test_the_command_runs_jury_only_and_logs_the_panel(command, night_of_075):
     assert code == 0 and "nights=1 calls=5" in out and "[replay_by_measure] picked_by panel-gemini=1" in out
 
 
+@pytest.mark.parametrize("words, fits, said", [
+    ([], False, "panel-gemini=1"), (["--vote"], True, "panel-gemini=1"), (["--vote"], False, "none:none_fits=1")])
+def test_the_command_puts_a_night_to_the_vote_only_when_told(command, words, fits, said):
+    command.deps.raw_client = Panelled(fits=fits)
+    command.deps.raw_client.count_tokens = None
+    code, out = command("run", "--max-usd", "5.00", *words, D2)
+    assert code == 0 and f"[replay_by_measure] picked_by {said}\n" in out and "calls=12" in out
+    assert all(('3. List as "fits"' in prompt) == bool(words) for prompt in command.deps.raw_client.panel_prompts)
+
+
+def test_a_night_without_a_piece_by_the_vote_is_not_judged_again():
+    store = filled()
+    replay(store, fakes(Panelled(fits=False)), [D2], vote=True)
+    kept = store.load_run_record(rm.replay_id(D2))
+    assert kept["picked_by"] == "none:none_fits" and not rm._rejudgeable(kept)
+
+
+def test_a_night_judged_again_is_put_to_the_vote_when_told():
+    store, first = filled(), fakes(Panelled(RuntimeError("down")))
+    replay(store, first, [D2])
+    replay(store, again_with(first, Panelled(fits=False)), [D2], jury_only=True, vote=True)
+    kept = store.load_run_record(rm.replay_id(D2))
+    assert kept["picked_by"] == "none:none_fits" and set(kept["jury"]["fits"].values()) == {0}
+
+
+def voted_night(day, picked_by, **jury):
+    return {"kind": rm.KIND, "date": day, "reason": "chosen", "seconds": 1.0, "held_usd": [], "picked_by": picked_by, "jury": jury}
+
+
+def test_the_quiet_share_counts_only_the_newest_nights_that_the_panel_decided_with_the_vote():
+    store = InMemoryStateStore()
+
+    def keep(day, picked_by, **jury):
+        run_record.write_run_record(store, rm.replay_id(day), voted_night(day, picked_by, **jury))
+
+    for day, picked_by in (("2026-12-01", "none:none_fits"), ("2026-12-02", "none:all_barred"), ("2026-12-04", "panel-gemini")):
+        keep(day, picked_by, fits={})
+    keep("2026-12-03", "panel-gemini")
+    keep("2026-12-05", "m11:too_few_readers", fits={})
+    keep("2026-12-06", "none:taken_down", fits={})
+    assert rm.quiet_share(store) == (2, 3)
+    for n in range(1, 31):
+        keep(f"2026-11-{n:02}", "none:none_fits", fits={})
+    assert rm.quiet_share(store) == (29, 30)
+
+
 def test_a_take_down_takes_its_track_out_of_the_panel_s_fields_too():
     store, deps = filled(), fakes(Panelled())
-    replay(store, deps, [D2])
+    replay(store, deps, [D2], vote=True)
     key = rm.replay_id(D2)
     track = store.load_run_record(key)["picked_track_id"]
     parts.clean(deps.candidate_store, store, withdrawn.TakeDowns(makers={withdrawn.folded(f"Maker {track}")}), TODAY)
@@ -827,9 +874,11 @@ def test_a_take_down_takes_its_track_out_of_the_panel_s_fields_too():
     assert left.get("picked_track_id") is None and left["picked_by"] == "none:taken_down" and jury["picked_track_id"] is None
     assert track not in left["checked_ok"]
     assert track not in jury["checked_ok"] and track not in jury["scores"] and track not in jury["harmful"]
+    assert jury["fits"] and track not in jury["fits"]
     assert all(one["track_id"] != track for one in jury["candidates"])
     for ballot in jury["ballots"]:
         assert track not in ballot["ranking"] and track not in ballot["harmful"] and track not in ballot["harm_reasons"]
+        assert ballot["fits"] and track not in ballot["fits"]
 
 
 def test_jury_only_needs_the_panel_s_whole_limit_left_beside_what_the_night_counted(night_of_075):

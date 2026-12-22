@@ -33,7 +33,7 @@ def live(tmp_path, plates):  # noqa: F811
 
 def test_the_copy_is_the_whole_site_as_it_was_built(live, tmp_path):
     files, fetch = live
-    assert first_copy.read(tmp_path / "copy", ASSETS, [NEVER, OTHER, NIGHT], HIDDEN, fetch) == [NIGHT, OTHER]
+    assert first_copy.read(tmp_path / "copy", ASSETS, [NEVER, OTHER, NIGHT], HIDDEN, fetch) == ([NIGHT, OTHER], [NEVER])
     assert nightly.files(tmp_path / "copy") == files   # .htaccess too
 
 
@@ -44,8 +44,10 @@ def test_a_hidden_page_is_copied_and_never_named(live, tmp_path):
         first_copy.read(tmp_path / "copy", ASSETS, [NIGHT], HIDDEN, fetch)
     assert "/a/night.0123456789.css (404)" in str(stop.value) and HIDDEN not in str(stop.value)
     files["a/night.0123456789.css"] = b""
+    files[f"{HIDDEN}/index.html"] += f'<audio src="/{HIDDEN}/tone.m4a">'.encode()
+    files[f"{HIDDEN}/tone.m4a"] = b"a tone"
     first_copy.read(tmp_path / "copy", ASSETS, [NIGHT], HIDDEN, fetch)
-    assert (tmp_path / "copy" / HIDDEN / "index.html").is_file()
+    assert (tmp_path / "copy" / HIDDEN / "tone.m4a").read_bytes() == b"a tone"
 
 
 @pytest.mark.parametrize("path", ["index.html", f"{NIGHT}/index.html", "LICENCES.txt"])

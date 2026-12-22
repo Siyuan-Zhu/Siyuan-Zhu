@@ -148,11 +148,15 @@ def main(argv: list[str]) -> int:
         except Exception:
             print("the night's record could not be saved in the store")
     if row.get("result") not in GOOD:
+        print(f"::error::{masked(row.get('why', 'no reason given'))}")
         if not (rehearse or copy):
             try:
                 save_alert(night, masked(row.get("why", "")))
             except Exception:
                 print("the alert could not be saved in the store")
+        return 1
+    if row.get("taken_down"):   # the page is up; the run fails so that GitHub tells the owner
+        print("::error::an older night on the site still plays music that was taken down, or the list of take-downs cannot be read")
         return 1
     return 0
 

@@ -1,0 +1,171 @@
+"""scripts/night_music.py: the night's music on GitHub. Fakes only: no store, no model, no money."""
+import datetime
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts import night_music, replay_by_measure
+
+DAY = "2026-12-22"
+MORNING = datetime.datetime(2026, 12, 22, 9, 5, tzinfo=datetime.timezone.utc)   # 04:05 in New York
+
+
+class Store:
+    def __init__(self, *records):
+        self.records = {record["run_id"]: record for record in records}
+
+    def load_run_record(self, key):
+        return self.records.get(key)
+
+    def delete_run_record(self, key):
+        del self.records[key]
+
+    def load_run_records(self, kind=None, limit=None):
+        return [record for record in self.records.values() if record.get("kind") == kind]
+
+
+def night(day=DAY, **fields):
+    return {"run_id": replay_by_measure.replay_id(day), "kind": replay_by_measure.KIND, "date": day, "reason": "chosen", "seconds": 200.0, "sent": 3, "held_usd": [], **fields}
+
+
+@pytest.fixture
+def root(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/pulse_feed.json").write_text(json.dumps({"entries": [{"date": DAY}, {"date": "2026-12-21"}]}))
+    return tmp_path
+
+
+@pytest.fixture
+def output(tmp_path, monkeypatch):
+    path = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(path))
+    return lambda: dict(line.split("=", 1) for line in path.read_text().splitlines())
+
+
+def test_a_night_with_no_record_is_due(root, output, capsys):
+    assert night_music.due(MORNING, lambda: Store(night("2026-12-21")), root) == 0
+    assert output() == {"due": "true", "date": DAY} and capsys.readouterr().out == f"[night-music] {DAY} due\n"
+
+
+@pytest.mark.parametrize("record", [night(), night(reason="none_fits"), {**night(reason="started"), "seconds": None}])
+def test_a_night_is_never_chosen_or_paid_for_twice(root, output, record):
+    record = {key: value for key, value in record.items() if value is not None}
+    assert night_music.due(MORNING, lambda: Store(record), root) == 0 and output()["due"] == "false"
+
+
+@pytest.mark.parametrize("result, due", [("green", "false"), ("recovered", "false"), ("red", "true"), ("waiting", "true")])
+def test_no_piece_is_paid_for_after_the_page_is_up(root, output, result, due):
+    page = {"run_id": f"site_publish:{DAY}", "kind": "site_publish", "date": DAY, "result": result}
+    assert night_music.due(MORNING, lambda: Store(page), root) == 0 and output()["due"] == due
+
+
+def test_a_killed_choice_asks_for_a_person(root, output, capsys):
+    killed = {key: value for key, value in night(reason="started").items() if key != "seconds"}
+    night_music.due(MORNING, lambda: Store(killed), root)
+    assert "a person looks" in capsys.readouterr().out
+
+
+def test_a_night_that_ended_before_it_paid_anything_is_due_again(root, output):
+    free = {key: value for key, value in night(reason="no_new_edition", sent=0).items() if key != "seconds"}
+    night_music.due(MORNING, lambda: Store(free), root)
+    assert output()["due"] == "true"
+
+
+@pytest.mark.parametrize("now, why", [
+    (datetime.datetime(2026, 12, 23, 3, 0, tzinfo=datetime.timezone.utc), "too late"),        # 22:00 in New York
+    (datetime.datetime(2026, 12, 23, 9, 5, tzinfo=datetime.timezone.utc), "not on main"),     # the next morning, before its edition
+])
+def test_nothing_is_chosen_late_or_before_the_edition_and_the_store_is_not_asked(root, output, capsys, now, why):
+    assert night_music.due(now, lambda: pytest.fail("the store is not asked"), root) == 0
+    assert output()["due"] == "false" and why in capsys.readouterr().out
+
+
+def test_a_feed_that_cannot_be_read_is_no_edition(tmp_path, output):
+    assert night_music.due(MORNING, lambda: pytest.fail("the store is not asked"), tmp_path) == 0 and output()["due"] == "false"
+
+
+def choose(store, total="10.00", code=0):
+    calls = []
+    assert night_music.choose(DAY, total, MORNING, lambda: store, run=lambda words: calls.append(words) or code) == code
+    return calls
+
+
+def test_one_start_gets_one_nights_limit_and_never_more_than_the_owners_total(capsys):
+    assert choose(Store(), " 10.00 ") == [["run", "--max-usd", "0.75", DAY]] and "warning" not in capsys.readouterr().out
+    spent = [night(f"2026-12-{day:02}", held_usd=["0.75"]) for day in range(1, 10)]
+    assert choose(Store(*spent)) == [["run", "--max-usd", "7.50", DAY]]
+    assert "::warning::the total for music has room for 4 full nights" in capsys.readouterr().out   # 10.00 less 6.75
+    assert choose(Store(*spent), "7.00") == [["run", "--max-usd", "7.00", DAY]]
+    assert "room for 0 full nights" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("total", ["", "0", "-1", "abc", "NaN", "Infinity", "10.01", "1e9"])
+def test_without_an_amount_that_the_code_allows_nothing_is_asked(total):
+    assert night_music.choose(DAY, total, MORNING, lambda: pytest.fail("no store"), run=lambda words: pytest.fail("no choice")) == 2
+
+
+def test_a_choice_that_stopped_makes_the_step_fail():
+    choose(Store(), code=1)
+
+
+@pytest.mark.parametrize("hours, stays", [(24, False), (1, True)])
+def test_the_lock_of_a_killed_run_goes_and_a_living_one_stays(hours, stays):
+    lock = {"run_id": replay_by_measure.LOCK_ID, "written_at": (MORNING - datetime.timedelta(hours=hours)).isoformat()}
+    store = Store(lock)
+    choose(store)
+    assert (replay_by_measure.LOCK_ID in store.records) is stays
+
+
+def test_a_list_that_could_not_be_renewed_does_not_stop_the_night(capsys):
+    assert night_music.renew(MORNING, lambda: Store(), rebuild=lambda store, today: "failed") == 0
+    assert capsys.readouterr().out == "[night-music] list of titles: failed\n"
+
+
+def test_a_fault_is_said_by_its_class_only(monkeypatch, capsys):
+    def broken(*_):
+        raise RuntimeError("a private text")
+    monkeypatch.setattr(night_music, "due", broken)
+    assert night_music.main(["due"]) == 3 and capsys.readouterr().out == "[night-music] failed: RuntimeError\n"
+    assert night_music.main(["due", "list"]) == 2
+
+
+# the vote
+
+
+def voted(day, quiet):
+    return night(f"2026-12-{day:02}", picked_by="none:none_fits" if quiet else "panel-gemini", jury={"fits": {}})
+
+
+def with_vote(monkeypatch, value, *records):
+    calls = []
+    monkeypatch.setenv("NIGHT", DAY)
+    monkeypatch.setenv("MUSIC_TOTAL_USD", "10.00")
+    monkeypatch.setenv("MUSIC_VOTE", value)
+    real = night_music.choose
+    monkeypatch.setattr(night_music, "choose", lambda *a, **k: real(*a, store_of=lambda: Store(*records), run=lambda words: calls.append(words) or 0, **k))
+    assert night_music.main(["choose"], MORNING) == 0
+    return calls[0]
+
+
+@pytest.mark.parametrize("value, passed", [("on", True), ("", False), ("off", False), ("ON", False), ("1", False)])
+def test_the_vote_is_asked_for_only_by_the_word_on(monkeypatch, value, passed):
+    assert ("--vote" in with_vote(monkeypatch, value)) is passed
+
+
+@pytest.mark.parametrize("quiet, nights, warned", [(1, 5, False), (2, 5, True), (2, 10, False), (3, 10, True), (4, 4, False), (0, 9, False)])
+def test_a_run_says_when_the_vote_leaves_more_than_one_night_in_five_without_a_piece(monkeypatch, capsys, quiet, nights, warned):
+    with_vote(monkeypatch, "on", *(voted(day, day <= quiet) for day in range(1, nights + 1)))
+    said = f"::warning::the vote and the panel left {quiet} of the last {nights} nights without a piece"
+    assert (said in capsys.readouterr().out) is warned
+
+
+def test_without_the_vote_nothing_is_said_of_quiet_nights(monkeypatch, capsys):
+    with_vote(monkeypatch, "", *(voted(day, True) for day in range(1, 9)))
+    assert "without a piece" not in capsys.readouterr().out
+
+
+def test_a_count_of_quiet_nights_that_fails_does_not_fail_a_night_that_has_its_choice(monkeypatch, capsys):
+    monkeypatch.setattr(replay_by_measure, "quiet_share", lambda store: 1 / 0)
+    with_vote(monkeypatch, "on")
+    assert "quiet nights not counted: ZeroDivisionError" in capsys.readouterr().out

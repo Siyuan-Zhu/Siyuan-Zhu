@@ -11,12 +11,15 @@ from typing import Callable, Iterable
 from src.site_publish.listening_page import SITE, fetch_once
 from src.site_publish.nightly import Red
 
-NAMED = re.compile(rb"/((?:a|\d{4}-\d{2}-\d{2})/[\w.-]+\.[a-z0-9]+)")
 MOST = 20_000_000
 
 
-def read(into: Path, assets: Path, nights: Iterable[str], hidden: str, fetch: Callable = fetch_once) -> list[str]:
-    """The site into the folder. Returns its nights, oldest first. Red when a file that a page names, or a sure answer, is missing."""
+def read(into: Path, assets: Path, nights: Iterable[str], hidden: str, fetch: Callable = fetch_once) -> tuple[list[str], list[str]]:
+    """The site into the folder. Returns its nights and the asked nights that it does not have, oldest first. Red when a file that a page names,
+    or a sure answer, is missing."""
+    folders = "|".join(["a", r"\d{4}-\d{2}-\d{2}", *([re.escape(hidden)] if hidden else [])])
+    named = re.compile(rf"/((?:{folders})/[\w.-]+\.[a-z0-9]+)".encode())
+
     def get(path: str):
         try:
             answer = fetch(f"{SITE}/{path.removesuffix('index.html')}", {}, MOST)
@@ -35,7 +38,7 @@ def read(into: Path, assets: Path, nights: Iterable[str], hidden: str, fetch: Ca
     found |= {path: get(path).body for path in ("privacy/index.html", "LICENCES.txt", *(f"fonts/{file.name}" for file in (assets / "fonts").glob("OFL-*.txt")))}
     unread = list(found)
     while unread:
-        for name in {match.decode() for match in NAMED.findall(found[unread.pop()])} - set(found):
+        for name in {match.decode() for match in named.findall(found[unread.pop()])} - set(found):
             found[name] = get(name).body
             if name.endswith(".css"):
                 unread.append(name)
@@ -46,4 +49,5 @@ def read(into: Path, assets: Path, nights: Iterable[str], hidden: str, fetch: Ca
     for path, data in found.items():
         (into / path).parent.mkdir(parents=True, exist_ok=True)
         (into / path).write_bytes(data)
-    return [night for night in sorted(nights) if f"{night}/index.html" in found]
+    there = [night for night in sorted(nights) if f"{night}/index.html" in found]
+    return there, sorted(set(nights) - set(there))

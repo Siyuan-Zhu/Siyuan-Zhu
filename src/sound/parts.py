@@ -105,7 +105,7 @@ def _panel_without(record: Mapping[str, Any], goes: Callable[[str], bool]) -> di
     jury.update({name: [one for one in jury[name] if not goes(str(one))] for name in ("checked_ok", "barred")
                  if isinstance(jury.get(name), list)})
     jury.update({name: {one: value for one, value in jury[name].items() if not goes(one)}
-                 for name in ("scores", "harmful") if isinstance(jury.get(name), dict)})
+                 for name in ("scores", "harmful", "fits") if isinstance(jury.get(name), dict)})
     if isinstance(jury.get("candidates"), list):
         jury["candidates"] = [one for one in jury["candidates"] if not goes(str(one.get("track_id")))]
     for name in ("m11_track_id", "decoy", "picked_track_id"):
@@ -127,6 +127,8 @@ def _ballot_without(ballot: Mapping[str, Any], goes: Callable[[str], bool]) -> d
     new = {**ballot, "ranking": [one for one in ranking if not goes(one)],
            "harmful": [one for one in ballot.get("harmful") or () if not goes(str(one))],
            "harm_reasons": {one: why for one, why in (ballot.get("harm_reasons") or {}).items() if not goes(one)}}
+    if "fits" in ballot:
+        new["fits"] = [one for one in ballot["fits"] if not goes(str(one))]
     if ranking and goes(ranking[0]):
         new["top_reason"] = None
     return new

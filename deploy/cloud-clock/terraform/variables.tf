@@ -18,6 +18,11 @@ variable "clock_image" {
   type        = string
 }
 
+variable "look_image" {
+  description = "Container image of the job that looks at the site, with tag or digest."
+  type        = string
+}
+
 variable "wif_pool_name" {
   description = "The existing workload identity pool of the GitHub runs."
   type        = string

@@ -89,8 +89,8 @@ def test_an_empty_dispatch_builds_nothing_and_asks_nothing():
     assert "if: inputs.max_usd != ''" in _step("Choose music for past nights")
     assert "if: inputs.nights != ''" in _step("Store the photographs' addresses")
     on = _text()[:_text().index("\nconcurrency:\n")]
-    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice", "jury_only", "decoys"]
-    assert on.count("required: false") == 8
+    assert re.findall(r"\n      ([a-z_]+):\n", on) == ["build_titles", "nights", "max_usd", "way", "invented", "practice", "jury_only", "decoys", "vote"]
+    assert on.count("required: false") == 9
     assert "type: boolean\n        required: false\n        default: false" in on.split("      practice:")[1]
 
 
@@ -130,7 +130,7 @@ def _run(part, monkeypatch, env=None, now=_utc("2026-12-19T17:30"), returncode=0
     calls = []
     body = part.split("        run: |\n", 1)[1]
     code = "\n".join(line[10:] for line in body.splitlines()) + "\n"
-    for name, value in {"MUSIC_WAY": "", "MUSIC_PRACTICE": "false", "MUSIC_JURY_ONLY": "false", "MUSIC_DECOYS": "", **(env or {})}.items():
+    for name, value in {"MUSIC_WAY": "", "MUSIC_PRACTICE": "false", "MUSIC_JURY_ONLY": "false", "MUSIC_DECOYS": "", "MUSIC_VOTE": "false", **(env or {})}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(subprocess, "run", lambda command, **kw: calls.append(list(command)) or
                         subprocess.CompletedProcess(command, returncode))
@@ -296,3 +296,12 @@ def test_decoys_reach_a_practice_run_as_one_word(monkeypatch):
 def test_decoys_without_practice_are_refused_before_anything_is_paid(monkeypatch):
     code, calls = _run(_step("Choose music for past nights"), monkeypatch, {**MEASURED, "MUSIC_DECOYS": "2026-11-24-g3=12"})
     assert code and calls == []
+
+
+def test_the_vote_is_asked_for_only_when_ticked_and_only_of_a_choice_by_measure(monkeypatch):
+    step = _step("Choose music for past nights")
+    assert _run(step, monkeypatch, {**MEASURED, "MUSIC_VOTE": "true"})[1][0][-1] == "--vote"
+    assert "--vote" not in _run(step, monkeypatch, MEASURED)[1][0]
+    for refused in ({**MEASURED, "MUSIC_VOTE": "yes"}, {**MEASURED, "MUSIC_WAY": "questions", "MUSIC_VOTE": "true"}):
+        code, calls = _run(step, monkeypatch, refused)
+        assert code and calls == []
