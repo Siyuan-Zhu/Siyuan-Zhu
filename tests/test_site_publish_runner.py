@@ -2,13 +2,15 @@
 Fakes only: no bucket, no host, no store, no network."""
 import json
 from pathlib import Path
-
 import re
+from types import SimpleNamespace
 
 import pytest
 
 from scripts import site_publish
-from src.site_publish import nightly, runner
+from src.site_publish import look, nightly, runner
+from src.sound import listen_page, withdrawn
+from src.zeitgeist.soundtrack import LICENCES
 
 ROOT = Path(__file__).resolve().parents[1]
 HIDDEN = "0123456789abcdef0123456789abcdef"
@@ -45,14 +47,14 @@ def test_kept_nights_round_trip_through_the_bucket_and_work_files_stay_out(tmp_p
     assert nightly.sealed(again / "2026-12-19") == again / "2026-12-19" / "site"
 
 
-def test_the_bucket_rsync_command_excludes_work_files_and_deletes_what_was_pruned():
+def test_a_push_brings_the_sites_then_what_points_at_them_and_deletes_last():
     calls = []
-    bucket = runner.Bucket("gs://b/kept", run=lambda words: calls.append(words) or 0)
-    bucket.push(Path("/k"))
-    words = calls[0]
-    assert words[:3] == ["gcloud", "storage", "rsync"] and "--recursive" in words
-    assert "--delete-unmatched-destination-objects" in words and words[-2:] == ["/k", "gs://b/kept"]
-    assert any(w.startswith("--exclude=") and "\\." in w for w in words)
+    runner.Bucket("gs://b/kept", run=lambda words: calls.append(words) or 0).push(Path("/k"))
+    assert all(words[:3] == ["gcloud", "storage", "rsync"] and "--recursive" in words and words[-2:] == ["/k", "gs://b/kept"] for words in calls)
+    left_out = [re.compile(next(word for word in words if word.startswith("--exclude="))[10:]) for words in calls]
+    paths = [".2026-12-20/half.json", "LOG.jsonl", "2026-12-19/SEAL", "quiet/2026-12-19/SEAL", "2026-12-19/site/.htaccess", "2026-12-19/site/index.html"]
+    assert [[path for path in paths if not each.match(path)] for each in left_out] == [paths[4:], paths[1:], paths[1:]]
+    assert ["--delete-unmatched-destination-objects" in words for words in calls] == [False, False, True]
 
 
 def _site(root: Path) -> Path:
@@ -131,6 +133,16 @@ def test_a_night_pulls_the_bucket_writes_through_and_pushes_at_the_end(wired, mo
 def test_red_exits_non_zero_so_the_run_fails_and_github_tells_the_owner(wired, monkeypatch):
     monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "red", "why": "x", "steps": []}).night)
     assert site_publish.main([]) == 1
+
+
+def test_a_page_that_nobody_could_check_fails_the_run_and_says_that_it_is_probably_up(wired, monkeypatch, capsys):
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "unseen", "why": "It is probably up", "steps": []}).night)
+    assert site_publish.main([]) == 1 and '::error::"It is probably up"' in capsys.readouterr().out
+
+
+def test_a_night_that_is_up_with_an_older_piece_that_was_taken_down_fails_the_run(wired, monkeypatch, capsys):
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "green", "taken_down": ["2026-12-18"], "steps": []}).night)
+    assert site_publish.main([]) == 1 and "::error::" in capsys.readouterr().out
 
 
 def test_the_hidden_path_is_never_printed_even_when_a_row_carries_it(wired, monkeypatch, capsys):
@@ -247,7 +259,7 @@ def test_a_wrong_input_stops_with_two_and_runs_nothing(wired, monkeypatch):
 
 
 def test_no_input_reaches_a_shell_and_the_workflow_holds_no_shell_text():
-    plain = re.sub(re.escape(chr(36)) + r"\{\{[^}]+\}\}", "", TEXT)
+    plain = re.sub(re.escape(chr(36)) + r"\{\{[^}]+\}\}", "", WHOLE)
     assert chr(36) not in plain
     assert block("Publish the night").rstrip().endswith("run: python scripts/site_publish.py --inputs")
     assert block("After a stop").rstrip().endswith("run: python scripts/site_publish.py --after-stop")
@@ -283,7 +295,7 @@ def test_the_build_says_what_it_composed_and_any_fallback(tmp_path, monkeypatch)
     monkeypatch.setenv("PRIVATE_WORDS", "a private word")
     world = runner.RunnerWorld()
     try:
-        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out")
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out", [])
     finally:
         world.close()
     assert world.composed == "QUIET space: edge (fits the focus)"
@@ -347,7 +359,7 @@ def test_a_big_healthy_site_passes_without_running_out_of_time(tmp_path):
         clock.t += 1.0          # a paced request
         return files.get(path)
     assert runner.live_equals(folder, None, (), 3, ask=ask, clock=clock, nap=clock.nap)
-    marked = [p for p in files if runner.MARKED.match(p)]
+    marked = [p for p in files if look.MARKED.match(p)]
     assert marked and all(asked.count((p, "identity")) == 1 and (p, "gzip") not in asked for p in marked)
 
 
@@ -385,7 +397,10 @@ def test_a_path_that_should_be_gone_must_not_answer(tmp_path):
 # the workflow file, read as text as the repo's other workflow tests do
 
 WORKFLOW = ROOT / ".github/workflows/site_publish.yml"
-TEXT = WORKFLOW.read_text("utf-8") if WORKFLOW.exists() else ""
+WHOLE = WORKFLOW.read_text("utf-8") if WORKFLOW.exists() else ""
+HEAD, JOBS = WHOLE.split("\njobs:\n", 1)
+MUSIC_JOB, PUBLISH_JOB = JOBS.split("\n  publish:\n", 1)
+TEXT = HEAD + "\njobs:\n  publish:\n" + PUBLISH_JOB   # the job that uploads; the music's own job has its tests at the end
 
 
 def block(name: str) -> str:
@@ -412,6 +427,7 @@ def test_the_workflow_runs_from_main_in_its_environment_one_at_a_time():
     job, publish, stop = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TEXT))
     assert publish + stop <= job <= 180   # the after-stop step always has time left to run
     job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
+    assert "!cancelled()" in job_if and "    needs: [music]\n" in TEXT   # a music job that is off, or red, never holds the page back
     assert "github.ref == 'refs/heads/main'" in job_if and "conclusion == 'success'" in job_if
 
 
@@ -428,7 +444,7 @@ def test_the_host_tool_is_pinned_by_its_checksum():
 def test_secrets_reach_only_the_publish_and_the_after_stop_steps_and_no_literal_hidden_path():
     for name in ("HOSTINGER_API_TOKEN", "SITE_HIDDEN_PATH"):
         assert TEXT.count(f"secrets.{name}") == 2 and f"secrets.{name}" in block("Publish the night") and f"secrets.{name}" in block("After a stop")
-    for name in ("PRIVATE_WORDS", "UNSPLASH_ACCESS_KEY"):
+    for name in ("PRIVATE_WORDS", "UNSPLASH_ACCESS_KEY", "JAMENDO_CLIENT_ID"):
         assert TEXT.count(f"secrets.{name}") == 1 and f"secrets.{name}" in block("Publish the night")
     assert not re.search(r"\b[0-9a-f]{32}\b", TEXT.replace("c6579b51cffc63f7b80e7b49390e912f518416f72e20cb1fd44ae76ebacd7abc", ""))
 
@@ -484,7 +500,7 @@ def test_the_build_gets_only_flags_make_first_knows_and_one_photograph(tmp_path,
     (tmp_path / "photo-facts.json").write_text("{}")   # even a file beside it is not passed: its shape is not make_first's
     world.photograph = photograph
     try:
-        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out")
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out", [])
     finally:
         world.close()
     build = next(words for words in calls if words[2:3] == ["build"])
@@ -529,3 +545,199 @@ def test_shaping_is_tried_off_only_when_it_was_on(here, drew, matched, tries):
     attempt, calls = counted(look, drew_shaped=drew)
     assert run_half.both_ways(look, attempt) == matched
     assert len(calls) == tries
+
+
+# the night's piece
+
+
+def tools(monkeypatch, said="music: 1000001", files=True):
+    """make_first's listen and build as the runner calls them: listen says one line and writes its two files, build writes the seals."""
+    calls = []
+
+    def fake_run(*words, cwd=None, env=None, timeout=900):
+        words = [str(w) for w in words]
+        calls.append((words, dict(env or {})))
+        task = words[2] if len(words) > 2 else ""
+        if task == "listen":
+            if said == "timeout":
+                raise runner.subprocess.TimeoutExpired(words, timeout)
+            folder = Path(words[words.index("--out") + 1])
+            if files:
+                folder.mkdir(parents=True)
+                (folder / "TRIAL.json").write_text("[]")
+                (folder / "FACTS.json").write_text("{}")
+            return runner.subprocess.CompletedProcess(words, 0, "a line of a library\n" + said + "\n", "")
+        if task == "build":
+            out = Path(words[words.index("--out") + 1])
+            assert not out.exists()   # make_first refuses a folder that is there
+            out.mkdir(parents=True)
+            names = ("PAGE", "QUIET") if "--track" in words else ("QUIET",)
+            (out / "SEALS.json").write_text(json.dumps({"seals": {name: "seal of " + name for name in names}}))
+            return runner.subprocess.CompletedProcess(words, 0, "".join(f"composed: {n} space: edge ({n.lower()})\n" for n in names) + "[make_first] ok\n", "")
+        return runner.subprocess.CompletedProcess(words, 0, "", "")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    for name, value in (("SITE_HIDDEN_PATH", HIDDEN), ("PRIVATE_WORDS", "a private word"), ("SITE_MUSIC", "on"), ("JAMENDO_CLIENT_ID", "invented-id")):
+        monkeypatch.setenv(name, value)
+    return calls
+
+
+def test_a_piece_gives_the_build_its_two_files_and_the_page_with_the_player(tmp_path, monkeypatch):
+    calls = tools(monkeypatch)
+    world = runner.RunnerWorld()
+    try:
+        piece = world.piece("2026-12-19", tmp_path / "music")
+        made = world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out", piece)
+    finally:
+        world.close()
+    assert (made.name, made.seal, made.folder.name) == ("PAGE", "seal of PAGE", "PAGE")
+    assert made.quiet == tmp_path / "out/QUIET"   # its page without the piece, for the day that a take-down names it
+    assert world.music == "yes"   # never which: the log is public
+    build = next(words for words, _ in calls if words[2:3] == ["build"])
+    assert build[build.index("--track") + 1].endswith("TRIAL.json") and build[build.index("--facts") + 1].endswith("FACTS.json")
+    assert "--no-music" not in build and "--live" not in build and {w for w in build if w.startswith("--")} <= MAKE_FIRST_BUILD_FLAGS
+    assert world.composed == "PAGE space: edge (page)"   # the line of the page that goes up, not of its silent twin
+    assert [words[2] for words, env in calls if "JAMENDO_CLIENT_ID" in env] == ["listen"] and "JAMENDO_CLIENT_ID" not in runner.tool_env()
+
+
+@pytest.mark.parametrize("said, told", [
+    ("quiet: none_fits", "quiet: none_fits"), ("quiet: panel all_barred", "quiet: panel all_barred"), ("waiting: no music record", "waiting: no music record"),
+    ("error: Unsure", "error: Unsure"), ("timeout", "error: timeout"), ("Somebody is still awake", "error: unknown"), ("", "error: unknown"),
+])
+def test_a_night_without_a_piece_says_why_in_words_of_ours(tmp_path, monkeypatch, said, told):
+    tools(monkeypatch, said, files=False)
+    world = runner.RunnerWorld()
+    assert world.piece("2026-12-19", tmp_path / "music") == [] and world.music == told
+
+
+def test_the_music_switched_off_asks_nobody(tmp_path, monkeypatch):
+    calls = tools(monkeypatch)
+    monkeypatch.setenv("SITE_MUSIC", "off")
+    world = runner.RunnerWorld()
+    assert world.piece("2026-12-19", tmp_path / "music") == [] and world.music == "off"
+    assert not any(words[2:3] == ["listen"] for words, _ in calls)
+
+
+def test_the_local_stand_in_names_the_licence_of_the_piece():
+    music = {"url": "https://www.jamendo.com/track/7", "licence_url": "https://creativecommons.org/licenses/by/4.0/", "title": "x"}
+    assert music["licence_url"] in runner.stand_in_answers(music)["https://www.jamendo.com/track/7"]["body"] and runner.stand_in_answers(None) == {}
+
+
+def test_the_front_is_checked_inside_the_whole_site(tmp_path, monkeypatch):
+    calls = tools(monkeypatch)
+    world = runner.RunnerWorld()
+    assert world.check_front(nightly.Built(tmp_path / "out/PAGE", "PAGE", "s"), tmp_path / "front")
+    words, env = calls[-1]
+    assert words[2:] == [str(tmp_path / "out"), "PAGE", "--in", str(tmp_path / "front")] and not env
+
+
+class Taken:
+    def __init__(self, tracks=(), makers=(), pages=(), unread=()):
+        self.tracks, self.makers, self.pages, self.unread, self.nameless = tracks, makers, pages, unread, ()
+
+    def name(self, night, piece):
+        return piece["url"].rpartition("/")[2] in self.tracks or piece["maker"] in self.makers
+
+
+def kept_site(root, credit="by"):
+    """A kept site as an older job left it: the credits are only on the pages."""
+    piece = {"credit": credit, "maker": "Maker & Sons, Junior", "url": "https://www.jamendo.com/track/77", "source": "Jamendo",
+             "licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/"}
+    for day, page in (("2026-12-18", f'<audio src="x"><div class="music-credit"><dt class="caps">Music:</dt><dd>{listen_page._music_credit(piece)}</dd></div>'), ("2026-12-19", "quiet")):
+        (root / day).mkdir(parents=True)
+        (root / day / "index.html").write_text(page, "utf-8")
+    return root
+
+
+@pytest.mark.parametrize("credit", ["by", "played by"])
+@pytest.mark.parametrize("taken, nights", [(Taken(), []), (Taken(["77"]), ["2026-12-18"]), (Taken(["78"]), []), (Taken(makers=["Maker & Sons, Junior"]), ["2026-12-18"])])
+def test_a_kept_site_is_read_for_pieces_that_were_taken_down(tmp_path, monkeypatch, taken, nights, credit):
+    monkeypatch.setattr(withdrawn, "checked", lambda store: taken)
+    monkeypatch.setattr("src.state_store.get_state_store", lambda **_: object())
+    assert runner.RunnerWorld().taken_down(kept_site(tmp_path / "s", credit)) == nights
+
+
+def test_a_night_whose_whole_page_was_taken_down_is_away(monkeypatch):
+    monkeypatch.setattr(withdrawn, "checked", lambda store: Taken(pages=["2026-12-18"]))
+    monkeypatch.setattr("src.state_store.get_state_store", lambda **_: object())
+    assert runner.RunnerWorld().away() == {"2026-12-18"}
+
+
+def test_the_list_of_take_downs_is_counted_once(monkeypatch):
+    monkeypatch.setattr("src.state_store.get_state_store", lambda **_: object())
+    for number, said in ((0, "counted"), (3, "counted"), (None, "counted before")):
+        monkeypatch.setattr(withdrawn, "first_count", lambda store: number)
+        assert runner.RunnerWorld().first_count() == said
+    def unsure(store):
+        raise withdrawn.Unsure("a private text")
+    monkeypatch.setattr(withdrawn, "first_count", unsure)
+    with pytest.raises(nightly.Red, match="cannot be counted") as stop:
+        runner.RunnerWorld().first_count()
+    assert "private" not in str(stop.value)
+
+
+def test_a_kept_page_whose_credit_cannot_be_read_stops_a_rollback(tmp_path):
+    site = kept_site(tmp_path / "s")
+    (site / "2026-12-18/index.html").write_text("<audio>")
+    with pytest.raises(nightly.Red, match="credit"):
+        runner.RunnerWorld().taken_down(site)
+
+
+def test_a_list_of_take_downs_that_cannot_be_trusted_stops_the_upload(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.state_store.get_state_store", lambda **_: object())
+    tools(monkeypatch)
+    def unsure(store):
+        raise withdrawn.Unsure("take_downs_missing")
+    monkeypatch.setattr(withdrawn, "checked", unsure)
+    with pytest.raises(nightly.Red, match="cannot be read"):
+        runner.RunnerWorld().taken_down(kept_site(tmp_path / "s"))
+    monkeypatch.setattr(withdrawn, "checked", lambda store: Taken(unread=["x"]))
+    with pytest.raises(nightly.Unread, match="nobody can read"):
+        runner.RunnerWorld().taken_down(kept_site(tmp_path / "t"))
+
+
+def test_the_list_of_credits_is_the_one_the_builder_writes():
+    for name, page in LICENCES.items():
+        piece = {"title": "A, B: C", "credit": "by", "maker": "D, CC E", "licence": name, "licence_url": page, "source": "Jamendo", "url": "https://www.jamendo.com/track/5"}
+        text = listen_page._licences([SimpleNamespace(date="2026-12-20", piece=piece), SimpleNamespace(date="2026-12-19", piece=None), SimpleNamespace(date="2026-12-18", piece=piece)])
+        assert text.startswith(nightly.CREDITS) and [m[1] for m in nightly.CREDIT.finditer(text)] == ["2026-12-20", "2026-12-18"]
+
+
+def test_the_builders_closed_rule_is_the_one_that_the_core_opens():
+    assert "media-src 'none';" in listen_page._policy([SimpleNamespace(audio=None)])
+
+
+# the job that chooses the music
+
+
+def test_the_music_job_runs_only_after_a_green_edition_with_both_switches_on():
+    job_if = MUSIC_JOB[MUSIC_JOB.index("    if: >-"): MUSIC_JOB.index("    runs-on:")]
+    for part in ("vars.SITE_PUBLISH == 'on'", "vars.SITE_MUSIC == 'on'", "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_run'",
+                 "github.event.workflow_run.conclusion == 'success'", "head_repository.full_name == github.repository"):
+        assert part in job_if
+    assert "||" not in job_if
+
+
+def test_the_music_job_waits_its_turn_behind_the_edition_and_holds_no_way_to_publish():
+    assert "      group: readme-state-writer\n      cancel-in-progress: false\n      queue: max\n" in MUSIC_JOB
+    for banned in ("environment:", "HOSTINGER", "SITE_HIDDEN_PATH", "PRIVATE_WORDS", "contents: write", "git push", "upload-artifact"):
+        assert banned not in MUSIC_JOB
+
+
+def test_every_paid_step_of_the_music_job_runs_only_when_a_choice_is_due_and_within_the_owners_amount():
+    steps = MUSIC_JOB.split("\n      - ")[1:]
+    for step in steps:
+        if "secrets." in step:
+            assert "if: steps.due.outputs.due == 'true'" in step, step.splitlines()[0]
+    chosen = [step for step in steps if "night_music.py choose" in step]
+    assert len(chosen) == 1 and "MUSIC_TOTAL_USD: " + chr(36) + "{{ vars.MUSIC_TOTAL_USD }}" in chosen[0]
+    assert "MUSIC_VOTE: " + chr(36) + "{{ vars.MUSIC_VOTE }}" in chosen[0]
+    assert [step.splitlines()[0] for step in steps if "GEMINI_API_KEY" in step] == ["name: Refresh the spend ledger", "name: Choose the night's music"]
+
+
+def test_the_music_job_takes_the_ledger_step_and_the_policy_of_the_music_run_as_they_are():
+    run_by_hand = (ROOT / ".github/workflows/music_run.yml").read_text("utf-8")
+    ledger = lambda text: re.search(r"- name: Refresh the spend ledger\n.*?\n(        env:.*?evidence\.json)\n", text, re.S)[1]
+    assert ledger(MUSIC_JOB) == ledger(run_by_hand)
+    pin = re.compile(r'SPEND_POLICY_SHA256: "([0-9a-f]{64})"')
+    assert pin.findall(MUSIC_JOB) == pin.findall(run_by_hand)

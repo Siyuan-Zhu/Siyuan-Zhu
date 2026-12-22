@@ -6,6 +6,8 @@ A small Cloud Run job starts the daily workflow on GitHub. Cloud Scheduler runs 
 
 The Terraform here also defines the `git-readme-features-site-kept` bucket (private, versioned) and the `site-publish` service account that the GitHub environment `site-publish` uses through the existing workload identity pool.
 
+It also makes a second place to look at the site from. The page's publisher runs on GitHub, and on some days GitHub gets no answer from the site. Then the publisher puts a list of paths and fingerprints into the private bucket `git-readme-features-site-look` and starts the job `site-look`, which checks the site and writes back one of three words: `equal`, `not equal` or `no answer`. The job's account can reach that bucket and nothing else, and what is in the bucket is deleted after two days. When `src/site_publish/look.py` changes, run the script again: the job answers only a list made by the same version of that file.
+
 The second start covers a night that never started. It does not repeat a night that started and failed: the engine refuses a second try of the same code on the same day.
 
 ## Set it up (David, once)
@@ -18,6 +20,8 @@ git clone --depth 1 https://github.com/Siyuan-Zhu/Siyuan-Zhu && Siyuan-Zhu/deplo
 ```
 
 3. **Read the plan and type yes.** The script stops by itself when the plan would delete something or change more of the existing GitHub provider than the one added attribute. Nobody else runs it.
+
+4. **For the second place to look,** set three repository variables on GitHub: `SITE_LOOK_BUCKET` and `SITE_LOOK_JOB` with the values that the script prints at its end, and `SITE_SECOND_LOOK` with the word `on`.
 
 Running it again is safe. Terraform's state is kept in the private bucket `git-readme-features-terraform-state`.
 

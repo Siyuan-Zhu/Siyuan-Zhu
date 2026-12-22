@@ -82,6 +82,9 @@ LINE = "[replay_by_measure] "
 REFUSE_DECOYS, REFUSE_JURY_AGAIN = 11, 12
 # What the panel's calls may hold in a night at most: a jury-only run starts only with that much left of the total.
 PANEL_USD = panel.CALL_USD * panel.READERS
+# How many nights with a vote quiet_share() looks back over.
+VOTED_NIGHTS = 30
+QUIET = ("none:none_fits", "none:all_barred")
 PICKED_BY = re.compile(r"(panel|m11|none)[:-][a-z_]{1,40}", re.ASCII)
 SEARCHER_CALLS = tuple(str(n) for n, name in enumerate(roles.CALLS, 1) if name.startswith("searcher"))
 READER_CALLS = tuple(str(n) for n, name in enumerate(roles.CALLS, 1) if name.startswith("reader"))
@@ -155,6 +158,14 @@ def _stored(store: Any, practice: bool = False) -> List[Dict[str, Any]]:
     return store.load_run_records(kind=PRACTICE_KIND if practice else KIND, limit=old.RECORD_LIMIT)
 
 
+def quiet_share(store: Any) -> Tuple[int, int]:
+    """Of the newest VOTED_NIGHTS nights that the panel decided with the vote: how many ended without a piece, and how many they are."""
+    voted = sorted((night for night in _nights(_stored(store)) if "fits" in (night.get("jury") or {})
+                    and str(night.get("picked_by")) in ("panel-gemini", *QUIET)), key=lambda night: night["date"])
+    newest = voted[-VOTED_NIGHTS:]
+    return sum(night["picked_by"] in QUIET for night in newest), len(newest)
+
+
 def _counted_by_all(store: Any) -> Decimal:
     """What the replayed nights and the practice evenings count together: the total is over both."""
     return sum((limits.counted(record) for practice in (False, True) for record in _stored(store, practice)), Decimal("0"))
@@ -173,7 +184,8 @@ def practice_evenings(store: Any) -> Dict[str, Night]:
 
 def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[Dict[str, Any]], *, room: Optional[Decimal] = None,
                  again: int = 0, month_usd: Optional[Decimal] = None, keep: bool = True,
-                 practice: Optional[Dict[str, Night]] = None, rerun: int = 0, decoy: Optional[str] = None) -> Dict[str, Any]:
+                 practice: Optional[Dict[str, Night]] = None, rerun: int = 0, decoy: Optional[str] = None,
+                 vote: bool = False) -> Dict[str, Any]:
     """One night through the night's own by_measure(). Returns its record, which is stored as it goes unless keep is False.
 
     history holds the replayed nights; the tracks of those before this night are not offered. room is the money left, and
@@ -247,7 +259,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
                                         lambda holds: save({"held_usd": held + holds})))
             client = guard_genai_client(old._Marking(deps.raw_client, mark_sent), jury[0], request_timeout_seconds=night.REQUEST_SECONDS)
         return jury_fields(deps, made, record, candidates.rows(seen.titles, seen.judged, record), evening, day=day, used=used,
-                           marks=taken.marks, client=client, decoy=decoy)
+                           marks=taken.marks, client=client, decoy=decoy, vote=vote)
 
     save(_never_raising(judged))
     guards = [one for one in (guard, *jury) if one is not None]
@@ -261,7 +273,7 @@ def replay_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[D
 
 
 def jury_fields(deps: Any, made: Any, record: Dict[str, Any], rows: Sequence[Dict[str, Any]], evening: Night, *, day: str,
-                used: set, marks: Any, client: Any, decoy: Optional[str] = None) -> Dict[str, Any]:
+                used: set, marks: Any, client: Any, decoy: Optional[str] = None, vote: bool = False) -> Dict[str, Any]:
     """The panel's fields for a night whose measured choice is in record: M11's first five candidates through M11's checks, then the
     panel. rows are the night's candidate rows (src/sound/candidates.py). day is the night's id: a practice evening's walk uses
     its plain date. Never raises: a fault leaves M11's pick, with its class."""
@@ -275,7 +287,8 @@ def jury_fields(deps: Any, made: Any, record: Dict[str, Any], rows: Sequence[Dic
         checks = panel.checked(panel.ordered(str(record["track_id"]), rows), check)
         pieces = {one["track_id"]: panel.piece(live[one["track_id"]]) for one in checks if one["check"] == "ok"}
         extra = panel.piece(live[decoy]) if decoy in live else None
-        fields = panel.judge(client, evening, day=day, checks=checks, pieces=pieces, m11_track=str(record["track_id"]), decoy=extra)
+        fields = panel.judge(client, evening, day=day, checks=checks, pieces=pieces, m11_track=str(record["track_id"]), decoy=extra,
+                             vote=vote)
         if decoy and extra is None:
             fields["jury"]["decoy_not_in_catalogue"] = decoy
         return fields
@@ -308,7 +321,7 @@ def _judged_night(store: Any, day: str, practice: bool = False) -> Tuple[str, Op
 
 
 def rejudge_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[Dict[str, Any]], *, room: Decimal,
-                  practice: Optional[Dict[str, Night]] = None, decoy: Optional[str] = None) -> Dict[str, Any]:
+                  practice: Optional[Dict[str, Night]] = None, decoy: Optional[str] = None, vote: bool = False) -> Dict[str, Any]:
     """The panel alone for a night whose measured record is final: no search and no call of M11. The record stays final all
     through: the panel's holds and sends go into it as they are made, after the night's own, and its fields and costs follow in
     one last save. While the holds outnumber the costs the record counts every hold in full, so a run cut short at any point
@@ -345,7 +358,8 @@ def rejudge_night(store: Any, deps: Any, made: Any, day: str, history: Sequence[
                                     request_timeout_seconds=night.REQUEST_SECONDS)
         used = set() if is_practice else measured_night.used_lately([r for r in history if not r.get("again")], day)
         rows = (candidates.load(deps.candidate_store, key) or {}).get("rows") or []
-        fields = jury_fields(deps, made, record, rows, evening, day=day, used=used, marks=taken.marks, client=client, decoy=decoy)
+        fields = jury_fields(deps, made, record, rows, evening, day=day, used=used, marks=taken.marks, client=client, decoy=decoy,
+                             vote=vote)
         save({**fields, "jury_only": True, "cost_usd": [*map(str, costs), *(str(cost) for cost in jury.costs())],
               "clean": clean and jury.clean()}, drop=() if "picked_track_id" in fields else ("picked_track_id",))
     except choice.Stop as stop:
@@ -379,13 +393,14 @@ def _failed(record: Dict[str, Any]) -> bool:
 def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal, now: Callable[[], datetime], again: bool = False,
                max_minutes: Decimal = old.DEFAULT_MINUTES, clock: Callable[[], float] = time.monotonic,
                practice: bool = False, rerun: bool = False, log: Callable[[str], None] = lambda line: None, jury_only: bool = False,
-               decoys: Optional[Dict[str, str]] = None) -> Dict[str, int]:
+               decoys: Optional[Dict[str, str]] = None, vote: bool = False) -> Dict[str, int]:
     """Replay each date not yet stored, or with again each date once more, or with rerun each waiting date once more, within
     max_usd over all starts; with jury_only, run the panel alone on each final night that M11 picked. Counts only; log takes a
     line for each rerun, each refused rerun, each night judged again and a dead lock taken.
 
     With practice the ids are those of practice evenings, and decoys may give one of them a decoy for the panel. With jury_only only
-    the panel is asked, for each final night whose panel has not picked (rejudge_night)."""
+    the panel is asked, for each final night whose panel has not picked (rejudge_night). With vote a piece needs four in five of the
+    panel's readers, or the night has no music."""
     counts = {"nights": 0, "calls": 0, "stopped": 0}
     token = secrets.token_hex(8)
 
@@ -408,7 +423,7 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 
     try:
         _replay_nights(store, deps, sorted(dates), max_usd, now, again, max_minutes, clock, counts, ours, practice, rerun, log,
-                       jury_only, decoys or {})
+                       jury_only, decoys or {}, vote)
     finally:
         if ours():
             store.delete_run_record(LOCK_ID)
@@ -418,7 +433,7 @@ def run_replay(store: Any, deps: Any, dates: Sequence[str], *, max_usd: Decimal,
 def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal, now: Callable[[], datetime], again: bool,
                    max_minutes: Decimal, clock: Callable[[], float], counts: Dict[str, int], ours: Callable[[], bool],
                    practice: bool = False, rerun: bool = False, log: Callable[[str], None] = lambda line: None,
-                   jury_only: bool = False, decoys: Optional[Dict[str, str]] = None) -> None:
+                   jury_only: bool = False, decoys: Optional[Dict[str, str]] = None, vote: bool = False) -> None:
     began, today, failed = clock(), now().astimezone(night.NEW_YORK).date(), 0
     made = measured_night.whole(catalogue.load(deps.catalogue_store, today=today, model=deps.model, revision=deps.revision))
     evenings = practice_evenings(store) if practice else None
@@ -457,12 +472,13 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
             try:
                 if jury_only:
                     log(f"{LINE}rejudge={key}")
-                    record = rejudge_night(store, deps, made, day, stored, room=room, practice=evenings, decoy=(decoys or {}).get(day))
+                    record = rejudge_night(store, deps, made, day, stored, room=room, practice=evenings, decoy=(decoys or {}).get(day),
+                                           vote=vote)
                 else:
                     if rerun:
                         log(f"{LINE}rerun={turn} supersedes={replay_id(day, rerun=turn - 1)}")
                     record = replay_night(store, deps, made, day, stored, room=room, month_usd=figure, practice=evenings,
-                                          again=0 if rerun else turn, rerun=turn if rerun else 0, decoy=(decoys or {}).get(day))
+                                          again=0 if rerun else turn, rerun=turn if rerun else 0, decoy=(decoys or {}).get(day), vote=vote)
             except OSError:
                 stop = old.STOP_UNSTORED
             else:
@@ -619,7 +635,8 @@ def _command(args: argparse.Namespace) -> Tuple[List[str], int]:
             raise old.Refused(old.REFUSE_CLIENT)
         said: List[str] = []
         counts = run_replay(store, deps, days, max_usd=cap, again=args.again, practice=args.practice, rerun=args.rerun,
-                            now=lambda: datetime.now(night.NEW_YORK), log=said.append, jury_only=args.jury_only, decoys=decoys)
+                            now=lambda: datetime.now(night.NEW_YORK), log=said.append, jury_only=args.jury_only, decoys=decoys,
+                            vote=args.vote)
         stopped = counts["stopped"]
         code = 3 if stopped in (old.STOP_UNSTORED, old.STOP_HOLD, old.STOP_LOCKED) else 1 if stopped else 0
         lines = [LINE + " ".join(f"{name}={count}" for name, count in counts.items()), *said, *report_lines(store, days, args.practice)]
@@ -653,6 +670,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     runner.add_argument("--practice", action="store_true")
     runner.add_argument("--rerun", action="store_true")
     runner.add_argument("--jury-only", action="store_true")
+    runner.add_argument("--vote", action="store_true")
     runner.add_argument("--decoys", default="")
     runner.add_argument("dates", nargs="*")
     without_model = modes.add_parser("offline")

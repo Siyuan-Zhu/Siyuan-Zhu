@@ -28,15 +28,29 @@ state="$(gcloud secrets versions describe latest --secret "$SECRET" --project "$
 [ "$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')" = "ENABLED" ] || \
   stop "no enabled secret named $SECRET. Make it in the web form first (README, step 1), then run this again."
 
-say "3 of 5  Building the clock's image"
+say "3 of 5  Building the images of the clock and of the site look"
 gcloud artifacts repositories describe "$REPOSITORY" --location "$IMAGE_REGION" --project "$PROJECT" >/dev/null 2>&1 || \
   gcloud artifacts repositories create "$REPOSITORY" --repository-format docker --location "$IMAGE_REGION" --project "$PROJECT" --quiet
-name="${IMAGE_REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}/zeitgeist-clock"
-tag="$(cat "$HERE/Dockerfile" "$HERE/clock.py" "$HERE/requirements.txt" | sha256sum | cut -c1-12)"
-gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" >/dev/null 2>&1 || \
-  gcloud builds submit "$HERE" --project "$PROJECT" --tag "$name:$tag" --quiet
-digest="$(gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" --format='value(image_summary.digest)')"
-[ -n "$digest" ] || stop "the image was not found after the build."
+images="${IMAGE_REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# built NAME FOLDER: the image of this folder, built when it is not there yet. Prints its address with its digest.
+built() {
+  local name="$images/$1" tag digest
+  tag="$(cd "$2" && cat Dockerfile $(ls | grep -v '^Dockerfile') | sha256sum | cut -c1-12)"
+  gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" >/dev/null 2>&1 || \
+    gcloud builds submit "$2" --project "$PROJECT" --tag "$name:$tag" --quiet >&2
+  digest="$(gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" --format='value(image_summary.digest)')"
+  [ -n "$digest" ] || stop "the image $1 was not found after the build."
+  printf '%s@%s' "$name" "$digest"
+}
+
+mkdir "$work/clock" "$work/look"
+cp "$HERE/Dockerfile" "$HERE/clock.py" "$HERE/requirements.txt" "$work/clock"
+cp "$HERE/../site-look/Dockerfile" "$HERE/../../src/site_publish/look.py" "$work/look"
+clock_image="$(built zeitgeist-clock "$work/clock")"
+look_image="$(built site-look "$work/look")"
 
 say "4 of 5  Making the plan"
 gcloud storage buckets describe "gs://$STATE_BUCKET" >/dev/null 2>&1 || \
@@ -44,9 +58,8 @@ gcloud storage buckets describe "gs://$STATE_BUCKET" >/dev/null 2>&1 || \
 gcloud storage buckets update "gs://$STATE_BUCKET" --versioning --quiet
 cd "$HERE/terraform"
 terraform init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null
-plan="$(mktemp)"
-trap 'rm -f "$plan"' EXIT
-terraform plan -input=false -out="$plan" -var "project=$PROJECT" -var "clock_image=$name@$digest"
+plan="$work/plan"
+terraform plan -input=false -out="$plan" -var "project=$PROJECT" -var "clock_image=$clock_image" -var "look_image=$look_image"
 terraform show -json "$plan" | python3 -I "$HERE/check_plan.py" || stop "this is not the expected plan. Nothing was changed by it."
 
 say "5 of 5  Your yes"

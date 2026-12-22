@@ -100,9 +100,9 @@ def collect(client, years) -> list[dict]:
     return tracks
 
 
-# Tags and titles that tell of a voice, as makers write them: malevocals, voixfemme, throatsinging, raphiphop; not trap, singing bowl.
+# Tags and titles that tell of a voice, as makers write them: malevocals, voixfemme, throatsinging, raphiphop; not trap, singing bowl, therapy.
 _VOICE_TAG = re.compile(r"vo[ck]al|voice|voix|^voz\Z|singer|singing(?!bowl)|choir|choral|^chor(us)?\Z|^chants?\Z|spoken|speech|lyrics"
-                        r"|capp?ella|^opera\Z|operatic|^songs?\Z|(?<![bcst])(?<!te)rap(?!id|h)", re.I)
+                        r"|capp?ella|^opera\Z|operatic|^songs?\Z|(?<![bcst])(?<!te)(?<!the)rap(?!id|h(?!iphop))|coastrap", re.I)
 _VOICE_TITLE = re.compile(r"\b(vocals?|lyrics?|a ?capp?ella)\b", re.I)
 
 

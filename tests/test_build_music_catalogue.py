@@ -62,6 +62,7 @@ def test_run_stores_a_catalogue_that_loads_back():
     ("may_be_sung", {"tags": {"ambient", "choir"}}), ("may_be_sung", {"lang": "en"}), ("may_be_sung", {"gender": "female"}),
     ("may_be_sung", {"tags": {"Vocal"}}), ("may_be_sung", {"tags": {"malevocals"}}), ("may_be_sung", {"tags": {"femalesinger"}}),
     ("may_be_sung", {"tags": {"voixfemme"}}), ("may_be_sung", {"tags": {"throatsinging"}}), ("may_be_sung", {"tags": {"cloudrap"}}),
+    ("may_be_sung", {"tags": {"raphiphop"}}), ("may_be_sung", {"tags": {"eastcoastrap"}}),
     ("may_be_sung", {"gender": "Female"}), ("may_be_sung", {"gender": "both"}), ("may_be_sung", {"title": "Lead Vocals (master)"}),
     ("may_be_sung", {"lyrics": True}), ("may_be_sung", {"vocalinstrumental": ""}), ("may_be_sung", {"vocalinstrumental": "vocal"}),
     ("no_stream", {"stream_url": None}), ("no_loudness", {"loudness": None}),
@@ -79,7 +80,7 @@ def test_a_track_that_a_page_could_not_show_or_play_or_that_may_be_sung_is_not_i
 
 
 @pytest.mark.parametrize("tag", ["trap", "singingbowl", "chords", "single", "vibraphone", "rapide", "poetic", "spaceopera", "amusing",
-                                 "terapeutica"])
+                                 "terapeutica", "therapy", "musictherapy", "raphael", "bootstrap"])
 def test_a_tag_that_only_looks_like_a_voice_keeps_its_track(tag):
     assert build.refusal(track("Harbour Lights", tags={tag})) is None
 
