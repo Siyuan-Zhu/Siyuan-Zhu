@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from src.site_publish import first_copy, look
 from src.site_publish.look import ROUNDS
 from src.site_publish.nightly import Built, Red, Unread, Unseen, playing, served
+from src.sound.space import arrangement_of
 
 ET = ZoneInfo("America/New_York")
 TREE = Path(os.environ.get("GITHUB_WORKSPACE") or Path(__file__).resolve().parents[2])
@@ -75,11 +76,15 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None
 
 
 # make_first's own lines, printed in a public log only when they have exactly these shapes
-COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|light|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
+COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (corner|edge|light|spine|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
 FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
+# what the night's row says of a page that somebody chose, and of one that took another arrangement than the page before it
+TAKEN, TURNED = "taken", "another arrangement than the last page"
 # a page by its name, as compose names it, and make_first's own word for why it refused
-PAGE_NAME = re.compile(r"(drawn: (in the sky|left free|inside|under)|space: (edge|light|whole|window))\Z")
+PAGE_NAME = re.compile(r"(drawn: (in the sky|left free|inside|under)|space: (corner|edge|light|spine|whole|window))\Z")
 REFUSED = re.compile(r"^\[make_first\] (?:refused=\d+ code|failed=\d+ error)=([\w-]{1,40})\n", re.M)
+# the licences that a piece may have, as the public log names them
+LICENCE = re.compile(r"(CC BY [0-9.]{3}( [A-Z]{2,8})?|CC0 1\.0|Public Domain Mark 1\.0)\Z")
 # the last line of make_first listen when it gives no piece
 NO_MUSIC = re.compile(r"(quiet: [a-z0-9_ ]{1,80}|waiting: [a-z0-9_ ]{1,40}|error: \w{1,60})\Z")
 # the credit on a page with a piece, as the builder writes it (src/sound/listen_page.py, _music_credit)
@@ -190,6 +195,7 @@ class RunnerWorld:
     def __init__(self):
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
         self.photograph, self.composed, self.fallback, self.music, self.choice, self.dropped = None, None, None, None, None, False
+        self.before, self.turn = None, None   # where the page before had its words, and what came of it for this one
         self.checked_from = "GitHub"
         self._words = None
 
@@ -301,8 +307,8 @@ class RunnerWorld:
 
     def piece(self, day, folder: Path) -> list:
         """The night's piece as the words that make_first build takes, or none. listen asks Jamendo for its licence and its sound. music says what
-        came of it, for a public log: never which piece."""
-        if not switch("SITE_MUSIC"):
+        came of it, for a public log: never which piece, only its licence."""
+        if not switch("SITE_MUSIC") and self.choice_file(day).get("music") is not True:   # one named night may play while the switch is off
             self.music = "off"
             return []
         try:
@@ -312,67 +318,121 @@ class RunnerWorld:
         except subprocess.TimeoutExpired:
             said = "error: timeout"
         if said.startswith("music: "):
-            self.music = "yes"
+            self.music = f"yes, {self.licence(folder / 'FACTS.json')}"
             return ["--track", folder / "TRIAL.json", "--facts", folder / "FACTS.json"]
         self.music = said if NO_MUSIC.match(said) else "error: unknown"
         return []
 
+    @staticmethod
+    def choice_file(day) -> dict:
+        """data/page_choice/DATE.json, what somebody chose for that night; empty when there is none, or none that can be read."""
+        try:
+            given = json.loads((TREE / f"data/page_choice/{day}.json").read_text("utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return {}
+        return given if isinstance(given, dict) else {}
+
+    @staticmethod
+    def licence(facts: Path) -> str:
+        """The name of the piece's licence as Jamendo gave it tonight."""
+        try:
+            name = json.loads(facts.read_text("utf-8"))["piece"]["licence"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return "licence not read"
+        return name if isinstance(name, str) and LICENCE.match(name) else "licence not a known name"
+
     def drop_choice(self) -> bool:
-        """After a page that did not pass its walk: whether it was a chosen one. From then on this run builds the usual page."""
-        if self.choice != "taken":
+        """After a page that did not pass its walk: whether it was another one than the usual. From then on this run builds the usual page."""
+        if self.choice == TAKEN:
+            self.choice = "not taken: the walk"
+        elif self.turn == TURNED:
+            self.turn = "like the last page: the walk"
+        else:
             return False
-        self.choice, self.dropped = "not taken: the walk", True
+        self.dropped = True
         return True
+
+    def keep_choice(self) -> None:
+        """Before the page without the piece: whatever was dropped beside the piece may be tried again."""
+        self.choice, self.turn, self.dropped = None, None, False
 
     def chosen(self, day) -> list:
         """The night's page as somebody chose it, as words for make_first, from data/page_choice/DATE.json: {"pick": a page by its name}, and, for a
-        page that needs it, what was seen in the photograph: focus, keep and tones together. Nothing when there is no such file, when it is not
-        right, or when the choice was dropped."""
-        path = TREE / f"data/page_choice/{day}.json"
-        if not path.exists() or self.dropped:
+        page that needs it, what was seen in the photograph: focus, keep and tones together. Nothing when there is no such file, when it picks no
+        page or is not right, or when the choice was dropped."""
+        path, given = TREE / f"data/page_choice/{day}.json", self.choice_file(day)
+        if not path.exists() or self.dropped or given and "pick" not in given:
             return []
         if not self.photograph:
             self.choice = "not taken: no photograph"
             return []
-        try:
-            given = json.loads(path.read_text("utf-8"))
-            pick = given["pick"]
-            if not PAGE_NAME.match(pick):
-                raise ValueError
-        except (OSError, ValueError, KeyError, TypeError):
+        pick = given.get("pick")
+        if not isinstance(pick, str) or not PAGE_NAME.match(pick):
             self.choice = "not taken: the file is not right"
             return []
         return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if "focus" in given else [])]
 
     def build(self, day, half, out: Path, piece: list):
-        """PAGE with the words of piece, QUIET without any."""
+        """PAGE with the words of piece, QUIET without any: as somebody chose it, else the usual page, or another one when the usual page would have
+        its words where the last page had them."""
         name = "PAGE" if piece else "QUIET"
         hidden = os.environ.get("SITE_HIDDEN_PATH", "").strip()
         if not hidden:
             raise Red("no hidden path: SITE_HIDDEN_PATH is not set")
-        words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
-                 "--half", half, "--out", out, *(piece or ["--no-music"]), "--hidden-path", hidden]
         private = {"PRIVATE_WORDS_FILE": str(self.private_words()), "SITE_HIDDEN_PATH": hidden}
         doctor = run(PY, LAUNCH / "make_first.py", "doctor", "--public", cwd=LAUNCH, env=private, timeout=300)
         if doctor.returncode:
             raise Red(f"the builder's doctor says the public build cannot run: exit {doctor.returncode}")
-        chosen, done = self.chosen(day), None
-        if chosen:
-            try:   # a choice never holds the page back
-                done = run(*words, *chosen, cwd=LAUNCH, env=private, timeout=900)
-                said = done.stdout + done.stderr
-                why = (REFUSED.search(said) or ["", "no reason given"])[1] if done.returncode or said_no(said, "make_first") else None
+
+        def build_into(folder: Path, *more, timeout):
+            return run(PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE, "--half", half,
+                       "--out", folder, *(piece or ["--no-music"]), "--hidden-path", hidden, *more, cwd=LAUNCH, env=private, timeout=timeout)
+
+        def attempt(folder: Path, more: list) -> tuple[Built | None, str | None]:
+            """A page that never holds the night back: the page, or why there is none."""
+            try:
+                done = build_into(folder, *more, timeout=900)
             except subprocess.TimeoutExpired:
-                why = "too slow"
-            self.choice = f"not taken: {why}" if why else "taken"
-            if why:
-                done = None
-                shutil.rmtree(out, ignore_errors=True)
-        if done is None:
-            done = run(*words, *(["--photograph", self.photograph] if self.photograph else []), cwd=LAUNCH, env=private, timeout=1800)
+                return None, "too slow"
+            text = done.stdout + done.stderr
+            if done.returncode or said_no(text, "make_first"):
+                return None, (REFUSED.search(text) or ["", "no reason given"])[1]
+            try:
+                return self.read(folder, name, text, piece), None
+            except (OSError, ValueError, KeyError):
+                return None, "no seal"
+
+        if chosen := self.chosen(day):
+            built, why = attempt(out, chosen)
+            self.choice = f"not taken: {why}" if why else TAKEN
+            if built:
+                return built
+            shutil.rmtree(out, ignore_errors=True)
+        done = build_into(out, *(["--photograph", self.photograph] if self.photograph else []), timeout=1800)
         text = done.stdout + done.stderr
         if done.returncode or said_no(text, "make_first"):
             raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")
+        usual = self.read(out, name, text, piece)
+        if self.dropped or not self.photograph or not self.before or self.stands(usual, day) != self.before:
+            return usual
+        said = self.composed, self.fallback
+        other, why = attempt(out.with_name(out.name + "-other"), ["--compose", self.photograph, "--unlike", self.before])
+        if other and self.stands(other, day) != self.before:
+            self.turn = TURNED
+            return other
+        self.turn, (self.composed, self.fallback) = f"like the last page: {why or 'no other fits'}", said
+        return usual
+
+    @staticmethod
+    def stands(built: Built, day) -> str | None:
+        """Where a page that was just built has its words; None when that cannot be said."""
+        try:
+            return arrangement_of((built.folder / day / "index.html").read_text("utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def read(self, out: Path, name: str, text: str, piece: list) -> Built:
+        """A finished build, and what it said of its page."""
         said = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith(f"composed: {name} ")), None)
         self.composed = said if said and COMPOSED.match(said) else ("not a known shape" if said else None)   # it is printed in a public log
         fell = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith(f"fallback: {name} ")), None)

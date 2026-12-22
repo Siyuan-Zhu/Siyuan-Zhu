@@ -224,16 +224,17 @@ def test_without_music_no_room_is_kept_for_a_bar():
 def test_when_the_photograph_fails_the_page_is_the_whole_one():
     script = (ASSETS / "picture.js").read_text("utf-8")
     for state in ("plate", "none"):
-        assert re.search(rf"root\.dataset\.photo = '{state}';\s*root\.dataset\.space = 'whole';", script)
+        assert re.search(rf"root\.dataset\.photo = '{state}';\s*leave\(\);", script)
+    assert "const leave = () => { root.dataset.space = 'whole';" in script
 
 
-def block(query):
-    """The one @media block of the style with this query, whole."""
-    start, depth = STYLE.index("@media " + query + "{"), 0
-    for index in range(start, len(STYLE)):
-        depth += {"{": 1, "}": -1}.get(STYLE[index], 0)
-        if STYLE[index] == "}" and depth == 0:
-            return STYLE[start:index + 1]
+def block(query, style=STYLE):
+    """The first @media block of the style with this query, whole."""
+    start, depth = style.index("@media " + query + "{"), 0
+    for index in range(start, len(style)):
+        depth += {"{": 1, "}": -1}.get(style[index], 0)
+        if style[index] == "}" and depth == 0:
+            return style[start:index + 1]
     raise AssertionError(query)
 
 
@@ -243,7 +244,9 @@ def test_paper_calm_and_no_script():
     assert "animation" in moving and "animation" not in rest and "transition" not in rest
     assert "@media (scripting:none){.sound,.music-credit{display:none!important}}" in STYLE
     # Every rule that lays letters on the photograph or cuts it is for a screen, so paper has the plain stack.
-    paper = rest.replace(block("screen"), "").replace(block("screen and (max-width:700px)"), "").replace(block("screen and (min-width:701px)"), "")
+    paper = rest
+    for query in re.findall(r"@media (screen[^{]*)\{", rest):
+        paper = paper.replace(block(query, paper), "")
     assert "object-fit" not in paper and "position:absolute" not in paper
 
 

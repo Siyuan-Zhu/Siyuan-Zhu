@@ -1,0 +1,107 @@
+"""Pages that an art director composes for one night: a layout off the middle, and with it a dress, the night's own colours and lettering.
+
+corner  the whole photograph runs off the top right corner of the window. The word starts in the ground at the left and runs over the
+        photograph's lower left part; the sentence and the bar stand under it, the credits at the top left. On a phone the photograph is as wide
+        as the screen and the word stands on its foot.
+
+spine   the whole photograph stands at the left edge of the window, and the word stands upright in its dark side, from the foot up. The sentence,
+        the bar and the credits are a narrow column at the right. On a phone the upright word stands under the photograph, beside them.
+
+A scene has one ground for every reader. Nothing of the photograph is cut. The word lies on a part of it, so somebody must have looked: no heart
+of the photograph (space.PhotoFacts) may lie under the letters. The focus of the facts is the light in the photograph: the page
+comes up from there. A scene is taken only by name.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+import io
+import re
+from typing import Mapping
+
+from src.sound.edition import FONTS, TEXT_CONTRAST, Night, contrast
+
+SCENES = ("corner", "spine")
+# The photograph must be wide, or it leaves no room for the sentence under it in a low window.
+LEAST_RATIO = 1.3
+# The widest word, in its own type size, that is still 32 px high on the smallest phone, and the longest sentence.
+LONGEST_WORD, LONGEST_PHRASE = 9.0, 90
+# Where the letters of each scene lie on the photograph, as shares of it: left, top, right, bottom, first on a wide window, then on a phone.
+LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": ((0.0, 0.05, 0.14, 1.0),)}
+# The share of that part on which the word must stand out, measured on the photograph without the shade that the page lays under the letters.
+READ_ON = 0.9
+LARGE_CONTRAST = 3.0  # what the rule asks of large letters and of the line of the bar
+_COLOUR = re.compile(r"#[0-9a-f]{6}\Z")
+_INKS = {"ink": TEXT_CONTRAST, "quiet": TEXT_CONTRAST, "word": LARGE_CONTRAST, "accent": LARGE_CONTRAST}
+
+
+@dataclass(frozen=True)
+class Dress:
+    """The ground, the inks and the lettering of the word for one night. font is a key of edition.FONTS."""
+
+    bg: str
+    ink: str
+    quiet: str
+    accent: str
+    word: str
+    font: str
+    tracking: float = 0.0
+    upper: bool = False
+
+    def __post_init__(self) -> None:
+        if not all(isinstance(colour, str) and _COLOUR.match(colour) for colour in (self.bg, self.ink, self.quiet, self.accent, self.word)):
+            raise ValueError("a colour of the dress is not of the form #rrggbb")
+        if dim := [name for name, least in _INKS.items() if contrast(getattr(self, name), self.bg) < least]:
+            raise ValueError(f"the dress cannot be read: {', '.join(dim)} on its ground")
+        if self.font not in FONTS or type(self.upper) is not bool or type(self.tracking) not in (int, float) or not -0.05 <= self.tracking <= 0.3:
+            raise ValueError("the lettering of the dress is not one of the edition's")
+
+
+def read_dress(given: Mapping[str, object] | None) -> Dress | None:
+    """The dress as a choice file holds it; None without one. Raises ValueError for one that is not right."""
+    if given is None:
+        return None
+    try:
+        return Dress(**given)
+    except TypeError:
+        raise ValueError("the dress does not have the fields that it needs") from None
+
+
+def worn(night: Night, dress: Dress | None) -> Night:
+    """The night in its dress. Without one it keeps its own lettering, and the scene has its dark colours."""
+    if dress is None:
+        return night
+    colours = {"bg": dress.bg, "bg_play": dress.bg, "ink": dress.ink, "quiet": dress.quiet, "accent": dress.accent, "word": dress.word}
+    word = replace(night.word_line, font=dress.font, weight=night.word_line.weight if dress.font == night.word_line.font else 400, upper=dress.upper,
+                   tracking=dress.tracking)
+    return replace(night, word_line=word, colours={"light": colours, "dark": dict(colours)})
+
+
+def word_width(night: Night) -> float:
+    """How wide the word is in its own type size, measured in its own face, with a little air for the lean of its last letter."""
+    from src.sound.drawn import Lettering  # it draws with the page's own files, so it reads listen_page
+    return round(Lettering.of(night).places(1)[1] + 0.06, 2)
+
+
+def reads_on(photograph: bytes, scene: str, word: str) -> bool:
+    """Whether large letters of this colour stand out from nearly all of the photograph that lies under them in a wide window."""
+    from PIL import Image
+    with Image.open(io.BytesIO(photograph)) as opened:
+        left, top, right, bottom = LETTERS[scene][0]
+        under = opened.convert("RGB").crop((int(left * opened.width), int(top * opened.height), int(right * opened.width), int(bottom * opened.height)))
+    colours = under.resize((48, 24), Image.Resampling.BOX).tobytes()
+    clear = [contrast(word, f"#{colours[at:at + 3].hex()}") >= LARGE_CONTRAST for at in range(0, len(colours), 3)]
+    return sum(clear) >= READ_ON * len(clear)
+
+
+def takes_scene(night: Night, scene: str, hearts: tuple | None) -> bool:
+    """Whether nothing of this night is lost in the scene. hearts are the boxes that no letter may cover; None when nobody has looked."""
+    if hearts is None or night.photo_width / night.photo_height < LEAST_RATIO or len(night.phrase) > LONGEST_PHRASE:
+        return False
+    covered = any(box[0] < right and box[2] > left and box[1] < bottom and box[3] > top
+                  for left, top, right, bottom in LETTERS[scene] for box in hearts)
+    # The upright word fills with the accent while the piece plays, and nothing on the page may get darker then.
+    colours = night.colours["dark"]
+    word = colours["word"] or colours["ink"]
+    dims = scene == "spine" and night.piece is not None and contrast(colours["accent"], colours["bg"]) < contrast(word, colours["bg"])
+    return not covered and not dims and word_width(night) <= LONGEST_WORD

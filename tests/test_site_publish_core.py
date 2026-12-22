@@ -64,6 +64,9 @@ class World:
         had, self.choice = getattr(self, "choice", None) == "taken", getattr(self, "choice", None) and "not taken: the walk"
         return had
 
+    def keep_choice(self):
+        self.choice = getattr(self, "asked", None)
+
     def seal(self, day):
         self.sealed_at = len(self.uploads), getattr(self, "halved", False)
         if getattr(self, "seal_fault", None):
@@ -134,6 +137,59 @@ def kept(tmp_path):
     k = tmp_path / "kept"
     seed(k)
     return k
+
+
+def page_with(kept, day, marks):
+    """A kept night whose page has these marks."""
+    folder = site(kept.parent / ("src-" + day), day, "last")
+    (folder / day / "index.html").write_text(f"<html {marks}>")
+    nightly.keep(kept, day, folder)
+
+
+def test_the_last_arrangement_is_of_the_page_that_is_up_else_of_the_newest_one_before_the_night(tmp_path, kept):
+    page_with(kept, "2026-12-17", 'data-place="above" data-side="left"')
+    page_with(kept, "2026-12-20", 'data-drawing="under"')
+    page_with(kept, "2026-12-22", 'data-drawing="sky"')
+    assert nightly.last_arrangement(kept, "2026-12-21", "2026-12-20") == "under, centre"
+    assert nightly.last_arrangement(kept, "2026-12-21", "2026-12-17") == "above, left"     # rolled back: a visitor sees the 17th
+    assert nightly.last_arrangement(kept, "2026-12-21", None) == "under, centre"           # nothing in the log, and the 22nd comes later
+    assert nightly.last_arrangement(kept, "2026-12-20", "2026-12-20") is None              # made again: the 19th before it says nothing
+    (kept / "2026-12-20/site/2026-12-20/index.html").write_text('<html data-drawing="sky">')
+    assert nightly.last_arrangement(kept, "2026-12-21", "2026-12-20") is None              # not as it was sealed
+    assert nightly.last_arrangement(tmp_path / "none", "2026-12-20", None) is None
+
+
+def test_the_night_is_built_with_the_last_arrangement_in_hand(tmp_path, kept):
+    page_with(kept, "2026-12-18", 'data-drawing="free"')
+    world = World(tmp_path)
+    build, seen = world.build, []
+    world.build = lambda *words: seen.append(world.before) or build(*words)
+    nightly.Log(kept).write({"day": "2026-12-18", "result": "green", "up": "2026-12-18"})
+    nightly.night(world, kept, "2026-12-20", tmp_path / "alerts", upload=False)
+    assert seen == ["in the drawing, free"]
+
+
+def test_a_chosen_page_that_fails_its_walk_makes_way_and_the_piece_stays(tmp_path):
+    world = World(tmp_path)
+    world.tonight_plays, world.choice, walks = True, "taken", []
+    world.walk = lambda built: walks.append(built.name) or world.choice == "taken" and (_ for _ in ()).throw(Red("walk"))
+    built = nightly.made(world, "2026-12-20", None, tmp_path / "work")
+    assert walks == ["PAGE", "PAGE"] and built.name == "PAGE" and world.builds == [True, True] and world.music == "yes"
+
+
+def test_a_fault_of_the_piece_does_not_cost_the_night_its_chosen_page(tmp_path):
+    world = World(tmp_path)
+    world.tonight_plays, world.choice, world.asked, walks = True, "taken", "taken", []
+    world.walk = lambda built: walks.append((built.name, world.choice)) or built.name == "PAGE" and (_ for _ in ()).throw(Red("walk"))
+    built = nightly.made(world, "2026-12-20", None, tmp_path / "work")
+    assert walks == [("PAGE", "taken"), ("PAGE", "not taken: the walk"), ("QUIET", "taken")] and built.name == "QUIET" and world.music == "left out: walk"
+
+
+def test_the_row_says_only_what_belongs_to_the_page_that_was_built_last(tmp_path):
+    row, world = {"choice": "taken", "turn": "an old word", "fallback": "an old word"}, World(tmp_path)
+    world.choice, world.turn, world.music = None, "another arrangement than the last page", "off"
+    nightly.tell(row, world)
+    assert row == {"turn": "another arrangement than the last page", "music": "off"}
 
 
 def up_now(world, kept, day="2026-12-19"):

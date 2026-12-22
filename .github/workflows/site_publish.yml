@@ -4,7 +4,7 @@ run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && inputs.ac
 # The night's page goes up by itself after the edition: first a canary of the night's own folder, the front only when SITE_FRONT is on.
 # Nothing is uploaded unless SITE_PUBLISH is on. The kept nights are in a private bucket; nothing goes into an artifact.
 # With SITE_SECOND_LOOK on, a job in the owner's Google Cloud project checks the site when GitHub gets no answer from it (SITE_LOOK_BUCKET, SITE_LOOK_JOB).
-# With SITE_MUSIC on, a first job chooses the night's music (paid, within the owner's MUSIC_TOTAL_USD). The page waits until that job ends, also when
+# With SITE_MUSIC on, a first job chooses the night's music (paid, within the owner's MUSIC_MONTH_USD). The page waits until that job ends, also when
 # it fails: with a piece the page has its player, without one it goes up quiet.
 
 on:
@@ -93,7 +93,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           ZEITGEIST_LIVE_LLM: "1"
-          MUSIC_TOTAL_USD: ${{ vars.MUSIC_TOTAL_USD }}
+          MUSIC_MONTH_USD: ${{ vars.MUSIC_MONTH_USD }}
           MUSIC_VOTE: ${{ vars.MUSIC_VOTE }}
           NIGHT: ${{ steps.due.outputs.date }}
         run: python scripts/night_music.py choose
