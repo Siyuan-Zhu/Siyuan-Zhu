@@ -456,6 +456,11 @@ def test_the_job_starts_only_when_switched_on_and_checks_its_tools_before_anythi
     assert TEXT.index("make_first.py doctor") < TEXT.index("Publish the night")
 
 
+def test_the_google_sign_in_names_the_provider_of_the_store_as_its_action_wants_it():
+    named = re.search(r"\n          workload_identity_provider: (.+)\n", TEXT)[1]
+    assert named.startswith("projects/") and f'"//iam.googleapis.com/{named}"' in (ROOT / "src/state_store.py").read_text("utf-8")
+
+
 def test_every_action_is_pinned_to_one_commit():
     assert all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40} # v\d+", used) for used in re.findall(r"uses: (.*)", TEXT))
 
