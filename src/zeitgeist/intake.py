@@ -1,6 +1,7 @@
 """Which Instagram accounts are read each night, what a failed read does, and a private log of what was heard.
 
-Every behavior here has its own switch and is off unless the variable is exactly "1".
+Every behavior here has its own switch and is off unless the variable is exactly "1". One is a number instead:
+ZEITGEIST_FEEDS_ALONE is how many nights in a row the edition may go out when no recent Instagram post is left.
 """
 
 from __future__ import annotations
@@ -19,9 +20,13 @@ FALLBACK = "ZEITGEIST_INTAKE_FALLBACK"
 PRIVATE_ORBIT = "ZEITGEIST_PRIVATE_ORBIT"
 ANNOUNCEMENT_YIELDS = "ZEITGEIST_ANNOUNCEMENT_YIELDS"
 LOG = "ZEITGEIST_INTAKE_LOG"
+HEALTH = "ZEITGEIST_SOURCE_HEALTH"
 ONE_VOICE = "ZEITGEIST_ONE_VOICE"
 FEEDS_AS_WORLD = "ZEITGEIST_FEEDS_AS_WORLD"
-SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD)
+FEEDS_ALONE = "ZEITGEIST_FEEDS_ALONE"
+WITHOUT_INSTAGRAM = "ZEITGEIST_WITHOUT_INSTAGRAM"  # read by the spend check, and only with FALLBACK
+SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD, FEEDS_ALONE,
+            WITHOUT_INSTAGRAM)
 
 ACCOUNTS_DOCUMENT = "orbit_accounts"
 LOG_DOCUMENT = "intake_log"
@@ -36,6 +41,11 @@ SILENT_NIGHTS = 14
 
 def switch_on(name: str, environ: Optional[Mapping[str, str]] = None) -> bool:
     return (os.environ if environ is None else environ).get(name) == "1"
+
+
+def without_instagram(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether a night may go on when the Instagram service can't be confirmed: only when stored posts may stand in."""
+    return switch_on(WITHOUT_INSTAGRAM, environ) and switch_on(FALLBACK, environ)
 
 
 def _names(value: Any) -> List[str]:
@@ -147,6 +157,20 @@ def yield_first_place(groups: List[Any]) -> List[Any]:
     return [groups[lead], *groups[:lead], *groups[lead + 1:]] if lead else groups
 
 
+def nights_on_feeds_alone() -> int:
+    """How many nights in a row may go out without a recent Instagram post: at most 99, and none without the log that
+    counts them and the switch that mails the owner about them."""
+    value = os.environ.get(FEEDS_ALONE, "")
+    return int(value) if re.fullmatch("[0-9]{1,2}", value) and switch_on(LOG) and switch_on(HEALTH) else 0
+
+
+def night_on_feeds_alone(store: Any, date: str) -> int:
+    """Which night in a row this one is. It goes on counting while the edition waits, so a stop stays a stop."""
+    nights = (store.load_calibration(LOG_DOCUMENT) or {}).get("nights") or {}
+    earlier = max((night for night in nights if night < date), default=None)
+    return 1 + (nights[earlier].get("feeds_alone") or 0 if earlier else 0)
+
+
 def _account(row: Mapping[str, Any]) -> str:
     return str(row.get("source_id") or "").partition("_ig_")[2]
 
@@ -155,8 +179,8 @@ def log_night(
     store: Any, date: str, *, chosen: Sequence[str], asked: Iterable[str], posts: Sequence[Mapping[str, Any]],
     failed: Set[str], rows: Iterable[Mapping[str, Any]], health: Mapping[str, Any], reason: Optional[str], source: str,
     feeds: Optional[Mapping[str, Any]] = None,
-) -> None:
-    """Add the night to the private log. Never raises; a failure is named by its type only."""
+) -> bool:
+    """Add the night to the private log and say whether it was stored. Never raises; a failure is named by its type only."""
     try:
         document = store.load_calibration(LOG_DOCUMENT) or {}
         nights = dict(document.get("nights") or {})
@@ -185,5 +209,7 @@ def log_night(
         kept = dict(sorted(nights.items())[-LOG_NIGHTS:])
         saved = {"last_good": {"date": good[0], "accounts": good[1]}} if good else {}
         store.save_calibration(LOG_DOCUMENT, {**document, "schema_version": 1, "nights": kept, **saved})
+        return True
     except Exception as exc:
         logger.warning("Intake log not written: %s", type(exc).__name__)
+        return False

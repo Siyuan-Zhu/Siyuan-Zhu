@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.zeitgeist.automatic_spend_runtime import (
     PrivateFirestoreStore, TransientProviderRead, maintain_spend_control, observe_provider_metadata,
 )
-from src.zeitgeist import owner_alert
+from src.zeitgeist import intake, owner_alert
 from src.zeitgeist.owner_reasons import public_error_type, public_spend_code
 from src.zeitgeist.spend_guard import SpendBlocked
 from src.zeitgeist.public_tariff_http import TransientPublicRead, validate_retry_not_before
@@ -121,14 +121,15 @@ def main(argv=None):
     path=None;created=False;summary=None;store=None;temporary=False
     secrets=_secrets(os.environ)
     held={}  # in-memory only: the installed policy and the raw preflight report
+    spare={'spare_instagram':True} if intake.without_instagram() else {}
     def observer(policy,now):
         held['policy']=policy
         report['stage']='observing'
         if path is None:
-            value=observe_provider_metadata(policy,os.environ,now)
+            value=observe_provider_metadata(policy,os.environ,now,**spare)
         else:
             with recorded_observations(report,secrets):
-                value=observe_provider_metadata(policy,os.environ,now)
+                value=observe_provider_metadata(policy,os.environ,now,**spare)
             report['observations']['combined']=safe_observation(value,secrets)
         report['stage']='planning_or_commit'
         return value
@@ -151,13 +152,14 @@ def main(argv=None):
                 store = _WriteObservedStore(PrivateFirestoreStore())
                 result = maintain_spend_control(store,
                     expected_policy_sha=os.environ.get("SPEND_POLICY_SHA256", ""), apply=args.apply,
-                    observer=observer)
+                    observer=observer, **spare)
         finally:
             logging.disable(previous_logging)
         summary=result.public_status()
         if args.apply:
             _tell_owner_about_the_apify_build(result)
             _tell_owner_about_an_apify_price_rise(result)
+            _tell_owner_instagram_is_closed(result,held)
     except BaseException as error:
         now = datetime.now(timezone.utc)
         summary={'status':'blocked','operation':'maintenance',
@@ -233,6 +235,19 @@ def _tell_owner_about_an_apify_price_rise(result):
             return
         if result.plan['after']['providers']['apify'].get('price_band_audit'):
             owner_alert.notify(stage='spend_maintenance', code='apify-price-in-band')
+    except BaseException:
+        pass
+
+
+def _tell_owner_instagram_is_closed(result, held):
+    """On the first night whose check closed the Instagram service: one private mail. Never raises, writes no marker."""
+    try:
+        closed = result.instagram_closed()
+        if closed and closed['since'] == closed['observed_at']:
+            sub_cause, details = owner_alert.sub_cause_from_observation(
+                getattr(held.get('capture'), 'report', None), held.get('policy'))
+            owner_alert.notify(stage='spend_maintenance', code='instagram-unconfirmed',
+                               sub_cause=sub_cause, details=details)
     except BaseException:
         pass
 

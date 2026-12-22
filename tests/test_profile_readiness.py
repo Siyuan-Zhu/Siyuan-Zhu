@@ -293,3 +293,23 @@ def test_a_changed_pricing_page_prints_where_and_why_it_stopped(tmp_path, monkey
         '{"code": "automatic-public-gemini-tariff-is-unavailable-ambiguous-or-changed", '
         '"ledger_writes": 0, "mode": "read_only", "paid_calls": 0, '
         '"stage": "provider_metadata", "status": "blocked"}')
+
+
+@pytest.mark.parametrize('switches,ready', [((), False), (('ZEITGEIST_WITHOUT_INSTAGRAM',), False),
+                                            (('ZEITGEIST_WITHOUT_INSTAGRAM', 'ZEITGEIST_INTAKE_FALLBACK'), True)])
+def test_a_night_without_the_instagram_service_is_ready_only_when_it_may_go_on(tmp_path, monkeypatch, capsys, switches, ready):
+    import functools
+    _, wire, env = fixture(tmp_path, monkeypatch)
+    plain = probe.observe_provider_metadata
+
+    def refused(policy, env, now, **options):
+        report = plain(policy, env, now)
+        report['apify'] = {'status': 'unavailable', 'http_status': 401}
+        return report
+    monkeypatch.setattr(probe, 'observe_provider_metadata', refused)
+    monkeypatch.setattr(probe, 'probe', functools.partial(probe.probe, root=tmp_path, now=NOW))
+    monkeypatch.setattr(probe.os, 'environ', {**env, **{name: '1' for name in switches}})
+    assert probe.main() == (0 if ready else 2)
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert summary['status'] == ('ready' if ready else 'blocked')
+    assert (summary.get('without') == 'instagram') is ready and wire.posts == []
