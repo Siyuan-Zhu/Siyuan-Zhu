@@ -10,6 +10,7 @@ name: Music Run
 # jury_only (with nights, the measured way and max_usd) asks only the panel of five readers again, for nights whose measured record
 # is final and whose panel has not picked: no new search and no call of the measured choice.
 # decoys (practice only) gives practice evenings one more candidate each for the panel, as 2026-11-24-g3=TRACK, separated by commas.
+# vote (a measured way) asks for a piece that four of the panel's five readers call fitting, or no piece.
 # nights alone asks Unsplash, free, for the address of each night's photograph and stores it: one private record per night.
 # Publishes nothing: no commit, no push, no README, no artifact, no recording kept. The log carries numbers only.
 # Each step holds only the keys it needs, and a step that needs none has none.
@@ -56,6 +57,11 @@ on:
         type: string
         required: false
         default: ""
+      vote:
+        description: "A piece needs four of the panel's five readers, or the night has none (needs a measured way)"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: readme-state-writer
@@ -147,6 +153,7 @@ jobs:
           MUSIC_PRACTICE: ${{ inputs.practice }}
           MUSIC_JURY_ONLY: ${{ inputs.jury_only }}
           MUSIC_DECOYS: ${{ inputs.decoys }}
+          MUSIC_VOTE: ${{ inputs.vote }}
         shell: python
         run: |
           import os
@@ -184,6 +191,12 @@ jobs:
               if os.environ["MUSIC_PRACTICE"] != "true":
                   sys.exit("decoys are only for practice evenings")
               command += ["--decoys", os.environ["MUSIC_DECOYS"].strip()]
+          if os.environ["MUSIC_VOTE"] not in ("true", "false", ""):
+              sys.exit("vote must be true, false or empty")
+          if os.environ["MUSIC_VOTE"] == "true":
+              if not way.startswith("measured"):
+                  sys.exit("the vote is only for the ways by measure")
+              command.append("--vote")
           sys.exit(subprocess.run(command).returncode)
       - name: Store the photographs' addresses
         # After the paid step, so that a photograph that is gone cannot stop the choice. Free: one request for each night.

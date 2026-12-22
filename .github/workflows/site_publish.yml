@@ -94,6 +94,7 @@ jobs:
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           ZEITGEIST_LIVE_LLM: "1"
           MUSIC_TOTAL_USD: ${{ vars.MUSIC_TOTAL_USD }}
+          MUSIC_VOTE: ${{ vars.MUSIC_VOTE }}
           NIGHT: ${{ steps.due.outputs.date }}
         run: python scripts/night_music.py choose
 

@@ -7,6 +7,8 @@
 
 due says no when today's edition is not on main, from 22:00 New York time, and when the night has paid for a choice: each night pays once, however
 often the workflow starts. MUSIC_TOTAL_USD is the owner's, the total of all music runs together; one start gets one night's limit of it at most.
+With MUSIC_VOTE on, a piece needs four in five of the panel's readers or the night has no music (src/sound/panel.py), and a run says when the panel
+left more than one night in five without a piece.
 Exit 0 done or nothing to do, 1 stopped (the money or the month), 2 a missing setting, 3 a fault.
 """
 from __future__ import annotations
@@ -30,6 +32,7 @@ NEW_YORK = ZoneInfo("America/New_York")
 LAST_HOUR = 22          # as music_run.yml: it shares the edition's queue and must be done before the next one
 LINE = "[night-music] "
 NIGHTS_WARNED = 5       # with money for this many nights or fewer, each run says so
+QUIET_SHARE = 5         # more than one night in this many without a piece by the vote is too quiet
 
 
 def newest_edition(root: Path = ROOT) -> str | None:
@@ -75,7 +78,7 @@ def renew(now: datetime.datetime, store_of=replay_by_measure._firestore, rebuild
     return 0
 
 
-def choose(day: str, cap_text: str, now: datetime.datetime, store_of=replay_by_measure._firestore, run=replay_by_measure.main) -> int:
+def choose(day: str, cap_text: str, now: datetime.datetime, store_of=replay_by_measure._firestore, run=replay_by_measure.main, vote: bool = False) -> int:
     try:
         total = replay_by_measure._cap(cap_text)
     except replay_by_measure.old.Refused:
@@ -89,12 +92,22 @@ def choose(day: str, cap_text: str, now: datetime.datetime, store_of=replay_by_m
     nights = max(int((total - counted) / limits.NIGHT_USD), 0)
     if nights <= NIGHTS_WARNED:
         print(f"::warning::the total for music has room for {nights} full nights, tonight included; after them there is no music until the owner raises it")
-    return run(["run", "--max-usd", str(min(total, counted + limits.NIGHT_USD)), day])
+    code = run(["run", "--max-usd", str(min(total, counted + limits.NIGHT_USD)), *(["--vote"] if vote else []), day])
+    if vote:
+        try:
+            quiet, voted = replay_by_measure.quiet_share(store)
+        except Exception as fault:   # the choice is made and stored: what is only said about it must not fail the job
+            print(LINE + f"quiet nights not counted: {type(fault).__name__}")
+            return code
+        if voted >= QUIET_SHARE and quiet * QUIET_SHARE > voted:
+            print(f"::warning::the vote and the panel left {quiet} of the last {voted} nights without a piece, more than one in {QUIET_SHARE}")
+    return code
 
 
 def main(argv: list[str], now: datetime.datetime | None = None) -> int:
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    tasks = {"due": lambda: due(now), "list": lambda: renew(now), "choose": lambda: choose(os.environ["NIGHT"], os.environ.get("MUSIC_TOTAL_USD", ""), now)}
+    tasks = {"due": lambda: due(now), "list": lambda: renew(now), "choose": lambda: choose(os.environ["NIGHT"], os.environ.get("MUSIC_TOTAL_USD", ""), now,
+                                                                                           vote=os.environ.get("MUSIC_VOTE") == "on")}
     if len(argv) != 1 or argv[0] not in tasks:
         print(LINE + "one word: due, list or choose")
         return 2

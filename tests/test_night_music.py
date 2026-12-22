@@ -128,3 +128,44 @@ def test_a_fault_is_said_by_its_class_only(monkeypatch, capsys):
     monkeypatch.setattr(night_music, "due", broken)
     assert night_music.main(["due"]) == 3 and capsys.readouterr().out == "[night-music] failed: RuntimeError\n"
     assert night_music.main(["due", "list"]) == 2
+
+
+# the vote
+
+
+def voted(day, quiet):
+    return night(f"2026-12-{day:02}", picked_by="none:none_fits" if quiet else "panel-gemini", jury={"fits": {}})
+
+
+def with_vote(monkeypatch, value, *records):
+    calls = []
+    monkeypatch.setenv("NIGHT", DAY)
+    monkeypatch.setenv("MUSIC_TOTAL_USD", "10.00")
+    monkeypatch.setenv("MUSIC_VOTE", value)
+    real = night_music.choose
+    monkeypatch.setattr(night_music, "choose", lambda *a, **k: real(*a, store_of=lambda: Store(*records), run=lambda words: calls.append(words) or 0, **k))
+    assert night_music.main(["choose"], MORNING) == 0
+    return calls[0]
+
+
+@pytest.mark.parametrize("value, passed", [("on", True), ("", False), ("off", False), ("ON", False), ("1", False)])
+def test_the_vote_is_asked_for_only_by_the_word_on(monkeypatch, value, passed):
+    assert ("--vote" in with_vote(monkeypatch, value)) is passed
+
+
+@pytest.mark.parametrize("quiet, nights, warned", [(1, 5, False), (2, 5, True), (2, 10, False), (3, 10, True), (4, 4, False), (0, 9, False)])
+def test_a_run_says_when_the_vote_leaves_more_than_one_night_in_five_without_a_piece(monkeypatch, capsys, quiet, nights, warned):
+    with_vote(monkeypatch, "on", *(voted(day, day <= quiet) for day in range(1, nights + 1)))
+    said = f"::warning::the vote and the panel left {quiet} of the last {nights} nights without a piece"
+    assert (said in capsys.readouterr().out) is warned
+
+
+def test_without_the_vote_nothing_is_said_of_quiet_nights(monkeypatch, capsys):
+    with_vote(monkeypatch, "", *(voted(day, True) for day in range(1, 9)))
+    assert "without a piece" not in capsys.readouterr().out
+
+
+def test_a_count_of_quiet_nights_that_fails_does_not_fail_a_night_that_has_its_choice(monkeypatch, capsys):
+    monkeypatch.setattr(replay_by_measure, "quiet_share", lambda store: 1 / 0)
+    with_vote(monkeypatch, "on")
+    assert "quiet nights not counted: ZeroDivisionError" in capsys.readouterr().out

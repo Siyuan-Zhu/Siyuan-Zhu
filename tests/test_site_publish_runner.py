@@ -731,6 +731,7 @@ def test_every_paid_step_of_the_music_job_runs_only_when_a_choice_is_due_and_wit
             assert "if: steps.due.outputs.due == 'true'" in step, step.splitlines()[0]
     chosen = [step for step in steps if "night_music.py choose" in step]
     assert len(chosen) == 1 and "MUSIC_TOTAL_USD: " + chr(36) + "{{ vars.MUSIC_TOTAL_USD }}" in chosen[0]
+    assert "MUSIC_VOTE: " + chr(36) + "{{ vars.MUSIC_VOTE }}" in chosen[0]
     assert [step.splitlines()[0] for step in steps if "GEMINI_API_KEY" in step] == ["name: Refresh the spend ledger", "name: Choose the night's music"]
 
 

@@ -1956,6 +1956,7 @@ def test_listen_waits_for_the_panel(world, tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("fields, said", [
     ({"picked_by": "none:all_barred", "picked_track_id": None}, "quiet: panel all_barred"),
+    ({"picked_by": "none:none_fits"}, "quiet: panel none_fits"),
     ({"picked_by": "none:taken_down", "picked_track_id": None}, "quiet: panel taken_down"),
     ({"picked_by": "m11:panel_error", "picked_track_id": None, "checked_ok": []}, "quiet: panel panel_error and an unchecked pick"),
     ({"picked_by": "m11:guard_refused", "picked_track_id": None, "checked_ok": ["2000002"]}, "quiet: panel guard_refused and an unchecked pick"),
