@@ -68,7 +68,9 @@ ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) {
 const names = ['', 'no sideways overflow', 'the word, the phrase and the play button are above the fold on a phone on its side', 'the plate (the picture, or the word over it) starts within 48 px of the top',
   'the bar is no further above the credits than 2.618 phrases', 'every link and button of the footer and the bar is at least 24 px high', 'every text of the footer and the bar has contrast 4.5',
   'the desktop picture is the same as in the hashes', 'an upright phone sets the credits the way the night names (label: one column in the phrase face, entry: two columns)',
-  'when the recording does not come, the bar and the music credit leave and the other credit stands at the start or on the centre line'];
+  'when the recording does not come, the bar and the music credit leave and the other credit stands at the start or on the centre line',
+  'bar 1 is drawn the way the night names (frame: the track 3 px under the group, track: one row)',
+  'bar 1 holds in every look: playing, paused, waiting from the start or from a pause, and waiting with less motion'];
 const tally = names.map(() => ({ok: 0, fail: 0}));
 const check = (number, page, ok, got) => { tally[number][ok ? 'ok' : 'fail']++; if (!ok) console.log('FAIL ' + number + ' ' + page + ': ' + names[number] + '  got ' + JSON.stringify(got)); };
 
@@ -123,6 +125,36 @@ const measure = () => {
   return parts;
 };
 
+// Runs in the page, once for each look of bar 1. It sets the look the way bar.js does (the state on the bar and on the page together, and data-wait on the bar while
+// a press waits for the sound, which is the state "ready"), waits two animation frames, and measures: the press height of the mark, the box of the glyph that is shown,
+// the dot against the line, and the sideways overflow.
+const measureLook = async (look) => {
+  const root = document.documentElement, bar = document.querySelector('.bar'), mark = bar.querySelector('button.mark');
+  const state = {plays: 'plays', paused: 'paused', wait: 'ready', 'paused-wait': 'paused', 'wait-reduced': 'ready'}[look];
+  bar.dataset.state = root.dataset.state = state;
+  bar.toggleAttribute('data-wait', look.includes('wait'));
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const round = (value) => Math.round(value * 10) / 10, centre = (element) => { const box = element.getBoundingClientRect(); return box.top + box.height / 2; };
+  // The height of what a finger can press: the box, or where it is under 24 px the run of points above and below its middle that still land on the button.
+  let press = mark.getBoundingClientRect().height;
+  if (press < 24) {
+    mark.scrollIntoView({block: 'center'});
+    const box = mark.getBoundingClientRect(), x = box.left + box.width / 2, middle = box.top + box.height / 2, hit = (y) => { const found = document.elementFromPoint(x, y); return found && (found === mark || mark.contains(found)); };
+    let up = 0, down = 0;
+    while (up < 60 && hit(middle - up - 1)) up++;
+    while (down < 60 && hit(middle + down + 1)) down++;
+    press = Math.max(press, up + down + 1);
+    scrollTo(0, 0);
+  }
+  // Shown means drawn: not display none, not visibility hidden, and no opacity 0 on the glyph or any box above it.
+  const shown = (element) => { if (getComputedStyle(element).visibility !== 'visible') return false; for (let at = element; at && at.nodeType === 1; at = at.parentElement) { const style = getComputedStyle(at); if (style.display === 'none' || +style.opacity === 0) return false; } return true; };
+  const glyph = [...mark.querySelectorAll('.play, .pause')].find(shown);
+  const box = glyph ? glyph.getBoundingClientRect() : null, line = bar.querySelector('.track .line'), dot = bar.querySelector('.track .dot');
+  return {look, state: bar.dataset.state, wait: bar.hasAttribute('data-wait'), reduced: matchMedia('(prefers-reduced-motion:reduce)').matches, press: round(press),
+    glyph: glyph ? [glyph.getAttribute('class'), round(box.width), round(box.height)] : null, dot: line && dot ? round(centre(dot) - centre(line)) : null,
+    overflow: [document.documentElement.scrollWidth, innerWidth]};
+};
+
 // WCAG 2.x contrast of a colour (with its alpha) over a background.
 const light = (rgb) => { const [r, g, b] = rgb.map((value) => { const v = value / 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
 const contrast = ({colour, alpha, background}) => {
@@ -159,6 +191,7 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
     && (upright.has(size) && m.rest.centred ? Math.abs(m.rest.centre) <= 3 : Math.abs(m.rest.start) <= 3 || Math.abs(m.rest.centre) <= 3), {musicShown: m.musicShown, soundHidden: m.soundHidden, rest: m.rest});
   if (size === '390x844') check(3, page, m.picture <= 48, m.picture);
   if (upright.has(size) && m.gap !== null) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
+  if (night.line) check(10, page, m.line === night.line && (night.line === 'frame' ? m.rows === 2 && m.rowGap === '3px' : m.rows === 1), {line: m.line, rows: m.rows, rowGap: m.rowGap, want: night.line});
   if (upright.has(size)) check(8, page, m.phone === night.phone && m.columns === (night.phone === 'label' ? 1 : 2) && m.face === 'Corm', {phone: m.phone, columns: m.columns, face: m.face, want: night.phone});
   const small = m.targets.filter(([, h]) => h < 24);
   check(5, page, m.targets.length > 0 && !small.length, small.length ? small : 'no links or buttons');
@@ -168,6 +201,16 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
     const key = night.date + ' ' + night.template + (night.music ? '' : ' (no music)'), whole = (await send('Page.getLayoutMetrics')).cssContentSize, picture = (await send('Page.captureScreenshot', {format: 'png', captureBeyondViewport: true, clip: {x: 0, y: 0, width: whole.width, height: whole.height, scale: 1}})).data;
     found[key] = crypto.createHash('sha256').update(picture, 'base64').digest('hex');
     if (hashes) check(7, key, hashes[key] === found[key], [hashes[key], found[key]]);
+  }
+  // Check 11 comes after the picture of the desktop page, since it changes what the bar shows.
+  // A night whose recording did not come hides the bar (check 9), so it has no looks to hold.
+  if (night.line && !night.gone && ['320x568', '390x844', '844x390', '1440x900'].includes(size)) for (const look of ['plays', 'paused', 'wait', 'paused-wait', 'wait-reduced']) {
+    if (look === 'wait-reduced') await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    const got = await ask('(' + measureLook + ')(' + JSON.stringify(look) + ')');
+    if (look === 'wait-reduced') await send('Emulation.setEmulatedMedia', {features: []});
+    if (typeof got === 'string') { console.log('FAIL ' + page + ' ' + look + ': ' + got); tally[11].fail++; continue; }
+    check(11, page + ' ' + look, got.press >= 24 && got.glyph !== null && got.glyph[1] > 0 && got.glyph[2] > 0 && got.dot !== null && Math.abs(got.dot) <= 1.5
+      && got.overflow[0] <= got.overflow[1] && got.reduced === (look === 'wait-reduced'), got);
   }
   await raw('Target.disposeBrowserContext', {browserContextId});
 }

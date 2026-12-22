@@ -122,10 +122,8 @@ jobs:
         run: |
           python -m tests.test_drawn_browser.make_site drawn-site
           node tests/test_drawn_browser/p0.mjs drawn-site
-      # This step does not fail the job until it has been seen to pass on the runner: so far it has only run on a Mac.
       - name: Every drawn page in headless Chrome, with the longest word and names, on phones and at 200% zoom
         if: success() || failure()
-        continue-on-error: true
         env:
           CHROME: /usr/bin/google-chrome
           PYTHONDONTWRITEBYTECODE: "1"

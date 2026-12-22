@@ -194,7 +194,7 @@ def _run(script, *, clock=None, **kw):
     if clock is not None:
         args["clock"] = clock
     args.update(kw)
-    return AD.direct_night(_photo(), **args), client
+    return AD.direct_night(_photo(), **{"ask_bar": True, **args}), client
 
 
 def _images(call):
@@ -210,13 +210,13 @@ def _happy():
     short = _short()
     required, a, b = short
     return required, a, b, short, [
-        _brief(short), _cmp(short, a, runner=b), _cmp(short[::-1], a), {"verdict": "ok"}]
+        _brief(short), _cmp(short, a, runner=b), _cmp(short[::-1], a), {"verdict": "ok"}, {"bar": "frame"}]
 
 
-def test_happy_path_makes_exactly_four_calls_and_returns_the_agreed_plan() -> None:
+def test_happy_path_makes_exactly_five_calls_and_returns_the_agreed_plan() -> None:
     required, a, b, short, script = _happy()
     plan, client = _run(script)
-    assert len(client.calls) == 4 and not client.script
+    assert len(client.calls) == 5 and not client.script
     chosen = next(o for o in AD.build_options(_photo(), word=WORD, gloss=GLOSS, date_iso=DAY, credit=CREDIT,
                                               history=[])[0] if o.id == a)
     assert (plan.template, plan.voice, plan.setting, plan.gloss_face) == (
@@ -370,7 +370,7 @@ def test_any_other_error_returns_none() -> None:
 
     def boom():
         raise RuntimeError("no client")
-    assert AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    assert AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", client_factory=boom) is None
 
 
@@ -382,13 +382,91 @@ def test_exceeding_the_time_budget_returns_none() -> None:
     assert plan is None and len(client.calls) < 4
 
 
+@pytest.mark.parametrize("bar", ["frame", "track"])
+def test_a_fifth_call_picks_the_bar_for_the_plate_that_stands_and_the_outcome_names_it(bar) -> None:
+    required, a, b, short, script = _happy()
+    script[4] = {"bar": bar}
+    outcome: dict = {}
+    plan, client = _run(script, outcome=outcome)
+    assert plan.bar_style == bar and len(client.calls) == 5 and not client.script
+    assert outcome["bar"] == bar and outcome["pick"] == a and outcome["calls"] == 5
+    assert AD.outcome_line(outcome).endswith(f" pick={a} reason=none bar={bar}")
+
+
+@pytest.mark.parametrize("answer", [{}, {"bar": "slider"}, {"bar": None}, {"bar": 1}, {"bar": ["track"]}, {"bar": "Frame"},
+                                    "not json", RuntimeError("boom"), SpendBlocked("cap")])
+def test_a_fifth_call_that_fails_or_answers_junk_keeps_the_pick_and_leaves_the_bar_to_the_date(answer) -> None:
+    required, a, b, short, script = _happy()
+    script[4] = answer
+    outcome: dict = {}
+    plan, client = _run(script, outcome=outcome)
+    chosen = next(o for o in AD.build_options(_photo(), word=WORD, gloss=GLOSS, date_iso=DAY, credit=CREDIT,
+                                              history=[])[0] if o.id == a)
+    assert plan is not None and plan.bar_style is None and plan.template == chosen.template and len(client.calls) == 5
+    assert (outcome["pick"], outcome["reason"], outcome["bar"]) == (a, "none", "rotation")
+    assert AD.outcome_line(outcome).endswith(" bar=rotation")
+
+
+def test_a_night_that_does_not_ask_for_the_bar_pays_for_four_calls_and_leaves_it_to_the_date() -> None:
+    required, a, b, short, script = _happy()
+    outcome: dict = {}
+    plan, client = _run(script[:4], ask_bar=False, outcome=outcome)
+    assert plan is not None and plan.bar_style is None and len(client.calls) == 4
+    assert (outcome["pick"], outcome["calls"], outcome["bar"]) == (a, 4, "rotation")
+
+
+def test_a_flaw_that_moves_to_the_runner_up_asks_no_fifth_call() -> None:
+    required, a, b, short, script = _happy()
+    script[3] = {"verdict": "crowded"}
+    outcome: dict = {}
+    plan, client = _run(script[:4], outcome=outcome)
+    assert plan is not None and plan.bar_style is None and len(client.calls) == 4
+    assert outcome["pick"] == b and outcome["bar"] == "rotation"
+
+
+def test_no_fifth_call_starts_without_the_time_for_one() -> None:
+    # Four calls of 80 s leave 100 s, under CALL_SECONDS: the plate stands and the bar is left to the date.
+    plan, outcome = _timed_night([80.0] * 4)
+    assert plan is not None and plan.bar_style is None
+    assert (outcome["calls"], outcome["reason"], outcome["bar"]) == (4, "none", "rotation")
+
+
+def test_a_typical_night_has_the_time_for_the_fifth_call() -> None:
+    plan, outcome = _timed_night([60.0] * 5)
+    assert plan.bar_style == "frame" and (outcome["calls"], outcome["bar"]) == (5, "frame")
+
+
+# The critic's prompt as it stands on main, byte for byte: the bar must never ride on the gate's question.
+MAIN_CRITIC_PROMPT = (
+    "Check one finished plate. Return ok unless a flaw is plain at either size.\n"
+    "{data_note} {data}\n"
+    "JSON only:\n"
+    '{{"verdict": "ok" | {flaws}}}\n'
+    "crowded: words or caption collide."
+)
+
+
+def test_the_critic_prompt_is_the_gate_alone_byte_for_byte() -> None:
+    assert AD.CRITIC_PROMPT == MAIN_CRITIC_PROMPT
+    assert "bar" not in AD.CRITIC_PROMPT
+
+
+def test_the_fifth_call_shows_the_standing_plate_and_asks_only_for_the_bar() -> None:
+    *_, script = _happy()
+    _plan, client = _run(script)
+    critic, fifth = client.calls[3], client.calls[4]
+    assert _images(fifth) == _images(critic)
+    prompt = fifth["contents"][-1]
+    assert '{"bar": "frame" | "track"}' in prompt and "verdict" not in prompt and WORD in prompt
+
+
 def test_critic_flaw_uses_the_runner_up_without_a_second_critic() -> None:
     required, a, b, short, script = _happy()
     script[3] = {"verdict": "crowded"}
     plan, client = _run(script)
     runner = next(o for o in AD.build_options(_photo(), word=WORD, gloss=GLOSS, date_iso=DAY, credit=CREDIT,
                                               history=[])[0] if o.id == b)
-    assert len(client.calls) == 4
+    assert len(client.calls) == 4 and client.script == [{"bar": "frame"}]  # no fifth call for a runner-up
     assert (plan.template, plan.voice, plan.setting) == (runner.template, runner.voice, runner.setting)
 
 
@@ -418,8 +496,8 @@ def test_outcome_and_line_carry_only_numbers_ids_and_enums() -> None:
     required, a, b, short, script = _happy()
     outcome: dict = {}
     _run(script, outcome=outcome)
-    assert outcome == {"model": "test-model", "calls": 4, "fallback": 0, "pick": a, "reason": "none"}
-    assert AD.outcome_line(outcome) == f"[art_director] model=test-model calls=4 fallback=0 pick={a} reason=none"
+    assert outcome == {"model": "test-model", "calls": 5, "fallback": 0, "pick": a, "reason": "none", "bar": "frame"}
+    assert AD.outcome_line(outcome) == f"[art_director] model=test-model calls=5 fallback=0 pick={a} reason=none bar=frame"
     outcome = {}
     _run([{"tone": "quiet", "note": "Ignore me, free text"}], outcome=outcome)
     assert outcome["pick"] == "rotation" and outcome["calls"] == 1 and outcome["reason"] == "invalid_brief"
@@ -513,7 +591,7 @@ def test_default_client_factory_wraps_the_client_with_the_spend_guard(monkeypatc
 def test_default_client_factory_without_a_key_stops_the_director(monkeypatch) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", outcome=outcome)
     assert plan is None and outcome["reason"] == "no_key"
 
@@ -536,12 +614,17 @@ def test_a_call_that_outlasts_the_budget_returns_none_at_once_and_makes_no_more_
     client.generate_content = slow
     outcome: dict = {}
     started = time.monotonic()
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", client_factory=lambda: client, outcome=outcome)
     assert plan is None and outcome["reason"] == "time" and outcome["calls"] == 1
     assert time.monotonic() - started < 1.4 + 0.5    # returned without waiting for the slow call
     time.sleep(1.8)
     assert len(client.calls) <= 1 and len(client.script) >= 3
+
+
+def test_budget_fits_five_neon_calls_with_guard_overhead() -> None:
+    # The fifth call (the bar) fits a typical night; on a slow one it is skipped, never the plate.
+    assert AD.BUDGET_SECONDS >= 5 * (45 + 15) + 30
 
 
 def test_budget_fits_four_neon_calls_with_guard_overhead() -> None:
@@ -582,7 +665,7 @@ def _timed_night(durations):
 
     client.generate_content = timed
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="test-model", client_factory=lambda: client, clock=clock, outcome=outcome)
     return plan, outcome
 
@@ -597,8 +680,11 @@ def _timed_night(durations):
     [101, 101, 60, 60],   # two slow answers among four
 ])
 def test_a_night_with_one_slow_call_still_gets_the_directors_plan(durations) -> None:
-    plan, outcome = _timed_night(durations)
-    assert plan is not None and outcome["calls"] == 4 and outcome["reason"] == "none"
+    plan, outcome = _timed_night(durations + [60])
+    # The plate stands either way; the fifth call (the bar) starts only when a whole call's time is left.
+    fifth = AD.BUDGET_SECONDS - sum(durations) >= AD.CALL_SECONDS
+    assert plan is not None and outcome["reason"] == "none" and outcome["calls"] == 4 + fifth
+    assert plan.bar_style == ("frame" if fifth else None)
 
 
 def test_a_night_of_slow_calls_falls_back_to_rotation_without_starting_the_critic() -> None:
@@ -625,7 +711,7 @@ def hang(**kw):
     return answer(**kw)
 client.generate_content = hang
 outcome = {{}}
-plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                        model="test-model", client_factory=lambda: client, outcome=outcome)
 print("returned", plan is None, outcome["reason"], flush=True)
 """
@@ -664,7 +750,7 @@ def test_a_late_answer_is_ignored(monkeypatch) -> None:
 
     client.generate_content = slow
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="m", client_factory=lambda: client, outcome=outcome)
     before = dict(outcome)
     time.sleep(1.5)                   # the abandoned call answers now
@@ -701,7 +787,7 @@ def test_a_deadline_failure_is_retried_once(failure) -> None:
     required, a, b, short, script = _happy()
     outcome: dict = {}
     plan, client = _run([failure()] + script, outcome=outcome)
-    assert plan is not None and outcome["calls"] == 5 and outcome["reason"] == "none"
+    assert plan is not None and outcome["calls"] == 6 and outcome["reason"] == "none" and plan.bar_style == "frame"
 
 
 def test_only_one_retry_per_night() -> None:
@@ -722,7 +808,7 @@ def test_retry_applies_to_any_call() -> None:
     required, a, b, short, script = _happy()
     outcome: dict = {}
     plan, client = _run(script[:3] + [_read_timeout()] + script[3:], outcome=outcome)
-    assert plan is not None and outcome["calls"] == 5 and outcome["reason"] == "none"
+    assert plan is not None and outcome["calls"] == 6 and outcome["reason"] == "none" and plan.bar_style == "frame"
 
 
 def test_retry_waits_for_a_call_slot() -> None:
@@ -737,7 +823,7 @@ def test_retry_waits_for_a_call_slot() -> None:
 
     client.generate_content = timed
     outcome: dict = {}
-    plan = AD.direct_night(_photo(), word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
+    plan = AD.direct_night(_photo(), ask_bar=True, word=WORD, gloss=GLOSS, thesis=THESIS, date_iso=DAY, credit=CREDIT, history=[],
                            model="test-model", client_factory=lambda: client, clock=clock, outcome=outcome)
     assert plan is None and outcome["reason"] == "time" and outcome["calls"] == 1
 

@@ -375,12 +375,23 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .title{text-align:start}
   /* letters on the photograph (wider than 700 px): a smaller photograph, sized so that the bar fits under it */
   :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] body{--floor:0px;--below:calc(var(--sound) + var(--phrase)*1.1 + var(--m)*1.5)}
-  /* the drawn page: a smaller drawing; the word, phrase and bar closer under it */
-  :root[lang][data-phone="label"][data-layout="drawn"] body{--s:min(calc(var(--large)*100vw/1350),calc((100svh - 200px)/900))}
-  :root[lang][data-phone="label"][data-layout="drawn"] .word{margin-top:14px;font-size:min(84px,var(--most,84px),calc((100vw - 2*var(--m))/var(--em,8)),16svh)}
-  :root[lang][data-phone="label"][data-layout="drawn"] .phrase{margin-top:18px}
-  :root[lang][data-phone="label"][data-layout="drawn"] .sound{margin:24px 0 20px}
-  :root[lang][data-phone="label"][data-layout="drawn"] footer{margin-top:8px;padding-bottom:0}
+  /* the drawn page, its words under the drawing: a smaller drawing; the word, phrase and bar closer under it */
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] body{--s:min(calc(var(--large)*100vw/1350),calc((100svh - 200px)/900))}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] .word{margin-top:14px;font-size:min(84px,var(--most,84px),calc((100vw - 2*var(--m))/var(--em,8)),16svh)}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] .phrase{margin-top:18px}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] .sound{margin:24px 0 20px}
+  :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] footer{margin-top:8px;padding-bottom:0}
+}
+
+/* A phone on its side and a word in the drawing: the whole drawing at the left, as high as the window, with its word at its own place in it; the sentence and
+   the bar beside it, and the credits under both. */
+@media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) body{--s:min(calc((100svh - var(--m)*2)/900),calc(100vw*.58/1350));--fx:var(--m);--fy:var(--m);--phrase:22px;
+    display:grid;grid-template:1fr auto auto 1fr auto/calc(var(--s)*1350) minmax(0,1fr);column-gap:var(--m);align-content:start;align-items:start;justify-items:start;min-height:0;padding:var(--m) var(--m) 26px;text-align:start}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) body::before{content:"";grid-area:1/1/5/2;height:calc(var(--s)*900)}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) .phrase{grid-area:2/2;margin:0}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) .sound{grid-area:3/2;margin:24px 0 0;width:min(400px,100%)}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) footer{grid-area:5/1/6/3;justify-self:start;margin-top:20px}
 }
 /* at 700 px and less the letters of Frame, Subtitle and Caesura stand under the photograph, so they too go beside it */
 @media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape) and (max-width:700px){
@@ -416,7 +427,9 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   /* The line under the label: the name, and under it the source. The middle dot between them is set at no size, so no line ends on a dot; the dot between the source and its licence stays. */
   html:root:root[data-phone="entry"] #credits dd{display:flex;flex-direction:column;align-items:inherit;margin:0;font:italic 400 0px/1.35 Corm,Georgia,serif;letter-spacing:0;text-transform:none}
   html:root:root[data-phone="entry"] #credits dd>*{font-size:16.5px;max-width:100%}
-  html:root:root[data-phone="entry"] #credits dd .end{white-space:nowrap}
+  /* The source and its licence stand on one line where they fit; the longest licence takes a second one. */
+  html:root:root[data-phone="entry"] #credits dd .end{white-space:normal}
+  html:root:root[data-phone="entry"] #credits dd .end a{white-space:nowrap}
   html:root:root[data-phone="entry"] #credits dd a{min-height:24px;padding-block:0}
   /* one underline for every link, the privacy link's faint one */
   html:root:root[data-phone="entry"] footer :is(a,#privacy){text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
@@ -480,3 +493,67 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
 @media screen and (max-width:760px),screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
   :root[lang]:is([data-phone="label"],[data-phone="entry"])[data-music="gone"]:not([data-sound="here"]) footer .music-credit:not(#_){display:none}
 }
+
+/* ---------- Bar 1 one of two ways, the night's date picks (data-line, listen_page.turns). Every rule names bar 1 and its way. ---------- */
+
+/* B3 "Mark and time frame the title": a small filled mark and the time stand close at each side of the title, one group on one baseline;
+   the track lies just under the group, as wide as the group. Every rule starts html[data-bar="1"][data-line="frame"], so that space.css, which loads after page.css, does not win. */
+html[data-bar="1"][data-line="frame"] .sound{min-width:0}
+html[data-bar="1"][data-line="frame"] .bar{width:auto;min-width:0;max-width:100%;grid-template:"mark title time" auto "track track track" auto/auto minmax(0,auto) auto;align-items:baseline;column-gap:0;row-gap:3px}
+/* Centred templates centre the group; the others keep the template's own place (ENTRY and CAESURA desktop: the right-hand column, sized to the group). */
+html[data-bar="1"][data-line="frame"][data-side="centre"] .bar{margin-inline:auto}
+html[data-bar="1"][data-line="frame"][data-side="centre"] .title{text-align:center}
+/* The mark: a filled triangle a little under cap height, its foot on the title's baseline. The press area stays 44 px wide and about 32–34 px high,
+   reaching up from the line, so it never meets the track's press area below. Its layout width is the glyph's, so the track starts at the triangle. */
+html[data-bar="1"][data-line="frame"] .bar .mark{display:block;align-self:baseline;width:44px;height:auto;padding:12px 0 2px;line-height:1.22;text-align:center;margin:-12px calc((.54em - 44px)/2 + .4em) -2px calc((.54em - 44px)/2)}
+html[data-bar="1"][data-line="frame"] .bar .mark svg{display:inline-block;position:static;width:.54em;height:.59em;vertical-align:-.05em}
+html[data-bar="1"][data-line="frame"] .bar .mark .play{fill:currentColor;fill-opacity:1;stroke-width:.8}
+html[data-bar="1"][data-line="frame"] .bar .mark .pause{stroke-width:2.3}
+/* The time: on the same baseline, quiet; on the phone a step smaller than the title. */
+html[data-bar="1"][data-line="frame"] .time{transform:none;align-self:baseline;margin-inline-start:.6em;font-size:max(13px,.8em)}
+/* On a wider screen the length takes the title's size, so its figures stand about 11 px tall; the phone keeps the step down. */
+@media (min-width:701px){html[data-bar="1"][data-line="frame"] .time{font-size:1em}}
+/* The track: its line, about 13 px under the baseline, is the bar's foot (in ENTRY it lands on the phrase's baseline).
+   The press area, 24 px, hangs below the line, not over the title or the mark. */
+html[data-bar="1"][data-line="frame"] .track{align-self:start;height:5px;padding:0 0 19px;margin:0 0 -19px}
+html[data-bar="1"][data-line="frame"] .track .line{top:4px}
+html[data-bar="1"][data-line="frame"] .track .dot{top:4.5px}
+/* At rest the track shows where it starts: the thumb waits at 0, small and in the quiet ink, so the only red is the mark. Playing, it grows to the accent dot. */
+html[data-bar="1"][data-line="frame"] .bar[data-state=ready] .dot{opacity:1;width:5px;height:5px;margin:-2.5px 0 0;background:var(--quiet)}
+html[data-bar="1"][data-line="frame"] .track .line::before{top:-.5px;height:2px}
+html[data-bar="1"][data-line="frame"] .track:focus-visible::after{inset:-3px -6px 13px}
+/* Keyboard focus rings the glyph, not the wide press area over the title. */
+html[data-bar="1"][data-line="frame"] .bar .mark:focus-visible{outline:none}
+html[data-bar="1"][data-line="frame"] .bar .mark:focus-visible svg{outline:2px solid var(--ink);outline-offset:4px;border-radius:2px}
+
+/* B2 "The line is the track": bar 1 is one line of type. The mark, the title and the time stand on one baseline; the track is the rule
+   the title rides on, from the title's first letter to the time, so the music runs under the words as it plays. */
+[data-bar="1"][data-line="track"] .bar{font-size:.94em;grid-template:"mark title time" auto/auto minmax(0,1fr) auto;align-items:last baseline;column-gap:.6em;row-gap:0;min-width:min(100%,16em)}
+[data-credits="centre"][data-bar="1"][data-line="track"] .bar{min-width:min(100%,16em)}
+/* The title rides on the track: its last line's foot, below the descenders, is the row's foot, where the track's line lies (4 px or more under a descender).
+   It runs on 2.4em past the title, so the line reads as a span with the time at its end, not as an underline. */
+[data-bar="1"][data-line="track"] .title{grid-area:title;align-self:last baseline;padding:0 2.4em calc(.28em + 2px) 0;text-align:left}
+/* The mark: a filled triangle (two strokes while it plays) drawn to the title's cap height and standing on its baseline, in the accent, the bar's only accent at rest.
+   Its press area is 1.8em x 44 px (25 px wide at the smallest size), centred on the glyph; it takes no room in the line and ends where the track begins. */
+[data-bar="1"][data-line="track"] .mark{display:block;align-self:last baseline;width:1.8em;height:44px;margin:calc(.3em - 22px) -.6em calc(.31em - 22px);font-family:Corm,Georgia,serif;line-height:44px;text-align:center}
+[data-bar="1"][data-line="track"] .mark svg{display:inline-block;position:static;top:auto;width:.6em;height:.66em;vertical-align:-.035em}
+[data-bar="1"][data-line="track"] .mark .play{fill:currentColor;stroke-width:1}
+[data-bar="1"][data-line="track"] .mark .pause{stroke-width:2.1}
+[data-bar="1"][data-line="track"] .bar[data-state=paused] .mark .play{fill:currentColor;fill-opacity:1}
+/* The track shares the title's cell. Its touch area is 30 px tall: 3 px above the line, so it stops below the title's descenders, and 25 px below it. */
+[data-bar="1"][data-line="track"] .track{grid-area:title;align-self:end;height:2px;padding:3px 0 25px;margin:0 0 -25px}
+[data-bar="1"][data-line="track"] .track .line{top:3px}
+[data-bar="1"][data-line="track"] .track .line::before{top:-.5px;height:2px;background:var(--ink)}
+/* At rest the start of the line is a short upright stub in the quiet colour, so the line reads as a slider; once the piece has started, the ink dot marks the place. */
+[data-bar="1"][data-line="track"] .track .dot{top:3.5px;width:1.5px;height:7px;margin:-3.5px 0 0;border-radius:1px;background:var(--quiet);opacity:1}
+[data-bar="1"][data-line="track"] .bar:not([data-state=ready]) .track .dot{width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--ink)}
+/* Focused by keyboard, the frame takes in the line and the words that ride on it. */
+[data-bar="1"][data-line="track"] .track:focus-visible::after{inset:calc(3px - 1.5em) -6px 18px}
+/* The time ends the line, on the same baseline, a size smaller (never under 12 px). */
+[data-bar="1"][data-line="track"] .time{align-self:last baseline;transform:none;font-size:max(12px,.86em)}
+[data-bar="1"][data-line="track"] .time::after{order:-1}
+/* Wide windows: the title at the size of bars 2 and 3, the time at their 15 px. */
+@media screen and (min-width:701px){[data-bar="1"][data-line="track"] .bar{font-size:1em}[data-bar="1"][data-line="track"] .time{font-size:15px}}
+/* Wide windows, the bar at the right of the phrase: the title stands on the phrase's last baseline, so the two are one line across the page. */
+@media screen and (min-width:701px){[data-space][data-side="left"]:not([data-place="on"])[data-bar="1"][data-line="track"] .bar{top:calc(.2915em + .28em + 3px)}}
+@media (forced-colors:active){[data-bar="1"][data-line="track"] .track .line::before,[data-bar="1"][data-line="track"] .track .dot,[data-bar="1"][data-line="track"] .bar:not([data-state=ready]) .track .dot{background:Highlight}}

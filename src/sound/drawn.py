@@ -28,6 +28,8 @@ LINE, SPACED_STEP, STEP = 31, 2.618, 4.236
 LONGEST_INSIDE = 540  # a wider block of lettering takes too much of the picture away
 WIDEST_UNDER = 638  # under the picture the word is at most two thirds as wide as the drawing
 WIDEST_SKY, HIGHEST_SKY = 580, 126  # the largest word, and the highest capital, that the owner chose for a sky
+# How far the firm edge of a letter reaches: the size of the filter that widens the letters.
+EDGE = {"in the sky": 9, "left free": 5}
 COARSE = 3  # the sky is searched on a sheet this many times smaller
 
 
@@ -331,11 +333,11 @@ def ask_layout(photograph: Image.Image, lettering: Lettering, kind: str) -> Layo
 def set_round_the_word(raw: bytes, lettering: Lettering, layout: Layout) -> bytes:
     """The strokes of a drawing (Drawing.raw, as pack_strokes writes them) made for a word that stands in the picture: every stroke
     that passes the word is cut at once, before all others, and near the letters the strokes fill more of their room, so that a
-    letter has a firm edge. In a sky no dark gap stays between the strokes for 3 px round each letter."""
+    letter has a firm edge, and no dark gap stays between the strokes round it: without that a thin letter can't be told from the gaps."""
     letters = np.asarray(_stamp(lettering, layout.size, layout.x, layout.base, (W, H), 2).resize((W, H), Image.BOX), float) / 255
     near = np.clip(blur(letters, 26) * 2.6, 0, .7)
-    if layout.kind == "in the sky":
-        near = np.maximum(near, smooth(blur(_filtered(letters, ImageFilter.MaxFilter(9)), 1.5), .3, .7))
+    # A word in a sky is large and its sky is lit; a word left free may be thin, and the same edge would look like an outline.
+    near = np.maximum(near, smooth(blur(_filtered(letters, ImageFilter.MaxFilter(EDGE[layout.kind])), 1.5), .3, .7))
     n, m = (int(count) for count in np.frombuffer(raw, "<u4", 2))
     heads = np.frombuffer(raw, "<u2", 6 * n, 8).reshape(6, n).copy()
     turns = np.frombuffer(raw, "i1", 2 * m, 8 + 12 * n).reshape(2, m)
@@ -349,7 +351,7 @@ def set_round_the_word(raw: bytes, lettering: Lettering, layout: Layout) -> byte
         fine = np.arange(4 * (steps - 1) + 1) / 4
         part = slice(tone_at, tone_at + len(fine))
         fill = engrave.read_map(near, np.interp(fine, np.arange(steps), x), np.interp(fine, np.arange(steps), y))
-        tone = np.maximum(tones[part], np.minimum(1, fill * 1.6) * .62) if layout.kind == "in the sky" else tones[part]
+        tone = np.maximum(tones[part], np.minimum(1, fill * 1.6) * .62)
         tones[part] = np.where(tone > .12, np.where(fill > .9, 1, np.minimum(tone + (1 - tone) * fill, .996)), tone)
         at, tone_at = at + steps, tone_at + len(fine)
     heads[5] = np.where(passes, 0, np.round((.22 + .78 * heads[5] / 65535) * 65535))

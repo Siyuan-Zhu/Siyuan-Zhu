@@ -18,7 +18,9 @@
 [data-layout="drawn"] .sound{width:max(270px,calc(var(--u)*330));z-index:1}
 [data-layout="drawn"] .bar{display:grid;width:100%;min-width:0;column-gap:14px}
 [data-layout="drawn"] .mark{color:var(--ink)}
-[data-layout="drawn"][data-axis="mid"] .title{text-align:center}
+/* Bar 1 as a track starts its title where its line starts; the other bars, and bar 1 as a frame, stand on the center line of a centred page. */
+[data-layout="drawn"][data-axis="mid"]:not([data-line="track"]) .title{text-align:center}
+[data-layout="drawn"][data-axis="mid"][data-line="frame"] .bar{width:fit-content;margin-inline:auto}
 [data-layout="drawn"] footer{color:color-mix(in srgb,var(--ink) 25%,var(--quiet))}
 [data-layout="drawn"] dl>div{z-index:1}
 [data-layout="drawn"] :is(.fdate,.way,.way a){display:flex;align-items:center;min-height:44px;z-index:1;white-space:nowrap}
@@ -60,6 +62,10 @@
   [data-layout="drawn"] .way{grid-area:back;margin:0}
   [data-layout="drawn"] .way{justify-self:end}
   [data-layout="drawn"] .sound{margin:calc(var(--u)*30) 0 calc(var(--u)*14)}
+  /* The track of bar 1 can be pressed up to 19 px under its line: the credits stay clear of that. */
+  [data-layout="drawn"][data-bar="1"]:is([data-drawing="free"],[data-drawing="inside"]) .sound{margin-bottom:max(20px,calc(var(--u)*14))}
+  /* Under the drawing it takes the height that a night without music keeps free, so that the word stands in one place on every night. */
+  [data-layout="drawn"][data-bar="1"][data-drawing="under"] .sound{min-height:calc(var(--t)*1.22 + 28px)}
   [data-layout="drawn"] .phrase{text-align:center}
   /* A night without music. Under the drawing and in the sky the bar's place stays free, so that nothing else moves; left free, the sentence goes down
      to where its neighbours at two sides have it, and more of the picture is seen. */
@@ -79,6 +85,7 @@
   [data-layout="drawn"][data-drawing="free"]:not([data-axis="mid"]) body{grid-template:". . . . ." minmax(0,1fr) "side side side side side" auto var(--credits)/auto auto minmax(0,1fr) auto auto}
   [data-layout="drawn"][data-drawing="free"]:not([data-axis="mid"]) .phrase{grid-area:side;justify-self:start;align-self:end;text-align:left;margin-bottom:calc(var(--u)*19);max-width:calc(100% - max(270px,calc(var(--u)*330)) - 32px)}
   [data-layout="drawn"][data-drawing="free"]:not([data-axis="mid"]) .sound{grid-area:side;justify-self:end}
+  [data-layout="drawn"][data-drawing="free"]:not([data-axis="mid"])[data-line="frame"] .bar{margin-left:auto}
 
   /* In the sky: the whole picture as a plate with its margin, its makers under its corners, then the sentence and the music. */
   [data-layout="drawn"][data-drawing="sky"] body{--s:min(calc((100vw - 2*var(--m))/1350),calc((100svh - max(var(--u)*212,186px))/900));--fx:calc(50vw - var(--s)*675);--fy:calc(var(--u)*34);
@@ -134,13 +141,14 @@
   /* A phone zoomed to 200%: the word keeps 24px and may break onto a second line. A wider window always holds it whole on one. */
   @media (max-width:299.98px){[data-layout="drawn"][data-drawing="under"] .word{font-size:max(24px,min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em))));white-space:normal;overflow-wrap:anywhere}}
   [data-layout="drawn"][data-drawing="under"] .phrase{margin-top:calc(28px + var(--drop)*14px)}
-  [data-layout="drawn"][data-drawing="inside"][data-axis="left"] body{--fx:calc(var(--m) - var(--x)*var(--s))}
-  [data-layout="drawn"][data-drawing="inside"][data-axis="right"] body{--fx:calc(100vw - var(--m) - var(--end)*var(--s))}
-  [data-layout="drawn"][data-drawing="inside"][data-axis="mid"] body{--fx:calc(50vw - var(--centre)*var(--s))}
-  [data-layout="drawn"][data-drawing="free"] body{--s:max(calc(100vw/1350),min(calc((100vw - 2*var(--m))/(var(--em)*var(--size))),max(calc(46svh/900),min(calc(var(--large)*100vw/1350),calc(64svh/900)))))}
-  [data-layout="drawn"][data-drawing="free"][data-axis="left"] body{--fx:min(0px,max(100vw - var(--s)*1350,var(--m) - var(--x)*var(--s)))}
-  [data-layout="drawn"][data-drawing="free"][data-axis="right"] body{--fx:min(0px,max(100vw - var(--s)*1350,100vw - var(--m) - var(--end)*var(--s)))}
-  [data-layout="drawn"][data-drawing="free"][data-axis="mid"] body{--fx:min(0px,max(100vw - var(--s)*1350,50vw - var(--centre)*var(--s)))}
+  /* What must be seen of the photograph and the word, --from to --to, stand in the window together; within that the word goes to its margin or the middle.
+     --loose is how far an edge of the drawing may stand in the window: one with the word inside runs out into the page. */
+  [data-layout="drawn"]:not([data-drawing="under"]) body{--near:calc(var(--m) - var(--from)*var(--s));--far:calc(100vw - var(--m) - var(--to)*var(--s));
+    --fx:min(var(--loose),max(100vw - var(--s)*1350 - var(--loose),clamp(var(--near),var(--want),var(--far))))}
+  [data-layout="drawn"]:not([data-drawing="under"])[data-axis="left"] body{--want:calc(var(--m) - var(--x)*var(--s))}
+  [data-layout="drawn"]:not([data-drawing="under"])[data-axis="right"] body{--want:calc(100vw - var(--m) - var(--end)*var(--s))}
+  [data-layout="drawn"]:not([data-drawing="under"])[data-axis="mid"] body{--want:calc(50vw - var(--centre)*var(--s))}
+  [data-layout="drawn"][data-drawing="free"] body{--s:max(calc(100vw/1350),min(calc((100vw - 2*var(--m))/(var(--to) - var(--from))),max(calc(46svh/900),min(calc(var(--large)*100vw/1350),calc(64svh/900)))))}
 }
 /* Paper is always the narrow page, and the drawing keeps its ground there: a word in the picture keeps its colour too, or black would stand on black. */
 @media print{
