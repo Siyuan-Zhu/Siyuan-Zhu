@@ -1,0 +1,107 @@
+name: Rival Run
+
+# A private rival edition, made after the public one from that night's own stored posts (scripts/rival_run.py).
+# Publishes nothing: no commit, no push, no README, no artifact. Its state writes: one private rival record and its
+# archive documents, the spend ledger refresh through maintain_spend_control.py --apply, and the spend holds its paid
+# calls write. It runs by hand, or by itself after each finished nightly run once the repository variable
+# ZEITGEIST_RIVAL_MAX_USD holds the most one night may cost; without that variable it does nothing by itself.
+# The rival's step gets no key for Instagram or for image generation. The spend refresh reads prices from every
+# provider, so it alone gets those. A night already tried is skipped before any paid call.
+# The log carries counts and codes only.
+on:
+  workflow_run:
+    workflows: ["Daily Zeitgeist Commissioning"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      max_usd:
+        description: "The most this one night may cost, in dollars (1.50 at most)"
+        type: string
+        required: true
+
+concurrency:
+  group: readme-state-writer
+  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  rival-run:
+    if: >-
+      github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
+      (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu') &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.ZEITGEIST_RIVAL_MAX_USD != '' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Refresh the spend ledger
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN || secrets.APIFY_API_TOKEN }}
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN || secrets.APIFY_TOKEN }}
+          SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
+          TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+          STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || secrets.GOOGLE_CLOUD_PROJECT || secrets.FIRESTORE_PROJECT_ID || 'git-readme-features' }}
+          GOOGLE_CLOUD_PROJECT: ${{ secrets.GOOGLE_CLOUD_PROJECT || secrets.GCP_PROJECT_ID || secrets.FIRESTORE_PROJECT_ID || 'git-readme-features' }}
+          FIRESTORE_PROJECT_ID: ${{ secrets.FIRESTORE_PROJECT_ID || secrets.GCP_PROJECT_ID || 'git-readme-features' }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
+        run: python3 scripts/maintain_spend_control.py --apply --private-report /tmp/private-spend-maintenance/evidence.json
+      - name: Rival edition from the night's stored posts
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          SPEND_POLICY_SHA256: "81d3e7f516cff858ce7f08f836f67e46d35aa12401c6c2cb513f26e11c737622"
+          ZEITGEIST_LIVE_LLM: "1"
+          ZEITGEIST_LIVE_UNSPLASH: "1"
+          ZEITGEIST_DIRECTOR_MODEL: ${{ vars.ZEITGEIST_DIRECTOR_MODEL || '' }}
+          ZEITGEIST_JUDGE_MODEL: ${{ vars.ZEITGEIST_JUDGE_MODEL || '' }}
+          ZEITGEIST_EMBEDDING_MODEL: ${{ vars.ZEITGEIST_EMBEDDING_MODEL || '' }}
+          ZEITGEIST_UNDERSTANDING_V1: ${{ vars.ZEITGEIST_UNDERSTANDING_V1 || '0' }}
+          ZEITGEIST_RUN_RECORD: ${{ vars.ZEITGEIST_RUN_RECORD || '0' }}
+          ZEITGEIST_LINKS: ${{ vars.ZEITGEIST_LINKS || '0' }}
+          ZEITGEIST_CHOSEN_GROUP_FIELDS: ${{ vars.ZEITGEIST_CHOSEN_GROUP_FIELDS || '0' }}
+          ZEITGEIST_REFLECTOR_CANDIDATE: ${{ vars.ZEITGEIST_REFLECTOR_CANDIDATE || '0' }}
+          ZEITGEIST_UNDATED_AS_BACKGROUND: ${{ vars.ZEITGEIST_UNDATED_AS_BACKGROUND || '0' }}
+          ZEITGEIST_COPY_CAP: ${{ vars.ZEITGEIST_COPY_CAP || '0' }}
+          ZEITGEIST_INTERIM_GROUPING: ${{ vars.ZEITGEIST_INTERIM_GROUPING || '0' }}
+          ZEITGEIST_DROP_FALSE_FIELDS: ${{ vars.ZEITGEIST_DROP_FALSE_FIELDS || '0' }}
+          ZEITGEIST_ONE_VOICE: ${{ vars.ZEITGEIST_ONE_VOICE || '0' }}
+          ZEITGEIST_FEEDS_AS_WORLD: ${{ vars.ZEITGEIST_FEEDS_AS_WORLD || '0' }}
+          ZEITGEIST_RETURNING_LEAD: ${{ vars.ZEITGEIST_RETURNING_LEAD || '0' }}
+          ZEITGEIST_ANNOUNCEMENT_YIELDS: ${{ vars.ZEITGEIST_ANNOUNCEMENT_YIELDS || '0' }}
+          ZEITGEIST_DIRECTOR_POST_TEXT: ${{ vars.ZEITGEIST_DIRECTOR_POST_TEXT || '0' }}
+          ZEITGEIST_WHY: ${{ vars.ZEITGEIST_WHY || '0' }}
+          ZEITGEIST_NOTICE: ${{ vars.ZEITGEIST_NOTICE || '0' }}
+          ZEITGEIST_NOTICE_PHOTOS: ${{ vars.ZEITGEIST_NOTICE_PHOTOS || '0' }}
+          TARGET_REPO_SLUG: ${{ vars.TARGET_REPO_SLUG || github.repository }}
+          STATE_STORE_BACKEND: ${{ vars.STATE_STORE_BACKEND || 'json' }}
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || secrets.GOOGLE_CLOUD_PROJECT || secrets.FIRESTORE_PROJECT_ID || 'git-readme-features' }}
+          GOOGLE_CLOUD_PROJECT: ${{ secrets.GOOGLE_CLOUD_PROJECT || secrets.GCP_PROJECT_ID || secrets.FIRESTORE_PROJECT_ID || 'git-readme-features' }}
+          FIRESTORE_PROJECT_ID: ${{ secrets.FIRESTORE_PROJECT_ID || secrets.GCP_PROJECT_ID || 'git-readme-features' }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_JSON }}
+          ZEITGEIST_LIVE_COLLECT: "0"
+          RIVAL_MAX_USD: ${{ inputs.max_usd || vars.ZEITGEIST_RIVAL_MAX_USD }}
+        run: python3 scripts/rival_run.py --rival feeds_only

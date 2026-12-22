@@ -826,6 +826,9 @@ class ZeitgeistADKOrchestrator:
         self._evidence_archive_inputs: Optional[Dict[str, Any]] = None
         # What the night has reached, given by `run()` only with the failed-night switch on.
         self._failed_night: Optional[FailedNightCapture] = None
+        # Set only by a private rival: the posts are a finished night's, stored with their vectors, so nothing is
+        # collected and they are grouped with the cutoffs an edition uses.
+        self.stored_night = False
 
     def run(
         self,
@@ -1088,7 +1091,7 @@ class ZeitgeistADKOrchestrator:
         _reach(capture, "collection", rows=reached_rows)
         collection_health = {}
         embedding_run = (embedding_migration.plan_embedding_run(store, run_models.embedding)
-                         if _live_collection_enabled(live_collect) else None)
+                         if self.stored_night or _live_collection_enabled(live_collect) else None)
         embedding_kwargs = {"embedding_run": embedding_run} if embedding_run is not None else {}
         # The evidence archive's capture, each given only with its switch on.
         archive_on = evidence_archive.archive_enabled()
