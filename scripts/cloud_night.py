@@ -83,12 +83,14 @@ def job_steps(text: str, job: str) -> list[dict]:
                 raise Unknown(f"the form of {key}")
         if set(step) - {"name", "id", "if", "env", "run", "uses", "with"} or ("run" in step) == ("uses" in step):
             raise Unknown("the kind of a step")
+        if "{{" in step.get("run", ""):
+            raise Unknown("a value inside a step's lines")
         steps.append(step)
     return steps
 
 
 def value_of(text: str, names: dict[str, str]) -> str:
-    """A value of the file: plain, quoted, or one ${{ a || b || 'c' }}, the first part of which that isn't empty counts."""
+    """A value of the file: plain, quoted, or a chain like a || b || 'c' in GitHub's marks, of which the first part that isn't empty counts."""
     if plain := re.fullmatch(r"""(["'])([^"'{}]*)\1|([\w ./:-]+)""", text):
         return plain[2] if plain[1] else plain[3]
     asked = re.fullmatch(r"\{\{ (.+) \}\}", text[1:]) if text[:1] == chr(36) else None
@@ -169,7 +171,8 @@ def machine(env: dict[str, str], now: datetime, commit: str) -> dict[str, str]:
     """What every step sees: the machine, and the names by which GitHub's run is known. The run's number is its start, so it is new each time."""
     kept = {name: env[name] for name in MACHINE if name in env}
     return kept | {"GITHUB_REPOSITORY": env["TARGET_REPOSITORY"], "GITHUB_RUN_ID": now.strftime("%Y%m%d%H%M%S"), "GITHUB_RUN_ATTEMPT": "1",
-                   "GITHUB_REF_NAME": env.get("TARGET_BRANCH") or "main", "GITHUB_SHA": commit, "GITHUB_EVENT_NAME": "schedule"}
+                   "GITHUB_REF_NAME": env.get("TARGET_BRANCH") or "main", "GITHUB_SHA": commit, "GITHUB_EVENT_NAME": "schedule",
+                   "GITHUB_WORKFLOW": "Daily Zeitgeist Commissioning", "GITHUB_WORKFLOW_REF": f"{env['TARGET_REPOSITORY']}/{WORKFLOW}@refs/heads/main"}
 
 
 def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, keep=keep, keys=keys_from_secrets) -> int:

@@ -1,16 +1,8 @@
 # The engine's job: makes the night's edition in this project and publishes it to the profile (deploy/engine, scripts/cloud_night.py). Its timer is made
 # paused. While it is paused, GitHub makes the edition, started by the clock above.
 locals {
+  # setup.sh makes these four empty; the GitHub workflow "Engine keys" copies the keys into them. So no value passes through Terraform.
   engine_keys = toset(["engine-gemini", "engine-bfl", "engine-unsplash", "engine-apify"])
-}
-
-# Empty until the GitHub workflow "Engine keys" copies the keys into them.
-resource "google_secret_manager_secret" "engine_key" {
-  for_each  = local.engine_keys
-  secret_id = each.key
-  replication {
-    auto {}
-  }
 }
 
 # Made by hand in Secret Manager's form: a GitHub token that may write to this one repository and read its variables.
@@ -25,8 +17,9 @@ resource "google_service_account" "engine" {
 }
 
 resource "google_secret_manager_secret_iam_member" "engine_reads_key" {
-  for_each  = google_secret_manager_secret.engine_key
-  secret_id = each.value.id
+  for_each  = local.engine_keys
+  project   = var.project
+  secret_id = each.key
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.engine.email}"
 }
@@ -39,8 +32,9 @@ resource "google_secret_manager_secret_iam_member" "engine_reads_token" {
 
 # Only a run of this repository in the GitHub environment engine-keys may add a version, and it can't read one.
 resource "google_secret_manager_secret_iam_member" "keys_are_copied" {
-  for_each   = google_secret_manager_secret.engine_key
-  secret_id  = each.value.id
+  for_each   = local.engine_keys
+  project    = var.project
+  secret_id  = each.key
   role       = "roles/secretmanager.secretVersionAdder"
   member     = "principalSet://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${var.wif_pool_name}/attribute.repository_environment/${var.github_repo}@engine-keys"
   depends_on = [google_iam_workload_identity_pool_provider.github]
@@ -92,8 +86,8 @@ resource "google_cloud_run_v2_job" "engine" {
 
         resources {
           limits = {
-            cpu    = "2"
-            memory = "4Gi"
+            cpu    = "4"
+            memory = "8Gi"
           }
         }
 

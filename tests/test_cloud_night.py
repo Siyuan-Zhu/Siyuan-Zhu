@@ -75,11 +75,31 @@ def test_a_step_sees_the_machine_and_the_names_that_it_lists_and_nothing_else():
     for script, env, _ in ran:
         listed = {name for step in cloud_night.job_steps(TEXT, "synthesize-pulse") if step.get("run") == script for name in step["env"]}
         assert set(env) - listed == {"PATH", "HOME", "CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION", "GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_REF_NAME",
-                                     "GITHUB_SHA", "GITHUB_EVENT_NAME", "GITHUB_OUTPUT"}
+                                     "GITHUB_SHA", "GITHUB_EVENT_NAME", "GITHUB_OUTPUT", "GITHUB_WORKFLOW", "GITHUB_WORKFLOW_REF"}
     digest = next(env for script, env, _ in ran if "refresh_daily_digest" in script)
     assert {name: digest[name] for name in KEYS} == KEYS and digest["ZEITGEIST_LINKS"] == "1" and digest["ZEITGEIST_WHY"] == "0" and digest["ZEITGEIST_LIVE_LLM"] == "1"
     assert re.fullmatch(r"[a-f0-9]{64}", digest["SPEND_POLICY_SHA256"]) and digest["GCP_PROJECT_ID"] == "git-readme-features"
     assert all(value not in str(env) for script, env, _ in ran if "refresh_daily_digest" not in script for value in KEYS.values())
+
+
+def test_the_books_see_an_edition_and_a_rehearsal_is_a_test():
+    from src.spend.shadow import kind_of_run
+    _, ran, _ = night()
+    env = next(env for script, env, _ in ran if "publish_readme" in script)
+    assert kind_of_run(env) == "edition" and f"name: {env['GITHUB_WORKFLOW']}\n" in TEXT
+    rehearsal = START | {"TARGET_REPOSITORY": "Siyuan-Zhu/readme-live-sandbox", "SWITCHES": json.dumps(SWITCHES | {"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_"})}
+    _, ran, _ = night(env=rehearsal)
+    assert {kind_of_run(env) for script, env, _ in ran if "refresh_daily_digest" in script or "publish_readme" in script} == {"test"}
+
+
+def test_the_readiness_probe_lets_the_cloud_job_past_its_first_guard():
+    from scripts.probe_profile_readiness import probe
+    stages = []
+    with pytest.raises(RuntimeError, match="Incomplete reviewed configuration"):
+        probe({"GITHUB_REPOSITORY": "Siyuan-Zhu/Siyuan-Zhu", "CLOUD_RUN_JOB": "zeitgeist-engine"}, stage=stages.append)
+    assert stages == ["owner_guard", "configuration"]
+    with pytest.raises(RuntimeError, match="Owner manual dispatch required"):
+        probe({"GITHUB_REPOSITORY": "Siyuan-Zhu/Siyuan-Zhu", "GITHUB_EVENT_NAME": "schedule"})
 
 
 def test_the_check_runs_the_readiness_step_alone():
@@ -100,6 +120,7 @@ def test_the_writer_switch_turns_the_night_off_before_a_key_is_read():
     ("vars.ZEITGEIST_LINKS || '0'", "env.ZEITGEIST_LINKS || '0'"),
     ("secrets.BFL_API_KEY", "secrets.A_NEW_KEY"),
     ("        id: publish\n", "        id: publish\n        continue-on-error: true\n"),
+    ("python3 scripts/publish_readme.py", "python3 scripts/publish_readme.py {{ github.actor }}"),
     ("  synthesize-pulse:", "  another-name:"),
 ])
 def test_a_form_that_it_does_not_know_stops_before_the_first_step(tmp_path, monkeypatch, capsys, old, new):

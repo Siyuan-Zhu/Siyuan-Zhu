@@ -91,5 +91,10 @@ terraform show -json "$plan" | python3 -I "$HERE/check_plan.py" || stop "this is
 say "5 of 5  Your yes"
 read -r -p "Type yes to make what the plan shows: " answer
 [ "$answer" = "yes" ] || stop "nothing was applied."
+# Four empty places for the engine's service keys. The GitHub workflow "Engine keys" fills them later.
+for name in engine-gemini engine-bfl engine-unsplash engine-apify; do
+  gcloud secrets describe "$name" --project "$PROJECT" >/dev/null 2>&1 || \
+    gcloud secrets create "$name" --replication-policy automatic --project "$PROJECT" --quiet
+done
 terraform apply -input=false "$plan"
 say "Done. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
