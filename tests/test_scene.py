@@ -1,5 +1,7 @@
-"""The two scenes, corner and spine: which nights they take, what their page says of itself, and that the light of a playing page only grows."""
+"""The layouts off the middle: the two scenes, corner and spine, and the pages with the words apart from the photograph, aside, facing and across. Which
+nights they take, that only a choice takes them, what their page says of itself, and that the light of a playing page only grows."""
 from dataclasses import replace
+import json
 import re
 
 from PIL import Image
@@ -10,7 +12,7 @@ from src.sound import compose
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
 from src.sound.scene import LETTERS, SCENES, read_dress, reads_on, takes_scene, worn
-from src.sound.space import PhotoFacts, arrangement_of, pick_space
+from src.sound.space import ACROSS, APART, BESIDE, PhotoFacts, apart, arrangement_of, longest_part, pick_space
 from tests.test_engrave import encoded
 from tests.test_listen_page import Files, Page, night, plates  # noqa: F401
 
@@ -159,3 +161,81 @@ def test_the_photograph_alone_ends_with_the_next_press_or_escape_and_stays_off_p
 def test_a_browser_that_cannot_count_the_steps_keeps_a_plain_word_and_no_glow():
     for used in re.finditer(r"round\(var", STYLE):
         assert "@supports (opacity:round(1,1))" in STYLE[STYLE.rindex("@supports", 0, used.start()):used.start()]
+
+
+def renamed(at, word):
+    return replace(at, word=word, word_line=replace(at.word_line, text=word))
+
+
+def test_the_words_apart_from_the_photograph_need_no_look_at_it():
+    at = read_night(night())
+    assert [pick_space(at, space, None) for space in APART] == list(APART)
+    assert apart(replace(at, phrase="a phrase of many words " * 5)) == () == apart(renamed(at, "Counterrevolutionaries" * 2))
+    assert pick_space(renamed(at, "Counterrevolutionaries" * 2), "aside", None) == "whole"
+
+
+def test_two_words_take_two_lines_beside_and_one_across_and_no_word_is_ever_broken():
+    at = read_night(night())
+    two = renamed(at, "Lantern House")
+    assert longest_part(two, "aside") == longest_part(at, "aside") < longest_part(two, ACROSS) == longest_part(two, "corner")
+    column = re.search(r'\[data-space="facing"\]\)\[data-side\] \.word\{align-self:end[^}]*', STYLE)[0]
+    assert "-wrap:normal" in column and "hyphens:none" in column
+    assert "white-space:nowrap" in re.search(r'\[data-space="across"\]\[data-side\] \.word\{grid-area[^}]*', STYLE)[0]
+
+
+def test_the_two_columns_are_one_arrangement_and_none_of_the_three_is_in_the_middle():
+    pages = [night_html(read_night(night("S1_SLEEVE")), Files(), True, space=space) for space in APART]   # this plate's own bar is 2
+    assert [arrangement_of(page) for page in pages] == ["beside", "beside", "across, left"]
+    assert all('data-bar="3"' in page and "data-phone" not in page for page in pages)
+
+
+def test_only_a_choice_takes_the_words_apart_from_the_photograph(tmp_path):
+    """The owner on 22 December 2026, asked whether the job may take such a page by itself: not yet."""
+    at, photograph, named = read_night(night()), picture(120), {f"space: {space}" for space in APART}
+    without, found = (compose.candidates(at, photograph, None, tmp_path / str(asked), asked) for asked in (False, True))
+    assert not named & {each.name for each in without} and named <= {each.name for each in found}
+    for before in (None, "under, centre", "beside"):
+        assert compose.fixed_choice(compose.unlike(at, found, before)).name not in compose.BY_NAME_ONLY
+
+
+def test_apart_from_the_photograph_too_a_playing_piece_only_adds_light():
+    glow = re.search(r'\[data-space="across"\]\)\[data-side\] figure::after\{([^}]*)\}', STYLE)[1]
+    assert "color-dodge" in glow and "opacity:0" in glow and "pointer-events:none" in glow
+    assert re.findall(r'\[data-side\]\[data-state="plays"\] ([^{]+)\{([^:]+):', STYLE) == [("figure::after", "opacity")]
+
+
+def composed_with(tmp_path, plates, tone, space, facts=None):
+    """The invented night in this layout, from a photograph of one grey."""
+    (tmp_path / "photographs").mkdir()
+    (tmp_path / "photographs/2030-02-03.webp").write_bytes(picture(tone))
+    if facts:
+        (tmp_path / "facts").mkdir()
+        (tmp_path / "facts/2030-02-03.json").write_text(json.dumps(facts))
+    folder = tmp_path / "facts" if facts else None
+    return compose.compose_nights([night()], plates, tmp_path / "photographs", folder, tmp_path / "work", [f"space: {space}"], with_light=True)
+
+
+@pytest.mark.parametrize("space", APART)
+@pytest.mark.parametrize("tone, dark", [(20, True), (200, False)])
+def test_a_dark_photograph_gets_a_dark_page_for_every_reader(tmp_path, plates, tone, dark, space):
+    composed, at = composed_with(tmp_path, plates, tone, space), read_night(night())
+    seen = composed.facts["2030-02-03"]
+    assert composed.spaces == {"2030-02-03": space} and seen.dark is dark
+    css = night_css(at, space, seen)
+    assert css.count("--bg:" + at.colours["dark"]["bg"]) == (2 if dark else 1) and css.count("--bg:" + at.colours["light"]["bg"]) == (0 if dark else 1)
+
+
+def test_a_choice_that_cannot_be_built_as_it_was_made_is_refused_with_a_code(tmp_path, plates):
+    given = {"focus": [0.7, 0.2], "keep": [], "tones": [0.0, 0.1, 0.3], "dress": DRESS}
+    with pytest.raises(ValueError) as stop:   # the page would come without the dress that was chosen for it
+        composed_with(tmp_path, plates, 20, "aside", given)
+    assert stop.value.code == "dress_without_scene"
+    (tmp_path / "bright").mkdir()
+    with pytest.raises(ValueError) as stop:
+        composed_with(tmp_path / "bright", plates, 200, "light")
+    assert stop.value.code == "not_possible"
+
+
+@pytest.mark.parametrize("space", [*APART, "corner"])
+def test_a_page_that_is_not_the_layout_that_was_picked_is_known(space):
+    assert compose._fell_back(f"space: {space}", {"space": "whole"}) and not compose._fell_back(f"space: {space}", {"space": space})

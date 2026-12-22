@@ -1,6 +1,7 @@
 /* The compositional pages. Read after page.css, before night.css.
    html[data-space]: whole (the whole photograph; also the way back of every other page), edge (edge to edge), window (the whole window), light (the whole
-   photograph and, under it, its own light on the page), corner and spine (the scenes of scene.py).
+   photograph and, under it, its own light on the page), corner and spine (the scenes of scene.py),
+   aside and facing (the words in a column beside the photograph), across (the word over the whole width).
    html[data-place]: the plate has its word under the photograph, above it or on it. html[data-side]: its letters stand in the centre, at the left, or apart.
    The window sets the sizes; type, colours, side and order come from the plate. First what is plain, also on paper; then the screen. */
 [data-space]{overflow-x:clip}
@@ -212,6 +213,60 @@
   html[data-space="spine"] figure{position:absolute;top:0;left:0}
   html[data-space="spine"] .word{position:absolute;left:calc(12px - var(--type)*.2);top:calc(var(--H) + 28px + var(--type)*var(--wl))}
 }
+/* aside and facing: the words stand in a column beside the whole photograph, which runs off the window at the other side. The word is as large as the
+   column allows and gives the photograph less width only when it would get too small. The credits are one line under both. */
+@media screen{
+  html:is([data-space="aside"],[data-space="facing"])[data-side] body{--edge:clamp(22px,4vw,84px);--between:clamp(26px,3.4vw,64px);--say:clamp(20px,1.9vw,36px);
+    --photo:min(calc((100svh - 128px)*var(--ar)),64vw,calc(100vw - var(--edge) - var(--between) - 34px*var(--wl)));
+    --type:min(calc((100vw - var(--edge) - var(--between) - var(--photo))/var(--wl)),150px);display:flex;flex-direction:column;min-height:100svh;padding:0;overflow-x:clip}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] :is(main,.plate){flex:1;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);width:auto;margin:0;padding:0}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .plate-in{display:grid;grid-template:"word photo" 1fr "phrase photo" auto "sound photo" auto/minmax(0,1fr) var(--photo);align-self:center;width:auto;min-height:0;margin:0;padding:clamp(10px,2.4svh,24px) 0 clamp(10px,2.4svh,24px) var(--edge);gap:0 var(--between);text-align:left;justify-items:start}
+  html[data-space="facing"][data-side] .plate-in{grid-template:"photo word" 1fr "photo phrase" auto "photo sound" auto/var(--photo) minmax(0,1fr);padding-inline:0 var(--edge)}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] figure{width:var(--photo);margin:0;justify-self:start}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .word{align-self:end;margin:0;font-size:var(--type);line-height:.92;white-space:normal;overflow-wrap:normal;hyphens:none;text-wrap:balance;max-width:none}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .phrase{align-self:start;justify-self:start;margin:max(calc(var(--type)*.26),calc(var(--say)*.95)) 0 0;padding:0;font-size:var(--say);line-height:1.22;text-align:left}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .sound{align-self:end;justify-self:stretch;width:auto;min-width:0;max-width:420px;margin:clamp(22px,5svh,52px) 0 0}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] .bar{display:grid;grid-template:"title title title" auto "mark track time" 44px/auto minmax(0,1fr) auto;align-items:center;column-gap:14px;width:100%;min-width:0;font-size:max(17px,calc(var(--say)*.68))}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] .bar>:is(.mark,.title,.track,.time){position:relative;inset:auto;margin:0;align-self:center;transform:none}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] .bar .mark{margin-inline-start:-15px}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] .bar .mark svg{top:0}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] .bar .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;text-align:left}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] footer{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 32px;width:auto;margin:0 var(--edge);padding:0 0 clamp(14px,2.6svh,26px);text-align:left}
+}
+@media screen and (max-width:1100px) and (orientation:portrait){
+  html:is([data-space="aside"],[data-space="facing"])[data-side] body{--edge:clamp(18px,5vw,64px);--photo:100vw;--say:clamp(22px,5.6vw,34px);--type:min(calc((100vw - 2*var(--edge))/var(--wl)),22vw)}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .plate-in{grid-template:"photo" auto "word" auto "phrase" auto "sound" auto/minmax(0,1fr);align-self:start;padding:0}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] :is(.word,.phrase){margin-inline:var(--edge)}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .word{margin-top:clamp(18px,3.4svh,36px)}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .sound{max-width:none;margin:clamp(22px,4.4svh,40px) var(--edge) 0}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] footer{display:block;padding-block:28px 22px}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] footer :is(.cred,dl,.way){display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0;text-align:left}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] footer .way{flex-direction:row;gap:0 1.4em}
+}
+/* across: the word goes over the whole width, and the whole photograph stands under it in the bottom right corner. The sentence starts at the photograph's
+   upper edge, and the bar and the credits stand under it. Only the row of the bar grows with the photograph: the two beside it have a fixed largest height. */
+@media screen{
+  html[data-space="across"][data-side] body{--edge:clamp(22px,4vw,84px);--say:clamp(20px,1.9vw,36px);--head:clamp(12px,3.2svh,40px);--type:min(calc((100vw - 2*var(--edge))/var(--wl)),25svh,230px);
+    --under:calc(var(--type)*.34);--photo:min(calc((100svh - var(--head) - var(--type)*.72 - var(--under))*var(--ar)),66vw);
+    display:grid;grid-template:"word word" 1fr "phrase photo" minmax(min-content,1px) "sound photo" auto "credits photo" minmax(min-content,1px)/minmax(0,1fr) var(--photo);column-gap:clamp(26px,3.4vw,64px);
+    min-height:100svh;padding:var(--head) 0 0 var(--edge);overflow-x:clip}
+  html[data-space="across"][data-side] :is(main,.plate,.plate-in){display:contents}
+  html[data-space="across"][data-side] .word{grid-area:word;align-self:start;justify-self:start;margin:0 0 var(--under);font-size:var(--type);white-space:nowrap;max-width:none}
+  html[data-space="across"][data-side] figure{grid-area:photo;align-self:end;justify-self:end;width:var(--photo);margin:0}
+  html[data-space="across"][data-side] .phrase{grid-area:phrase;align-self:start;justify-self:start;margin:0;padding:0;font-size:var(--say);line-height:1.22;text-align:left}
+  html[data-space="across"][data-side] .sound{grid-area:sound;align-self:end;justify-self:stretch;width:auto;min-width:0;max-width:420px;margin:16px 0 0}
+  html[data-space="across"][data-side] footer{grid-area:credits;align-self:end;justify-self:start;display:block;width:auto;margin:clamp(8px,2.4svh,28px) 0 0;padding:0 0 clamp(12px,2.6svh,26px);text-align:left}
+  html[data-space="across"][data-side] footer :is(.cred,dl,.way){display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin:0;text-align:left}
+  html[data-space="across"][data-side] footer .way{flex-direction:row;gap:0 1.4em}
+}
+@media screen and (max-width:1100px) and (orientation:portrait){
+  html[data-space="across"][data-side] body{--edge:clamp(18px,5vw,64px);--photo:100vw;--say:clamp(22px,5.6vw,34px);--head:clamp(14px,2.8svh,30px);--type:min(calc((100vw - 2*var(--edge))/var(--wl)),22vw);
+    grid-template:"word" auto "photo" auto "phrase" auto "sound" auto "credits" 1fr/minmax(0,1fr);padding:var(--head) 0 0}
+  html[data-space="across"][data-side] .word{margin:0 var(--edge) clamp(10px,2svh,22px)}
+  html[data-space="across"][data-side] .phrase{margin:clamp(16px,3svh,32px) var(--edge) 0}
+  html[data-space="across"][data-side] .sound{max-width:none;margin:clamp(20px,4svh,38px) var(--edge) 0}
+  html[data-space="across"][data-side] footer{margin:0 var(--edge);padding:28px 0 22px}
+}
 /* The credit lines, the bar and the photograph answer a pointer, a finger and the keyboard. */
 @media screen{
   /* a press on the photograph shows it alone (picture.js puts the button there), and the words come back with the next */
@@ -281,6 +336,18 @@
     html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] figure::before{opacity:calc((.22 + .68*var(--lv,.5))*(1 - .3*var(--step)*var(--far,0)))}
     html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] .alone::after{opacity:calc((.4 + .6*var(--lv,.5))*var(--step)*var(--far,0))}
   }
+  /* aside and facing: the photograph opens from the side of the words, which come after it */
+  html:is([data-space="aside"],[data-space="facing"])[data-side] figure img{-webkit-mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));animation:scene 2.2s cubic-bezier(.3,0,.2,1) both}
+  html[data-space="facing"][data-side] figure img{-webkit-mask-image:linear-gradient(-90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));mask-image:linear-gradient(-90deg,#000 calc(var(--spread) - 60%),transparent var(--spread))}
+  html:is([data-space="aside"],[data-space="facing"])[data-side] .word{animation:come 1.1s linear .7s both}
+  /* across: the word first, then the photograph opens under it */
+  html[data-space="across"][data-side] .word{animation:come 1.1s linear both}
+  html[data-space="across"][data-side] figure img{-webkit-mask-image:linear-gradient(180deg,#000 calc(var(--spread) - 60%),transparent var(--spread));mask-image:linear-gradient(180deg,#000 calc(var(--spread) - 60%),transparent var(--spread));animation:scene 2.2s cubic-bezier(.3,0,.2,1) .6s both}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] .phrase{animation:come 1.2s linear 1.2s both}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-sound="here"] .sound{animation:come 1.2s linear 1.6s both}
+  /* while the piece plays, its loudness brightens what is bright in the photograph already */
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{content:"";position:absolute;inset:0;pointer-events:none;background:color-mix(in srgb,var(--accent) 40%,#000);mix-blend-mode:color-dodge;opacity:0;transition:opacity 2.4s linear}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-state="plays"] figure::after{opacity:calc(.1 + .45*var(--lv,.5))}
   /* above: the photograph spreads from one point, as colour on wet paper */
   [data-space][data-place="above"] figure img{-webkit-mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));animation:spread 2.25s cubic-bezier(.25,.1,.3,1) both}
   /* on: one voice first; the photograph answers, then the phrase */
@@ -299,3 +366,7 @@
 @keyframes scene{from{--spread:6%}to{--spread:190%}}
 @keyframes spread{from{--spread:28%}to{--spread:190%}}
 @keyframes focus{from{filter:blur(26px);scale:1.07}}
+/* The plain colours of forced colours would replace the glow over the photograph by a white sheet. */
+@media (forced-colors:active){html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{content:none}}
+/* Without text-box the page trims a line of 1.04 (page.css). */
+@supports not (text-box:trim-both cap alphabetic){html:is([data-space="aside"],[data-space="facing"])[data-side] .word{line-height:1.04}}

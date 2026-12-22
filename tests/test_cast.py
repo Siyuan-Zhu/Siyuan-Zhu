@@ -144,7 +144,8 @@ def test_the_light_is_named_only_when_asked_for_and_taken_only_by_name(tmp_path,
     calm, seen = edition(photo_width=1200, photo_height=800), photograph()
     before = candidates(calm, seen, None, tmp_path / "a")
     after = candidates(calm, seen, None, tmp_path / "b", with_light=True)
-    assert [each.name for each in after] == [each.name for each in before] + ["space: light"]
+    more = [each.name for each in after[len(before):]]
+    assert after[:len(before)] == before and sorted(more) == ["space: across", "space: aside", "space: facing", "space: light"]
     assert fixed_choice(after).name == fixed_choice(before).name != "space: light" != fixed_choice(after, window_first=True).name
 
 

@@ -34,7 +34,7 @@ from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night
 from src.sound.handover import check_record
 from src.sound.scene import SCENES, Dress, worn
 from src.sound.space import (
-    DEFAULT_SPACE, LIGHT, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
+    APART, DEFAULT_SPACE, LIGHT, OFF_MIDDLE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
 )
 
 SITE = "https://readmeproject.app"
@@ -273,7 +273,7 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         "wt": _short(word.tracking) + "em", "wr": _short(word.size / phrase.size), "wl": _short(longest_part(night, space)),
         "pl": len(night.phrase_lines), "pw": _short(night.photo_width),
     }
-    if place := photo_hold(night, space, facts) if space not in (DEFAULT_SPACE, LIGHT, *SCENES) else None:
+    if place := photo_hold(night, space, facts) if space not in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else None:
         values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%"}
     if space in SCENES:
         values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
@@ -392,7 +392,7 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
         return escape(marks.get(name, name))
 
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
-    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT, *SCENES) else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else f"(max-width:760px) 110vw, max(100vw,{tall})"
     if picture.name and picture.companion:
         # Under a drawing the photograph waits: a browser loads it only when the page shows it, or has no script.
         asked = 'loading="lazy"' if picture.layout else 'fetchpriority="high"'
@@ -528,11 +528,11 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
     ground = night.colours[THEMES[layout["ground"]]]["bg"] if layout else ""
     dark, night = is_dark(night, space, facts), dress(night, space, facts)
     place, side = place_and_side(night, space)
-    # The scenes place the bar themselves (space.css): upright strokes beside the upright word, a plain line under the lying one.
-    bar = (3 if layout and not template_bar or space == "spine" else 2 if space in SCENES else BARS[night.template]) if music else 0
+    # Off the middle the layout places the bar itself (space.css): upright strokes in a column, a plain line under the lying word.
+    bar = (3 if layout and not template_bar or space in ("spine", *APART) else 2 if space in SCENES else BARS[night.template]) if music else 0
     bar = 2 if bar == 3 and not night.shape else bar
     state = {"space": space, "place": place, "side": side, "template": night.template, "bar": bar, "state": "ready",
-             "credits": "centre" if side == "centre" else "edges", **({} if space in SCENES else {"phone": turns(night.date)[0]}),
+             "credits": "centre" if side == "centre" else "edges", **({} if space in OFF_MIDDLE else {"phone": turns(night.date)[0]}),
              "picture": "template" if picture.name else "photograph"}
     if bar == 1:
         state["line"] = night.bar_style or turns(night.date)[1]
@@ -949,7 +949,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--candidates", type=Path, help="where the drawn candidates are kept (default: beside --out, named after it)")
     parser.add_argument("--window-first", action="store_true", help="take the photograph in the whole window wherever the photo facts allow it")
     parser.add_argument("--template-bar", action="store_true", help="give each drawn night the music bar of its template instead of bar 3")
-    parser.add_argument("--with-light", action="store_true", help='offer the pages that only --pick takes: "space: light", and the scenes of scene.py for a photograph with facts')
+    parser.add_argument("--with-light", action="store_true", help="offer the pages that only --pick takes (compose.BY_NAME_ONLY), as far as they suit the night")
     options = parser.parse_args(arguments)
     if not options.photographs and (options.pick or options.photo_facts or options.candidates or options.window_first or options.with_light):
         parser.error("--pick, --photo-facts, --candidates, --window-first and --with-light need --photographs")
