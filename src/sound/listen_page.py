@@ -24,6 +24,7 @@ import tempfile
 import time
 import zlib
 from html.parser import HTMLParser
+from types import MappingProxyType
 from typing import Callable, Collection, Iterable, Mapping, Sequence
 import urllib.error
 import urllib.request
@@ -32,7 +33,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
 from src.sound.space import (
-    DEFAULT_SPACE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, page_place, page_side, photo_hold, pick_space, to_sheet, veils,
+    DEFAULT_SPACE, LIGHT, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, page_place, page_side, photo_hold, pick_space, to_sheet, veils,
 )
 
 SITE = "https://readmeproject.app"
@@ -259,8 +260,8 @@ def _trim(name: str, line: Line, ratio: float) -> str:
     return f".{name}::before{{margin-bottom:-{_short(over)}em}}.{name}::after{{margin-top:-{_short(under)}em}}"
 
 
-def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | None = None) -> str:
-    """The numbers and colours of one night in one layout. Everything else is in page.css and space.css."""
+def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | None = None, cast: str = "") -> str:
+    """The numbers and colours of one night in one layout, and the address of its picture of the light. Everything else is in page.css and space.css."""
     space = pick_space(night, space, facts)
     night = dress(night, space, facts)
     word, phrase = night.word_line, night.phrase_lines[0]
@@ -271,8 +272,10 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         "wt": _short(word.tracking) + "em", "wr": _short(word.size / phrase.size), "wl": _short(longest_part(night, space)),
         "pl": len(night.phrase_lines), "pw": _short(night.photo_width),
     }
-    if place := photo_hold(night, space, facts) if space != DEFAULT_SPACE else None:
+    if place := photo_hold(night, space, facts) if space not in (DEFAULT_SPACE, LIGHT) else None:
         values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%"}
+    if space == LIGHT and cast:
+        values["cast"] = f"url({cast})"
 
     def theme(name: str) -> str:
         grounds = dict(zip(("veil", "foot"), veils(night.colours[name], space, facts))) if place else {}
@@ -384,7 +387,7 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
         return escape(marks.get(name, name))
 
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
-    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space == DEFAULT_SPACE else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT) else f"(max-width:760px) 110vw, max(100vw,{tall})"
     if picture.name and picture.companion:
         # Under a drawing the photograph waits: a browser loads it only when the page shows it, or has no script.
         asked = 'loading="lazy"' if picture.layout else 'fetchpriority="high"'
@@ -509,10 +512,12 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
     marks = marks or {}
     space, music, layout = pick_space(night, space, facts), night.piece, picture.layout
     ground = night.colours[THEMES[layout["ground"]]]["bg"] if layout else ""
-    dark, night, side = is_dark(night, space, facts), dress(night, space, facts), page_side(night)
+    dark, night = is_dark(night, space, facts), dress(night, space, facts)
+    # In the light the words stand under the photograph and on its middle line, whatever the plate does.
+    place, side = ("under", "centre") if space == LIGHT else (page_place(night), page_side(night))
     bar = (3 if layout and not template_bar else BARS[night.template]) if music else 0
     bar = 2 if bar == 3 and not night.shape else bar
-    state = {"space": space, "place": page_place(night), "side": side, "template": night.template, "bar": bar, "state": "ready",
+    state = {"space": space, "place": place, "side": side, "template": night.template, "bar": bar, "state": "ready",
              "credits": "centre" if side == "centre" else "edges", "phone": turns(night.date)[0],
              "picture": "template" if picture.name else "photograph"}
     if bar == 1:
@@ -652,7 +657,7 @@ def _weight(html: str, out: Path, night_files: Mapping[str, bytes]) -> tuple[int
 
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
                 templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts],
-                privacy_link: bool | None = None, template_bar: bool = False) -> dict[str, dict[str, object]]:
+                privacy_link: bool | None = None, template_bar: bool = False, casts: Mapping[str, bytes] = MappingProxyType({})) -> dict[str, dict[str, object]]:
     files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
@@ -672,7 +677,12 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         seen = facts.get(str(night.date))
         # A drawn page has the whole photograph as its way back.
         space = DEFAULT_SPACE if picture.layout else pick_space(night, spaces.get(str(night.date)), seen)
-        css = night_css(night, space, seen) + (drawn_css(night, picture.layout, seen) if picture.layout else "")
+        if space == LIGHT and not (light := casts.get(str(night.date))):
+            space = DEFAULT_SPACE
+        if space == LIGHT:
+            marks["cast.webp"], own["cast.webp"] = _marked("cast.webp", light), light
+            (folder / marks["cast.webp"]).write_bytes(light)
+        css = night_css(night, space, seen, f"/{night.date}/{marks['cast.webp']}" if space == LIGHT else "") + (drawn_css(night, picture.layout, seen) if picture.layout else "")
         marks["night.css"] = _marked("night.css", css.encode("utf-8"))
         (folder / marks["night.css"]).write_bytes(css.encode("utf-8"))
         both = {"plate.webp": plates / f"{night.date}.webp", "plate-dark.webp": dark}
@@ -729,13 +739,14 @@ def accepted_nights(records: Iterable[object], plates: Path, without_music: Coll
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
                kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
                spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None,
-               template_bar: bool = False) -> SiteReport:
+               template_bar: bool = False, casts: Mapping[str, bytes] | None = None) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
     templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
     night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
     piece: this is how the check of the site takes the bar off a night whose music address does not answer.
     spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph.
-    template_bar gives each drawn night the bar of its template instead of bar 3."""
+    template_bar gives each drawn night the bar of its template instead of bar 3. casts holds the picture of the light (cast.py) for a night in
+    the layout "light"; without it that night gets the whole photograph."""
     out, templates = out.resolve(), templates or {}
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
@@ -749,7 +760,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     work = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:
         pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
-        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar)
+        report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar, casts or {})
         work.chmod(0o755)
         work.replace(out)
     except BaseException:
@@ -919,9 +930,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--candidates", type=Path, help="where the drawn candidates are kept (default: beside --out, named after it)")
     parser.add_argument("--window-first", action="store_true", help="take the photograph in the whole window wherever the photo facts allow it")
     parser.add_argument("--template-bar", action="store_true", help="give each drawn night the music bar of its template instead of bar 3")
+    parser.add_argument("--with-light", action="store_true", help='offer "space: light", the photograph with its own light on the page; it is taken only by --pick')
     options = parser.parse_args(arguments)
-    if not options.photographs and (options.pick or options.photo_facts or options.candidates or options.window_first):
-        parser.error("--pick, --photo-facts, --candidates and --window-first need --photographs")
+    if not options.photographs and (options.pick or options.photo_facts or options.candidates or options.window_first or options.with_light):
+        parser.error("--pick, --photo-facts, --candidates, --window-first and --with-light need --photographs")
     records = []
     for path in sorted(options.records.glob("*.json")):
         try:
@@ -929,7 +941,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
     drawings = {path.stem: files for path in sorted(options.drawings.glob("*.bin")) if (files := read_drawn(path.stem, options.drawings))} if options.drawings else {}
-    spaces, facts, choices, private = {}, {}, {}, None
+    spaces, facts, choices, casts, private = {}, {}, {}, {}, None
     if options.photographs:
         from src.sound.compose import compose_nights, is_inside
         site = options.out.resolve()
@@ -945,15 +957,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
             print(f"refused: a folder on the path of {site} or {private} cannot be searched ({fault.strerror or type(fault).__name__})", file=sys.stderr)
             return 2
         try:
-            composed = compose_nights(records, options.plates, options.photographs, options.photo_facts, private, options.pick, options.window_first)
+            composed = compose_nights(records, options.plates, options.photographs, options.photo_facts, private, options.pick, options.window_first, options.with_light)
         except ValueError as refusal:
             print(f"refused: {refusal}", file=sys.stderr)
             return 2
         drawings |= composed.drawings
-        spaces, facts, choices = composed.spaces, composed.facts, composed.choices
+        spaces, facts, choices, casts = composed.spaces, composed.facts, composed.choices, composed.casts
     try:
         report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, template_bar=options.template_bar,
-                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
+                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link], casts=casts)
     except ValueError as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 2

@@ -75,7 +75,7 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None
 
 
 # make_first's own lines, printed in a public log only when they have exactly these shapes
-COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
+COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|light|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
 FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
 # the last line of make_first listen when it gives no piece
 NO_MUSIC = re.compile(r"(quiet: [a-z0-9_ ]{1,80}|waiting: [a-z0-9_ ]{1,40}|error: \w{1,60})\Z")

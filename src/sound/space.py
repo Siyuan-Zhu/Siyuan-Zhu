@@ -1,8 +1,9 @@
-"""The three compositional pages: which of them a photograph and a word allow, and what each night's page needs to know for them.
+"""The compositional pages: which of them a photograph and a word allow, and what each night's page needs to know for them.
 
 whole   the whole photograph, larger than on the plate. It is the way back when nothing else is named, allowed or whole.
 edge    the photograph from edge to edge of the window.
 window  the photograph in the whole window, with a ground for the letters that grows out of it.
+light   the whole photograph on the night's dark ground, with its own light on the page under it (cast.py). It is offered only when asked for.
 
 A layout is ruled out only when something would be lost: a named part would leave the window, the letters would cover what must stay clear
 of them, or the word would not fit. Nothing here says which of the allowed layouts is best.
@@ -21,6 +22,7 @@ from src.sound.edition import TEXT_CONTRAST, Night, contrast
 
 SPACES = ("whole", "edge", "window")
 DEFAULT_SPACE = "whole"
+LIGHT = "light"
 Box = tuple[float, float, float, float]
 # The narrowest and the widest shape, width over height, in which space.css shows the photograph, and the part of that frame's height
 # which the letters leave clear.
@@ -31,6 +33,10 @@ CLEAR = {"edge": 1.0, "edge, on": 0.6, "window": 0.55}
 WORDS_CLEAR_OF = {"edge": "keep", "edge, on": "heart", "window": "keep"}
 # A crop that shows less than this of one side of a photograph is another picture.
 SEEN_LEAST = 0.33
+# Under a photograph that is hardly wider than high no width is left for the word in its light.
+LIGHT_RATIO = 1.2
+# The word shrinks to the photograph's width there. One of this length, in its own type size, still has 25 px on the smallest phone.
+LIGHT_WORD = 12
 # The sheet that a photograph is drawn on: engrave.py cuts the photograph to this shape in its middle.
 SHEET_W, SHEET_H = 1350, 900
 # The longest word, in its own type size, that stays large on a phone's whole window, and the longest phrase under it.
@@ -162,20 +168,33 @@ def photo_hold(night: Night, space: str, facts: PhotoFacts | None) -> tuple[floa
     return hold(frame, night.photo_width / night.photo_height, facts) if facts else None
 
 
+def _short_words(night: Night, longest: float) -> bool:
+    word = night.word_line
+    return ems(word.text, word.upper, word.tracking) <= longest and len(night.phrase) <= WINDOW_PHRASE
+
+
+def takes_light(night: Night) -> bool:
+    """Whether the night can stand in its photograph's light. Nothing of the photograph is cut, so nobody has to have looked at it."""
+    return _short_words(night, LIGHT_WORD) and night.photo_width / night.photo_height >= LIGHT_RATIO
+
+
 def allowed(night: Night, facts: PhotoFacts | None) -> tuple[str, ...]:
     """The layouts in which nothing of this night is lost, always with the whole photograph. The order says nothing."""
-    word = night.word_line
-    fits = {"edge": True, "window": ems(word.text, word.upper, word.tracking) <= WINDOW_WORD and len(night.phrase) <= WINDOW_PHRASE}
+    fits = {"edge": True, "window": _short_words(night, WINDOW_WORD)}
     return (DEFAULT_SPACE, *(space for space in SPACES[1:] if fits[space] and photo_hold(night, space, facts)))
 
 
 def pick_space(night: Night, asked: object, facts: PhotoFacts | None) -> str:
     """The layout that was asked for when it is allowed. Else the whole photograph."""
+    if asked == LIGHT and takes_light(night):
+        return LIGHT
     return asked if isinstance(asked, str) and asked in allowed(night, facts) else DEFAULT_SPACE
 
 
 def is_dark(night: Night, space: str, facts: PhotoFacts | None) -> bool:
     """Whether the page takes its dark colours for every reader, because its letters or its ground grow out of a dark photograph."""
+    if space == LIGHT:
+        return True
     if page_place(night) == "on":
         # The edition measured the photograph under its letters: light ink stands on a dark place.
         return contrast(night.ink[1], "#000000") > contrast(night.ink[1], "#ffffff")
@@ -209,7 +228,7 @@ def veils(colours: dict, space: str, facts: PhotoFacts) -> tuple[float, float]:
 
 
 def longest_part(night: Night, space: str) -> float:
-    """The width that must fit on one line: the whole word of the whole window, elsewhere the longest of its parts."""
+    """The width that must fit on one line: the whole word of the whole window and in the light, elsewhere the longest of its parts."""
     word = night.word_line
-    parts = [word.text] if space == "window" else word.text.split()
+    parts = [word.text] if space in ("window", LIGHT) else word.text.split()
     return math.ceil(max(ems(part, word.upper, word.tracking) for part in parts) * 100) / 100
