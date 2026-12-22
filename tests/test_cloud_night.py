@@ -277,3 +277,10 @@ def test_the_job_is_made_paused_and_only_the_copy_may_add_a_key():
     assert made.count("roles/secretmanager.secretVersionAdder") == 1 and "@engine-keys" in made
     copy = (ROOT / ".github/workflows/engine_keys.yml").read_text("utf-8")
     assert "    environment: engine-keys\n" in copy and "workflow_dispatch:\n" in copy and "schedule" not in copy and "github.ref == 'refs/heads/main'" in copy
+
+def test_past_nights_are_drawn_from_what_is_public_and_give_a_line_for_each_plan():
+    from itertools import islice
+    from scripts import draw_past_nights
+    first = list(islice(draw_past_nights.lines(1), 3))
+    assert first[0].startswith("letter shaping: ") and all(re.fullmatch(r"\d{4}-\d\d-\d\d S1_\w+ \w+ [0-9a-f]{16} [0-9a-f]{16}", line) for line in first[1:])
+    assert draw_past_nights.main([]) == 2

@@ -1,0 +1,59 @@
+name: Engine image
+
+# Proves the engine's container (deploy/engine) without a key and without a paid call: it builds, it refuses to start without its token, it draws five
+# past nights as GitHub's own machine draws them, and Google's setup files are well formed. Nothing is pushed or applied.
+on:
+  pull_request:
+    paths:
+      - "deploy/engine/**"
+      - "deploy/cloud-clock/terraform/**"
+      - "scripts/draw_past_nights.py"
+      - "requirements.txt"
+      - "requirements-ci.lock"
+      - ".github/workflows/engine_image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  same-drawing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Build the container as the owner's command does
+        run: |
+          mkdir image
+          cp deploy/engine/Dockerfile deploy/engine/start.py requirements.txt requirements-ci.lock image/
+          docker build --quiet --tag engine image
+          pip install -r requirements.txt
+      - name: Without its token it stops at once
+        run: |
+          if docker run --rm engine night > said.txt; then exit 1; fi
+          grep -Fx "[engine] stopped at the token: ValueError" said.txt
+      - name: Five past nights, drawn on this machine and in the container
+        run: |
+          python scripts/draw_past_nights.py 5 > here.txt &
+          docker run --rm --volume "${{ github.workspace }}:/repo:ro" --workdir /repo --entrypoint python engine scripts/draw_past_nights.py 5 > there.txt
+          wait
+          cat here.txt
+          test "`grep -c ' S1_' here.txt`" -ge 50
+          diff here.txt there.txt
+
+  setup-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Google's setup files are well formed
+        run: |
+          docker run --rm --volume "${{ github.workspace }}/deploy/cloud-clock/terraform:/setup" --workdir /setup hashicorp/terraform:1.9.8 init -backend=false -input=false
+          docker run --rm --volume "${{ github.workspace }}/deploy/cloud-clock/terraform:/setup" --workdir /setup hashicorp/terraform:1.9.8 validate
