@@ -10,9 +10,12 @@ It also makes a second place to look at the site from. The page's publisher runs
 
 The second start covers a night that never started. It does not repeat a night that started and failed: the engine refuses a second try of the same code on the same day.
 
+The engine's own job, `zeitgeist-engine`, is here too. It makes the whole edition in this project instead of on GitHub: it fetches main, reads the steps out of `.github/workflows/daily_zeitgeist.yml` and runs them. Its timer, `zeitgeist-engine-night`, is made paused, so nothing changes until the switch below.
+
 ## Set it up (David, once)
 
 1. **Make the GitHub token.** On GitHub: Settings, Developer settings, Fine-grained tokens. Only this repository, with one permission: Actions, read and write. Put it in Secret Manager's web form as a new secret named `github-dispatch-token`. Never type it into a command or a chat. Note the day it ends: on that day the clock stops starting the edition.
+   Make a second token the same way for the engine, only for this repository, with two permissions: Contents, read and write, and Variables, read. Its secret is named `engine-github-token`. The day it ends, the engine stops and GitHub makes the edition.
 2. **Open Google Cloud Shell** and run:
 
 ```
@@ -25,7 +28,27 @@ git clone --depth 1 https://github.com/Siyuan-Zhu/Siyuan-Zhu && Siyuan-Zhu/deplo
 
 4. **For the second place to look,** set three repository variables on GitHub: `SITE_LOOK_BUCKET` and `SITE_LOOK_JOB` with the values that the script prints at its end, and `SITE_SECOND_LOOK` with the word `on`.
 
+5. **For the engine, give it its keys.** On GitHub: Settings, Environments, New environment, named `engine-keys`. Limit it to the branch `main` and name yourself as the reviewer before anything else, because this environment is what lets a run add a key. Then start the workflow "Engine keys" once. It copies the four service keys into Secret Manager and shows none.
+
 Running it again is safe. Terraform's state is kept in the private bucket `git-readme-features-terraform-state`.
+
+## Move the night to the engine
+
+Try it first. `check` pays nothing and writes nothing. `rehearse` makes a whole paid night, about as dear as a real one, which stays inside the container and in a store of its own.
+
+```
+gcloud run jobs execute zeitgeist-engine --region us-east1 --args check --wait
+gcloud run jobs execute zeitgeist-engine --region us-east1 --args rehearse --wait
+```
+
+Then switch, in this order, outside the hour around the edition:
+
+```
+gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1
+gcloud scheduler jobs resume zeitgeist-engine-night --location us-east1
+```
+
+`zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine stopped before it paid for anything, that run makes the edition. When it stopped later, that run stops too: somebody has to look, and the last edition and the last page stay up. So look at 04:25 after the first nights. When the edition is out, the run pays nothing, and its green end starts the night's page. The way back is the same two lines with `pause` and `resume` changed over.
 
 ## Undo
 

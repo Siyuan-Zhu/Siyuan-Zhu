@@ -42,6 +42,15 @@ _LEGACY_MOOD_KEY_MAP: dict[str, str] = {
 }
 
 
+def _newer_edition_in_store(repo_root: Path, state_store: StateStore | None) -> bool:
+    """Whether the store holds another edition than this checkout, so only the publish step can build the pages."""
+    store = state_store if state_store is not None else get_state_store(repo_root=repo_root)
+    if not getattr(store, "canonical_only", False):
+        return False
+    manifest = json.loads((repo_root / "assets/pulse_manifest.json").read_text(encoding="utf-8"))
+    return store.load_pulse_state().get("publication_id") != manifest.get("publication_id")
+
+
 def _resolve_github_token(repo_root: Path | None = None) -> str:
     """Resolve GH_TOKEN from env or `actions/checkout@v4`'s persisted `.git/config` extraheader."""
     env_tok = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
@@ -505,7 +514,13 @@ def main(argv: list[str] | None = None, *, store: StateStore | None = None) -> i
         args.result_file.chmod(0o600)
     from scripts.build_readme import build_all_readmes
 
-    build_all_readmes(repo_root, repo_slug=resolved_slug, state_store=store)
+    try:
+        build_all_readmes(repo_root, repo_slug=resolved_slug, state_store=store)
+    except ValueError:
+        # The move or the vote is saved. The publish step builds the pages again on top of main, with the new edition in them.
+        if not _newer_edition_in_store(repo_root, store):
+            raise
+        print("A newer edition is in the store; the publish step builds the pages.")
     if args.require_accepted and not (
         res.get("accepted") is True or res.get("status") == "recorded_vote"
     ):

@@ -163,10 +163,10 @@ def test_no_secret_resource_created():
     assert 'data "google_secret_manager_secret" ' in ALL_TF
 
 
-def test_both_schedulers_use_new_york():
+def test_every_scheduler_uses_new_york():
     jobs = ALL_TF.count('resource "google_cloud_scheduler_job"')
-    assert jobs == 2
-    assert ALL_TF.count('time_zone = "America/New_York"') == 2
+    assert jobs == 3   # the clock's two and the engine's own, which is made paused
+    assert ALL_TF.count('time_zone = "America/New_York"') == 3
     assert '"47 3 * * *"' in ALL_TF and '"20 4 * * *"' in ALL_TF
     assert "ONLY_IF_NOT_STARTED" in ALL_TF
 

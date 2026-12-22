@@ -57,7 +57,7 @@ def test_the_look_job_may_get_a_new_image_and_nothing_else():
 
     def plan(name, after):
         return changed(lambda items: items.append({"address": name, "change": {"actions": ["update"], "before": job("a"), "after": after, "after_unknown": {"etag": True}}}))
-    assert check_plan.faults(plan(check_plan.LOOK, job("b"))) == []
+    assert check_plan.faults(plan(check_plan.LOOK, job("b"))) == [] and check_plan.faults(plan("google_cloud_run_v2_job.engine", job("b"))) == []
     assert check_plan.faults(plan(check_plan.LOOK, job("b", "60s"))) and check_plan.faults(plan("google_cloud_run_v2_job.clock", job("b")))
 
 
@@ -82,6 +82,8 @@ elif "value(projectNumber)" in words:
     print("1234")
 elif words.startswith("secrets versions describe"):
     print(os.environ["SECRET_STATE"])
+elif words.startswith("secrets describe"):
+    sys.exit(1)
 elif words.startswith("builds submit"):
     with open(os.environ["CALLS"], "a") as calls:
         calls.write("built from " + " ".join(sorted(path.name for path in Path(sys.argv[3]).iterdir())) + chr(10))
@@ -117,6 +119,15 @@ def test_a_typed_yes_applies_the_plan_that_was_shown():
     assert "clock_image=us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/zeitgeist-clock@sha256:abc" in calls
     assert "built from Dockerfile clock.py requirements.txt" in calls and "built from Dockerfile look.py" in calls
     assert "look_image=us-central1-docker.pkg.dev/git-readme-features/zeitgeist-runtime/site-look@sha256:abc" in calls
+
+
+def test_the_engines_image_and_its_empty_key_places_come_with_the_yes_and_no_value_does():
+    _, _, calls = run()
+    assert "built from Dockerfile requirements-ci.lock requirements.txt start.py" in calls and "engine_image=us-central1-docker.pkg.dev/" in calls
+    made = [line for line in calls.splitlines() if "secrets create" in line]
+    assert [line.split()[3] for line in made] == ["engine-gemini", "engine-bfl", "engine-unsplash", "engine-apify"]
+    assert calls.index("secrets create") < calls.index("terraform apply") and "secrets versions add" not in calls and "--data-file" not in calls
+    assert "secrets create" not in run(answer="no\n")[2]
 
 
 def test_the_clocks_image_keeps_its_name_so_a_second_run_leaves_the_clock_alone():

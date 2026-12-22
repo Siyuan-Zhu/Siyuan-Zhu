@@ -47,7 +47,9 @@ class EditionExecution:
                 if now<deferred:raise RuntimeError('Anonymous pricing Retry-After has not elapsed')
             if datetime.fromisoformat(prior['lease_until'])>now:
                 raise RuntimeError('Another edition claim is active')
-            if prior['stage']=='blocked' and prior.get('source_revision')==source_revision:
+            # A block comes before any paid work. What stopped the cloud's machine may not stop GitHub's, so the other place may try.
+            same_place=prior.get('owner','').startswith('github-')==self.owner.startswith('github-')
+            if prior['stage']=='blocked' and prior.get('source_revision')==source_revision and same_place:
                 raise RuntimeError('Deterministic failure already recorded for this source revision')
             # The bound caps attempts that may reach paid inference. Spend maintenance runs
             # before any provider call, so its block (with a new source revision) never counts. Nor does

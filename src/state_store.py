@@ -30,6 +30,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from src import cloud_identity
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 VALID_MOOD_KEYS: tuple[str, ...] = (
@@ -1637,6 +1639,8 @@ class _FirestoreRestClient:
             self._access_token = env_tok
             self._token_renew_at = None
             return env_tok
+        if cloud_identity.in_cloud_job(os.environ):
+            return self._keep_token(*cloud_identity.job_token())
         if os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL") and os.environ.get(
             "ACTIONS_ID_TOKEN_REQUEST_TOKEN"
         ):
@@ -2118,6 +2122,7 @@ class FirestoreStateStore:
             or os.environ.get("FIREBASE_SERVICE_ACCOUNT")
             or os.environ.get("GCP_SA_KEY")
             or os.environ.get("FIRESTORE_ACCESS_TOKEN")
+            or cloud_identity.in_cloud_job(os.environ)
         )
         if self.canonical_only:
             # A rejected explicit runtime credential must not trigger another
@@ -3259,6 +3264,15 @@ def _canonical_publication_snapshot(store: FirestoreStateStore) -> dict:
     return documents
 
 
+class PicturesNotOnMain(ValueError):
+    """The store holds an edition whose pictures neither main nor this checkout has: the run that made it pushes them last."""
+
+
+# An edition is stored first and pushed after its private records: 20 seconds on a usual night, two and a half minutes at most.
+# A visitor's job ends after five minutes, so it can wait this long and still publish.
+EDITION_PUSH_WAIT_S, EDITION_PUSH_PAUSE_S = 180.0, 5.0
+
+
 def _rebuild_publication(root: Path, source: Path, store: FirestoreStateStore, *, expected_publication_id: str | None = None) -> None:
     """Render a frozen canonical projection; reuse validated art, never infer/seed."""
     import shutil
@@ -3285,7 +3299,7 @@ def _rebuild_publication(root: Path, source: Path, store: FirestoreStateStore, *
         selected = candidate, manifest
         break
     if selected is None:
-        raise ValueError("Accepted canonical artwork unavailable; retain recovery evidence")
+        raise PicturesNotOnMain("Accepted canonical artwork unavailable; retain recovery evidence")
     candidate, manifest = selected
     for relative in ["assets/pulse_manifest.json", *manifest["files"]]:
         destination = root / relative
@@ -3340,12 +3354,17 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
     patch = run(["diff", "--binary", "HEAD", "--", "config/orbit_sources.json"], capture_output=True, text=True)
     if patch.returncode != 0:
         return False
-    for attempt in range(max(1, int(attempts))):
+    attempt, waited, pictureless = 0, 0.0, None
+    while attempt < max(1, int(attempts)):
         if run(["fetch", "origin", branch]).returncode != 0:
             return False
         head = run(["rev-parse", "FETCH_HEAD"], capture_output=True, text=True)
         if head.returncode != 0:
             return False
+        if head.stdout == pictureless and waited < EDITION_PUSH_WAIT_S:
+            sleep_fn(EDITION_PUSH_PAUSE_S)
+            waited += EDITION_PUSH_PAUSE_S
+            continue
         # This process imported the event checkout's renderer. Never render with
         # stale code over a newer runtime; a fresh worker can safely read receipts.
         runtime = run(["diff", "--quiet", "HEAD", head.stdout.strip(), "--", "src/", "scripts/",
@@ -3364,8 +3383,13 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
                 try:
                     _rebuild_publication(checkout, root, store, expected_publication_id=expected_publication_id)
                 except PublicationConflict:
+                    attempt += 1
                     continue
                 except Exception as exc:
+                    if isinstance(exc, PicturesNotOnMain) and waited < EDITION_PUSH_WAIT_S:
+                        print("An edition is stored and not pushed yet; waiting for its pictures.")
+                        pictureless = head.stdout
+                        continue
                     print(f"Canonical Git publication blocked ({type(exc).__name__}); retained source unchanged.")
                     return False
                 paths = [p for p in _public_publication_paths(checkout) if (checkout / p).is_file()]
@@ -3392,6 +3416,7 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
                 run(["worktree", "remove", "--force", str(checkout)], capture_output=True)
         if attempt + 1 < attempts:
             sleep_fn((2.0, 5.0, 10.0)[min(attempt, 2)])
+        attempt += 1
     return False
 
 

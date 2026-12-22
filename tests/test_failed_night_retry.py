@@ -44,6 +44,8 @@ MAINTENANCE, GENERATION, README = ('scripts/maintain_spend_control.py', 'scripts
 class Night:
     """One edition date: several workflow runs, each on a fresh checkout, sharing one store and one claim."""
 
+    runner = None   # called first with each command of a run, so a test can let one fail
+
     def __init__(self, tmp_path, monkeypatch):
         self.tmp, self.patch, self.sent, self.runs = tmp_path, monkeypatch, [], 0
         self.pulse = json.loads((ROOT / 'data/zeitgeist_state.json').read_text())
@@ -72,6 +74,13 @@ class Night:
     def alerts(self):
         return [(entry['class'], entry['code']) for entry in self.sent if entry['class'] != 'heartbeat']
 
+    def place(self, trigger):
+        """The machine's own variables, in the process and as the run is given them."""
+        env = {'GITHUB_RUN_ID': str(1000 + self.runs), 'GITHUB_RUN_ATTEMPT': '1'}
+        for name, value in env.items():
+            self.patch.setenv(name, value)
+        return {**env, 'GITHUB_EVENT_NAME': trigger}
+
     def run(self, generation, *, minutes=0, trigger='schedule', commit='a' * 40, killed=False):
         """One workflow run up to and including its owner notice; returns (error, commands, receipt)."""
         self.now = self.start + timedelta(minutes=minutes)
@@ -79,14 +88,13 @@ class Night:
         self.root = root = self.tmp / ('checkout' + str(self.runs))
         for name in ('assets', 'data'):
             shutil.copytree(ROOT / name, root / name)
-        env = {'GITHUB_RUN_ID': str(1000 + self.runs), 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_SHA': commit,
-               'GITHUB_EVENT_NAME': trigger, 'SPEND_POLICY_SHA256': 'pinned'}
-        self.patch.setenv('GITHUB_RUN_ID', env['GITHUB_RUN_ID'])
-        self.patch.setenv('GITHUB_RUN_ATTEMPT', '1')
+        env = {**self.place(trigger), 'GITHUB_SHA': commit, 'SPEND_POLICY_SHA256': 'pinned'}
         commands, at_kill = [], {}
 
         def runner(command, **kwargs):
             commands.append(command[1])
+            if self.runner:
+                self.runner(command, **kwargs)
             if command[1] != GENERATION:
                 return
             at_kill.update(docs=copy.deepcopy(self.client.docs), sent=list(self.sent),

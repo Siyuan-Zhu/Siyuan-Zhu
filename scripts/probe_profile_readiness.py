@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 import httpx
 from scripts.check_runtime_configuration import configuration_errors
 from scripts.provider_preflight import inspect_unsplash
+from src.cloud_identity import in_cloud_job
 from src.spend import ledger_fold
 from src.state_store import get_state_store
 from src.zeitgeist import intake
@@ -181,12 +182,13 @@ def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
     canary_schedule = (env.get('GITHUB_EVENT_NAME') == 'schedule'
                        and env.get('GITHUB_WORKFLOW_REF', '').startswith(
                            f'{repository}/.github/workflows/provider_canary.yml@'))
-    if (not (owner_dispatch or canary_schedule)
+    # Only the owner's Google project starts the engine's job there.
+    if (not (owner_dispatch or canary_schedule or in_cloud_job(env))
             or repository not in {
                 'Siyuan-Zhu/readme-live-sandbox', 'Siyuan-Zhu/Siyuan-Zhu'}):
         raise RuntimeError('Owner manual dispatch required')
     stage('configuration')
-    if configuration_errors(env, daily=True, visitor=True):
+    if configuration_errors(env, daily=True, visitor=not in_cloud_job(env)):   # the visitors' votes stay with GitHub, and so does their salt
         raise RuntimeError('Incomplete reviewed configuration')
     stage('policy_pin')
     if not re.fullmatch('[a-f0-9]{64}', env.get('SPEND_POLICY_SHA256', '')):
