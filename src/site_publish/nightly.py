@@ -341,12 +341,15 @@ def clear(world, kept: Path, name: str) -> list[str]:
     return changed
 
 
-def named(world, site: Path, night: str) -> bool:
-    """Whether a take-down names the piece of this night of a site."""
+def left_out(world, site: Path, night: str) -> str | None:
+    """Why the piece of this night may not go up: a take-down names it, or the list has something in it that nobody can read. None when it may."""
     try:
-        return night in world.taken_down(site)
+        named = night in world.taken_down(site)
     except Red as unread:
-        return night in getattr(unread, "nights", [])
+        if night not in getattr(unread, "nights", []):
+            return "left out: nobody can say whether it was taken down"
+        named = True
+    return "left out: taken down" if named else None
 
 
 def is_up(world, night: Path, absent=()) -> bool:
@@ -514,6 +517,8 @@ def _night(world, kept, day, alerts, upload, last_try):
             except Exception as fault:
                 row["quiet_copy"] = f"failed {type(fault).__name__}"   # the page goes up all the same
         if not upload:
+            if not world.signed_in():   # else a mistyped token shows only at the first upload
+                raise Red("the page is built and walked, but the host tool is not signed in")
             row["result"] = "walked"
             log.write(row)
             return row
@@ -524,8 +529,8 @@ def _night(world, kept, day, alerts, upload, last_try):
             row["cleared"] = changed
         if day in world.away():                         # the list again: the build takes minutes
             raise Red("this night was taken down")
-        if built.quiet is not None and named(world, built.folder, day):   # tonight's own piece, taken down since the build began
-            world.music = row["music"] = "left out: taken down"
+        if built.quiet is not None and (why := left_out(world, built.folder, day)):   # tonight's own piece, taken down since the build began
+            world.music = row["music"] = why
             built = world.build(day, half, work / "out-late", [])
             world.walk(built)
         last_up, cut = sealed(kept / up), loose(kept / up)
