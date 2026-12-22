@@ -131,6 +131,8 @@
   [data-layout="drawn"] .fdate{order:3}
   [data-layout="drawn"] .way{order:4}
   [data-layout="drawn"][data-drawing="under"] .word{font-size:min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em)));margin-top:24px}
+  /* A phone zoomed to 200%: the word keeps 24px and may break onto a second line. A wider window always holds it whole on one. */
+  @media (max-width:299.98px){[data-layout="drawn"][data-drawing="under"] .word{font-size:max(24px,min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em))));white-space:normal;overflow-wrap:anywhere}}
   [data-layout="drawn"][data-drawing="under"] .phrase{margin-top:calc(28px + var(--drop)*14px)}
   [data-layout="drawn"][data-drawing="inside"][data-axis="left"] body{--fx:calc(var(--m) - var(--x)*var(--s))}
   [data-layout="drawn"][data-drawing="inside"][data-axis="right"] body{--fx:calc(100vw - var(--m) - var(--end)*var(--s))}
