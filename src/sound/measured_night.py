@@ -52,6 +52,13 @@ def way(environ: Optional[Mapping[str, str]] = None) -> str:
     return MEASURED if named == MEASURED else QUESTIONS
 
 
+def _played(record: Mapping[str, Any]) -> Any:
+    """The track of the night's page: the panel's pick, or the measured one where the panel left it standing (src/sound/panel.py)."""
+    if record.get("reason") != "chosen" or str(record.get("picked_by")).startswith("none:"):
+        return None
+    return record.get("picked_track_id") or record.get("track_id")
+
+
 def used_lately(records: Iterable[Mapping[str, Any]], day: str) -> Set[str]:
     """The tracks of the last 30 editions before this night, from the nights' records.
 
@@ -60,7 +67,7 @@ def used_lately(records: Iterable[Mapping[str, Any]], day: str) -> Set[str]:
     """
     earlier = sorted((record for record in records if "" < str(record.get("date") or "") < day),
                      key=lambda record: str(record["date"]), reverse=True)
-    return {str(record["track_id"]) for record in earlier[:EDITIONS] if record.get("reason") == "chosen" and record.get("track_id")}
+    return {str(track) for record in earlier[:EDITIONS] if (track := _played(record))}
 
 
 def whole(made: Catalogue) -> Catalogue:

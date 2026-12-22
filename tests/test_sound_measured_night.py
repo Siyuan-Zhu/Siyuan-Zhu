@@ -212,6 +212,16 @@ def test_used_lately_counts_nights_before_this_one_and_silent_nights_fill_a_plac
     assert measured_night.used_lately([chosen(DAY, 1), chosen("2026-12-20", 2), {"reason": "chosen", "track_id": "3"}], DAY) == set()
 
 
+@pytest.mark.parametrize("panel, played", [
+    ({}, {"1"}),                                                                # a night from before the panel
+    ({"picked_by": "m11:tie", "picked_track_id": None}, {"1"}),
+    ({"picked_by": "panel-gemini", "picked_track_id": "2"}, {"2"}),             # the measured pick was not heard, so it stays free
+    ({"picked_by": "none:all_barred", "picked_track_id": None}, set()),
+])
+def test_used_lately_remembers_the_track_that_played(panel, played):
+    assert measured_night.used_lately([chosen("2026-11-01", 1) | panel], DAY) == played
+
+
 # the model
 
 
