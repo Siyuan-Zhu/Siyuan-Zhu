@@ -110,7 +110,9 @@ def wired(monkeypatch, tmp_path):
 def test_a_rehearsal_never_touches_the_bucket_and_never_uploads(wired, monkeypatch):
     rec = Recorder({"result": "walked", "steps": []})
     monkeypatch.setattr(site_publish, "nightly_night", rec.night)
-    assert site_publish.main(["--rehearse", "2026-12-19"]) == 0
+    monkeypatch.setattr(site_publish, "newest_edition", lambda: "2026-12-19")
+    monkeypatch.setenv("SITE_PUBLISH", "off")   # a rehearsal is how the job is proven before it is switched on
+    assert site_publish.main(["--rehearse"]) == 0
     assert rec.calls[0][:3] == ("night", "2026-12-19", False) and wired.pulls == wired.pushes == 0
     assert wired.saved == []   # a rehearsal leaves no record of a night
 
@@ -147,10 +149,10 @@ def test_the_bucket_is_pushed_even_when_the_night_raises(wired, monkeypatch):
     assert wired.pushes == 1
 
 
-def test_another_date_only_as_a_rehearsal(wired, monkeypatch, capsys):
+def test_another_date_only_for_a_rollback(wired, monkeypatch, capsys):
     monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "green", "steps": []}).night)
     monkeypatch.setattr(site_publish, "today", lambda: "2026-12-20")
-    assert site_publish.main(["2026-12-18"]) == 2
+    assert site_publish.main(["2026-12-18"]) == 2 and site_publish.main(["--rehearse", "2026-12-18"]) == 2
     assert site_publish.main(["not-a-date"]) == 2
 
 
@@ -174,7 +176,7 @@ def test_a_red_rehearsal_saves_no_alert(wired, monkeypatch):
     alerts = []
     monkeypatch.setattr(site_publish, "save_alert", lambda day, text: alerts.append(day))
     monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "red", "why": "x", "steps": []}).night)
-    assert site_publish.main(["--rehearse", "2026-12-19"]) == 1 and alerts == [] and wired.saved == []
+    assert site_publish.main(["--rehearse"]) == 1 and alerts == [] and wired.saved == []
 
 
 def test_a_bucket_that_is_not_set_still_leaves_an_alert(monkeypatch, tmp_path):
@@ -201,38 +203,58 @@ def test_a_rollback_never_replaces_the_nights_record_and_already_done_saves_noth
 
 @pytest.mark.parametrize("env, words", [
     ({}, []),
-    ({"WANT_DATE": "2026-12-19", "WANT_REHEARSE": "true"}, ["--rehearse", "2026-12-19"]),
-    ({"WANT_ROLLBACK": "rollback"}, ["--rollback"]),
-    ({"WANT_ROLLBACK": "rollback-force", "WANT_DATE": "2026-12-18", "WANT_REHEARSE": "true"}, ["--rollback", "--force", "2026-12-18"]),
-    ({"WANT_REHEARSE": "false"}, []),
-    ({"WANT_DATE": "2026-12-19; rm -rf /"}, None),
-    ({"WANT_DATE": "19-12-2026"}, None),
-    ({"WANT_ROLLBACK": "force"}, None),
+    ({"WANT_ACTION": "tonight"}, []),
+    ({"WANT_ACTION": "rehearsal"}, ["--rehearse"]),
+    ({"WANT_ACTION": "first copy"}, ["--first-copy"]),
+    ({"WANT_ACTION": "rollback"}, ["--rollback"]),
+    ({"WANT_ACTION": "rollback by force", "WANT_DATE": "2026-12-18"}, ["--rollback", "--force", "2026-12-18"]),
+    ({"WANT_ACTION": "rollback", "WANT_DATE": "2026-12-19; rm -rf /"}, None),
+    ({"WANT_ACTION": "rollback", "WANT_DATE": "19-12-2026"}, None),
+    ({"WANT_ACTION": "force"}, None),
 ])
 def test_the_workflow_inputs_become_the_scripts_own_words_or_nothing(env, words):
     assert site_publish.words_from_inputs(env) == words
 
 
-def test_after_a_stop_the_inputs_give_only_the_date():
-    assert site_publish.words_from_inputs({"WANT_DATE": "2026-12-19", "WANT_ROLLBACK": "rollback"}, after_stop=True) == ["--after-stop", "2026-12-19"]
+def test_the_script_knows_every_action_that_the_workflow_offers():
+    offered = re.search(r"options: \[(.*)\]", TEXT)[1].split(", ")
+    assert set(offered) == set(site_publish.ACTIONS) - {""}
+
+
+def test_the_first_copy_runs_while_the_job_is_off_and_saves_no_night(wired, monkeypatch):
+    monkeypatch.setenv("SITE_PUBLISH", "off")
+    monkeypatch.setattr(site_publish, "nightly_first", lambda world, kept: {"result": "green", "up": "2026-12-21", "steps": []})
+    assert site_publish.main(["--first-copy"]) == 0 and wired.pulls == 1 and wired.pushes >= 1 and wired.saved == []
+
+
+def test_after_a_stop_the_work_of_the_killed_run_is_still_there(wired, monkeypatch, tmp_path):
+    canary = tmp_path / "work/kept/.2026-12-20/canary"
+    canary.mkdir(parents=True)
+    (tmp_path / "work/kept/2026-12-18").mkdir()
+    def recover(world, kept, alerts, day):
+        assert canary.is_dir() and not (kept / "2026-12-18").exists()
+        return {"result": "nothing_to_recover", "steps": []}
+    monkeypatch.setattr(site_publish, "nightly_recover", recover)
+    assert site_publish.main(["--after-stop"]) == 0
 
 
 def test_a_wrong_input_stops_with_two_and_runs_nothing(wired, monkeypatch):
     monkeypatch.setenv("WANT_DATE", "x")
     monkeypatch.setattr(site_publish, "nightly_night", lambda *a, **k: pytest.fail("nothing runs on a wrong input"))
     assert site_publish.main(["--inputs"]) == 2 and wired.pulls == 0
-    assert site_publish.main(["--inputs", "--rehearse"]) == 2
+    for words in (["--inputs", "--rehearse"], ["--force"], ["--rehearse", "--rollback"], ["--rollback", "19-12-2026"], ["--nothing"]):
+        assert site_publish.main(words) == 2
 
 
 def test_no_input_reaches_a_shell_and_the_workflow_holds_no_shell_text():
     plain = re.sub(re.escape(chr(36)) + r"\{\{[^}]+\}\}", "", TEXT)
     assert chr(36) not in plain
     assert block("Publish the night").rstrip().endswith("run: python scripts/site_publish.py --inputs")
-    assert block("After a stop").rstrip().endswith("run: python scripts/site_publish.py --inputs --after-stop")
+    assert block("After a stop").rstrip().endswith("run: python scripts/site_publish.py --after-stop")
 
 
 def test_a_composed_line_of_an_unknown_shape_is_not_printed():
-    # make_first's lines (#192): "composed: NAME PICK (REASON)" and "fallback: NAME drawing fell back to photograph, reason: CODE"
+    # make_first's lines: "composed: NAME PICK (REASON)" and "fallback: NAME drawing fell back to photograph, reason: CODE"
     for said in ("QUIET drawn: in the sky (fits the focus)", "PAGE drawn: left free", "QUIET drawn: inside", "QUIET drawn: under",
                  "QUIET space: edge (fits the focus)", "QUIET space: whole", "PAGE space: window (room above)"):
         assert runner.COMPOSED.match(said), said
@@ -290,7 +312,7 @@ def test_tools_never_see_a_token_or_the_private_list(monkeypatch):
 def test_a_reason_that_mentions_refused_is_not_a_refusal():
     assert not runner.said_no("composed: space: whole (window refused: no room)\nseals written", "make_first")
     assert runner.said_no("refused: the page is over the contract", "make_first")
-    assert runner.said_no("NOT READY TO GO PUBLIC: invented address", "make_first")
+    assert runner.said_no("NOT READY TO GO PUBLIC: invented address\n[make_first] ok", "make_first")   # it prints both and exits 0
     assert not runner.said_no("window refused\n[make_first] ok", "make_first")
     assert runner.said_no("all fine\n[make_first] refused=over_contract", "make_first")
 
@@ -327,6 +349,17 @@ def test_a_big_healthy_site_passes_without_running_out_of_time(tmp_path):
     assert runner.live_equals(folder, None, (), 3, ask=ask, clock=clock, nap=clock.nap)
     marked = [p for p in files if runner.MARKED.match(p)]
     assert marked and all(asked.count((p, "identity")) == 1 and (p, "gzip") not in asked for p in marked)
+
+
+def test_an_older_night_costs_seconds_and_the_newest_is_asked_three_times(tmp_path):
+    folder, asked = tmp_path / "s", []
+    for day in ("2026-12-18", "2026-12-19"):
+        (folder / day).mkdir(parents=True)
+        (folder / day / "index.html").write_text(day)
+        (folder / day / "plate.0123456789.webp").write_text(day)
+    files = nightly.files(folder)
+    assert runner.live_equals(folder, None, (), 3, ask=lambda path, form: asked.append(path) or files[path], clock=Clock(), nap=Clock().nap)
+    assert [asked.count(path) for path in sorted(files)] == [3, 1, 9, 1]
 
 
 def test_old_copies_for_a_while_then_right_passes_and_never_right_fails(tmp_path):
@@ -367,7 +400,7 @@ def test_the_workflow_starts_after_the_edition_or_by_hand_only():
     on = TEXT[TEXT.index("\non:"): TEXT.index("\nconcurrency:")]
     assert re.findall(r"^  (\w+):", on, re.M) == ["workflow_run", "workflow_dispatch"]
     assert 'workflows: ["Daily Zeitgeist Commissioning"]' in on and "types: [completed]" in on and "branches: [main]" in on
-    assert re.search(r"rehearse:\n(?:\s+\w+:.*\n)*?\s+default: true", on)
+    assert re.search(r"action:\n(?:\s+\w+:.*\n)*?\s+default: rehearsal", on)
 
 
 def test_the_workflow_runs_from_main_in_its_environment_one_at_a_time():
@@ -402,15 +435,27 @@ def test_secrets_reach_only_the_publish_and_the_after_stop_steps_and_no_literal_
 
 def test_the_job_starts_only_when_switched_on_and_checks_its_tools_before_anything_reads_the_night():
     job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
-    assert "vars.SITE_PUBLISH == 'on'" in job_if
+    assert "(vars.SITE_PUBLISH == 'on' || inputs.action == 'rehearsal' || inputs.action == 'first copy') &&" in job_if
     assert TEXT.index("make_first.py doctor") < TEXT.index("Publish the night")
+
+
+def test_every_action_is_pinned_to_one_commit():
+    assert all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40} # v\d+", used) for used in re.findall(r"uses: (.*)", TEXT))
+
+
+def test_the_bucket_tool_sees_no_secret(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setenv("HOSTINGER_API_TOKEN", "invented")
+    monkeypatch.setattr(runner.subprocess, "run", lambda words, **more: seen.update(more["env"]) or runner.subprocess.CompletedProcess(words, 0, "", ""))
+    runner.Bucket("gs://invented").pull(tmp_path / "kept")
+    assert "PATH" in seen and "HOSTINGER_API_TOKEN" not in seen
 
 
 def test_no_public_artifact_is_uploaded():
     assert "upload-artifact" not in TEXT and "cache@" not in TEXT
 
 
-# The build flags that tools/launch/make_first.py build accepts (#183, its argparse). It takes ONE photograph (--photograph FILE);
+# The build flags that tools/launch/make_first.py build accepts. It takes ONE photograph (--photograph FILE);
 # --photo-facts FILE counts only with --layout, and no nightly job makes either yet, so the job passes neither.
 MAKE_FIRST_BUILD_FLAGS = {"--branch", "--out", "--track", "--facts", "--no-music", "--record", "--half", "--photograph", "--drawings",
                           "--photo-facts", "--layout", "--live", "--hidden-track", "--keep-hidden", "--hidden-path", "--main", "--repo"}

@@ -1,4 +1,4 @@
-"""The world of the night's publish on a GitHub runner: the checkout of main, the private store, Sound's launch tools
+"""The world of the night's publish on a GitHub runner: the checkout of main, the private store, the launch tools
 (tools/launch), the host tool and the private bucket that keeps the last nights.
 
 Everything private comes from the environment: the hidden path (SITE_HIDDEN_PATH), the private list (PRIVATE_WORDS),
@@ -9,6 +9,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
+from src.site_publish import first_copy
 from src.site_publish.nightly import Built, Red, served
 
 ET = ZoneInfo("America/New_York")
@@ -30,6 +32,7 @@ AGENT = "Mozilla/5.0 (compatible; site-check/1.0)"  # the same one check_live.py
 OLD_COPY_WAIT = 300
 FORMS, ROUNDS = ("identity", "gzip", "br"), 3
 BROTLI = shutil.which("brotli")
+FIRST_PAGE = "2026-12-19"   # the first night with a listening page
 
 
 # What a tool may see of this run's environment: the machine, the store, the cloud login. Never a token or the private list;
@@ -49,26 +52,31 @@ def run(*words, cwd=None, env=None, timeout=900) -> subprocess.CompletedProcess:
 
 
 def said_no(text: str, tool: str) -> bool:
-    """A tool's own refusal: its fixed status line ("[tool] ok" or "[tool] refused=<code>") when it prints one, else a line
-    that starts with refused or NOT READY. A reason that merely mentions a refused layout is not a refusal."""
+    """A tool's own refusal: a line that starts with NOT READY, also above an "[tool] ok"; its fixed status line when it prints one ("[tool] ok" or
+    "[tool] refused=<code>"); else a line that starts with refused. A reason that merely mentions a refused layout is not a refusal."""
+    if any(line.startswith("NOT READY") for line in text.splitlines()):
+        return True
     status = [line for line in text.splitlines() if line.startswith(f"[{tool}] ")]
     if status:
         return status[-1].strip() != f"[{tool}] ok"
-    return any(line.startswith(("refused", "NOT READY")) for line in text.splitlines())
+    return any(line.startswith("refused") for line in text.splitlines())
 
 
-MARKED = __import__("re").compile(r"a/.+\.[0-9a-f]{10}\.[a-z0-9]+\Z")   # a content-marked file: its name changes with its bytes
+NIGHT = re.compile(r"(\d{4}-\d{2}-\d{2})/")
+MARKED = re.compile(r"(?:a|\d{4}-\d{2}-\d{2})/.+\.[0-9a-f]{10}\.[a-z0-9]+\Z")   # a content-marked file: its name changes with its bytes
 
 
 def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, nap) -> bool:
     """Each of our files (or the paths given) is served with our bytes, and no path in absent answers with a page.
-    Each check must hold rounds times in a row (a content-marked file: once, plain, since its name changes with its bytes);
-    a check that holds is not asked again. It gives up only after OLD_COPY_WAIT seconds with no check newly holding."""
+    Each check must hold rounds times in a row; a page of an older night once in each form, and a content-marked file once and plain, since its
+    name changes with its bytes. So the check grows by seconds a night. A check that holds is not asked again. It gives up only after OLD_COPY_WAIT seconds with no check newly holding."""
     mine = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
     checks = {}
+    newest = max((found[1] for path in mine if (found := NIGHT.match(path))), default="")
     for path in served(mine if paths is None else paths):
+        older = (found := NIGHT.match(path)) and found[1] < newest
         for form in (("identity",) if MARKED.match(path) else FORMS):
-            checks[(path, form, "here")] = 1 if MARKED.match(path) else rounds
+            checks[(path, form, "here")] = 1 if older or MARKED.match(path) else rounds
     for path in served(absent):
         checks[(path, "identity", "gone")] = rounds
     streak, last_progress = {key: 0 for key in checks}, clock()
@@ -92,9 +100,9 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, ask, clock, na
             nap(5)
 
 
-# make_first's own lines (#192), printed in a public log only when they have exactly these shapes
-COMPOSED = __import__("re").compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
-FALLBACK = __import__("re").compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
+# make_first's own lines, printed in a public log only when they have exactly these shapes
+COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (edge|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
+FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
 
 
 def switch(name: str) -> bool:
@@ -105,7 +113,7 @@ def switch(name: str) -> bool:
 class Bucket:
     """The kept nights and their log in the private bucket, copied whole each way. Work folders and the lock (dot names) stay out."""
 
-    def __init__(self, where: str, run=lambda words: subprocess.run(words, capture_output=True).returncode):
+    def __init__(self, where: str, run=lambda words: run(*words).returncode):
         self.where, self.run = where.rstrip("/"), run
 
     def pull(self, kept: Path):
@@ -204,6 +212,20 @@ class RunnerWorld:
             return f"failed exit {done.returncode}"
         return word
 
+    def first_copy(self, into: Path) -> list[str]:
+        nights = [entry["date"] for entry in json.loads((TREE / "data/pulse_feed.json").read_text("utf-8"))["entries"] if entry["date"] >= FIRST_PAGE]
+        return first_copy.read(into, TREE / "src/sound/assets", nights, os.environ.get("SITE_HIDDEN_PATH", "").strip())
+
+    def away(self) -> frozenset[str]:
+        """The nights whose whole page was taken down."""
+        sys.path.insert(0, str(TREE))
+        from src.sound import withdrawn
+        from src.state_store import get_state_store
+        try:
+            return frozenset(withdrawn.checked(get_state_store(repo_root=TREE)).pages)
+        except Exception:
+            raise Red("the list of take-downs cannot be read") from None
+
     def signed_in(self):
         if not os.environ.get("HOSTINGER_API_TOKEN", "").strip():
             return False
@@ -247,7 +269,7 @@ class RunnerWorld:
         words = [PY, LAUNCH / "make_first.py", "build", day, "--branch", self.commit, "--main", self.commit, "--repo", TREE,
                  "--half", half, "--out", out, "--no-music", "--hidden-path", hidden]
         if self.photograph:
-            # make_first takes one photograph; named subject boxes (keep, heart) reach the build in Sound's code, not here
+            # make_first takes one photograph; the subject's boxes do not reach it from here
             words += ["--photograph", self.photograph]
         private = {"PRIVATE_WORDS_FILE": str(self.private_words()), "SITE_HIDDEN_PATH": hidden}
         doctor = run(PY, LAUNCH / "make_first.py", "doctor", "--public", cwd=LAUNCH, env=private, timeout=300)

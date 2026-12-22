@@ -2,6 +2,7 @@
 import datetime as dt
 import fcntl
 from pathlib import Path
+import shutil
 
 import pytest
 
@@ -34,6 +35,7 @@ class World:
     def signed_in(self): return self.signed
     def photo_address(self, day): return self.address
     def front_switch(self): return self.front
+    def away(self): return frozenset(getattr(self, "taken", ()))
     def verify(self, built): pass
 
     def seal(self, day):
@@ -464,3 +466,97 @@ def test_no_rollback_between_half_past_two_and_the_edition(tmp_path, kept):
     with pytest.raises(Red, match="02:30"):
         nightly.rollback(w, kept, tmp_path / "alerts", "2026-12-18")
     assert w.uploads == [] and (tmp_path / "alerts" / "ALERT-2026-12-18.txt").exists()
+
+
+# a start that cannot be saved, a rollback that is cut, nights that were taken down, the first copy
+
+
+@pytest.fixture
+def unsaved(monkeypatch):
+    def fail(kept):
+        raise OSError("the bucket did not answer")
+    monkeypatch.setattr(nightly, "ON_WRITE", fail)
+
+
+def test_nothing_is_uploaded_when_the_start_of_the_upload_cannot_be_saved(tmp_path, kept, unsaved):
+    world = World(tmp_path)
+    up_now(world, kept)
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "red" and "could not be saved" in row["why"] and world.uploads == [] and row["uploaded"] is False
+    with pytest.raises(Red, match="could not be saved"):
+        nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19", force=True)
+    assert world.uploads == []
+
+
+def test_a_rollback_that_is_cut_is_put_back_after_the_stop(tmp_path, kept):
+    seed(kept, "2026-12-18")
+    world = World(tmp_path)
+    up_now(world, kept)
+    nightly.Log(kept).write({"day": "2026-12-19", "result": "green", "up": "2026-12-19"})
+    upload = world.upload
+    def killed(folder):
+        upload(folder)
+        raise SystemExit
+    world.upload = killed
+    with pytest.raises(SystemExit):
+        nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-18")
+    world.upload = upload
+    row = nightly.recover(world, kept, tmp_path / "alerts", "2026-12-20")
+    assert row["steps"][-1] == ("way_back", "2026-12-19", True) and b"2026-12-19" in world.host["index.html"]
+
+
+def test_a_forced_rollback_works_before_the_edition_too(tmp_path, kept):
+    world = World(tmp_path, clock=dt.datetime(2026, 12, 20, 3, 0, tzinfo=ET), edition=False)
+    assert nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19", force=True)["result"] == "rolled_back"
+
+
+@pytest.mark.parametrize("on_the_host", [True, False])
+def test_a_night_that_was_taken_down_goes_with_the_next_upload(tmp_path, kept, on_the_host):
+    seed(kept, "2026-12-18")
+    shutil.copytree(kept / "2026-12-18/site/2026-12-18", kept / "2026-12-19/site/2026-12-18")
+    (kept / "2026-12-19/SEAL").write_text(nightly.seal(kept / "2026-12-19/site"))
+    world = World(tmp_path)
+    up_now(world, kept)
+    if not on_the_host:   # somebody took it away by hand first
+        world.host = {path: data for path, data in world.host.items() if not path.startswith("2026-12-18/")}
+    world.taken = ["2026-12-18"]
+    assert go(world, kept, tmp_path)["result"] == "green"
+    assert not any(path.startswith("2026-12-18/") for path in world.host) and "2026-12-19/index.html" in world.host
+
+
+def test_a_night_that_was_taken_down_never_goes_up_or_comes_back(tmp_path, kept):
+    world = World(tmp_path)
+    up_now(world, kept)
+    world.taken = ["2026-12-20"]
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "red" and "taken down" in row["why"]
+    world.taken = ["2026-12-19"]
+    with pytest.raises(Red, match="taken down"):
+        nightly.rollback(world, kept, tmp_path / "alerts", "2026-12-19", force=True)
+    assert world.uploads == []
+
+
+def test_a_front_page_that_was_taken_down_needs_a_new_front(tmp_path, kept):
+    page = kept / "2026-12-19/site/2026-12-19/index.html"
+    (kept / "2026-12-19/site/index.html").write_bytes(page.read_bytes())
+    (kept / "2026-12-19/SEAL").write_text(nightly.seal(kept / "2026-12-19/site"))
+    world = World(tmp_path, front=False)
+    up_now(world, kept)
+    world.taken = ["2026-12-19"]
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "red" and "rollback comes first" in row["why"] and world.uploads == []
+
+
+def test_the_first_copy_is_kept_as_the_night_that_is_up_and_uploads_nothing(tmp_path):
+    kept, world = tmp_path / "kept", World(tmp_path)
+    world.host = nightly.files(site(tmp_path / "live", "2026-12-19", "last"))
+    def first_copy(into):
+        for path, data in world.host.items():
+            (into / path).parent.mkdir(parents=True, exist_ok=True)
+            (into / path).write_bytes(data)
+        return ["2026-12-18", "2026-12-19"]
+    world.first_copy = first_copy
+    assert nightly.first(world, kept)["up"] == "2026-12-19" and world.uploads == []
+    with pytest.raises(Red, match="already"):
+        nightly.first(world, kept)
+    assert go(world, kept, tmp_path)["result"] == "green"

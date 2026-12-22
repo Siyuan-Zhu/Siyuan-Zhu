@@ -57,15 +57,25 @@ def gone(old: Path, new: Path) -> list[str]:
 SIZE_WATCH = 500_000_000   # the site grows by one night a day; past this the night's row says so
 
 
-def carried(front: Path, last: Path, day: str, into: Path) -> None:
-    """Tonight's front with every night and marked file of the site that is up: no past /DATE/ page is ever dropped.
+def of_a_night(path: str, nights) -> bool:
+    return "/" in path and path.split("/", 1)[0] in nights
+
+
+def front_night(site: Path) -> str | None:
+    """The night that the front page shows."""
+    front = (site / "index.html").read_bytes()
+    return next((page.parent.name for page in site.glob("*-*-*/index.html") if page.read_bytes() == front), None)
+
+
+def carried(front: Path, last: Path, day: str, into: Path, away=frozenset()) -> None:
+    """Tonight's front with every night and marked file of the site that is up: no past /DATE/ page is dropped but a night taken down (away).
     Tonight's own night is the builder's; a marked file with one name and two contents is refused."""
     keep_copy(front, into)
     mine, old = files(front), files(last)
     for path, data in old.items():
         top = path.split("/", 1)[0]
         is_night = len(top) == 10 and top[4] == "-" and top != day and "/" in path
-        if not (is_night or path.startswith("a/")):
+        if not (is_night or path.startswith("a/")) or of_a_night(path, away):
             continue
         if path in mine:
             if mine[path] != data and path.startswith("a/"):
@@ -79,11 +89,14 @@ def keep_copy(source: Path, into: Path) -> None:
     shutil.copytree(source, into, ignore=lambda d, names: [n for n in names if n == HOST_TOOL])
 
 
-def union(last: Path, tonight: Path, day: str, into: Path) -> list[str]:
-    """Last night's site with tonight's night folder and its marked files beside it. Returns the paths that are tonight's."""
+def union(last: Path, tonight: Path, day: str, into: Path, away=frozenset()) -> list[str]:
+    """Last night's site with tonight's night folder and its marked files beside it, and without the nights taken down (away). Returns the paths
+    that are tonight's."""
     if into.exists():
         raise Red("the canary folder is there already")
     keep_copy(last, into)
+    for night in away:
+        shutil.rmtree(into / night, ignore_errors=True)
     old, new, added = files(last), files(tonight), []
     if day + "/index.html" not in new:
         raise Red("tonight's folder has no page of its night")
@@ -105,7 +118,7 @@ ON_WRITE = None   # called after each log line, so a runner can copy the kept ni
 
 class Log:
     def __init__(self, kept: Path):
-        self.path, self.broken = kept / "LOG.jsonl", 0
+        self.path, self.broken, self.push_failed = kept / "LOG.jsonl", 0, False
 
     def rows(self) -> list[dict]:
         """Every whole line; a broken one (a cut write) is skipped and counted in self.broken."""
@@ -131,6 +144,7 @@ class Log:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a") as out:
             out.write(json.dumps(row, sort_keys=True, default=str) + "\n")
+        self.push_failed = False
         if ON_WRITE is not None:
             try:
                 ON_WRITE(self.path.parent)
@@ -190,13 +204,20 @@ def may_upload(world) -> None:
         raise Red("between 02:30 and the edition nothing is uploaded")
 
 
+def start(log: Log, row: dict) -> None:
+    """The line that an upload starts, saved before the upload: without it a killed run could not be found and put back."""
+    log.write({**row, "result": "uploading"})
+    if log.push_failed:
+        raise Red("the start of the upload could not be saved: nothing uploaded")
+
+
 def unfinished(rows: list[dict]) -> bool:
     """An upload started and not ended green or back up: a red after an upload, or an 'uploading' line with no end after it."""
     started = False
     for r in rows:
         if r.get("result") == "uploading":
             started = True
-        elif r.get("result") in ("green", "recovered"):
+        elif r.get("result") in UP_RESULTS:
             started = False
         elif r.get("result") == "red" and (r.get("uploaded") or started):
             return True
@@ -207,6 +228,24 @@ def alert(alerts: Path, day: str, line: str) -> None:
     alerts.mkdir(parents=True, exist_ok=True)
     with (alerts / f"ALERT-{day}.txt").open("a") as out:
         out.write(line + "\n")
+
+
+def first(world, kept: Path) -> dict:
+    """The first kept night: the site that is up, read from the host and checked against it. Nothing is uploaded."""
+    with alone(kept):
+        if kept_nights(kept):
+            raise Red("there is a kept night already")
+        copy = kept / ".first"
+        shutil.rmtree(copy, ignore_errors=True)
+        copy.mkdir(parents=True)
+        up = world.first_copy(copy)[-1]
+        if not world.live_equals(copy, None, rounds=1):
+            raise Red("the copy is not what the host serves")
+        keep(kept, up, copy)
+        shutil.rmtree(copy)
+        row = {"day": up, "at": world.now().isoformat(timespec="seconds"), "steps": ["first_copy"], "result": "green", "up": up, "uploaded": False}
+        Log(kept).write(row)
+        return row
 
 
 def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, last_try: dt.time = LAST_TRY) -> dict:
@@ -245,7 +284,7 @@ def _night(world, kept, day, alerts, upload, last_try):
         steps.append("edition")
         if upload:   # a rehearsal writes nothing to the private store
             try:
-                row["seal"] = world.seal(day)          # Choice's holdout seal: first, before anything reads the night; never stops the page
+                row["seal"] = world.seal(day)          # the holdout's seal comes before anything reads the night, and never stops the page
             except Exception as fault:
                 row["seal"] = f"failed {type(fault).__name__}"
         if upload:
@@ -255,6 +294,9 @@ def _night(world, kept, day, alerts, upload, last_try):
                 return row
             if not world.signed_in():
                 raise Red("the host tool is not signed in")
+        away = world.away()                             # Red when the list of take-downs cannot be read
+        if day in away:
+            raise Red("this night was taken down")
         address = world.photo_address(day)
         if not address:
             if not upload:
@@ -283,29 +325,32 @@ def _night(world, kept, day, alerts, upload, last_try):
             raise Red("no kept folder of the night that is up: the job cannot know what is up")
         last_up = sealed(kept / up)
         unknown = [] if (last_up / day / "index.html").exists() else [day + "/index.html"]   # tonight's page up, but not in the kept night: unknown
-        if not world.live_equals(last_up, None, absent=unknown, rounds=1):
+        still = [path for path in files(last_up) if not of_a_night(path, away)]   # a night taken down may be gone from the host already
+        if not world.live_equals(last_up, still, absent=unknown, rounds=1):
             raise Red(f"what is up is not the kept night {up}: nothing uploaded")
+        if front_night(last_up) in away and not world.front_switch():
+            raise Red("the front page is a night that was taken down: a rollback comes first")
         steps.append(("up_is_known", up))
         may_upload(world)
         canary = work / "canary"
-        tonight = union(last_up, built.folder, day, canary)
+        tonight = union(last_up, built.folder, day, canary, away)
         canary_seal = seal(canary)
         if canary_seal == seal(last_up) and not world.front_switch():
             row |= {"result": "green", "up": up, "uploaded": False, "why": "nothing new: what is up already holds tonight's page"}
             log.write(row)
             return row
-        uploaded = True
-        log.write({**row, "result": "uploading"})
         alert(alerts, day, f"{row['at']} nightly page: uploading; if no later line says green or back up, a person looks")
+        start(log, row)
+        uploaded = True
         world.upload(canary)
-        if not world.live_equals(canary, None):
+        if not world.live_equals(canary, None, absent=gone(last_up, canary)):
             raise Red("the canary is not on the host as made")
         steps.append(("canary", canary_seal, len(tonight)))
         if world.front_switch():
             may_upload(world)
             world.verify(built)                                     # the builder's own seal, right before the upload
             front = work / "front"
-            carried(built.folder, last_up, day, front)
+            carried(built.folder, last_up, day, front, away)
             front_built = Built(front, built.name, built.seal)
             world.upload(front)
             if not world.check_front(built) or not world.live_equals(front, None, absent=gone(canary, front)):
@@ -358,12 +403,12 @@ def _stopped(world, log, alerts, day, row, steps, stop, uploaded, last_up, up, r
 
 
 def recover(world, kept: Path, alerts: Path, day: str) -> dict:
-    """After a run was stopped from outside (a timeout, a cancel): if an upload of day was left without an end, the kept night
-    that is up goes back up and is checked. Otherwise nothing."""
+    """After a run was stopped from outside (a timeout, a cancel): if its upload, of the night or of a rollback, was left without an end, the
+    kept night that was up goes back up and is checked. Otherwise nothing."""
     with alone(kept):
         log = Log(kept)
         row = {"day": day, "at": world.now().isoformat(timespec="seconds"), "steps": ["recover"]}
-        rows = log.of(day)
+        rows = log.rows()
         if not rows or rows[-1].get("result") != "uploading":   # a red after an upload already went back up in the run itself
             return {**row, "result": "nothing_to_recover"}
         up = log.up() or ([p.name for p in kept_nights(kept) if p.name < day] or [None])[-1]
@@ -384,7 +429,7 @@ def recover(world, kept: Path, alerts: Path, day: str) -> dict:
 
 def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: bool = False) -> dict:
     """Upload a kept night again (default: the one before the one that is up) and check it.
-    force: what is up is not proven first; the one way to repair a site that a failed way back left unknown."""
+    force: what is up is not proven first, and the hours before the edition do not hold it back: the one way to repair a broken site."""
     with alone(kept):
         log, nights = Log(kept), kept_nights(kept)
         now = world.now()
@@ -402,9 +447,12 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: 
                     raise Red(f"no kept night {day}")
             row["day"] = chosen.name
             site = sealed(chosen)
+            if held := sorted(night for night in world.away() if (site / night).is_dir()):
+                raise Red(f"the kept site holds a night that was taken down ({', '.join(held)}): nothing uploaded")
             if not world.signed_in():
                 raise Red("the host tool is not signed in")
-            may_upload(world)
+            if not force:
+                may_upload(world)
             up = log.up()
             now_up = sealed(kept / up) if up and (kept / up).is_dir() else None
             if force:
@@ -414,6 +462,7 @@ def rollback(world, kept: Path, alerts: Path, day: str | None = None, *, force: 
                 raise Red("what is up is not a kept night: nothing uploaded")
             else:
                 row["steps"].append(("up_is_known", up))
+            start(log, row)
             try:
                 if not back_up(world, site, [now_up]):
                     raise Red(f"the kept night {chosen.name} is not on the host as kept")
