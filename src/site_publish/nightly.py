@@ -441,7 +441,7 @@ def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, las
 
 def made(world, day: str, half, work: Path) -> Built:
     """Tonight's page, built and walked: with its piece when it has one that may go out, else without music. Whatever fails with the
-    piece, the page is made again without it."""
+    piece, the page is made again without it. A chosen page that does not pass its walk makes way for the usual one."""
     if piece := world.piece(day, work / "music"):
         try:
             built = world.build(day, half, work / "out", piece)
@@ -450,7 +450,13 @@ def made(world, day: str, half, work: Path) -> Built:
         except Exception as fault:
             world.music = "left out: " + (str(fault) if isinstance(fault, Red) else type(fault).__name__)
     built = world.build(day, half, work / "out-quiet", [])      # Red on any refusal or NOT READY
-    world.walk(built)                                           # Red on any fault
+    try:
+        world.walk(built)                                       # Red on any fault
+    except Exception:
+        if not world.drop_choice():
+            raise
+        built = world.build(day, half, work / "out-usual", [])
+        world.walk(built)
     return built
 
 
@@ -507,7 +513,7 @@ def _night(world, kept, day, alerts, upload, last_try):
         half = world.make_half(day, address, work / "half.json")   # Red unless both plates equal main's
         steps.append("half")
         built = made(world, day, half, work)
-        for said in ("composed", "fallback", "music"):
+        for said in ("choice", "composed", "fallback", "music"):
             if getattr(world, said, None):
                 row[said] = getattr(world, said)
         steps += [("built", built.name, built.seal), "walk"]

@@ -52,9 +52,43 @@ def test_a_push_brings_the_sites_then_what_points_at_them_and_deletes_last():
     runner.Bucket("gs://b/kept", run=lambda words: calls.append(words) or 0).push(Path("/k"))
     assert all(words[:3] == ["gcloud", "storage", "rsync"] and "--recursive" in words and words[-2:] == ["/k", "gs://b/kept"] for words in calls)
     left_out = [re.compile(next(word for word in words if word.startswith("--exclude="))[10:]) for words in calls]
+    assert not [each for each in left_out if re.match(r"\^.*\^", each.pattern)]   # gcloud would cut off the part up to the second caret
     paths = [".2026-12-20/half.json", "LOG.jsonl", "2026-12-19/SEAL", "quiet/2026-12-19/SEAL", "2026-12-19/site/.htaccess", "2026-12-19/site/index.html"]
     assert [[path for path in paths if not each.match(path)] for each in left_out] == [paths[4:], paths[1:], paths[1:]]
     assert ["--delete-unmatched-destination-objects" in words for words in calls] == [False, False, True]
+
+
+def test_the_kept_nights_lie_in_a_folder_because_the_account_may_not_ask_for_the_bucket_itself(tmp_path):
+    for where, folder in (("gs://b", "gs://b/kept"), ("gs://b/", "gs://b/kept"), ("gs://b/other", "gs://b/other")):
+        calls, asked = [], []
+        bucket = runner.Bucket(where, run=lambda words: calls.append(words) or 0, ask=lambda address: asked.append(address) or b'{"items": [{"name": "a file"}]}')
+        bucket.pull(tmp_path), bucket.push(tmp_path)
+        assert [words[-2:] for words in calls] == [[folder, str(tmp_path)], *[[str(tmp_path), folder]] * 3]
+        assert len(asked) == 1 and f"/b/b/o?prefix={folder.removeprefix('gs://b/')}/&" in asked[0]
+
+
+def test_an_empty_bucket_is_pulled_as_no_nights_and_a_refusal_never_is(tmp_path):
+    runner.Bucket("gs://b", run=lambda words: pytest.fail("gcloud refuses to copy an empty folder"), ask=lambda address: b'{"kind": "storage#objects"}').pull(tmp_path / "kept")
+    assert (tmp_path / "kept").is_dir()
+    copied = []
+    runner.Bucket("gs://b", run=lambda words: copied.append(words) or 0, ask=lambda address: b'{"nextPageToken": "x"}').pull(tmp_path / "kept")
+    assert len(copied) == 1   # an empty page with a next one is not an empty folder
+
+    def answers(fault):
+        def ask(address):
+            raise fault
+        return runner.Bucket("gs://b", run=lambda words: 0, ask=ask)
+    with pytest.raises(nightly.Red, match="Google answers 403"):
+        answers(runner.urllib.error.HTTPError("https://x", 403, "the account's name", None, None)).pull(tmp_path / "kept")
+    with pytest.raises(nightly.Red, match="no answer from Google"):
+        answers(TimeoutError()).pull(tmp_path / "kept")
+
+
+def test_no_access_token_is_red_and_the_tools_words_stay_out(monkeypatch, tmp_path):
+    for code, said in ((1, ""), (0, " \n")):
+        monkeypatch.setattr(runner, "run", lambda *words, **more: runner.subprocess.CompletedProcess(words, code, said, "the account's name"))
+        with pytest.raises(nightly.Red, match=r"^Google gives this run no access token\Z"):
+            runner.Bucket("gs://b").pull(tmp_path)
 
 
 def _site(root: Path) -> Path:
@@ -302,6 +336,76 @@ def test_the_build_says_what_it_composed_and_any_fallback(tmp_path, monkeypatch)
     assert world.fallback == "QUIET drawing fell back to photograph, reason: no_room"
 
 
+def chosen_build(monkeypatch, tmp_path, choice, answers):
+    """One build with this text in the night's choice file and these answers of make_first build in turn; the world, its calls and the outcome."""
+    (tmp_path / "data/page_choice").mkdir(parents=True)
+    if choice is not None:
+        (tmp_path / "data/page_choice/2026-12-19.json").write_text(choice)
+    calls = []
+
+    def fake_run(*words, cwd=None, env=None, timeout=900):
+        words = [str(w) for w in words]
+        if words[2:3] != ["build"]:
+            return runner.subprocess.CompletedProcess(words, 0, "", "")
+        calls.append(words)
+        code, printed = answers.pop(0)
+        if code == "slow":
+            raise runner.subprocess.TimeoutExpired(words, timeout)
+        out = Path(words[words.index("--out") + 1])
+        assert not out.exists()
+        out.mkdir(parents=True)
+        (out / "SEALS.json").write_text(json.dumps({"seals": {"QUIET": "seal"}}))
+        return runner.subprocess.CompletedProcess(words, code, printed, "")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    monkeypatch.setattr(runner, "TREE", tmp_path)
+    monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
+    monkeypatch.setenv("PRIVATE_WORDS", "a private word")
+    world = runner.RunnerWorld()
+    world.photograph = tmp_path / "photograph.jpg"
+    try:
+        world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out", [])
+    finally:
+        world.close()
+    return world, [words[words.index("--hidden-path") + 2:] for words in calls]
+
+
+LIGHT = "composed: QUIET space: light (the whole photograph)\n[make_first] ok\n"
+RULE = "composed: QUIET drawn: under (no quiet place)\n[make_first] ok\n"
+
+
+def test_a_chosen_page_is_built_with_what_was_seen_in_its_photograph(monkeypatch, tmp_path):
+    choice = {"pick": "space: light", "focus": [.5, .5], "keep": [], "tones": [.1, .2, .3]}
+    world, calls = chosen_build(monkeypatch, tmp_path, json.dumps(choice), [(0, LIGHT)])
+    assert calls == [["--compose", str(tmp_path / "photograph.jpg"), "--pick", "space: light", "--photo-facts", str(tmp_path / "data/page_choice/2026-12-19.json")]]
+    assert world.choice == "taken" and world.composed.startswith("QUIET space: light")
+
+
+def test_without_a_choice_the_page_is_built_as_before(monkeypatch, tmp_path):
+    world, calls = chosen_build(monkeypatch, tmp_path, None, [(0, RULE)])
+    assert calls == [["--photograph", str(tmp_path / "photograph.jpg")]] and world.choice is None
+
+
+@pytest.mark.parametrize("answer, said", [(("slow", ""), "not taken: too slow"), ((2, "refused: private words\n[make_first] refused=2 code=compose\n"), "not taken: compose"),
+                                          ((3, "[make_first] failed=1 error=KeyError\n"), "not taken: KeyError"),
+                                          ((1, "Traceback, private words"), "not taken: no reason given"), ((0, "NOT READY TO GO PUBLIC: x\n[make_first] ok\n"), "not taken: no reason given")])
+def test_a_choice_that_cannot_be_taken_never_holds_the_page_back(monkeypatch, tmp_path, answer, said):
+    world, calls = chosen_build(monkeypatch, tmp_path, '{"pick": "space: light"}', [answer, (0, RULE)])
+    assert [words[0] for words in calls] == ["--compose", "--photograph"] and "--photo-facts" not in calls[0]
+    assert world.choice == said and world.composed.startswith("QUIET drawn: under")
+
+
+def test_a_dropped_choice_stays_dropped_for_the_run(monkeypatch, tmp_path):
+    world, _ = chosen_build(monkeypatch, tmp_path, '{"pick": "space: light"}', [(0, LIGHT)])
+    assert world.drop_choice() and world.choice == "not taken: the walk" and world.chosen("2026-12-19") == [] and not world.drop_choice()
+
+
+@pytest.mark.parametrize("text", ["", "[]", "{}", '{"pick": 3}', '{"pick": "space: light --live"}', '{"pick": "space: light\\n"}'])
+def test_a_choice_file_that_is_not_right_is_left_aside_and_said(monkeypatch, tmp_path, text):
+    world, calls = chosen_build(monkeypatch, tmp_path, text, [(0, RULE)])
+    assert [words[0] for words in calls] == ["--photograph"] and world.choice == "not taken: the file is not right"
+
+
 def test_rollback_force_only_with_rollback_and_strict_words(wired, monkeypatch):
     rec = Recorder({"result": "rolled_back", "steps": []})
     monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)
@@ -469,7 +573,7 @@ def test_the_bucket_tool_sees_no_secret(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setenv("HOSTINGER_API_TOKEN", "invented")
     monkeypatch.setattr(runner.subprocess, "run", lambda words, **more: seen.update(more["env"]) or runner.subprocess.CompletedProcess(words, 0, "", ""))
-    runner.Bucket("gs://invented").pull(tmp_path / "kept")
+    runner.Bucket("gs://invented", ask=lambda address: b'{"items": [{}]}').pull(tmp_path / "kept")
     assert "PATH" in seen and "HOSTINGER_API_TOKEN" not in seen
 
 

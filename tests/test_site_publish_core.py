@@ -60,6 +60,10 @@ class World:
     def away(self): return frozenset(getattr(self, "taken", ()))
     def verify(self, built): pass
 
+    def drop_choice(self):
+        had, self.choice = getattr(self, "choice", None) == "taken", getattr(self, "choice", None) and "not taken: the walk"
+        return had
+
     def seal(self, day):
         self.sealed_at = len(self.uploads), getattr(self, "halved", False)
         if getattr(self, "seal_fault", None):
@@ -95,7 +99,7 @@ class World:
         return Built(site(out / name, day, "tonight"), name, "seal")
 
     def walk(self, built):
-        if self.walk_red or built.name == "PAGE" and self.spoils == "walk":
+        if self.walk_red or getattr(self, "choice", None) == "taken" and getattr(self, "choice_breaks_the_walk", False) or built.name == "PAGE" and self.spoils == "walk":
             raise Red("walk: a host outside the two named")
 
     def upload(self, folder):
@@ -389,6 +393,19 @@ def test_a_broken_log_line_is_skipped_and_alerted(tmp_path, kept):
         out.write('{"day": "2026-12-20", "resu')
     row = go(w, kept, tmp_path)
     assert row["result"] == "green" and row["log_broken"] == 1
+
+
+def test_a_chosen_page_that_fails_its_walk_makes_way_for_the_usual_one(tmp_path, kept):
+    world = World(tmp_path)
+    up_now(world, kept)
+    world.choice, world.choice_breaks_the_walk = "taken", True
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "green" and row["choice"] == "not taken: the walk" and len(world.builds) == 2
+    world = World(tmp_path)
+    world.walk_red, world.choice = True, None
+    with pytest.raises(Red, match="walk"):
+        nightly.made(world, "2026-12-20", None, tmp_path / "once")
+    assert len(world.builds) == 1   # without a choice a failed walk is not tried again
 
 
 def test_a_rehearsal_is_red_when_the_host_tool_is_not_signed_in_and_says_that_the_page_is_right(tmp_path, kept):

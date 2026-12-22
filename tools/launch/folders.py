@@ -13,7 +13,7 @@ WITH_HIDDEN = "-AND-HIDDEN"
 NAMES = ("PAGE", "QUIET", "HIDDEN", "HIDDEN-QUIET", "PAGE" + WITH_HIDDEN, "QUIET" + WITH_HIDDEN)
 # Nothing else may lie in a folder that goes up. {night} is the date, or the path that nobody can guess.
 PATHS = (r"index\.html|\.htaccess|LICENCES\.txt|privacy/index\.html|a/[\w-]+\.[0-9a-f]{10}\.(?:css|js|svg|woff2)|fonts/OFL-[\w.-]+\.txt"
-         r"|{night}/(?:index\.html|night(?:\.[0-9a-f]{10})?\.css|(?:plate|plate-dark|drawing-ink)(?:\.[0-9a-f]{10})?\.webp|drawing(?:\.[0-9a-f]{10})?\.bin"
+         r"|{night}/(?:index\.html|night(?:\.[0-9a-f]{10})?\.css|(?:plate|plate-dark|drawing-ink|cast)(?:\.[0-9a-f]{10})?\.webp|drawing(?:\.[0-9a-f]{10})?\.bin"
          r"|art-(?:64|128|256|512)\.[0-9a-f]{10}\.webp)")
 HIDDEN_PATHS = PATHS + r"|{night}/(?:photograph\.webp|tone\.m4a)"
 
