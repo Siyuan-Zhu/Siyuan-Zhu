@@ -253,7 +253,7 @@ class Clash:
         else:
             title = f"pulse:vote:{self.turns.random.choice(['spot_on', 'too_sunny', 'too_heavy'])}"
         result = self.folder / f"result{number}.json"
-        job = {"kind": kind, "title": title}
+        job = {"kind": kind, "title": title, "day": self.documents["daily_pulse"]["date"]}
         self.jobs.append(job)
         try:
             process_visitor_event.main(["--repo-root", str(root), "--login", f"visitor{number}", "--title", title, "--issue-number", str(number),
@@ -263,7 +263,7 @@ class Clash:
         except Exception as error:
             job["fault"] = f"{type(error).__name__}: {error}"
         job["result"] = json.loads(result.read_text()) if result.exists() else {}
-        job["seconds"] = self.turns.now - begun
+        job["seconds"], job["day_after"] = self.turns.now - begun, self.documents["daily_pulse"]["date"]
 
     def start(self, env, name):
         """A start of the night, from the cloud or by GitHub's own clock. The one that finds the other at work stops."""
@@ -305,18 +305,20 @@ def test_no_move_is_lost_no_edition_is_made_twice_and_no_push_undoes_another(cla
     night.run()
     documents, pulse = night.documents, night.documents["daily_pulse"]
     moves = [job for job in night.jobs if job["kind"] == "move"]
-    polls = [job for job in night.jobs if job["kind"] == "vote"]
+    polls = [job for job in night.jobs if job["kind"] == "vote" and job["result"].get("status") == "recorded_vote"]
 
     # Every visitor's job ended well, and what it told the visitor is true.
     assert [job for job in night.jobs if job.get("published") is not True] == []
     assert all(job["result"].get("accepted") is True for job in moves), moves
-    assert all(job["result"].get("status") == "recorded_vote" for job in polls), polls
+    # A vote belongs to the edition that the visitor saw. It is refused, and never moved, when the next one is stored in that moment.
+    refused = [job for job in night.jobs if job not in moves and job not in polls]
+    assert all((job["result"].get("status"), job["day"], job["day_after"]) == ("ignored", OLD, NEW) for job in refused), refused
     assert all(job["seconds"] < 280 for job in night.jobs), "GitHub ends a visitor's job after five minutes"
     # Nothing is lost in the store.
     receipts = [value for (name, _), (value, _) in documents.docs.items() if name == PREFIX + "processed_events"
                 and value.get("event_type") == "github_issue_game"]
     assert len(receipts) == len(moves)
-    # A new edition starts with the votes of the one before it, so every vote is in the last count, whichever day it was for.
+    # A new edition starts with the votes of the one before it, so every accepted vote is in the last count, whichever day it was for.
     assert sum(pulse["visitor_mood_tally"].values()) == sum(night.yesterday.pulse["visitor_mood_tally"].values()) + len(polls)
     # One edition, paid once, whoever started it.
     assert night.paid in (["cloud"], ["github"]) and pulse["date"] == NEW

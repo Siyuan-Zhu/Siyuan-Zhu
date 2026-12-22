@@ -88,37 +88,6 @@ def test_a_store_that_changes_while_the_pages_are_built_is_read_again_three_time
     assert len(tries) == 3
 
 
-class _Votes(state_store.FirestoreStateStore):
-    """A store whose edition moves on between the reading of its day and the vote."""
-
-    def __init__(self, days, refused):
-        self.days, self.refused, self.voted, self.canonical_only = list(days), set(refused), [], True
-
-    def reconcile_git_from_firestore_if_needed(self):
-        return False
-
-    def load_pulse_state(self):
-        return {"date": self.days.pop(0) if len(self.days) > 1 else self.days[0]}
-
-    def record_mood_vote(self, date_str, mood_key, voter_hmac):
-        self.voted.append((date_str, voter_hmac))
-        return date_str not in self.refused, {}
-
-
-@pytest.mark.parametrize("days, refused, voted, status", [
-    (["2026-10-29"], [], ["2026-10-29"], "recorded_vote"),
-    (["2026-10-29", "2026-10-30"], ["2026-10-29"], ["2026-10-29", "2026-10-30"], "recorded_vote"),
-    (["2026-10-29"], ["2026-10-29"], ["2026-10-29"], "ignored"),   # voted already: no second try
-    (["2026-10-29", "2026-10-30"], ["2026-10-29", "2026-10-30"], ["2026-10-29", "2026-10-30"], "ignored"),
-])
-def test_a_vote_in_the_moment_of_a_new_edition_counts_for_it(tmp_path, monkeypatch, days, refused, voted, status):
-    monkeypatch.setattr(visitor, "_auto_close_and_lock_github_issue", lambda *a, **k: None)
-    store = _Votes(days, refused)
-    assert visitor.process_event(tmp_path, "someone", "pulse:vote:spot_on", store=store)["status"] == status
-    assert [day for day, _ in store.voted] == voted
-    assert len({name for _, name in store.voted}) == len(voted)   # each day has its own unreadable voter name
-
-
 @pytest.mark.parametrize("stored, fails", [("b" * 20, False), ("a" * 20, True)])
 def test_pages_that_cannot_be_built_stop_the_job_unless_a_newer_edition_is_the_reason(tmp_path, monkeypatch, stored, fails):
     from scripts import build_readme

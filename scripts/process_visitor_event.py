@@ -42,26 +42,6 @@ _LEGACY_MOOD_KEY_MAP: dict[str, str] = {
 }
 
 
-def _edition_date(state_store: StateStore) -> str:
-    """The day of the accepted edition in the store."""
-    pulse = state_store.load_pulse_state()
-    analysis = pulse.get("analysis")
-    analysis = analysis if isinstance(analysis, dict) else {}
-    found = str(pulse.get("date") or pulse.get("date_iso") or analysis.get("date_iso") or "")[:10]
-    try:
-        valid = date.fromisoformat(found).isoformat() == found
-    except ValueError:
-        valid = False
-    if not valid:
-        raise RuntimeError("Canonical publication edition date is missing or invalid")
-    return found
-
-
-def _record_vote(state_store: StateStore, day: str, vote_key: str, visitor_login: str) -> tuple[bool, dict[str, int]]:
-    voter = compute_voter_hmac(client_ip=visitor_login or "github-issue-voter", user_agent="github-issue", date_str=day)
-    return state_store.record_mood_vote(date_str=day, mood_key=vote_key, voter_hmac=voter)
-
-
 def _newer_edition_in_store(repo_root: Path, state_store: StateStore | None) -> bool:
     """Whether the store holds another edition than this checkout, so only the publish step can build the pages."""
     store = state_store if state_store is not None else get_state_store(repo_root=repo_root)
@@ -266,18 +246,31 @@ def process_event(
         raw_vote_key = title.split(":", 2)[2].strip().lower()
         vote_key = _LEGACY_MOOD_KEY_MAP.get(raw_vote_key, raw_vote_key)
         vote_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        canonical = isinstance(state_store, FirestoreStateStore) and state_store.canonical_only
-        if canonical:
+        if isinstance(state_store, FirestoreStateStore) and state_store.canonical_only:
             # The visible accepted edition can precede either calendar midnight
-            # or a delayed refresh, so the vote is bound to it.
-            vote_date = _edition_date(state_store)
-        accepted, tally = _record_vote(state_store, vote_date, vote_key, visitor_login)
-        if canonical and not accepted:
-            # An edition stored between the two reads refuses the older day. The vote then counts for the new edition, as it
-            # does when this job waits in the queue until the edition is out.
-            current_date = _edition_date(state_store)
-            if current_date != vote_date:
-                accepted, tally = _record_vote(state_store, current_date, vote_key, visitor_login)
+            # or a delayed refresh. Bind this request once; the atomic vote CAS
+            # still rejects it if editorial publication advances meanwhile.
+            pulse = state_store.load_pulse_state()
+            analysis = pulse.get("analysis")
+            analysis = analysis if isinstance(analysis, dict) else {}
+            vote_date = str(pulse.get("date") or pulse.get("date_iso")
+                            or analysis.get("date_iso") or "")[:10]
+            try:
+                valid_date = date.fromisoformat(vote_date).isoformat() == vote_date
+            except ValueError:
+                valid_date = False
+            if not valid_date:
+                raise RuntimeError("Canonical publication edition date is missing or invalid")
+        voter_hmac = compute_voter_hmac(
+            client_ip=visitor_login or "github-issue-voter",
+            user_agent="github-issue",
+            date_str=vote_date,
+        )
+        accepted, tally = state_store.record_mood_vote(
+            date_str=vote_date,
+            mood_key=vote_key,
+            voter_hmac=voter_hmac,
+        )
         if accepted:
             daily_svg_path = repo_root / "assets" / "daily_pulse.svg"
             if daily_svg_path.exists():
