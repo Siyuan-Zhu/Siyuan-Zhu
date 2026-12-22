@@ -91,6 +91,11 @@ class EditionExecution:
         return self._write(snap,value)
 
 
+def taken_down_id(edition):
+    """The run record that scripts/take_down_edition.py leaves for an edition that it took down."""
+    return f'edition_taken_down:{edition}'
+
+
 def for_store(store, edition, env):
     from src.state_store import FirestoreStateStore
     if not isinstance(store,FirestoreStateStore):return None

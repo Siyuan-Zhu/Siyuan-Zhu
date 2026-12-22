@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from io import StringIO
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -19,9 +20,10 @@ if str(ROOT) not in sys.path:
 import httpx
 from scripts.check_runtime_configuration import configuration_errors
 from scripts.provider_preflight import inspect_unsplash
+from src.spend import ledger_fold
 from src.state_store import get_state_store
 from src.zeitgeist.automatic_spend_runtime import (
-    PrivateFirestoreStore, maintain_spend_control, observe_provider_metadata,
+    PrivateFirestoreStore, _FoldedMonth, maintain_spend_control, observe_provider_metadata,
 )
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle
 from src.zeitgeist.owner_reasons import TRANSIENT_SPEND_CODES, public_error_type, public_spend_code
@@ -148,8 +150,23 @@ def public_reason(error):
         return {'error_type': 'UnexpectedError'}
 
 
+def month_fill(store, now) -> dict:
+    """How full this month's spending record is, in percent of what one Firestore document can hold. A full one stops the edition.
+    Nothing is said when it can't be read: the probe's own answer never depends on this."""
+    month = now.astimezone(timezone.utc).strftime('%Y-%m')
+    try:
+        snapshot = store.read(month)
+        document = snapshot.to_dict()
+        if isinstance(snapshot, _FoldedMonth):
+            document = ledger_fold.fold(document)
+        size, entries = ledger_fold.measure(month, document, ledger_fold.EXEMPT)
+        return {'spend_record_percent': math.ceil(100 * max(size / 1_048_576, entries / 40_000))}
+    except Exception:
+        return {}
+
+
 def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
-    """Return no private data; any failed dependency fails the entire probe.
+    """Return the fill of the month's spending record and no other private data; any failed dependency fails the entire probe.
 
     `stage` is called with each name in STAGES as the probe reaches that step.
     """
@@ -206,17 +223,19 @@ def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
         return report
 
     stage('spend_plan')
-    result = maintain_spend_control(ReadOnlySpendStore(PrivateFirestoreStore()),
-        expected_policy_sha=env['SPEND_POLICY_SHA256'], observer=observer,
-        now=now or datetime.now(timezone.utc), apply=False)
+    spend_store = ReadOnlySpendStore(PrivateFirestoreStore())
+    now = now or datetime.now(timezone.utc)
+    result = maintain_spend_control(spend_store, expected_policy_sha=env['SPEND_POLICY_SHA256'], observer=observer,
+                                    now=now, apply=False)
     # Pending handoff recovery must not be presented as readiness to dispatch.
     if result.status != 'planned':
         raise RuntimeError('Accounting requires reconciliation')
+    return month_fill(spend_store, now)
 
 
 def main():
     status = 'blocked'
-    failure = {}
+    told = {}
     reached = [STAGES[0]]
     log = ProviderReadLog()
     previous_logging = logging.root.manager.disable
@@ -226,10 +245,10 @@ def main():
         # Neither dependency prints nor raw exceptions may reach a public runner.
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             httpx.Client = recording_client_class(log)
-            probe(os.environ, stage=reached.append)
+            told = probe(os.environ, stage=reached.append) or {}
         status = 'ready'
     except BaseException as error:
-        failure = dict(public_reason(error), stage=reached[-1] if reached[-1] in STAGES else 'unknown')
+        told = dict(public_reason(error), stage=reached[-1] if reached[-1] in STAGES else 'unknown')
     finally:
         httpx.Client = original_client
         logging.disable(previous_logging)
@@ -237,7 +256,7 @@ def main():
     for line in log.lines():
         print(line)
     print(json.dumps({'status': status, 'mode': 'read_only',
-                      'paid_calls': 0, 'ledger_writes': 0, **failure}, sort_keys=True))
+                      'paid_calls': 0, 'ledger_writes': 0, **told}, sort_keys=True))
     return 0 if status == 'ready' else 2
 
 

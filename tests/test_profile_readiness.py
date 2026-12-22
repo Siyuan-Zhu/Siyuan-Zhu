@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from scripts import probe_profile_readiness as probe
+from src.spend import ledger_fold
 from tests.test_firestore_store import _RecordingFirestoreClient
 from tests.test_automatic_spend_runtime import setup, NOW
 
@@ -164,6 +165,24 @@ def test_missing_or_divergent_authority_and_provider_metadata_fail_closed(tmp_pa
     with pytest.raises(Exception):probe.probe(env,root=tmp_path,now=NOW)
     assert (client.docs,wire.docs,files(tmp_path))==before
     assert not wire.posts
+
+
+@pytest.mark.parametrize('folded',[False,True])
+def test_the_probe_says_how_full_the_spending_record_is(tmp_path,monkeypatch,folded):
+    _,wire,env=fixture(tmp_path,monkeypatch)
+    month=NOW.strftime('%Y-%m')
+    settled={'provider':'gemini','operation':'o','max_gross_usd':'0','actual_gross_usd':'0','status':'settled','created_at':NOW.isoformat(),'note':'x'*1000}
+    wire.docs[month]['reservations'].update({'%032d'%i:settled for i in range(500)})
+    if folded:wire.docs[month]=ledger_fold.fold(wire.docs[month])
+    percent=probe.probe(env,root=tmp_path,now=NOW)['spend_record_percent']
+    assert percent<5 if folded else 50<percent<75
+    assert not wire.posts
+
+
+def test_a_spending_record_that_cannot_be_measured_changes_nothing():
+    class Store:
+        def read(self,name):raise RuntimeError('private')
+    assert probe.month_fill(Store(),NOW)=={}
 
 
 def test_read_only_store_refuses_commit_even_if_future_controller_attempts_it():

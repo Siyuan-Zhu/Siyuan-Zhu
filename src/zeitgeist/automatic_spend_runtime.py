@@ -25,6 +25,8 @@ from .public_tariff_http import TRANSIENT_STATUSES, validate_retry_not_before
 from .spend_guard import SpendBlocked
 
 PROVIDER_RETRY_DELAY = timedelta(minutes=5)
+# After this long a request to the store has either arrived or never will.
+STUCK_AFTER = timedelta(minutes=15)
 
 
 class TransientProviderRead(SpendBlocked):
@@ -228,7 +230,7 @@ def _rejected_history(intent):
     return history
 
 
-def _record_definitive_rejection(store, intent_id, intent, now):
+def _record_definitive_rejection(store, intent_id, intent, now, reason="canonical_precondition_conflict"):
     """Persist a proved noncommit before allowing any later fresh plan."""
     snapshot = store.read(intent_id)
     if _data(snapshot) != intent:
@@ -238,7 +240,7 @@ def _record_definitive_rejection(store, intent_id, intent, now):
     history.append({"handoff_id": plan["handoff_id"], "plan_sha256": plan["plan_sha256"],
         "source_identity": copy.deepcopy(plan["source_identity"]),
         "source_before_sha256": plan["source_before_sha256"],
-        "rejected_at": now.isoformat(), "reason": "canonical_precondition_conflict"})
+        "rejected_at": now.isoformat(), "reason": reason})
     rejected = dict(intent, status="known_rejected", rejected_plan_history=history,
                     rejected_plan_history_sha256=accounting.digest(history))
     _known_write(store, intent_id, rejected, snapshot)
@@ -257,6 +259,37 @@ def _reconcile_pending(store, intent_id, intent_snapshot, *, apply):
     if apply:
         _complete_intent(store, intent_id, intent_snapshot, intent)
     return MaintenanceResult("reconciled" if apply else "reconciliation_ready", "handoff", month, plan)
+
+
+def free_stuck_month(store, *, expected_policy_sha, now, apply=False):
+    """Mark a change of month that never reached the store as rejected, so that the next start plans it afresh.
+
+    maintain_spend_control never sends a pending handoff twice. When the batch was lost on its way, every later start stops there.
+    The proof that it was lost: the note is old enough, the old month still has the revision and content the plan was made from, and
+    the new month doesn't exist. This writes the note only, never a ledger. The owner starts it, through scripts/owner_repair.py.
+    """
+    now = accounting._time(now)
+    month = now.strftime("%Y-%m")
+    intent_id = "handoff_" + month
+    note = store.read(intent_id)
+    intent = _data(note)
+    if intent is None or intent.get("status") != "pending":
+        raise SpendBlocked("No change of month is stuck")
+    plan = intent.get("plan")
+    if not isinstance(plan, dict) or intent.get("policy_sha256") != expected_policy_sha:
+        raise SpendBlocked("Invalid private handoff intent")
+    accounting.verify_handoff_plan(plan)
+    if now - accounting._time(note.update_time) < STUCK_AFTER:
+        raise SpendBlocked("The change of month may still be on its way")
+    identity = plan["source_identity"]
+    source = store.read(identity["document_id"])
+    if (accounting.handoff_destination_month(plan) != month or store.read(month).exists
+            or accounting._time(source.update_time) != accounting._time(identity["update_time"])
+            or accounting.digest(_data(source)) != plan["source_before_sha256"]):
+        raise SpendBlocked("The store changed since the change of month was planned")
+    if apply:
+        _record_definitive_rejection(store, intent_id, intent, now, reason="proved_never_applied")
+    return plan
 
 
 # Reviewed one-time policy successors, in the order they were applied.
