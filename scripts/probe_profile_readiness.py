@@ -22,6 +22,7 @@ from scripts.check_runtime_configuration import configuration_errors
 from scripts.provider_preflight import inspect_unsplash
 from src.spend import ledger_fold
 from src.state_store import get_state_store
+from src.zeitgeist import intake
 from src.zeitgeist.automatic_spend_runtime import (
     PrivateFirestoreStore, _FoldedMonth, maintain_spend_control, observe_provider_metadata,
 )
@@ -166,7 +167,8 @@ def month_fill(store, now) -> dict:
 
 
 def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
-    """Return the fill of the month's spending record and no other private data; any failed dependency fails the entire probe.
+    """Return the fill of the month's spending record, whether the night would go without Instagram, and no other private data.
+    Any other failed dependency fails the entire probe.
 
     `stage` is called with each name in STAGES as the probe reaches that step.
     """
@@ -209,15 +211,17 @@ def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
     if pulse.get('publication_id') != manifest['publication_id']:
         raise RuntimeError('Canonical publication identity mismatch')
 
+    spare = {'spare_instagram': True} if intake.without_instagram(env) else {}
+
     def observer(policy, observed_now):
         stage('provider_metadata')
-        report = observe_provider_metadata(policy, env, observed_now)
+        report = observe_provider_metadata(policy, env, observed_now, **spare)
         stage('unsplash_metadata')
         with httpx.Client(timeout=20, follow_redirects=False) as client:
             report['unsplash'] = inspect_unsplash(client, env['UNSPLASH_ACCESS_KEY'])
         stage('provider_status')
         if any(report.get(provider, {}).get('status') != 'metadata_verified'
-               for provider in ('apify', 'gemini', 'bfl', 'unsplash')):
+               for provider in ('gemini', 'bfl', 'unsplash', *(() if spare else ('apify',)))):
             raise RuntimeError('Provider metadata unavailable')
         stage('spend_plan')
         return report
@@ -226,11 +230,11 @@ def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
     spend_store = ReadOnlySpendStore(PrivateFirestoreStore())
     now = now or datetime.now(timezone.utc)
     result = maintain_spend_control(spend_store, expected_policy_sha=env['SPEND_POLICY_SHA256'], observer=observer,
-                                    now=now, apply=False)
+                                    now=now, apply=False, **spare)
     # Pending handoff recovery must not be presented as readiness to dispatch.
     if result.status != 'planned':
         raise RuntimeError('Accounting requires reconciliation')
-    return month_fill(spend_store, now)
+    return {**month_fill(spend_store, now), **({'without': 'instagram'} if result.instagram_closed() else {})}
 
 
 def main():
