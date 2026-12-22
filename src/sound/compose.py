@@ -29,14 +29,36 @@ DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": 
 # The ones that put the word in the picture: the fixed rule takes the first of these that was made, else the drawing under it.
 IN_THE_PICTURE = ("drawn: in the sky", "drawn: left free", "drawn: inside")
 NOT_POSSIBLE = "is not possible here"
-# What the picture itself says against a drawing (engrave.NoDrawing and breaks_marks): the night is whole and keeps its photograph spaces.
-# Any other reason is a fault of the file or the machine, and stops the build.
-PICTURE_SAYS_NO = frozenset({"one_tone", "noise", "no_strokes", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "too_small"})
+# Every reason that engrave.py can give for a photograph that gets no drawing (NoDrawing and breaks_marks; engrave.REASONS lists them) is in
+# exactly one of these two sets: tests/test_engrave_classes.py reads engrave.py and fails for a reason that has no class.
+# The drawing step failed and the photograph is fine: the picture says no (one_tone, noise, no_strokes, ink_too_light, ink_too_dark,
+# colour_too_flat, too_small), or the drawing met a limit of its own (drawing_too_big for its output; too_large and file_too_big for the pixels and
+# bytes it takes in; too_slow, too_much_memory and child_died for the time and memory it is given). The night is whole and keeps its photograph spaces.
+# (read_photograph refuses a file over MAX_BYTES before any drawing, so in a compose run file_too_big is only the class of that limit in engrave.py.)
+DRAWING_FAILED = frozenset({"one_tone", "noise", "no_strokes", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "too_small",
+                            "too_large", "file_too_big", "too_slow", "too_much_memory", "child_died"})
+# The photograph file itself cannot be read: a space layout would show a broken picture too, so the build stops.
+PHOTOGRAPH_BROKEN = frozenset({"damaged", "not_a_picture"})
+# The name that the drawing failures had before the two sets.
+PICTURE_SAYS_NO = DRAWING_FAILED
 SPACE_REASONS = {
     "whole": "the whole photograph, the way back that every night has",
     "edge": "the photograph from edge to edge: nothing of the night is lost",
     "window": "the photograph in the whole window: nothing of the night is lost",
 }
+
+
+class Stop(ValueError):
+    """A refusal that stops the build. code is its short name for the line that the job's report reads (listen_page.refuse)."""
+
+    def __init__(self, code: str, reason: str) -> None:
+        super().__init__(reason)
+        self.code = code
+
+
+def code_of(reason: str) -> str:
+    """A reason as a code of a-z, 0-9, underscore and hyphen, at most 40 characters (a class name such as OSError becomes oserror)."""
+    return re.sub(r"[^a-z0-9_-]+", "_", reason.lower()).strip("_")[:40] or "unknown"
 
 
 @dataclass(frozen=True)
@@ -51,8 +73,8 @@ class Candidate:
 def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder: Path) -> list[Candidate]:
     """Every layout that this night allows. Each drawn layout is made in its own folder inside folder; a space needs no file."""
     if not drawn.can_shape():
-        raise ValueError("the letters cannot be measured on this machine (raqm is missing), so the drawn layouts cannot be asked")
-    found = []
+        raise Stop("no_raqm", "the letters cannot be measured on this machine (raqm is missing), so the drawn layouts cannot be asked")
+    found, failed = [], []
     for kind, short in DRAWN.items():
         (folder / short).mkdir(parents=True, exist_ok=True)
         made = drawn.draw_night(photograph, night, folder / short, kind)
@@ -60,8 +82,17 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
             found.append(Candidate(f"drawn: {kind}", folder / short, made.reason))
             continue
         shutil.rmtree(folder / short, ignore_errors=True)
-        if not (made.reason.endswith(NOT_POSSIBLE) or made.reason in PICTURE_SAYS_NO):  # draw_night gives the photograph for a fault too
-            raise ValueError(f"the drawing of {kind} failed ({made.reason}): the build stops and no layout is hidden")
+        if made.reason.endswith(NOT_POSSIBLE):
+            continue
+        if made.reason in DRAWING_FAILED:
+            if made.reason not in failed:
+                failed.append(made.reason)
+        elif made.reason in PHOTOGRAPH_BROKEN:
+            raise Stop(made.reason, f"the drawing of {kind} failed ({made.reason}): the photograph file is broken, so a photograph layout would show it broken too: the build stops")
+        else:  # draw_night gives the photograph for any fault, and a reason that no set names is not guessed at
+            raise Stop(code_of(made.reason), f"the drawing of {kind} failed ({made.reason}): the build stops and no layout is hidden")
+    for reason in failed:
+        print(f"fallback: {night.date} drawing fell back to photograph, reason: {reason}", file=sys.stderr)
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in allowed(night, facts)]
 
 
@@ -73,7 +104,7 @@ def fixed_choice(found: list[Candidate]) -> Candidate:
     for name in (*IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole"):
         if name in by_name:
             return by_name[name]
-    raise ValueError("no candidate that the fixed rule can take")
+    raise Stop("no_candidate", "no candidate that the fixed rule can take")
 
 
 def fixed_reason(pick: Candidate, music: bool) -> str:
@@ -135,7 +166,7 @@ def read_facts(path: Path) -> PhotoFacts | None:
         given = json.loads(path.read_text("utf-8"))
         return PhotoFacts(tuple(given["focus"]), tuple(tuple(box) for box in given["keep"]), tuple(given["tones"]))
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as fault:
-        raise ValueError(f"the facts of the photograph in {path.name} are not right: {fault}") from fault
+        raise Stop("facts_not_right", f"the facts of the photograph in {path.name} are not right: {fault}") from fault
 
 
 @dataclass
@@ -154,10 +185,10 @@ def _picks(asked: Iterable[str]) -> tuple[dict[str, str], str | None]:
     for value in asked:
         if match := re.fullmatch(r"(\d{4}-\d\d-\d\d)=(.+)", value):
             if match[1] in by_date:
-                raise ValueError(f"--pick names {match[1]} twice")
+                raise Stop("pick_twice", f"--pick names {match[1]} twice")
             by_date[match[1]] = match[2]
         elif every is not None:
-            raise ValueError("--pick names a candidate for every night twice")
+            raise Stop("pick_twice", "--pick names a candidate for every night twice")
         else:
             every = value
     return by_date, every
@@ -168,12 +199,12 @@ def read_photograph(path: Path, date: str) -> bytes:
     try:
         with path.open("rb") as stream:
             if os.fstat(stream.fileno()).st_size > MAX_BYTES:
-                raise ValueError(f"{date}: the photograph is too big (more than {MAX_BYTES} bytes)")
+                raise Stop("photograph_too_big", f"{date}: the photograph is too big (more than {MAX_BYTES} bytes)")
             data = stream.read(MAX_BYTES + 1)
     except OSError as fault:
-        raise ValueError(f"{date}: the photograph cannot be read ({fault.strerror or type(fault).__name__})") from fault
+        raise Stop("photograph_unreadable", f"{date}: the photograph cannot be read ({fault.strerror or type(fault).__name__})") from fault
     if len(data) > MAX_BYTES:
-        raise ValueError(f"{date}: the photograph is too big (more than {MAX_BYTES} bytes)")
+        raise Stop("photograph_too_big", f"{date}: the photograph is too big (more than {MAX_BYTES} bytes)")
     return data
 
 
@@ -185,9 +216,9 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
     and the first record of a date that passes is the one that is composed. Each drawn layout is made in its own folder inside work. build_site
     makes one temporary folder beside --out while it builds and removes it at the end; it exists only during the build (accepted)."""
     if not photographs.is_dir():
-        raise ValueError(f"the photographs folder {photographs} is not there")
+        raise Stop("folder_missing", f"the photographs folder {photographs} is not there")
     if fact_folder is not None and not fact_folder.is_dir():
-        raise ValueError(f"the facts folder {fact_folder} is not there")
+        raise Stop("folder_missing", f"the facts folder {fact_folder} is not there")
     by_date, every = _picks(asked)
     composed, seen, used = Composed(), set(), False
     nights, _ = accepted_nights(records, plates)  # build_site leaves the others out and says why
@@ -204,7 +235,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         try:
             found = candidates(night, photograph, facts, work / date)
         except OSError as fault:
-            raise ValueError(f"{date}: the candidates cannot be made in {work} ({fault.strerror or type(fault).__name__})") from fault
+            raise Stop("candidates_unwritable", f"{date}: the candidates cannot be made in {work} ({fault.strerror or type(fault).__name__})") from fault
         music, name = has_music(night), by_date.get(date, every)
         used = used or (every is not None and date not in by_date)
         if name is None:
@@ -213,11 +244,11 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         else:
             pick = next((each for each in found if each.name == name), None)
             if pick is None:
-                raise ValueError(f"{date} has no candidate named {name!r}; it has: {', '.join(each.name for each in found)}")
+                raise Stop("pick_unknown", f"{date} has no candidate named {name!r}; it has: {', '.join(each.name for each in found)}")
             why = f"named by --pick: {pick.reason}"
         if pick.files:
             if (given := read_drawn(date, pick.files)) is None:
-                raise ValueError(f"{date}: the drawing of {pick.name} cannot be read")
+                raise Stop("drawing_unreadable", f"{date}: the drawing of {pick.name} cannot be read")
             composed.drawings[date] = given
         else:
             composed.spaces[date] = pick.name.removeprefix("space: ")
@@ -225,9 +256,9 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
                 composed.facts[date] = facts
         composed.choices[date] = record_of(found, pick, why)
     if every is not None and not used:
-        raise ValueError(f"--pick {every!r} was used by no night: none has a record and a photograph here that is not named by its own DATE=")
+        raise Stop("pick_unused", f"--pick {every!r} was used by no night: none has a record and a photograph here that is not named by its own DATE=")
     if unknown := sorted(set(by_date) - seen):
-        raise ValueError(f"--pick names {', '.join(unknown)}, which has no record and photograph here")
+        raise Stop("pick_unknown_night", f"--pick names {', '.join(unknown)}, which has no record and photograph here")
     return composed
 
 

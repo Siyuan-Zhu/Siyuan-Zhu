@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from src.sound import compose, drawn
+from src.sound import compose, drawn, listen_page
 from src.sound.compose import Candidate, candidates, fixed_choice
 from src.sound.edition import read_night
 from src.sound.listen_page import main, read_drawn
@@ -284,26 +284,145 @@ def test_a_photograph_that_cannot_be_read_stops_the_build_and_hides_no_layout(tm
 
 
 @SHAPED
-def test_a_drawing_that_fails_for_a_real_reason_stops_the_build(monkeypatch, tmp_path):
-    monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", "too_large", "night"))
-    with pytest.raises(ValueError, match="too_large"):
-        candidates(night(), encoded(SCREEN), CALM, tmp_path)
-
-
-@SHAPED
-@pytest.mark.parametrize("says", ["one_tone", "noise", "no_strokes", "ink_too_light", "ink_too_dark", "colour_too_flat", "drawing_too_big", "too_small"])
+@pytest.mark.parametrize("says", sorted(compose.DRAWING_FAILED))
 def test_a_photograph_that_cannot_be_drawn_leaves_its_drawings_out_and_the_night_keeps_its_spaces(says, monkeypatch, tmp_path):
-    # The picture itself says no to a drawing: a flat sky, fine noise, too little or too much ink. The night is not broken; it keeps the photograph.
+    # The drawing step failed and the photograph is fine: the picture says no (a flat sky, fine noise, too little or too much ink), or the
+    # drawing met a limit of its own (too slow, too much memory, the child died, a picture over the pixels it takes). The night keeps its spaces.
     monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", says, "night"))
     assert names(candidates(night(), encoded(SCREEN), CALM, tmp_path)) == [WHOLE, EDGE, WINDOW]
 
 
 @SHAPED
-@pytest.mark.parametrize("says", ["not_a_picture", "damaged", "file_too_big", "child_died", "too_much_memory", "too_slow", "OSError", "PermissionError"])
-def test_a_drawing_that_broke_on_the_machine_or_the_file_stops_the_build(says, monkeypatch, tmp_path):
+@pytest.mark.parametrize("says", sorted(compose.DRAWING_FAILED))
+def test_a_night_that_falls_back_says_so_with_the_reason(says, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", says, "night"))
+    candidates(night(), encoded(SCREEN), CALM, tmp_path)
+    said = capsys.readouterr().err.splitlines()
+    assert said == [f"fallback: {night().date} drawing fell back to photograph, reason: {says}"]
+
+
+@SHAPED
+@pytest.mark.parametrize("says", sorted(compose.PHOTOGRAPH_BROKEN) + ["OSError", "PermissionError"])
+def test_a_photograph_that_is_broken_or_a_fault_of_the_machine_stops_the_build(says, monkeypatch, tmp_path):
+    # A broken file would be broken on a space layout too, and a reason that no set names is not guessed at: both stop the build.
     monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", says, "night"))
     with pytest.raises(ValueError, match=says):
         candidates(night(), encoded(SCREEN), CALM, tmp_path)
+
+
+STOPPED = re.compile(r"stopped: ([a-z0-9_-]{1,40}) \S.*")
+
+
+def stop_lines(capsys):
+    """The lines of the error output, and the ones among them that tell why the build stopped."""
+    lines = capsys.readouterr().err.splitlines()
+    return lines, [line for line in lines if line.startswith("stopped:")]
+
+
+@SHAPED
+@pytest.mark.parametrize("says", sorted(compose.PHOTOGRAPH_BROKEN))
+def test_a_broken_photograph_stops_the_build_with_one_last_line_that_says_why(says, site, monkeypatch, capsys):
+    folder, _, run = site
+    monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", says, "night"))
+    assert run() == 2 and not (folder / "out").exists()
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0]
+    assert STOPPED.fullmatch(stops[0]) and STOPPED.fullmatch(stops[0])[1] == says
+    assert "the photograph file is broken" in stops[0]  # a broken photograph says so; an unnamed fault does not
+
+
+@SHAPED
+@pytest.mark.parametrize("says", sorted(compose.DRAWING_FAILED))
+def test_a_drawing_that_failed_does_not_stop_the_build(says, site, monkeypatch, capsys):
+    folder, _, run = site
+    monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", says, "night"))
+    assert run() == 0 and (folder / "out" / DATE / "index.html").is_file()
+    lines, stops = stop_lines(capsys)
+    assert not stops and f"fallback: {DATE} drawing fell back to photograph, reason: {says}" in lines
+
+
+@SHAPED
+def test_a_fault_that_no_set_names_stops_the_build_with_one_last_line(site, monkeypatch, capsys):
+    folder, _, run = site
+    monkeypatch.setattr(drawn, "draw_night", lambda *each: drawn.Layout("photograph", "OSError", "night"))
+    assert run() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])
+
+
+@SHAPED
+@pytest.mark.parametrize("more, code", [(["--pick", FREE], "pick_unknown"), (["--photo-facts", "nowhere"], "folder_missing")])
+def test_every_other_refusal_of_the_composition_ends_with_one_line_that_says_why(more, code, site, capsys):
+    folder, _, run = site
+    assert run(*more) == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == code
+
+
+def test_a_stop_that_the_letters_cause_ends_with_one_line_that_says_why(site, monkeypatch, capsys):
+    monkeypatch.setattr(drawn, "can_shape", lambda: False)
+    assert site[2]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "no_raqm"
+
+
+def test_a_site_that_cannot_be_written_ends_with_one_line_that_says_why(site, monkeypatch, capsys):
+    def full_disk(*arguments, **keywords):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(listen_page, "build_site", full_disk)
+    assert site[1]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "site_unwritable"
+
+
+def test_a_crash_in_the_composition_ends_with_one_line_that_says_where(site, monkeypatch, capsys):
+    def crash(*arguments, **keywords):
+        raise KeyError("night")
+
+    monkeypatch.setattr(compose, "compose_nights", crash)
+    assert site[2]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "internal_keyerror"
+    assert "Traceback" not in "\n".join(lines)
+
+
+def test_a_crash_in_the_build_ends_with_one_line_that_says_where(site, monkeypatch, capsys):
+    def crash(*arguments, **keywords):
+        raise RuntimeError("the plate is gone")
+
+    monkeypatch.setattr(listen_page, "build_site", crash)
+    assert site[1]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "internal_runtimeerror" and "the plate is gone" in stops[0]
+
+
+@SHAPED
+def test_a_crash_that_writes_the_choices_ends_with_one_line_that_says_where(site, monkeypatch, capsys):
+    def crash(*arguments, **keywords):
+        raise TypeError("not JSON")
+
+    monkeypatch.setattr(compose, "write_choices", crash)
+    assert site[2]() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "internal_typeerror"
+
+
+def test_a_stop_with_no_words_still_says_why():
+    assert listen_page.stopped_line("pick_unknown", "  ") == "stopped: pick_unknown pick_unknown"
+
+
+def test_a_stop_with_a_second_line_in_its_words_is_still_one_line():
+    assert listen_page.stopped_line("x", "the first\nstopped: other the second") == "stopped: x the first stopped: other the second"
+
+
+def test_a_site_folder_that_is_not_empty_ends_with_one_line_that_says_why(site, capsys):
+    folder, _, run = site
+    (folder / "out").mkdir()
+    (folder / "out" / "kept").write_text("x")
+    assert run() == 2
+    lines, stops = stop_lines(capsys)
+    assert len(stops) == 1 and lines[-1] == stops[0] and STOPPED.fullmatch(stops[0])[1] == "output_not_empty"
 
 
 @SHAPED

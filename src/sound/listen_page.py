@@ -877,6 +877,25 @@ def check_site(base: str, nights: Sequence[str], fetch: Fetch = fetch_over_the_n
     return result
 
 
+def stopped_line(code: str, text: str) -> str:
+    """"stopped: CODE REASON", the fixed shape that the report of the night reads: the code is a-z, 0-9, underscore and hyphen, at most 40
+    characters; the reason is one short line (its whitespace, new lines too, is one space; a reason with no words says the code)."""
+    code = re.sub(r"[^a-z0-9_-]+", "_", code.lower()).strip("_")[:40] or "refused"
+    return f"stopped: {code} {' '.join(text.split())[:160] or code}"
+
+
+def refuse(code: str, text: str) -> int:
+    """The refusal of a build, exit code 2: the reason in words, then stopped_line as the last line."""
+    print(f"refused: {text}", file=sys.stderr)
+    print(stopped_line(code, text), file=sys.stderr)
+    return 2
+
+
+def crashed(fault: Exception) -> int:
+    """A fault that no refusal foresaw: it ends the build like any refusal, with the kind of the fault in the code (internal_keyerror)."""
+    return refuse(f"internal_{type(fault).__name__}", f"{type(fault).__name__}: {fault}")
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", type=Path, required=True, help="folder with one JSON record for each edition")
@@ -906,33 +925,35 @@ def main(arguments: Sequence[str] | None = None) -> int:
         private = (options.candidates or site.with_name(f"{site.name}-candidates")).resolve()
         try:
             if site.exists() and (not site.is_dir() or any(site.iterdir())):
-                print("refused: the output folder is not empty", file=sys.stderr)
-                return 2
+                return refuse("output_not_empty", "the output folder is not empty")
             if is_inside(private, site):
-                print("refused: the candidates folder is inside the output folder, which is the public site", file=sys.stderr)
-                return 2
+                return refuse("candidates_in_site", "the candidates folder is inside the output folder, which is the public site")
         except OSError as fault:
-            print(f"refused: a folder on the path of {site} or {private} cannot be searched ({fault.strerror or type(fault).__name__})", file=sys.stderr)
-            return 2
+            return refuse("path_unsearchable", f"a folder on the path of {site} or {private} cannot be searched ({fault.strerror or type(fault).__name__})")
         try:
             composed = compose_nights(records, options.plates, options.photographs, options.photo_facts, private, options.pick)
         except ValueError as refusal:
-            print(f"refused: {refusal}", file=sys.stderr)
-            return 2
+            return refuse(getattr(refusal, "code", "refused"), str(refusal))
+        except Exception as fault:  # a crash is a stop too, with its kind in the code
+            return crashed(fault)
         drawings |= composed.drawings
         spaces, facts, choices = composed.spaces, composed.facts, composed.choices
     try:
         report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, privacy_link={"music": None, "always": True, "never": False}[options.privacy_link])
     except ValueError as refusal:
-        print(f"refused: {refusal}", file=sys.stderr)
-        return 2
+        return refuse("build_refused", str(refusal))
+    except OSError as fault:
+        return refuse("site_unwritable", f"the site cannot be written in {options.out} ({fault.strerror or type(fault).__name__})")
+    except Exception as fault:
+        return crashed(fault)
     if options.photographs:
         from src.sound.compose import write_choices
         try:
             write_choices(private, choices, report)
         except OSError as fault:
-            print(f"refused: the choices cannot be written in {private} ({fault.strerror or type(fault).__name__})", file=sys.stderr)
-            return 2
+            return refuse("choices_unwritable", f"the choices cannot be written in {private} ({fault.strerror or type(fault).__name__})")
+        except Exception as fault:
+            return crashed(fault)
     print(f"pages: {len(report.nights)}")
     for date, reason in report.left_out:
         print(f"left out {date}: {reason}", file=sys.stderr)
