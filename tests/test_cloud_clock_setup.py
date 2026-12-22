@@ -59,13 +59,18 @@ def test_the_late_start_may_set_its_variable_and_the_state_is_not_on_one_compute
     assert 'backend "gcs"' in MAIN_TF and 'required_version = ">= 1.6.0"' in MAIN_TF
 
 
-STAND_IN = """#!/usr/bin/env bash
-echo "$(basename "$0") $*" >> "$CALLS"
-case "$(basename "$0") $*" in
-  "gcloud secrets versions describe"*) [ -n "$SECRET_STATE" ] && echo "$SECRET_STATE" || exit 1 ;;
-  *"value(image_summary.digest)"*) echo sha256:abc ;;
-  "terraform show"*) cat "$PLAN_JSON" ;;
-esac
+STAND_IN = """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+name, words = Path(sys.argv[0]).name, " ".join(sys.argv[1:])
+with open(os.environ["CALLS"], "a") as calls:
+    calls.write(name + " " + words + chr(10))
+if words.startswith("secrets versions describe"):
+    print(os.environ["SECRET_STATE"])
+elif "value(image_summary.digest)" in words:
+    print("sha256:abc")
+elif words.startswith("show"):
+    print(Path(os.environ["PLAN_JSON"]).read_text())
 """
 
 
