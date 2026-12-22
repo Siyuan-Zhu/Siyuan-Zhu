@@ -97,20 +97,40 @@ def switch(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() == "on"
 
 
-class Bucket:
-    """The kept nights and their log in the private bucket, copied whole each way. Work folders and the lock (dot names) stay out."""
+def access_token() -> str:
+    """The token of the account that this run is signed in as at Google."""
+    done = run("gcloud", "auth", "print-access-token", timeout=60)
+    if done.returncode or not done.stdout.strip():
+        raise Red("Google gives this run no access token")
+    return done.stdout.strip()
 
-    def __init__(self, where: str, run=lambda words: run(*words).returncode):
-        self.where, self.run = where.rstrip("/"), run
+
+class Bucket:
+    """The kept nights and their log in the private bucket, copied whole each way. Work folders and the lock (dot names) stay out.
+
+    They lie in a folder of the bucket. Copying to or from a bare bucket first asks for the bucket itself, and the job's account may only touch
+    what lies in it. gcloud also refuses to copy a folder that holds nothing, so that is asked first."""
+
+    def __init__(self, where: str, run=lambda words: run(*words).returncode, names=None):
+        bucket, _, folder = where.removeprefix("gs://").strip("/").partition("/")
+        self.folder, self.run = folder or "kept", run
+        self.where, self.names = f"gs://{bucket}/{self.folder}", names or look.Notes(bucket, access_token).names
 
     def pull(self, kept: Path):
         kept.mkdir(parents=True, exist_ok=True)
-        if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", self.where, str(kept)]):
+        try:
+            there = self.names(self.folder + "/")
+        except urllib.error.HTTPError as fault:
+            raise Red(f"the kept nights could not be listed: Google answers {fault.code}") from None
+        except OSError:
+            raise Red("the kept nights could not be listed: no answer from Google") from None
+        if there and self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", self.where, str(kept)]):
             raise Red("the kept nights could not be read from the bucket")
 
     def push(self, kept: Path):
-        """The sites first, then the seals and the log that point at them, then what is to go: a push that breaks off anywhere leaves whole nights."""
-        for words in ([r"--exclude=^\.|^(.*/)?SEAL\Z|^LOG\.jsonl\Z"], [r"--exclude=^\."], ["--delete-unmatched-destination-objects", r"--exclude=^\."]):
+        """The sites first, then the seals and the log that point at them, then what is to go: a push that breaks off anywhere leaves whole nights.
+        The brackets matter: gcloud takes what stands between two carets at the start of a value as the sign that parts a list."""
+        for words in ([r"--exclude=(^\.|^(.*/)?SEAL\Z|^LOG\.jsonl\Z)"], [r"--exclude=^\."], ["--delete-unmatched-destination-objects", r"--exclude=^\."]):
             if self.run(["gcloud", "storage", "rsync", "--recursive", "--quiet", *words, str(kept), self.where]):
                 raise Red("the kept nights could not be written to the bucket")
 
@@ -120,8 +140,7 @@ class SecondPlace:
 
     WAIT = 2400   # the job may take 30 minutes, and starts within a few
 
-    def __init__(self, bucket: str, job: str, token=lambda: run("gcloud", "auth", "print-access-token", timeout=60).stdout.strip(),
-                 open_=urllib.request.urlopen, clock=time.monotonic, nap=time.sleep):
+    def __init__(self, bucket: str, job: str, token=access_token, open_=urllib.request.urlopen, clock=time.monotonic, nap=time.sleep):
         self.notes, self.job, self.token, self.open, self.clock, self.nap = look.Notes(bucket, token, open_), job, token, open_, clock, nap
 
     def __call__(self, asked: dict) -> str:

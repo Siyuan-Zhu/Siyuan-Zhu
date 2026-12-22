@@ -52,9 +52,40 @@ def test_a_push_brings_the_sites_then_what_points_at_them_and_deletes_last():
     runner.Bucket("gs://b/kept", run=lambda words: calls.append(words) or 0).push(Path("/k"))
     assert all(words[:3] == ["gcloud", "storage", "rsync"] and "--recursive" in words and words[-2:] == ["/k", "gs://b/kept"] for words in calls)
     left_out = [re.compile(next(word for word in words if word.startswith("--exclude="))[10:]) for words in calls]
+    assert not [each for each in left_out if re.match(r"\^.*\^", each.pattern)]   # gcloud would cut off the part up to the second caret
     paths = [".2026-12-20/half.json", "LOG.jsonl", "2026-12-19/SEAL", "quiet/2026-12-19/SEAL", "2026-12-19/site/.htaccess", "2026-12-19/site/index.html"]
     assert [[path for path in paths if not each.match(path)] for each in left_out] == [paths[4:], paths[1:], paths[1:]]
     assert ["--delete-unmatched-destination-objects" in words for words in calls] == [False, False, True]
+
+
+def test_the_kept_nights_lie_in_a_folder_because_the_account_may_not_ask_for_the_bucket_itself(tmp_path):
+    for where, folder in (("gs://b", "gs://b/kept"), ("gs://b/", "gs://b/kept"), ("gs://b/other", "gs://b/other")):
+        calls, asked = [], []
+        bucket = runner.Bucket(where, run=lambda words: calls.append(words) or 0, names=lambda name: asked.append(name) or ["a file"])
+        bucket.pull(tmp_path), bucket.push(tmp_path)
+        assert [words[-2:] for words in calls] == [[folder, str(tmp_path)], *[[str(tmp_path), folder]] * 3]
+        assert asked == [folder.removeprefix("gs://b/") + "/"]
+
+
+def test_an_empty_bucket_is_pulled_as_no_nights_and_a_refusal_never_is(tmp_path):
+    runner.Bucket("gs://b", run=lambda words: pytest.fail("gcloud refuses to copy an empty folder"), names=lambda folder: []).pull(tmp_path / "kept")
+    assert (tmp_path / "kept").is_dir()
+
+    def answers(fault):
+        def names(folder):
+            raise fault
+        return runner.Bucket("gs://b", run=lambda words: 0, names=names)
+    with pytest.raises(nightly.Red, match="Google answers 403"):
+        answers(runner.urllib.error.HTTPError("https://x", 403, "the account's name", None, None)).pull(tmp_path / "kept")
+    with pytest.raises(nightly.Red, match="no answer from Google"):
+        answers(TimeoutError()).pull(tmp_path / "kept")
+
+
+def test_no_access_token_is_red_and_the_tools_words_stay_out(monkeypatch, tmp_path):
+    for code, said in ((1, ""), (0, " \n")):
+        monkeypatch.setattr(runner, "run", lambda *words, **more: runner.subprocess.CompletedProcess(words, code, said, "the account's name"))
+        with pytest.raises(nightly.Red, match=r"^Google gives this run no access token\Z"):
+            runner.Bucket("gs://b").pull(tmp_path)
 
 
 def _site(root: Path) -> Path:
@@ -469,7 +500,7 @@ def test_the_bucket_tool_sees_no_secret(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setenv("HOSTINGER_API_TOKEN", "invented")
     monkeypatch.setattr(runner.subprocess, "run", lambda words, **more: seen.update(more["env"]) or runner.subprocess.CompletedProcess(words, 0, "", ""))
-    runner.Bucket("gs://invented").pull(tmp_path / "kept")
+    runner.Bucket("gs://invented", names=lambda folder: ["kept/LOG.jsonl"]).pull(tmp_path / "kept")
     assert "PATH" in seen and "HOSTINGER_API_TOKEN" not in seen
 
 
