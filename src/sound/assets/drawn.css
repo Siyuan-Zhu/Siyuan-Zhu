@@ -138,6 +138,8 @@
   [data-layout="drawn"] .fdate{order:3}
   [data-layout="drawn"] .way{order:4}
   [data-layout="drawn"][data-drawing="under"] .word{font-size:min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em)));margin-top:24px}
+  /* A phone zoomed to 200%: the word keeps 24px and may break onto a second line. A wider window always holds it whole on one. */
+  @media (max-width:299.98px){[data-layout="drawn"][data-drawing="under"] .word{font-size:max(24px,min(84px,var(--most),calc((100vw - 2*var(--m))/var(--em))));white-space:normal;overflow-wrap:anywhere}}
   [data-layout="drawn"][data-drawing="under"] .phrase{margin-top:calc(28px + var(--drop)*14px)}
   /* What must be seen of the photograph and the word, --from to --to, stand in the window together; within that the word goes to its margin or the middle.
      --loose is how far an edge of the drawing may stand in the window: one with the word inside runs out into the page. */
