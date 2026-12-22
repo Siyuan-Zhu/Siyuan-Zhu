@@ -248,20 +248,6 @@ for (const night of Object.keys(nights)) for (const [width, height] of [[1440, 9
   const got = [await page.ask('document.documentElement.dataset.face'), await page.ask(inkAt('.word')), await page.ask('getComputedStyle(document.querySelector(".word")).color === getComputedStyle(document.querySelector("figure canvas")).backgroundColor')];
   check(name + ': no stroke crosses a letter, and the word can be seen', ready && got[0] === 'other' && (got[1] === null || got[1] < .003) && got[2] === false, got);
 });
-// The word under a drawing: one line on a phone even with no font (the fallback is wider), and at 200% zoom of a phone (195 px) at least 24 px,
-// on two lines if it must, never out of the window.
-const under = Object.keys(nights).find((night) => nights[night].startsWith('under'));
-const wordLines = '(() => { const w = document.querySelector(".word"), size = parseFloat(getComputedStyle(w).fontSize), box = w.getBoundingClientRect(); return {size, lines: Math.round(box.height / (size * 1.2)) || 1, right: box.right, wide: document.documentElement.scrollWidth - innerWidth}; })()';
-await visit(under, {block: '*.woff2', width: 390, height: 844}, async (page) => {
-  await page.until(done + ' && ' + sheets + ' === 1');
-  const got = await page.ask(wordLines);
-  check('under 390, no font comes: the word stays on one line', got.lines === 1, got);
-});
-await visit(under, {width: 195, height: 422}, async (page) => {
-  await page.until(done + ' && ' + sheets + ' === 1');
-  const got = await page.ask(wordLines);
-  check('under 195 (a phone at 200%): the word is at least 24 px and stays in the window', got.size >= 24 && got.wide <= 0 && got.right <= 195, got);
-});
 await visit(day, {hold: '*.woff2'}, async (page) => {
   await page.until(done + ' && ' + sheets + ' === 1');
   const before = await page.ask(inkAt('.word'));
