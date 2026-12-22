@@ -33,7 +33,8 @@ def music_site(root: Path, day: str, music: bool, word="tonight") -> Path:
     player = '<audio src="https://prod-1.storage.jamendo.com/?trackid=1&format=mp32">' if music else ""
     for path in ("index.html", f"{day}/index.html"):
         (root / path).write_text(f"page {day} {word} {player}")
-    (root / ".htaccess").write_text(f'Policy "default-src \'self\'; media-src {MUSIC_RULE if music else "\'none\'"}; object-src \'none\'"\n')
+    source = MUSIC_RULE if music else "'none'"
+    (root / ".htaccess").write_text(f"""Policy "default-src 'self'; media-src {source}; object-src 'none'"\n""")
     (root / "LICENCES.txt").write_text(("Music on this site\n\n" + credit if music else "") + "Photographs: Unsplash, credited on each page.\nTypefaces: SIL\n")
     (root / "privacy").mkdir(exist_ok=True)
     (root / "privacy/index.html").write_text(_privacy_body(PRIVACY_LINES[music]), "utf-8")

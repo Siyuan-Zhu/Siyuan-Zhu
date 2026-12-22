@@ -1008,15 +1008,17 @@ def test_live_inside_a_site_with_other_nights(made, host, tmp_path):
     site, others = host
     whole = tmp_path / "whole"
     shutil.copytree(made / "PAGE", whole)
+    music = json.loads((made / "SEALS.json").read_text())["music"]
+    others.wrong = {music[name]: {"status": 503} for name in ("address", "url", "licence_url")}
+    assert live(made, "PAGE", site, others)[0] == 3
+    assert live(made, "PAGE", site, others, "--in", str(whole))[0] == 0  # a silent source is no fault of ours
+    others.wrong = {}
     (whole / "LICENCES.txt").write_text("another night's piece\n" + (whole / "LICENCES.txt").read_text())
     (site.root / "LICENCES.txt").write_bytes((whole / "LICENCES.txt").read_bytes())
     code, line = live(made, "PAGE", site, others)
     assert code == 1 and "LICENCES.txt" in line, line
     code, line = live(made, "PAGE", site, others, "--in", str(whole))
     assert code == 0 and line.startswith("live=ok"), line
-    music = json.loads((made / "SEALS.json").read_text())["music"]
-    others.wrong = {music[name]: {"status": 503} for name in ("address", "url", "licence_url")}
-    assert live(made, "PAGE", site, others)[0] == 3 and live(made, "PAGE", site, others, "--in", str(whole))[0] == 0   # a silent source is no fault of ours
     (site.root / DAY / "index.html").write_bytes((site.root / DAY / "index.html").read_bytes() + b" ")
     assert live(made, "PAGE", site, others, "--in", str(whole))[0] == 1
     (whole / "privacy/index.html").unlink()
