@@ -3,7 +3,8 @@
 
   cloud_night.py check      the readiness check: reads only, no paid call
   cloud_night.py night      the night's edition
-  cloud_night.py rehearse   the same steps where scripts/prepare_cloud_rehearsal.py made the place ready; it fails when no edition came of it
+  cloud_night.py rehearse   the same steps where scripts/prepare_cloud_rehearsal.py made the place ready, on the posts of the nights before instead of a
+                            live read of Instagram; it fails when no edition came of it
 
 There is one description of a night, .github/workflows/daily_zeitgeist.yml. This program reads the job's steps, their conditions and their switches from
 it, so a change there holds in both places. It knows only the few forms that the file uses. With any other form it stops before the first step (exit 2)
@@ -33,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src import cloud_identity
+from src.zeitgeist.intake import STORED_POSTS
+
 WORKFLOW = ".github/workflows/daily_zeitgeist.yml"
 JOBS = {"check": "profile-preflight", "night": "synthesize-pulse", "rehearse": "synthesize-pulse"}
 PROJECT = "git-readme-features"
@@ -188,6 +191,8 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         if argv[0] != "check" and switches.get("ZEITGEIST_WRITER_ENABLED") != "true":
             print("[cloud_night] off: ZEITGEIST_WRITER_ENABLED is not true")
             return 0
+        if argv[0] == "rehearse":
+            base[STORED_POSTS] = "1"
         names = names_for(base | keys(), switches)
         steps = job_steps((ROOT / WORKFLOW).read_text("utf-8"), JOBS[argv[0]])
         plan = []
@@ -229,6 +234,8 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
     if argv[0] == "rehearse" and state["outputs"].get("digest", {}).get("publish_required") != "true":
         print("[cloud_night] the rehearsal made no edition", flush=True)
         return 1
+    if argv[0] == "rehearse":
+        print("[cloud_night] rehearsed on stored posts. NOT covered: a live read of Instagram from the cloud", flush=True)
     return 0 if state["ok"] else 1
 
 

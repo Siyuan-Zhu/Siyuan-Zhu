@@ -576,6 +576,8 @@ def collect_96h_signals(
         if fall_back or intake.switch_on(intake.LOG):
             fetch_options["failed_out"] = ig_failed
         try:
+            if intake.on_stored_posts():
+                raise IngestionUnavailable("A rehearsal reads no Instagram")
             if not apify_token or not combined_ig_handles:
                 raise IngestionUnavailable("Required Instagram credentials or source handles missing")
             ig_items = fetch_instagram_batch(

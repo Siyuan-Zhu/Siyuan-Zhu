@@ -8,13 +8,14 @@ import re
 import subprocess
 import sys
 import tarfile
+from types import SimpleNamespace
 import urllib.error
 
 import pytest
 
 from scripts import cloud_night, copy_engine_keys
 from src import cloud_identity, state_store
-from src.zeitgeist import owner_alert
+from src.zeitgeist import intake, owner_alert
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT = (ROOT / cloud_night.WORKFLOW).read_text("utf-8")
@@ -373,30 +374,42 @@ def test_a_rehearsal_is_not_prepared_where_origin_is_a_public_place(profile, cap
     assert "origin is not a repository in this container" in capsys.readouterr().out and sh(profile, "rev-parse", "HEAD") == before
 
 
-def record(spent="7.00", credit="2.00", ends="2026-12-26T00:00:00.000Z", night="0.12", charge=None):
+def record(spent="7.00", pictures="4.95", charge=None):
     """The month's record after two nights, as the guard keeps it: Gemini paid in cash, the other two from their credits."""
     def paid(provider, run, held, actual):
         known = {"status": "settled", "actual_gross_usd": actual, "billing_reference": "x"} if actual else {"status": "reserved"}
         return {"provider": provider, "execution_owner": run, "max_gross_usd": held, **known}
-    held = [paid("gemini", "github-1-1", spent, spent), paid("bfl", "github-1-1", "0.05", "0.05"), paid("apify", "github-1-1", night, "0.10"),
-            paid("apify", "github-2-1", "0.05", "0.03")] + ([paid("apify", "github-3-1", "0.12", None)] if charge else [])
+    held = [paid("gemini", "github-1-1", spent, spent), paid("bfl", "github-1-1", "0.05", "0.05"), paid("bfl", "github-2-1", "0.02", "0.02"),
+            paid("apify", "github-2-1", "0.12", "0.10")] + ([paid("apify", "github-3-1", "0.12", None)] if charge else [])
     return {"cash_ceiling_usd": "30.00", "credit_only_providers": ["apify", "bfl"], "reservations": dict(enumerate(held)), "providers": {
-        "gemini": {"credit_baseline_usd": "0"}, "bfl": {"credit_baseline_usd": "5.00", "remaining_credit_usd": "4.95"},
-        "apify": {"credit_baseline_usd": "5.00", "remaining_credit_usd": credit, "allowance_expires_at": ends}}}
+        "gemini": {"credit_baseline_usd": "0"}, "bfl": {"credit_baseline_usd": "5.00", "remaining_credit_usd": pictures},
+        "apify": {"credit_baseline_usd": "0.10", "remaining_credit_usd": "0.00"}}}   # a rehearsal needs nothing of it
 
 
 @pytest.mark.parametrize("change, reason", [
     ({}, None),
     ({"spent": "24.60"}, None),             # eight nights and the rehearsal at 0.60: 5.40 of the 30.00
     ({"spent": "24.61"}, "the month has no room for it"),
-    ({"credit": "0.48"}, None),             # the nights of Dec 24, 25 and the rehearsal at 0.12, with one in hand
-    ({"credit": "0.35"}, "the credit at apify could run out before the real nights are made"),
-    ({"credit": "0.48", "ends": "2027-01-20T00:00:00.000Z"}, "the credit at apify could run out before the real nights are made"),
+    ({"pictures": "0.45"}, None),           # the same nine at 0.05, the dearest night so far
+    ({"pictures": "0.44"}, "the credit at bfl could run out before the real nights are made"),
     ({"charge": True}, "a charge of an earlier night is still open"),
 ])
 def test_a_rehearsal_is_refused_when_the_real_nights_could_fall_short(change, reason):
     from scripts import prepare_cloud_rehearsal as rehearsal
     assert rehearsal.shortage(record(**change), datetime(2026, 12, 23, 18, tzinfo=timezone.utc)) == reason
+
+
+@pytest.mark.parametrize("words, said", [(("rehearse",), True), (("night",), False)])
+def test_only_a_rehearsal_runs_on_stored_posts_and_it_says_what_that_leaves_out(capsys, words, said):
+    code, ran, _ = night(words=words)
+    assert code == 0 and all((env.get(intake.STORED_POSTS) == "1") is said for _, env, _ in ran)
+    assert ("NOT covered: a live read of Instagram" in capsys.readouterr().out) is said
+
+
+@pytest.mark.parametrize("store, wanted", [("staging_cloud_20300102084701_", True), ("staging_", False), ("", False)])
+def test_a_real_night_reads_instagram_even_with_the_rehearsals_switch(store, wanted):
+    assert intake.on_stored_posts({intake.STORED_POSTS: "1", "FIRESTORE_COLLECTION_PREFIX": store}) is wanted
+    assert intake.on_stored_posts({"FIRESTORE_COLLECTION_PREFIX": store}) is False
 
 
 def test_a_refused_rehearsal_changes_nothing(profile, capsys):
@@ -429,9 +442,16 @@ def test_the_rehearsals_store_makes_the_night_due_and_the_real_one_is_only_read(
             return {"handles": {"kept": {}}}
         def load_calibration(self, name):
             return {"kept": name} if name != "orbit_realms" else None
+        def _col(self, name):
+            return name
+        def _get_client(self):
+            pages = [SimpleNamespace(id=name, to_dict=lambda name=name: {"date": name[:10], "items": {name: {}}}) for name in ("2030-01-01", "2030-01-01__002")]
+            return SimpleNamespace(collection=lambda name: SimpleNamespace(stream=lambda: {"ingestion_cache": pages}[name]))
     written = rehearsal.fill(ROOT, store, Real())
     assert written == len(client.docs) > 6 and all(collection.startswith("staging_cloud_20300102084701_") for collection, _ in client.docs)
     assert client.docs[("staging_cloud_20300102084701_profile_state", "orbit_accounts")][0] == {"kept": "orbit_accounts"}
+    posts = {name: page["items"] for (collection, name), (page, _) in client.docs.items() if collection.endswith("_ingestion_cache")}
+    assert posts == {"2030-01-01": {"2030-01-01": {}}, "2030-01-01__002": {"2030-01-01__002": {}}}
     published = date.fromisoformat(json.loads((ROOT / "assets/pulse_manifest.json").read_text())["date"])
     assert publication_due(ROOT, store, published + timedelta(days=1)) is True and publication_due(ROOT, store, published) is False
     for name in ("", "staging_other_"):
