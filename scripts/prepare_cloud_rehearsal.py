@@ -2,13 +2,13 @@
 """Makes a rehearsal of the night possible at any hour: puts this checkout back to the night before and fills an empty store of its own.
 
 Runs only in the engine's container (deploy/engine/start.py rehearse), where origin is a repository inside the container. The code stays the newest one;
-only the files that the last edition wrote go back. The store gets what those files hold and, from the real records, the four private documents that a
-night reads: the roster, the accounts, the realms and the director's calibration. They stay in the same private database. Prints counts, never contents.
+only the files that the last edition wrote go back. The store gets what those files hold and, from the real records, what a night reads: the roster, the
+accounts, the realms, the director's calibration and the posts of the last nights. They stay in the same private database. Prints counts, never contents.
 """
 from __future__ import annotations
 
 from calendar import monthrange
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import json
 import os
@@ -36,14 +36,11 @@ def git(root: Path, *words: str) -> str:
 
 
 def shortage(ledger: dict, now: datetime) -> str | None:
-    """Why a rehearsal could leave the real nights short, or None. It pays from the same month and from the same credits as they do."""
+    """Why a rehearsal could leave the real nights short, or None. It pays from the same month and the same picture credit as they do, and nothing
+    at the Instagram service (intake.on_stored_posts)."""
     from src.zeitgeist import automatic_spend as spend
-    month_ends = datetime(now.year, now.month, monthrange(now.year, now.month)[1], tzinfo=timezone.utc) + timedelta(days=1)
-
-    def nights_until(end: datetime) -> int:
-        """The night that ends early on the day after `now`, and each later one that begins before `end`."""
-        return sum(1 for day in range(1, 40) if (now + timedelta(days=day)).replace(hour=8, minute=0) < end)
-    if spend.money(ledger["cash_ceiling_usd"]) - spend.cash_exposure(ledger) < NIGHT_USD * (1 + nights_until(month_ends)):
+    nights = 1 + monthrange(now.year, now.month)[1] - now.day   # the rehearsal, and one for each later day of the month
+    if spend.money(ledger["cash_ceiling_usd"]) - spend.cash_exposure(ledger) < NIGHT_USD * nights:
         return "the month has no room for it"
     for provider in ledger.get("credit_only_providers", []):
         account, by_run, used, open_charges = ledger["providers"][provider], {}, Decimal(0), Decimal(0)
@@ -57,8 +54,7 @@ def shortage(ledger: dict, now: datetime) -> str | None:
         if provider == "apify" and open_charges:
             return "a charge of an earlier night is still open"   # it stops every night once the credit that it belongs to has ended
         left = min(spend.money(account["credit_baseline_usd"]) - used, spend.money(account["remaining_credit_usd"]) - open_charges)
-        ends = min(month_ends, spend._time(account["allowance_expires_at"])) if provider == "apify" else month_ends
-        if left < max(by_run.values(), default=Decimal(0)) * (1 + nights_until(ends)):   # measured by the dearest night in the record
+        if provider != "apify" and left < max(by_run.values(), default=Decimal(0)) * nights:   # measured by the dearest night in the record
             return f"the credit at {provider} could run out before the real nights are made"
     return None
 
@@ -104,6 +100,8 @@ def fill(root: Path, store, real) -> int:
     for name in (intake.ACCOUNTS_DOCUMENT, "orbit_realms", judge_calibration.DOCUMENT_NAME):
         if (kept := real.load_calibration(name)) is not None:
             documents["profile_state"][name] = kept
+    # The posts of the nights before, page by page as they are kept, because a rehearsal reads no new ones from Instagram.
+    documents["ingestion_cache"] = {page.id: page.to_dict() for page in real._get_client().collection(real._col("ingestion_cache")).stream()}
     client, written = store._get_client(), 0
     for collection, held in documents.items():
         for name, document in held.items():

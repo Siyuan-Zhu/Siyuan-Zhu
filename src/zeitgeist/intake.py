@@ -25,6 +25,7 @@ ONE_VOICE = "ZEITGEIST_ONE_VOICE"
 FEEDS_AS_WORLD = "ZEITGEIST_FEEDS_AS_WORLD"
 FEEDS_ALONE = "ZEITGEIST_FEEDS_ALONE"
 WITHOUT_INSTAGRAM = "ZEITGEIST_WITHOUT_INSTAGRAM"  # read by the spend check, and only with FALLBACK
+STORED_POSTS = "ZEITGEIST_REHEARSE_ON_STORED_POSTS"  # set by scripts/cloud_night.py rehearse, never by a workflow
 SWITCHES = (FALLBACK, PRIVATE_ORBIT, ANNOUNCEMENT_YIELDS, LOG, ONE_VOICE, FEEDS_AS_WORLD, FEEDS_ALONE,
             WITHOUT_INSTAGRAM)
 
@@ -46,6 +47,13 @@ def switch_on(name: str, environ: Optional[Mapping[str, str]] = None) -> bool:
 def without_instagram(environ: Optional[Mapping[str, str]] = None) -> bool:
     """Whether a night may go on when the Instagram service can't be confirmed: only when stored posts may stand in."""
     return switch_on(WITHOUT_INSTAGRAM, environ) and switch_on(FALLBACK, environ)
+
+
+def on_stored_posts(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether this is a rehearsal in the cloud, which reads no Instagram and so leaves the service's credit to the real nights.
+    Only a rehearsal's own store counts, so a real night can't lose its posts to this switch."""
+    environ = os.environ if environ is None else environ
+    return switch_on(STORED_POSTS, environ) and environ.get("FIRESTORE_COLLECTION_PREFIX", "").startswith("staging_cloud_")
 
 
 def _names(value: Any) -> List[str]:

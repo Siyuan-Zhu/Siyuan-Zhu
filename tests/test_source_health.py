@@ -377,6 +377,20 @@ def test_the_edition_goes_on_from_the_feeds_alone_for_the_nights_allowed_and_the
     assert alone == ["feeds-alone-over"] * 3
 
 
+def test_a_rehearsal_asks_instagram_for_nothing_and_goes_on_with_the_stored_posts(monkeypatch, tmp_path):
+    asked = []
+    options = dict(store=_store())
+    for name, value in ((intake.FALLBACK, "1"), (intake.PRIVATE_ORBIT, "1"), (intake.STORED_POSTS, "1")):
+        monkeypatch.setenv(name, value)
+    for prefix, reads in (("staging_cloud_20300102084701_", 0), ("", 1)):
+        monkeypatch.setenv("FIRESTORE_COLLECTION_PREFIX", prefix)
+        folder = tmp_path / f"night{reads}"
+        folder.mkdir()
+        health = _collect(monkeypatch, folder, lambda *a, **k: asked.append(1) or [], **options)[1]
+        assert len(asked) == reads and health["publishable"] is True
+        assert health["instagram"] == ("empty" if reads else "unavailable")
+
+
 def test_a_night_with_instagram_ends_the_count(monkeypatch, tmp_path, alone):
     store = _store()
     store.save_calibration(intake.LOG_DOCUMENT, {"nights": {"2026-10-28": {"feeds_alone": 2}}})
