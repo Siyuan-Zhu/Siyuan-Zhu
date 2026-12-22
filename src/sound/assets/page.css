@@ -386,12 +386,12 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
 /* A phone on its side and a word in the drawing: the whole drawing at the left, as high as the window, with its word at its own place in it; the sentence and
    the bar beside it, and the credits under both. */
 @media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape){
-  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) body{--s:min(calc((100svh - var(--m)*2)/900),calc(100vw*.58/1350));--fx:var(--m);--fy:var(--m);--phrase:22px;
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) body{--s:min(calc((100svh - var(--m)*2)/900),calc(100vw*.58/1350));--fx:var(--m);--fy:var(--m);--phrase:22px;
     display:grid;grid-template:1fr auto auto 1fr auto/calc(var(--s)*1350) minmax(0,1fr);column-gap:var(--m);align-content:start;align-items:start;justify-items:start;min-height:0;padding:var(--m) var(--m) 26px;text-align:start}
-  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) body::before{content:"";grid-area:1/1/5/2;height:calc(var(--s)*900)}
-  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) .phrase{grid-area:2/2;margin:0}
-  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) .sound{grid-area:3/2;margin:24px 0 0;width:min(400px,100%)}
-  html:root:root[data-phone][data-layout="drawn"]:not([data-drawing="under"]) footer{grid-area:5/1/6/3;justify-self:start;margin-top:20px}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) body::before{content:"";grid-area:1/1/5/2;height:calc(var(--s)*900)}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) .phrase{grid-area:2/2;margin:0}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) .sound{grid-area:3/2;margin:24px 0 0;width:min(400px,100%)}
+  html:root:root:root[data-layout="drawn"]:not([data-drawing="under"]) footer{grid-area:5/1/6/3;justify-self:start;margin-top:20px}
 }
 /* at 700 px and less the letters of Frame, Subtitle and Caesura stand under the photograph, so they too go beside it */
 @media screen and (max-height:500px) and (max-width:950px) and (orientation:landscape) and (max-width:700px){
