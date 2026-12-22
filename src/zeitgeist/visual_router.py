@@ -1274,6 +1274,20 @@ def _score_in_batches(candidates, *, word, gloss, thesis, gemini_api_key=None, m
     return [score for batch_scores in scores for score in batch_scores]
 
 
+EDITION_CROP = (('w', '2400'), ('h', '1600'), ('fit', 'crop'), ('crop', 'entropy,edges'), ('q', '90'), ('fm', 'jpg'))
+
+
+def edition_crop_url(raw: str) -> str:
+    """The address the edition fetches its photograph from: the raw address with the edition's size and cut.
+
+    src/site_publish/run_half.py fetches the same photograph with this function. imgix renders "crop=entropy,edges" and
+    "crop=entropy%2Cedges" as two images whose pixels differ, so any second copy of this address draws other plates.
+    """
+    parts = urlsplit(raw)
+    params = [(key, value) for key, value in parse_qsl(parts.query) if key not in {name for name, _ in EDITION_CROP}]
+    return urlunsplit(parts._replace(query=urlencode([*params, *EDITION_CROP])))
+
+
 def _download_winning_unsplash_photo(candidate, *, access_key=None):
     """Download only the accepted winner, from raw Imgix with real detail metadata."""
     import httpx
@@ -1298,9 +1312,7 @@ def _download_winning_unsplash_photo(candidate, *, access_key=None):
                 or not user.get('name') or urlsplit(profile).hostname != 'unsplash.com'
                 or urlsplit(download).hostname != 'api.unsplash.com'):
             raise ValueError('Winning photograph metadata is incomplete or invalid')
-        params = [(key, value) for key, value in parse_qsl(raw.query) if key not in {'w', 'h', 'fit', 'crop', 'q', 'fm'}]
-        params.extend([('w', '2400'), ('h', '1600'), ('fit', 'crop'), ('crop', 'entropy,edges'), ('q', '90'), ('fm', 'jpg')])
-        crop_url = urlunsplit(raw._replace(query=urlencode(params)))
+        crop_url = edition_crop_url(raw.geturl())
         image = client.get(crop_url)
         if image.status_code != 200 or not image.content:
             raise ValueError('Winning photograph crop unavailable; retain last publication')

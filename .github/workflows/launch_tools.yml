@@ -1,0 +1,192 @@
+name: Launch tools
+
+on:
+  pull_request:
+    paths:
+      - "tools/launch/**"
+      - "src/sound/**"
+      - "assets/**"
+      - "requirements.txt"
+      - "requirements-ci.lock"
+      - "tests/test_launch_tools.py"
+      - "tests/test_player_browser/**"
+      - "tests/test_phone_browser/**"
+      - "tests/test_drawn_browser/**"
+      - "tests/test_slow_line_browser/**"
+      - "tests/test_drawn_give_up_browser/**"
+      - "tests/test_both_ways_browser/**"
+      - "tests/test_fonts_browser/**"
+      - ".github/workflows/launch_tools.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "tools/launch/**"
+      - "src/sound/**"
+      - "assets/**"
+      - "requirements.txt"
+      - "requirements-ci.lock"
+      - "tests/test_launch_tools.py"
+      - "tests/test_player_browser/**"
+      - "tests/test_phone_browser/**"
+      - "tests/test_drawn_browser/**"
+      - "tests/test_slow_line_browser/**"
+      - "tests/test_drawn_give_up_browser/**"
+      - "tests/test_both_ways_browser/**"
+      - "tests/test_fonts_browser/**"
+      - ".github/workflows/launch_tools.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  launch_tools:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apache2 brotli libraqm0 libfribidi0 libharfbuzz0b
+          sudo systemctl stop apache2 || true
+      - run: pip install -r requirements.txt
+      - name: Check the machine
+        run: python tools/launch/make_first.py doctor
+      - name: Run the tests of the launch tools
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: pytest tests/test_launch_tools.py -q
+
+  player:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+      - name: Play the listening page's player in headless Chrome
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_player_browser.make_site player-site
+          node tests/test_player_browser/check.mjs player-site
+      - name: The word and the phrase look the same with the cut fonts as with the whole ones
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_fonts_browser.make_site fonts-site
+          node tests/test_fonts_browser/check.mjs fonts-site
+      - name: Measure the listening page on phones and on a desktop in headless Chrome
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_phone_browser.make_site phone-site
+          node tests/test_phone_browser/check.mjs phone-site
+
+  drawn:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libraqm0 libfribidi0 libharfbuzz0b
+      - run: pip install -r requirements.txt
+      - name: The drawn page in headless Chrome, the race of the bar and the drawing, and the colour both ways
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_drawn_browser.make_site drawn-site
+          node tests/test_drawn_browser/p0.mjs drawn-site
+      - name: The media controls' picture against the page's own painter, on both grounds
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_drawn_browser.artwork_parity make drawn-site
+          node tests/test_drawn_browser/artwork_parity.mjs drawn-site
+          python -m tests.test_drawn_browser.artwork_parity compare drawn-site
+      # This step does not fail the job until it has been seen to pass on the runner: a 4 times slower CPU is harsher on 2 vCPUs than on a Mac.
+      - name: The word of the night page is readable within 2 s on the slow line
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_slow_line_browser.make_site slow-site
+          node tests/test_slow_line_browser/check.mjs slow-site
+      # This step does not fail the job until it has been seen to pass on the runner: it waits on real time (25 s and 8 s stretches).
+      - name: The drawn page gives up only when the drawing file fails or stops arriving
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_drawn_browser.make_site give-up-site
+          node tests/test_drawn_give_up_browser/check.mjs give-up-site
+
+  both_ways:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libraqm0 libfribidi0 libharfbuzz0b
+      - run: pip install -r requirements.txt
+      - name: Every reacting part follows the music both ways, on the photograph pages of every template and space
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_both_ways_browser.make_site both-site
+          node tests/test_both_ways_browser/check.mjs both-site
+      - name: The same on the drawn pages and their nights without music
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_drawn_browser.make_site drawn-site
+          node tests/test_both_ways_browser/check.mjs drawn-site
+      - name: The same on the player's own page
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_player_browser.make_site player-site
+          node tests/test_both_ways_browser/check.mjs player-site

@@ -1,5 +1,34 @@
 """Keep unit/integration fixtures isolated from the runner's real Issue event."""
+import logging
+import os
+
 import pytest
+
+from tests import _shard, shaping
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "needs_shaping: needs raqm; fails instead of skipping when SOUND_REQUIRE_SHAPING=1")
+
+
+def pytest_collection_modifyitems(config, items):
+    kept, dropped = _shard.split(items, os.environ)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
+
+
+def pytest_runtest_setup(item):
+    if item.get_closest_marker("needs_shaping"):
+        from src.sound import drawn
+        shaping.settle(drawn.can_shape())
+
+
+@pytest.fixture(autouse=True)
+def logging_is_on_again_after_each_test():
+    # A night that ends as timeout leaves logging off until its program ends; the next test must not inherit that.
+    yield
+    logging.disable(logging.NOTSET)
 
 
 @pytest.fixture(autouse=True)

@@ -92,9 +92,44 @@ def without(record: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], goes: 
         new["candidates"] = [one for one in record["candidates"] if not goes(one["track_id"])]
     if record.get("titles_named"):
         new["titles_named"] = [title for title in record["titles_named"] if title_key(title) not in lost]
+    if isinstance(record.get("jury"), dict):
+        new.update(_panel_without(record, goes))
     if record.get("refusals"):  # the code stays, so that the night still tells how many fell and why
         new["refusals"] = [{**one, "title": ""} if title_key(one["title"]) in lost else one for one in record["refusals"]]
     return new, stays
+
+
+def _panel_without(record: Mapping[str, Any], goes: Callable[[str], bool]) -> dict:
+    """The panel's fields (src/sound/panel.py) without the tracks that go. A pick that goes leaves the night without the panel's pick."""
+    jury = dict(record["jury"])
+    jury.update({name: [one for one in jury[name] if not goes(str(one))] for name in ("checked_ok", "barred")
+                 if isinstance(jury.get(name), list)})
+    jury.update({name: {one: value for one, value in jury[name].items() if not goes(one)}
+                 for name in ("scores", "harmful") if isinstance(jury.get(name), dict)})
+    if isinstance(jury.get("candidates"), list):
+        jury["candidates"] = [one for one in jury["candidates"] if not goes(str(one.get("track_id")))]
+    for name in ("m11_track_id", "decoy", "picked_track_id"):
+        if jury.get(name) is not None and goes(str(jury[name])):
+            jury[name] = None
+    if isinstance(jury.get("ballots"), list):
+        jury["ballots"] = [_ballot_without(ballot, goes) for ballot in jury["ballots"]]
+    fields: dict = {"jury": jury}
+    if isinstance(record.get("checked_ok"), list):
+        fields["checked_ok"] = [one for one in record["checked_ok"] if not goes(str(one))]
+    if record.get("picked_track_id") is not None and goes(str(record["picked_track_id"])):
+        fields.update(picked_track_id=None, picked_by="none:taken_down")
+    return fields
+
+
+def _ballot_without(ballot: Mapping[str, Any], goes: Callable[[str], bool]) -> dict:
+    """A ballot without the tracks that go; the reason for a top piece that goes goes with it."""
+    ranking = [str(one) for one in ballot.get("ranking") or ()]
+    new = {**ballot, "ranking": [one for one in ranking if not goes(one)],
+           "harmful": [one for one in ballot.get("harmful") or () if not goes(str(one))],
+           "harm_reasons": {one: why for one, why in (ballot.get("harm_reasons") or {}).items() if not goes(one)}}
+    if ranking and goes(ranking[0]):
+        new["top_reason"] = None
+    return new
 
 
 def _over(store: Any, key: str, first: str) -> bool:

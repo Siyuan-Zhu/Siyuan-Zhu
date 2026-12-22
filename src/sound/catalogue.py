@@ -31,6 +31,10 @@ ROWS_PER_PART = 900
 # A part is also cut by its measured size, so that it stays well inside one document of the store (1 MiB).
 PART_BYTES = 800_000
 MAX_AGE_DAYS = 14
+# The tags a row keeps (Jamendo's own musicinfo, read from a track's facts), and the limits of a list.
+TAG_LISTS = ("genres", "moods", "instruments")
+MAX_TAG_CHARS = 40
+MAX_TAGS = 12
 MIN_SECONDS = 90
 MAX_SECONDS = 900
 MIN_TITLE = 4
@@ -78,18 +82,53 @@ def shown_title(track: dict) -> str | None:
     return shown if re.search("[a-z]{3}", title_key(shown)) else None
 
 
+def _tag_words(track: dict, name: str) -> set[str]:
+    facts = track.get("facts")
+    words = facts.get(name) if isinstance(facts, dict) else None
+    clean = {word.strip().casefold() for word in words if isinstance(word, str)} if isinstance(words, list) else set()
+    return {word for word in clean if word and len(word) <= MAX_TAG_CHARS}
+
+
+def _capped(words: dict[str, set[str]]) -> dict[str, list[str]]:
+    return {name: sorted(found)[:MAX_TAGS] for name, found in words.items()}
+
+
+def _empty_tags() -> dict[str, list[str]]:
+    return {name: [] for name in TAG_LISTS}
+
+
 def group_by_title(tracks) -> list[dict]:
-    """One row for each title, in title order: the title and the tracks that carry it."""
+    """One row for each title, in title order: the title, the tracks that carry it and their tags.
+
+    Each track keeps its own tags (what one piece is judged by). The tags of a row are the union of the cleaned tags of its
+    tracks, for finding a title: each list is sorted and cut to its first MAX_TAGS words. A track without musicinfo has none.
+    """
     rows: dict[str, dict] = {}
     seen: set[str] = set()
+    words: dict[str, dict[str, set[str]]] = {}
     for track in tracks:
         shown = shown_title(track)
         if shown is None or track["id"] in seen:
             continue
         seen.add(track["id"])
-        row = rows.setdefault(title_key(shown), {"title": shown, "tracks": []})
-        row["tracks"].append({key: track[key] for key in KEPT if key in track})
+        key = title_key(shown)
+        row = rows.setdefault(key, {"title": shown, "tracks": []})
+        own = {name: _tag_words(track, name) for name in TAG_LISTS}
+        row["tracks"].append({**{name: track[name] for name in KEPT if name in track}, "tags": _capped(own)})
+        for name, found in own.items():
+            words.setdefault(key, {n: set() for n in TAG_LISTS})[name] |= found
+    for key, row in rows.items():
+        row["tags"] = _capped(words[key])
     return [rows[key] for key in sorted(rows)]
+
+
+def tags_of(made: "Catalogue", track_id: str) -> dict[str, list[str]]:
+    """The genres, moods and instruments of that track alone: a copy; empty lists for a track not in the list."""
+    for row in made.rows:
+        for item in row["tracks"]:
+            if item["id"] == track_id:
+                return {name: list(item["tags"][name]) for name in TAG_LISTS}
+    return _empty_tags()
 
 
 @dataclass
@@ -229,7 +268,12 @@ def load(store, *, today: datetime.date, model: str, revision: str) -> Catalogue
         if hashlib.sha256(b"".join(parts)).hexdigest() != header["sha256"]:
             raise ValueError("checksum")
         pieces = [_read_part(part, header["dimension"]) for part in parts]
-        rows = [row for part_rows, _ in pieces for row in part_rows]
+        # A list stored before tags were kept has none: its rows read as untagged until the weekly rebuild.
+        rows = [
+            {**row, "tags": row.get("tags") or _empty_tags(),
+             "tracks": [{**item, "tags": item.get("tags") or _empty_tags()} for item in row["tracks"]]}
+            for part_rows, _ in pieces for row in part_rows
+        ]
         vectors = np.concatenate([part_vectors for _, part_vectors in pieces]) if pieces else np.zeros((0, header["dimension"]), "<f2")
         if len(rows) != header["count"] or len(vectors) != header["count"]:
             raise ValueError("count")

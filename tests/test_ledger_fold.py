@@ -16,6 +16,7 @@ from src.spend import ledger_fold, shadow
 from src.spend.ledger_fold import FIELD, FOLDED, LedgerUnreadable, fold, unfold
 from src.zeitgeist import automatic_spend as auto, spend_guard as spend
 from tests import test_apify_hold_reconcile as apify, test_automatic_spend_runtime as months, test_settle_unanswered_holds as booking
+from tests import test_book_submitted_gemini_holds as gemini_booking
 from tests.test_automatic_guard import budget, client, generate
 from tests.test_automatic_spend import NOW
 from tests.test_director_admission_probe import probe
@@ -379,6 +380,19 @@ def test_holds_without_an_answer_are_booked_into_a_folded_month(monkeypatch):
     stored = wire.docs[booking.MONTH]
     assert ledger_fold.is_folded(stored) and stored["reservations"] == {} and stored[FIELD]["count"] == 4
     assert booking.run(wire, sha)["mode"] == "already_booked" and settle.receipt_id(booking.MONTH) in wire.docs
+
+
+def test_submitted_gemini_holds_are_booked_into_a_folded_month(monkeypatch):
+    wire, sha, _ledger, _policy = gemini_booking.setup(monkeypatch)
+    plain = gemini_booking.run(wire, sha)
+    wire.docs[gemini_booking.MONTH] = fold(wire.docs[gemini_booking.MONTH])
+    planned = gemini_booking.run(wire, sha)
+    assert planned == plain
+    assert gemini_booking.run(wire, sha, apply=True, plan_digest=planned["plan_sha256"])["mode"] == "applied"
+    stored = wire.docs[gemini_booking.MONTH]
+    assert ledger_fold.is_folded(stored) and set(stored["reservations"]) == {"never-sent"} and stored[FIELD]["count"] == 3
+    again = gemini_booking.run(wire, sha, apply=True, plan_digest=planned["plan_sha256"])
+    assert again["mode"] == "already_booked" and planned["receipt_id"] in wire.docs
 
 
 def test_a_stale_apify_hold_is_settled_in_a_folded_month(monkeypatch):

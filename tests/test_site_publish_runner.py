@@ -472,15 +472,15 @@ def test_plates_drawn_without_shaping_still_match_on_a_runner_with_it():
     from src.site_publish import run_half
     look = FakeLook(here=True)
     attempt, calls = counted(look, drew_shaped=False)
-    assert run_half.both_ways(look, attempt) is True
+    assert run_half.both_ways(look, attempt) == "off"   # the shaping that gave main's plates: the half is made with it
     assert calls == [True, False]
     assert look.shaping_available() is True   # put back for the build that follows
 
 
-@pytest.mark.parametrize("here, drew, matched, tries", [(True, True, True, 1), (False, False, True, 1), (False, True, False, 1)])
+@pytest.mark.parametrize("here, drew, matched, tries", [(True, True, "on", 1), (False, False, "off", 1), (False, True, None, 1)])
 def test_shaping_is_tried_off_only_when_it_was_on(here, drew, matched, tries):
     from src.site_publish import run_half
     look = FakeLook(here=here)
     attempt, calls = counted(look, drew_shaped=drew)
-    assert run_half.both_ways(look, attempt) is matched
+    assert run_half.both_ways(look, attempt) == matched
     assert len(calls) == tries

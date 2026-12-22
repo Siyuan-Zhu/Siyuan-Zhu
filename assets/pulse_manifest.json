@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-19",
-  "word": "Proscenium",
-  "gloss": "Suburban curiosity framed as comic stagecraft.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-21",
+  "word": "Interstice",
+  "gloss": "The luminous gap carved between shifted volumes.",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "49a5fa4a7a740ba1dcd68567ed865bfe3004daed4bb60c39ddc0e6e3f0596942",
-    "assets/daily_pulse_dark.webp": "8fbfb66f11e6ed4f3139cf196b6b179ea4f9efc7011def2a23dd867ac6ddc67c",
-    "assets/daily_pulse.svg": "df8f6086899f1d3e9ebfa2c1582342cc418cfb757149439a66483cf541594179",
-    "assets/pulse/2026-12-19.webp": "bd22a6eb8fecb4a0aa6a4efc6c8c2228705eeec804dd1baaa1a63f054d050ec4"
+    "assets/daily_pulse_light.webp": "a3c978edfb4b70116ca72b13a0fc71e9fd685e10e9532007a5823682b30745e2",
+    "assets/daily_pulse_dark.webp": "9a71a81f718a22b96b196b6b97d16d6128131f4660674b35a235e1defb5f5099",
+    "assets/daily_pulse.svg": "c372afe2766351a5df9661e019a12cae5a6b9b9eff376cc30194b1082d16706e",
+    "assets/pulse/2026-12-21.webp": "669b4638ee1539e8a2ba557ef9ea831a51aca185bdbd02f106508cf7d6d33587"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "ZiXYaWNvWy0",
-    "source_url": "https://unsplash.com/photos/ZiXYaWNvWy0",
+    "asset_id": "RPKL0dboK64",
+    "source_url": "https://unsplash.com/photos/RPKL0dboK64",
     "camera_make": "SONY",
-    "camera_model": "ILCE-7CM2",
+    "camera_model": "ILCE-7RM3A",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "8d4d7529a472a75b5a10"
+  "publication_id": "f2400908d06237153207"
 }

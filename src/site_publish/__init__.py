@@ -1,1 +1,1 @@
-"""The night's page published by itself: see nightly.py."""
+"""The site's own pages, made and checked from main."""

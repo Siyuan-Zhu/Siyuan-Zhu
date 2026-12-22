@@ -316,7 +316,7 @@ def test_unsplash_crop_requests_2400(monkeypatch) -> None:
     monkeypatch.setattr("httpx.Client.get", get)
     _hero, info = vr._download_winning_unsplash_photo({"photo_id": "winner", "_source_detail": detail},
                                                        access_key="fixture")
-    assert asked == [info["raw_crop_url"]]
+    assert asked == [info["raw_crop_url"]] == [vr.edition_crop_url(detail["urls"]["raw"])]
     params = parse_qs(urlsplit(asked[0]).query)
     assert params["w"] == ["2400"] and params["h"] == ["1600"] and params["q"] == ["90"]
     assert params["fit"] == ["crop"] and params["crop"] == ["entropy,edges"] and params["fm"] == ["jpg"]

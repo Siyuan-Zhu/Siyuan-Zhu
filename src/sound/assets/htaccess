@@ -5,14 +5,21 @@ RedirectMatch 404 "/\.git"
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "no-referrer"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
-  # A page is kept by a browser for 5 minutes only, so that an old page leaves soon.
+  # The owner chose no https-only rule (19 Dec 2026). max-age=0 clears one that a browser keeps from an earlier answer;
+  # a longer time is kept by each browser and would keep visitors out if the certificate lapsed.
+  Header always set Strict-Transport-Security "max-age=0"
+  # A page is asked for again each time (a short answer when it has not changed), so that an old page never stays
+  # and a page of the same day that is made again never stands with the plate of another.
   <FilesMatch "\.(html|txt)$">
-    Header set Cache-Control "public, max-age=300"
+    Header set Cache-Control "no-cache"
   </FilesMatch>
+  # A night's file under a plain name is asked for again each time.
   <FilesMatch "^night\.css$|\.webp$|\.bin$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
-  <FilesMatch "\.[0-9a-f]{10}\.(css|js|svg|woff2)$">
+  # A name with a mark of the content changes when the content does. The browser and the host's cache keep such a file for a year;
+  # the page, asked for again each time, names the new file. This rule comes last, so it wins for a marked .webp or .bin.
+  <FilesMatch "\.[0-9a-f]{10}\.(css|js|svg|woff2|webp|bin)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
   # The answer that leads a lost address to the front page is never kept.

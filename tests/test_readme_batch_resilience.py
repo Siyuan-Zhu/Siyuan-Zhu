@@ -101,12 +101,32 @@ def test_persistent_firestore_transport_failure_stops_after_three_reads(monkeypa
 class _DailyImages(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.images = []
+        self.images, self.sources, self.links, self._link = [], [], [], None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == 'a':
+            self._link = attrs.get('href')
         if tag == 'img' and '/daily_pulse_' in attrs.get('src', ''):
             self.images.append(attrs)
+            self.links.append(self._link)
+        if tag == 'source' and '/daily_pulse_' in attrs.get('srcset', ''):
+            self.sources.append(attrs)
+
+    def handle_endtag(self, tag):
+        if tag == 'a':
+            self._link = None
+
+
+def _listening_page(root, on):
+    """The edition with or without the checked listening page for its own night; the repository's copy may hold either."""
+    path = root / 'data' / 'zeitgeist_state.json'
+    edition = json.loads(path.read_text())
+    edition.pop('listening_page', None)
+    if on:
+        edition['listening_page'] = {'date': edition['date'][:10], 'verified_at': '2026-12-20T10:30:00+00:00'}
+    path.write_text(json.dumps(edition, indent=2) + '\n')
+    return edition['date'][:10]
 
 
 def _accepted_publication(tmp_path):
@@ -123,6 +143,7 @@ def _accepted_publication(tmp_path):
 
 def test_all_readmes_use_github_theme_images_without_changing_accepted_art_or_state(tmp_path):
     root, store = _accepted_publication(tmp_path)
+    _listening_page(root, on=False)
     protected = {p.relative_to(root): p.read_bytes() for p in (root / 'assets').rglob('*')
                  if p.is_file() and ('daily_pulse' in p.name or p.name == 'pulse_manifest.json' or 'pulse' in p.parts)}
     recorded = {p.name: p.read_bytes() for p in (root / 'data').glob('*.json')}
@@ -135,6 +156,7 @@ def test_all_readmes_use_github_theme_images_without_changing_accepted_art_or_st
         page.feed(content)
         assert len(page.images) == 2
         prefix = './assets' if name == 'default' else '../assets'
+        assert page.sources == [] and page.links == [None, None]
         for image, theme in zip(page.images, ('light', 'dark')):
             assert image['src'].startswith(f'{prefix}/daily_pulse_{theme}.webp?v=')
             assert image['src'].endswith(f'#gh-{theme}-mode-only')
@@ -209,3 +231,28 @@ def test_same_day_accepted_art_change_refreshes_all_daily_image_urls(tmp_path):
         page = _DailyImages()
         page.feed(path.read_text())
         assert all(image['src'] != old_url for image, old_url in zip(page.images, before[name]))
+
+
+def test_with_the_listening_page_every_readme_links_one_picture_holding_both_theme_images(tmp_path):
+    root, store = _accepted_publication(tmp_path)
+    day = _listening_page(root, on=True)
+    recorded = {p.name: p.read_bytes() for p in (root / 'data').glob('*.json')}
+    written = build_readme.build_all_readmes(root, repo_slug='Siyuan-Zhu/readme-live-sandbox', state_store=store)
+    assert len(written) == 9 and build_readme.check_all_readmes(
+        root, repo_slug='Siyuan-Zhu/readme-live-sandbox', state_store=store)
+    for name, path in written.items():
+        page = _DailyImages()
+        content = path.read_text()
+        page.feed(content)
+        prefix = './assets' if name == 'default' else '../assets'
+        assert len(page.images) == 1 and len(page.sources) == 1
+        light, dark = page.images[0], page.sources[0]
+        assert page.links == [f'https://readmeproject.app/{day}/']
+        assert dark['media'] == '(prefers-color-scheme: dark)'
+        assert dark['srcset'].startswith(f'{prefix}/daily_pulse_dark.webp?v=') and '#gh-' not in dark['srcset']
+        assert light['src'].startswith(f'{prefix}/daily_pulse_light.webp?v=') and '#gh-' not in light['src']
+        assert light['src'].split('?v=')[1] == dark['srcset'].split('?v=')[1]
+        assert light['width'] == '100%' and light['alt']
+        destinations = re.findall(r'https://github.com/[^/]+/[^/]+/issues/new\?', content)
+        assert destinations == ['https://github.com/Siyuan-Zhu/readme-live-sandbox/issues/new?'] * 11
+    assert {p.name: p.read_bytes() for p in (root / 'data').glob('*.json')} == recorded

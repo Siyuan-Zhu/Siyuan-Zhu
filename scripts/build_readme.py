@@ -26,6 +26,7 @@ from src.game.engine import (
 )
 from src.editorial_typography import OPENING_NAME, OPENING_PERSPECTIVE, OPENING_GAME, picture, write_typography
 from src.state_store import get_state_store
+from src.site_publish.listening_page import plate_link, plate_title
 
 
 FLAGSHIP_PROJECTS = [
@@ -324,12 +325,13 @@ def render_profile_markdown(
     too_sunny_cnt = int(tally.get("too_sunny", tally.get("electric", 3)))
     too_heavy_cnt = int(tally.get("too_heavy", tally.get("reflective", 4)))
     selected_work_section = _render_selected_work_section(variant)
+    opens = plate_link(store_pulse.get("listening_page"), pulse_date)   # the plate opens the night's page once it is checked live
 
     return f"""<div align="center">
 
 <h2>{picture("editorial_opening", asset_prefix, OPENING_NAME + " — " + OPENING_PERSPECTIVE + " " + OPENING_GAME)}</h2>
 
-{picture("daily_pulse", asset_prefix, word + " — " + phrase, width="100%", version=pulse_v)}
+{picture("daily_pulse", asset_prefix, word + " — " + phrase, width="100%", version=pulse_v, opens=opens, title=plate_title(word, pulse_date) if opens else "")}
 
 </div>
 

@@ -5,7 +5,7 @@ import re
 from PIL import Image, ImageFont
 import pytest
 
-from src.sound.edition import FONTS, contrast, read_night
+from src.sound.edition import FONTS, contrast, read_night, whole_font
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
 from src.sound.space import (
     CLEAR, DEFAULT_SPACE, FRAMES, SEEN_LEAST, SPACES, PhotoFacts, allowed, ems, hold, page_place, page_side, pick_space, tones, veil,
@@ -85,7 +85,7 @@ def test_what_must_be_seen_stays_in_the_frame_at_every_crop(space, ratio):
 
 @pytest.mark.parametrize("font", sorted(FONTS))
 def test_no_word_is_wider_than_its_estimate(font):
-    face = ImageFont.truetype(str(ASSETS / "fonts" / FONTS[font][2]), 200)
+    face = ImageFont.truetype(str(ASSETS / "fonts" / whole_font(FONTS[font][2])), 200)
     for word in ("Harvest", "Mmmm", "WWW", "Lantern", "Illimitable", "Candlemaker", "Watercolour", "Counterrevolutionary", "Orchard", "O", "Çédille", "Wirrwarr", "Jamboree"):
         for text, upper in ((word, False), (word.upper(), True)):
             real = face.getlength(text) / 200
@@ -212,6 +212,14 @@ def test_paper_calm_and_no_script():
     # Every rule that lays letters on the photograph or cuts it is for a screen, so paper has the plain stack.
     paper = rest.replace(block("screen"), "").replace(block("screen and (max-width:700px)"), "").replace(block("screen and (min-width:701px)"), "")
     assert "object-fit" not in paper and "position:absolute" not in paper
+
+
+def test_the_photograph_arrives_over_the_evenings_own_ground():
+    # The owner, 19 Dec 2026, 16:37: the page opens in the night's ground colour and the photograph fades in over it.
+    page = (ASSETS / "page.css").read_text("utf-8")
+    assert "figure img,figure .blank{display:block;width:100%;height:100%;object-fit:cover;background:var(--bg)}" in page
+    fades = re.findall(r"figure img\{animation:show ([\d.]+)s", block("screen and (prefers-reduced-motion:no-preference)"))
+    assert len(fades) >= 3 and all(1 <= float(seconds) <= 1.6 for seconds in fades)
 
 
 def test_the_style_and_the_rule_count_with_the_same_frames():

@@ -9,6 +9,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from src.zeitgeist.plate import edition_look as L
+from tests.shaping import SHAPED
 
 CREDIT = "Photograph by Anne Nygård"
 GLOSS = "Watchful stillness before a promised arrival."
@@ -52,7 +53,7 @@ def test_v1_is_the_default_and_keeps_the_sans_gloss() -> None:
     assert not L.voice_style("italic").shaped
 
 
-@pytest.mark.skipif(not L.shaping_available(), reason="raqm not installed here")
+@SHAPED
 def test_v2_kerns_the_italic_wa_pair() -> None:
     with L.use_lettering("v2"):
         st = L.voice_style("italic")
@@ -131,7 +132,7 @@ def test_v2_quiet_line_drops_a_name_the_font_cannot_draw() -> None:
     assert L.quiet_line("2026-11-30", "Photograph by Anne Nygård") == "30 November 2026 · Anne Nygård"
 
 
-@pytest.mark.skipif(not L.shaping_available(), reason="raqm not installed here")
+@SHAPED
 def test_v2_tracked_glyphs_keep_their_kerning_in_place() -> None:
     # a tiny tracking forces the per-glyph path; it must land where one shaped run lands
     import dataclasses
@@ -267,7 +268,7 @@ def test_art_director_options_draw_under_the_new_lettering(lett: str) -> None:
                                   credit=CREDIT, plan=plan, scale=1)
 
 
-@pytest.mark.skipif(not L.shaping_available(), reason="raqm not installed here")
+@SHAPED
 def test_caslon_never_draws_the_historical_long_s() -> None:
     with L.use_lettering("v2+caslon-roman"):
         st = L.voice_style("italic")

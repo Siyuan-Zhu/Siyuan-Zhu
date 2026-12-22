@@ -14,7 +14,7 @@ import pytest
 import zlib
 
 from src.sound.edition import read_night
-from src.sound.listen_page import ASSETS, SITE, TEMPLATE_KINDS, SealedFiles, TemplateFile, TemplateKind, _Addresses, build_site, fetch_over_the_network, main, night_css, night_html
+from src.sound.listen_page import ASSETS, SITE, TEMPLATE_KINDS, SealedFiles, TemplateFile, TemplateKind, _Addresses, build_site, fetch_over_the_network, main, night_css, night_html, sent_size
 from tests import listen_records
 from tests.listen_records import IXID, TEMPLATES
 
@@ -129,9 +129,15 @@ def test_the_music_credit_names_the_maker_the_source_and_the_licence_and_not_the
     assert " ".join(re.sub(r"<[^>]+>", " ", credit).split()) == "Music: Sample Ensemble · Jamendo · CC BY 3.0"
 
 
-def test_the_finished_plate_does_not_repeat_the_words_to_a_listener():
-    waiting = night_html(read_night(night()), Files(), True).split('<template class="still">')[1].split("</template>")[0]
-    assert 'alt=""' in waiting and "Lantern" not in waiting
+def test_the_finished_plate_gives_a_listener_the_night_s_alt_text():
+    night_ = read_night(night())
+    waiting = night_html(night_, Files(), True).split('<template class="still">')[1].split("</template>")[0]
+    assert night_.alt and 'alt=""' not in waiting and f'alt="{escape(night_.alt)}"' in waiting
+
+
+def test_the_drawing_is_announced_as_an_engraving_of_the_photograph():
+    script = (ASSETS / "drawn.js").read_text()
+    assert "figure.setAttribute('aria-label', 'An engraving of ' + photograph.alt.replace(/^The /, 'the '));" in script
 
 
 @pytest.mark.parametrize("ink, ground", [("#ffffff", "#1c1c1c"), ("#101010", "#f2f2f2")])
@@ -221,8 +227,8 @@ def test_the_site_shows_the_newest_night_first_and_keeps_the_others(tmp_path, pl
     newest = (out / "index.html").read_text("utf-8")
     assert newest == (out / "2030-02-04/index.html").read_text("utf-8")
     assert f'<link rel="canonical" href="{SITE}/2030-02-04/">' in newest
-    assert (out / "2030-02-03/plate-dark.webp").read_bytes() == b"2030-02-03-dark.webp"
-    assert (out / "2030-02-04/plate-dark.webp").read_bytes() == b"2030-02-04-dark.webp"
+    assert marked(out / "2030-02-03", "plate-dark.webp").read_bytes() == b"2030-02-03-dark.webp"
+    assert marked(out / "2030-02-04", "plate-dark.webp").read_bytes() == b"2030-02-04-dark.webp"
 
 
 def test_every_file_a_page_names_is_in_the_folder_and_nothing_else_is(tmp_path, plates):
@@ -231,7 +237,7 @@ def test_every_file_a_page_names_is_in_the_folder_and_nothing_else_is(tmp_path, 
     named = set()
     for path in [*out.rglob("*.html"), *out.rglob("*.css")]:
         text = path.read_text("utf-8")
-        named |= set(re.findall(r'(?:href|src|srcset)="(/[^"]+[^"/])"', text)) | set(re.findall(r"url\((/[^)]+)\)", text))
+        named |= set(re.findall(r'(?:href|src|srcset)="(/[^"?]*[^"/?])"', text)) | set(re.findall(r"url\((/[^)]+)\)", text))
     files = {"/" + str(path.relative_to(out)) for path in out.rglob("*") if path.is_file()}
     assert named <= files
     unnamed = {name for name in files - named if not name.startswith("/fonts/OFL-") and not name.endswith("index.html")}
@@ -296,6 +302,14 @@ def test_the_host_allows_only_the_photograph_and_the_recording(tmp_path, plates)
     assert "img-src 'self' https://images.unsplash.com;" in policy
 
 
+def marked(folder, name):
+    """The one file of the folder that has this name with a mark of its content."""
+    stem, ending = name.rsplit(".", 1)
+    found = [path for path in folder.iterdir() if re.fullmatch(rf"{re.escape(stem)}\.[0-9a-f]{{10}}\.{ending}", path.name)]
+    assert len(found) == 1, (name, sorted(path.name for path in folder.iterdir()))
+    return found[0]
+
+
 def test_a_browser_keeps_only_files_whose_name_changes_with_their_content(tmp_path, plates):
     out = tmp_path / "site"
     build_site([night()], plates, out)
@@ -305,8 +319,14 @@ def test_a_browser_keeps_only_files_whose_name_changes_with_their_content(tmp_pa
         for path in out.rglob("*"):
             if path.is_file() and re.search(pattern, path.name):
                 kept[str(path.relative_to(out))] = value
-    assert kept["index.html"] == kept["2030-02-03/index.html"] == "public, max-age=300"
-    assert kept["2030-02-03/night.css"] == kept["2030-02-03/plate.webp"] == "no-cache"
+    assert kept["index.html"] == kept["2030-02-03/index.html"] == "no-cache"
+    folder = out / "2030-02-03"
+    night_files = {path.name: path for path in folder.iterdir() if path.name != "index.html"}
+    assert {marked(folder, name).name for name in ("night.css", "plate.webp", "plate-dark.webp")} == set(night_files)
+    for name, path in night_files.items():
+        assert kept[f"2030-02-03/{name}"] == "public, max-age=31536000, immutable"
+        assert name.split(".")[-2] == hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+    assert f'href="/2030-02-03/{marked(folder, "night.css").name}"' in (folder / "index.html").read_text("utf-8")
     assets = list((out / "a").iterdir())
     assert assets and all(kept[f"a/{path.name}"] == "public, max-age=31536000, immutable" for path in assets)
     assert "ErrorDocument" not in rules
@@ -422,9 +442,10 @@ TRACK = "https://www.jamendo.com/track/1000001"
 LICENCE = "https://creativecommons.org/licenses/by/3.0/"
 
 
-def expected_links(music):
-    """Every link of a page, in order, the same on every template. Only a night with music has a link to a recording's source or a licence."""
-    return [PROFILE, PHOTO_PAGE] + ([TRACK, LICENCE] if music else []) + [EDITION_LINK, "/privacy/"]
+def expected_links(music, date="2030-02-03"):
+    """Every link of a page, in order, the same on every template. Only a night with music has a link to a recording's source or a licence,
+    and to the privacy page (the owner, 19 Dec 2026, 18:12: "Show on music nights", for Jamendo's API terms 3.1)."""
+    return [PROFILE, PHOTO_PAGE] + ([TRACK, LICENCE] if music else []) + [EDITION_LINK] + ([f"/privacy/?from={date}"] if music else [])
 
 
 # What each page says besides the night's own words, which are shown here as {word}, {title} and so on.
@@ -435,7 +456,7 @@ FIXED_WORDS = {
     True: [".", "0 seconds of 3 minutes 43 seconds", "Back to the edition", "Privacy", "CC BY 3.0", "Jamendo", "Music:", "Music for this edition",
            "Photograph:", "Play “{title}” by {maker}", "Position in the piece", "This photograph on Unsplash", "Unsplash",
            "{word} · {date}", "{word}. {phrase}.", "·", "·", "·", "“{title}” by {maker}"],
-    False: [".", "Back to the edition", "Privacy", "Photograph:", "This photograph on Unsplash", "Unsplash", "{word} · {date}", "{word}. {phrase}.", "·"],
+    False: [".", "Back to the edition", "Photograph:", "This photograph on Unsplash", "Unsplash", "{word} · {date}", "{word}. {phrase}.", "·"],
 }
 
 
@@ -484,9 +505,9 @@ def test_the_site_sells_nothing_offers_nothing_and_counts_nobody(tmp_path, plate
         assert {urlsplit(address).netloc for address in re.findall(r"https?://[^\s\"'<>);]+", text)} <= OUTSIDE, path
     for record in records:
         built = Page((tmp_path / "site" / record["date"] / "index.html").read_text("utf-8"))
-        assert [attributes["href"] for attributes in built.all("a")] == expected_links(bool(record["piece"]))
+        assert [attributes["href"] for attributes in built.all("a")] == expected_links(bool(record["piece"]), record["date"])
     front = Page((tmp_path / "site/index.html").read_text("utf-8"))
-    assert [attributes["href"] for attributes in front.all("a")] == expected_links(bool(records[-1]["piece"]))
+    assert [attributes["href"] for attributes in front.all("a")] == expected_links(bool(records[-1]["piece"]), records[-1]["date"])
 
 
 def test_a_front_page_without_music_still_allows_the_recording_of_an_older_night(tmp_path, plates):
@@ -514,7 +535,7 @@ def test_the_footer_says_exactly_this(template, music):
     text = " ".join(re.sub(r"<[^>]+>", " ", footer).split())
     expected = ["3 February 2030", "Photograph: Avery Example · Unsplash"]
     expected += ["Music: Sample Ensemble · Jamendo · CC BY 3.0"] if music else []
-    assert text == " ".join(expected + ["Back to the edition", "Privacy"])
+    assert text == " ".join(expected + ["Back to the edition"] + (["Privacy"] if music else []))
 
 
 @pytest.mark.parametrize("number,name", list(enumerate(["January", "February", "March", "April", "May", "June", "July", "August",
@@ -609,17 +630,42 @@ def test_the_player_is_not_seen_and_asks_for_the_beginning_of_the_recording_only
     assert "plain" not in re.sub(r"class=\"plain\"", "", STYLE.replace(".plain", "")) and "@keyframes plain" not in STYLE
 
 
-def test_the_bar_counts_an_answer_by_its_metadata_or_first_bytes_and_says_which_events_it_relies_on():
+def test_the_bar_comes_in_at_load_from_the_length_of_the_piece_and_does_not_wait_for_the_recording():
+    arrival = SCRIPT.split("// The bar comes in")[1]
+    assert "root.dataset.sound = 'here'" in arrival and ".then(open)" in arrival and "setTimeout(open, 5000)" in arrival
+    assert "addEventListener('load', open" not in arrival  # the window's load event waits for the recording's metadata
+    assert "solid" not in arrival and "arrived" not in arrival.split("const gone")[0]
+    # An error before the recording has come or been pressed still takes the bar and the music credit away.
+    assert "audio.addEventListener('error', gone)" in arrival and "root.dataset.music = 'gone'" in arrival
     for event in ("loadedmetadata", "loadeddata", "canplay", "durationchange"):
-        assert f"'{event}'" in SCRIPT
-    assert "audio.readyState >= 1" in SCRIPT and "!audio.error" in SCRIPT and "root.dataset.sound = 'here'" in SCRIPT
-    assert "iPhone" in SCRIPT and "readyState" in SCRIPT.split("iPhone")[0]
-    assert "addEventListener('load', open" in SCRIPT
+        assert f"'{event}'" in arrival
 
 
-def test_there_are_three_states_and_no_word_for_anybody():
+def test_a_press_that_waits_for_the_recording_shows_on_the_mark_without_a_word():
+    assert "bar.toggleAttribute('data-wait', wanted && !moved)" in SCRIPT
+    assert "if (wanted && !moved) mark.setAttribute('aria-busy', 'true'); else mark.removeAttribute('aria-busy');" in SCRIPT
+    # The mark keeps 3:1 against the ground while it waits: never fainter than .72 (3:1 needs .69 on the lightest grounds).
+    faint = [float(value) for value in re.findall(r"\.bar\[data-wait\] \.mark svg\{opacity:(\.\d+)\}|@keyframes wait\{to\{opacity:(\.\d+)\}\}", STYLE) for value in value if value]
+    assert len(faint) == 2 and min(faint) >= .72, faint
+
+
+def test_one_word_for_a_screen_reader_after_an_early_press_is_clipped_off_the_screen():
+    # The script's one word, in its own status element, after a press that has waited 1 s for the recording; never seen.
+    assert SCRIPT.count("'Loading'") == 1 and "said.setAttribute('role', 'status');" in SCRIPT
+    assert "const word = wanted && !moved && now() - pressedAt > 1000 ? 'Loading' : '';" in SCRIPT
+    outside, _ = _split_media(STYLE)
+    assert re.search(r"\.said\{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;o\w+:hidden;clip-path:inset\(50%\);white-space:nowrap\}", outside)
+
+
+def test_the_safari_load_never_runs_during_a_download_or_after_a_press():
+    # load() drops a play that is waiting and starts the download again.
+    ask = SCRIPT.split("const ask = () => {")[1].split("};")[0]
+    assert "started" in ask and "audio.networkState === audio.NETWORK_LOADING" in ask and ask.count("audio.load();") == 1
+
+
+def test_there_are_three_states_and_no_visible_word():
     assert "The three states of the sound: ready, plays, paused" in SCRIPT
-    for old in ("Waiting", "did not load", "SPOKEN", "creditTitle", "status", "failed", "waiting"):
+    for old in ("Waiting", "did not load", "SPOKEN", "creditTitle", "failed", "waiting"):
         assert old not in SCRIPT, old
     html = night_html(read_night(night()), Files(), True)
     assert not re.search(r"role=\"(status|alert|log)\"|aria-live|class=\"sr\"", html)
@@ -689,7 +735,7 @@ def test_space_and_enter_are_the_play_control_s_alone_and_arrows_move_5_s():
     assert not re.search(r"document\.addEventListener\('key", SCRIPT)
 
 
-# The plug for a template's own file (point 3) and the furthest place reached (point 4)
+# The plug for a template's own file (point 3) and the place of the music (point 4)
 
 KIND = TemplateKind(name="drawing.svg", version=2, longest=2000)
 DRAWING = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 8"><rect width="12" height="8" fill="#888"/></svg>'
@@ -720,10 +766,11 @@ def test_a_whole_file_of_the_right_night_and_version_stands_in_the_photograph_s_
     report = build_site([night()], plates, tmp_path / "site", **template_arguments())
     folder = tmp_path / "site/2030-02-03"
     html = (folder / "index.html").read_text("utf-8")
-    assert (folder / "drawing.svg").read_bytes() == DRAWING
+    svg = marked(folder, "drawing.svg")
+    assert svg.read_bytes() == DRAWING
     built = Page(html)
     assert built.all("html")[0]["data-picture"] == "template" and "data-fallback" not in built.all("html")[0]
-    assert built.all("img")[0]["src"] == "/2030-02-03/drawing.svg" and "images.unsplash.com" not in html
+    assert built.all("img")[0]["src"] == f"/2030-02-03/{svg.name}" and "images.unsplash.com" not in html
     assert '<template class="still">' in html
     assert report.pictures["2030-02-03"]["template"] == "drawing.svg" and report.pictures["2030-02-03"]["reason"] is None
 
@@ -737,7 +784,7 @@ def test_a_file_that_is_cut_damaged_of_another_night_or_of_another_version_gives
     html = (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
     assert f'data-picture="photograph" data-fallback="{reason}"' in html or (f'data-fallback="{reason}"' in html and 'data-picture="photograph"' in html)
     assert "images.unsplash.com" in html and "drawing.svg" not in html
-    assert not (tmp_path / "site/2030-02-03/drawing.svg").exists()
+    assert not list((tmp_path / "site/2030-02-03").glob("drawing*"))
     assert report.pictures["2030-02-03"]["reason"] == reason and report.pictures["2030-02-03"]["template"] == "photograph"
 
 
@@ -764,22 +811,46 @@ def test_the_credits_say_the_same_whichever_picture_the_page_shows(tmp_path, pla
 def test_the_run_record_has_the_template_the_reason_the_time_and_the_weight_and_no_text_from_a_source(tmp_path, plates):
     report = build_site([night()], plates, tmp_path / "site", **template_arguments())
     note = report.pictures["2030-02-03"]
-    assert set(note) == {"template", "space", "reason", "bytes", "built_at", "seconds"}
+    assert set(note) == {"template", "space", "reason", "bytes", "disk_bytes", "built_at", "seconds"}
     assert note["bytes"] > len(DRAWING) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", note["built_at"]) and note["seconds"] >= 0
     for word in ("Lantern", "Door Left", "Avery", "Sample Ensemble", "light kept"):
         assert word not in json.dumps(report.pictures)
 
 
-def test_the_picture_follows_the_furthest_place_reached_and_takes_nothing_away():
-    assert "reach = Math.max(reach, part)" in SCRIPT and "root.style.setProperty('--reach'" in SCRIPT
+
+def test_text_counts_as_it_travels_and_a_packed_or_pictured_file_counts_whole():
+    # The host compresses text on the way; a drawing that is already packed, a picture and a font go as they are.
+    text = b"body{color:#111;margin:0}\n" * 4000
+    for name in ("index.html", "page.css", "bar.js", "drawing.svg"):
+        assert sent_size(name, text) < len(text) / 20, name
+    for name in ("drawing.bin", "drawing-ink.webp", "plate.webp", "cormorant.woff2"):
+        assert sent_size(name, text) == len(text), name
+
+
+def test_the_run_record_weighs_the_page_as_sent_and_keeps_its_size_on_disk_beside_it(tmp_path, plates):
+    big = DRAWING.replace(b"</svg>", b"<g>" + b'<rect width="1" height="1" fill="#888"/>' * 3000 + b"</g></svg>")
+    roomy = {"S1_PLATE": TemplateKind(name="drawing.svg", version=2, longest=200_000)}
+    small_report = build_site([night()], plates, tmp_path / "small", templates={"2030-02-03": drawing()}, kinds=roomy)
+    big_report = build_site([night()], plates, tmp_path / "big", templates={"2030-02-03": drawing(data=big, length=len(big), sha256=hashlib.sha256(big).hexdigest())},
+                            kinds=roomy)
+    small, large = small_report.pictures["2030-02-03"], big_report.pictures["2030-02-03"]
+    assert small["template"] == large["template"] == "drawing.svg"
+    # On disk the larger drawing counts whole; as sent, its repeated text shrinks to a small part of that.
+    assert large["disk_bytes"] - small["disk_bytes"] == len(big) - len(DRAWING)
+    assert 0 < large["bytes"] - small["bytes"] < (len(big) - len(DRAWING)) / 20
+    assert small["bytes"] < small["disk_bytes"]
+
+def test_the_picture_follows_the_place_of_the_music_back_and_forth_and_stays_whole_after_the_end():
+    # A seek back takes the picture back; at the end the page goes back to 0 by itself, and the picture stays whole until the next press or seek.
+    assert "Math.max(reach" not in SCRIPT and "if (started) reach = part" in SCRIPT and "root.style.setProperty('--reach'" in SCRIPT
     assert "new CustomEvent('reach'" in SCRIPT and "follow(1)" in SCRIPT
     for name in ("visibilitychange", "resize", "orientationchange", "pageshow"):
         assert f"'{name}'" in SCRIPT
     assert ":root{--reach:0;" in STYLE
 
 
-def test_with_reduced_motion_the_picture_moves_in_8_steps_and_nothing_grows_or_slides():
-    assert "calm.matches && reach < 1 ? Math.floor(reach * 8) / 8 : reach" in SCRIPT
+def test_with_reduced_motion_the_picture_follows_the_same_place_and_nothing_grows_or_slides():
+    assert "Math.floor(reach * 8)" not in SCRIPT
     _, blocks = _split_media(STYLE)
     reduced = " ".join(body for query, body in blocks if "prefers-reduced-motion:reduce" in query.replace(" ", ""))
     assert ".mark:active{transform:none}" in reduced
@@ -835,11 +906,24 @@ def test_no_page_says_not_found_and_a_lost_address_leads_to_the_front_page_which
     assert rules.index(r"RewriteRule (^|/)\. - [R=404,L]") < rules.index("RewriteRule ^ / [R=302")
 
 
-def test_a_browser_keeps_a_page_for_five_minutes_only_so_that_an_old_page_leaves_soon(tmp_path, plates):
+def test_a_page_is_asked_for_again_each_time_so_that_an_old_page_never_stays(tmp_path, plates):
     build_site([night()], plates, tmp_path / "site")
     rules = (tmp_path / "site/.htaccess").read_text("utf-8")
-    kept = re.search(r'<FilesMatch "\\\.\(html\|txt\)\x24">\s*Header set Cache-Control "public, max-age=(\d+)"', rules)
-    assert kept and int(kept[1]) <= 600
+    kept = re.search(r'<FilesMatch "\\\.\(html\|txt\)\x24">\s*Header set Cache-Control "([^"]+)"', rules)
+    assert kept and kept[1] == "no-cache"
+
+
+def test_a_browser_is_told_to_forget_any_https_only_rule_it_keeps(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    rules = (tmp_path / "site/.htaccess").read_text("utf-8")
+    assert 'Header always set Strict-Transport-Security "max-age=0"' in rules
+
+
+@pytest.mark.parametrize("kept, fault", [("no-cache", False), ("public, max-age=300", False), ("public, max-age=3600", True), ("", True)])
+def test_the_live_check_takes_a_page_that_is_asked_for_again_or_kept_10_minutes_at_most(kept, fault):
+    from src.sound.listen_page import _page_faults
+    page = Answer(200, {"content-type": "text/html; charset=utf-8", **HOST_HEADERS, **({"cache-control": kept} if kept else {})}, b"")
+    assert any("kept longer" in line for line in _page_faults("/", page)) == fault
 
 
 def test_printing_gives_dark_ink_on_white_without_the_bar_and_the_music_credit():
@@ -968,14 +1052,23 @@ def test_the_two_sealed_files_of_a_night_stand_in_the_drawing_s_place_and_the_ph
     report = build_site([night()], plates, tmp_path / "site", **sealed_arguments(given))
     folder = tmp_path / "site/2030-02-03"
     html = (folder / "index.html").read_text("utf-8")
-    assert (folder / "drawing.bin").read_bytes() == given.data and (folder / "drawing-ink.webp").read_bytes() == given.ink
+    data, ink = marked(folder, "drawing.bin"), marked(folder, "drawing-ink.webp")
+    assert data.read_bytes() == given.data and ink.read_bytes() == given.ink
     built = Page(html)
     assert built.all("html")[0]["data-picture"] == "template" and "data-fallback" not in built.all("html")[0]
     figure = built.all("figure")[0]
-    assert figure == {"data-file": "/2030-02-03/drawing.bin", "data-ink": "/2030-02-03/drawing-ink.webp", "data-night": "2030-02-03"}
+    assert figure == {"data-file": f"/2030-02-03/{data.name}", "data-ink": f"/2030-02-03/{ink.name}", "data-night": "2030-02-03"}
     assert "images.unsplash.com" in html
     assert report.pictures["2030-02-03"]["template"] == "drawing.bin" and report.pictures["2030-02-03"]["reason"] is None
     assert report.pictures["2030-02-03"]["bytes"] > len(given.data) + len(given.ink)
+
+
+def test_the_sealed_files_count_whole_as_sent_however_well_they_would_pack(tmp_path, plates):
+    plain = build_site([night()], plates, tmp_path / "plain", **sealed_arguments(sealed())).pictures["2030-02-03"]
+    zeros = build_site([night()], plates, tmp_path / "zeros", **sealed_arguments(sealed(body=bytes(4000)))).pictures["2030-02-03"]
+    # The page names the files by their hash, so its packed text may differ by a few bytes.
+    assert zeros["disk_bytes"] - plain["disk_bytes"] == 4000 - len(BODY)
+    assert abs(zeros["bytes"] - plain["bytes"] - (4000 - len(BODY))) <= 16
 
 
 @pytest.mark.parametrize("given, reason", [
@@ -995,7 +1088,7 @@ def test_a_sealed_pair_that_is_cut_damaged_foreign_or_of_another_version_gives_t
     report = build_site([night()], plates, tmp_path / "site", **sealed_arguments(given))
     html = (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
     assert 'data-picture="photograph"' in html and f'data-fallback="{reason}"' in html and "data-file" not in html
-    assert not (tmp_path / "site/2030-02-03/drawing.bin").exists() and not (tmp_path / "site/2030-02-03/drawing-ink.webp").exists()
+    assert not list((tmp_path / "site/2030-02-03").glob("drawing*"))
     assert report.pictures["2030-02-03"]["reason"] == reason
 
 
@@ -1078,8 +1171,9 @@ def test_the_two_files_of_a_drawn_picture_are_opened_and_the_missing_one_is_name
     build_site([night()], plates, tmp_path / "site", **sealed_arguments(sealed()))
     base = "https://readmeproject.app"
     assert check_site(base, ["2030-02-03"], served(tmp_path / "site")).failures == []
-    result = check_site(base, ["2030-02-03"], served(tmp_path / "site", **{base + "/2030-02-03/drawing-ink.webp": Answer(404)}))
-    assert any("drawing-ink.webp" in failure and "404" in failure for failure in result.failures)
+    ink = marked(tmp_path / "site/2030-02-03", "drawing-ink.webp").name
+    result = check_site(base, ["2030-02-03"], served(tmp_path / "site", **{base + f"/2030-02-03/{ink}": Answer(404)}))
+    assert any(ink in failure and "404" in failure for failure in result.failures)
 
 
 @pytest.mark.parametrize("header", ["content-security-policy", "x-content-type-options", "referrer-policy", "content-type", "cache-control"])
@@ -1156,26 +1250,78 @@ def test_the_figure_keeps_the_photograph_s_shape_before_the_photograph_has_come(
     assert '[data-photo="plate"] figure{aspect-ratio:auto}' in outside and "style.width" not in PICTURE
 
 
-# The privacy statement (Jamendo's terms ask for it before launch)
+# The privacy statement (Jamendo's API terms, 3.1: a transparent privacy policy that informs the users)
 
-PRIVACY_WITH_MUSIC = ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to three companies for files: Hostinger for the page, "
-                      "Unsplash for the photograph and Jamendo for the start of the recording, so that it is ready when you press play. "
-                      "Each of them can see your IP address and which browser you use.")
-PRIVACY_WITHOUT_MUSIC = ("We set no cookies and do not count visits. To show a page of this site, your browser asks up to two companies for files: Hostinger for the page and "
-                         "Unsplash for the photograph. Each of them can see your IP address and which browser you use.")
+PRIVACY_LINES_WITH_MUSIC = ("Page · Hostinger", "Photograph · Unsplash", "Music · Jamendo", "Each sees your IP address. The site counts nothing.")
+PRIVACY_LINES_WITHOUT_MUSIC = ("Page · Hostinger", "Photograph · Unsplash", "Each sees your IP address. The site counts nothing.")
+PRIVACY_WITH_MUSIC = " ".join(PRIVACY_LINES_WITH_MUSIC)
+PRIVACY_WITHOUT_MUSIC = " ".join(PRIVACY_LINES_WITHOUT_MUSIC)
+
+
+# Set as a night page without its picture (the owner's pick, 20 Dec 2026, 22:36: "P3: night page, no picture"): the companies stand as the credits,
+# one item each, and what they see as the phrase, one piece for each sentence.
+@pytest.mark.parametrize("music", [True, False])
+def test_the_privacy_text_is_one_line_for_each_company_and_one_for_what_they_see(music, tmp_path, plates):
+    build_site([night() if music else silent()], plates, tmp_path / "site")
+    html = (tmp_path / "site/privacy/index.html").read_text("utf-8")
+    body = re.search(r"<main>(.*?)</main>", html, re.S)[1]
+    assert re.fullmatch(r'<h1>Privacy</h1><ul class="src" role="list">(<li>[^<]+</li>)+</ul><p class="say"><span>[^<]+</span> <span>[^<]+</span></p>', body), body
+    lines = PRIVACY_LINES_WITH_MUSIC if music else PRIVACY_LINES_WITHOUT_MUSIC
+    assert re.findall(r"<li>([^<]+)</li>", body) == list(lines[:-1])
+    assert re.findall(r"<span>([^<]+)</span>", body) == ["Each sees your IP address.", "The site counts nothing."]
+    assert re.search(r'<footer><div class="way"><a id="back" href="/">Back to the edition</a></div></footer>', html)
+
+
+def test_the_privacy_page_is_laid_out_as_a_night_page_without_its_picture(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    css = next((tmp_path / "site/a").glob("page.*.css")).read_text("utf-8")
+    note = "\n".join(line for line in css.splitlines() if '[data-layout="note"]' in line)
+    assert '"date" auto "say" auto "src" auto "way" auto' in note
+    assert re.search(r'\[data-layout="note"\] \.say\{[^}]*font:400 var\(--phrase\)/1\.28 Corm', note)
+    assert re.search(r'\[data-layout="note"\] \.src\{[^}]*text-transform:uppercase', note)
+    assert "34em" not in note  # the one plain column is gone
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
-def test_every_page_has_a_quiet_privacy_link_beside_the_way_back(template):
-    footer = re.search(r"<footer>(.*?)</footer>", night_html(read_night(night(template)), Files(), False), re.S)[1]
+def test_a_night_without_music_names_no_privacy_link_unless_the_builder_is_asked_for_it(template):
+    html = night_html(read_night(silent(template)), Files(), False)
+    way = re.search(r'<div class="way">(.*?)</div>', re.search(r"<footer>(.*?)</footer>", html, re.S)[1], re.S)[1]
+    assert re.fullmatch(r'<a id="back" href="[^"]+">Back to the edition</a>', way)
+    assert "/privacy/" not in html and 'id="privacy"' not in html
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_asked_for_it_every_page_has_a_quiet_privacy_link_beside_the_way_back(template):
+    footer = re.search(r"<footer>(.*?)</footer>", night_html(read_night(silent(template)), Files(), False, privacy_link=True), re.S)[1]
     way = re.search(r'<div class="way">(.*?)</div>', footer, re.S)[1]
-    assert re.fullmatch(r'<a id="back" href="[^"]+">Back to the edition</a><a id="privacy" href="/privacy/">Privacy</a>', way)
+    assert re.fullmatch(r'<a id="back" href="[^"]+">Back to the edition</a><a id="privacy" href="/privacy/\?from=2030-02-03">Privacy</a>', way)
     assert "Photograph:" in footer and footer.index("Photograph:") < footer.index('class="way"')
+
+
+@pytest.mark.parametrize("music", [True, False])
+@pytest.mark.parametrize("privacy_link", [None, False, True])
+def test_the_privacy_page_stays_on_the_site_and_the_link_follows_the_music_unless_told(privacy_link, music, tmp_path, plates):
+    build_site([night() if music else silent()], plates, tmp_path / "site", privacy_link=privacy_link)
+    page = (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
+    linked = music if privacy_link is None else privacy_link
+    assert (tmp_path / "site/privacy/index.html").is_file()
+    assert ('href="/privacy/?from=2030-02-03"' in page) is linked and ('href="/privacy/?from=2030-02-03"' in (tmp_path / "site/index.html").read_text("utf-8")) is linked
+
+
+@pytest.mark.parametrize("music", [True, False])
+def test_the_command_links_the_privacy_page_on_music_nights_unless_told(music, tmp_path, plates):
+    records = tmp_path / "records"
+    records.mkdir()
+    (records / "2030-02-03.json").write_text(json.dumps(night() if music else silent()))
+    for name, extra, linked in (("plain", [], music), ("always", ["--privacy-link", "always"], True), ("never", ["--privacy-link", "never"], False)):
+        assert main(["--records", str(records), "--plates", str(plates), "--out", str(tmp_path / name), *extra]) == 0
+        assert ('href="/privacy/?from=2030-02-03"' in (tmp_path / name / "2030-02-03/index.html").read_text("utf-8")) is linked
 
 
 def privacy_text(site):
     html = (site / "privacy/index.html").read_text("utf-8")
-    return " ".join(re.sub(r"<[^>]+>", " ", re.search(r"<p>(.*?)</p>", html, re.S)[1]).split()), html
+    body = re.sub(r"<h1>.*?</h1>", "", re.search(r"<main>(.*?)</main>", html, re.S)[1], flags=re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", body).split()), html
 
 
 def test_the_privacy_page_says_the_text_with_music_when_any_page_has_music(tmp_path, plates):
@@ -1192,13 +1338,17 @@ def test_the_privacy_page_says_the_text_without_music_when_no_page_has_music(tmp
     assert privacy_text(tmp_path / "gone")[0] == PRIVACY_WITHOUT_MUSIC
 
 
-def test_the_privacy_page_is_plain_with_no_photograph_no_bar_no_script_and_the_way_back(tmp_path, plates):
+def test_the_privacy_page_is_plain_with_no_photograph_no_bar_one_small_script_and_the_way_back(tmp_path, plates):
     build_site([night()], plates, tmp_path / "site")
     html = privacy_text(tmp_path / "site")[1]
     built = Page(html)
-    assert not built.all("img") and not built.all("audio") and not built.all("script") and not built.all("button")
+    assert not built.all("img") and not built.all("audio") and not built.all("button")
+    # One script of our own, which only finds the way back to the night the page was opened from (privacy.js); no script in the page itself.
+    (script,) = built.all("script")
+    assert re.fullmatch(r"/a/privacy\.[0-9a-f]{10}\.js", script["src"]) and (tmp_path / "site" / script["src"][1:]).is_file()
+    assert "<script>" not in html
     assert built.all("html")[0]["data-layout"] == "note" and built.all("html")[0].get("data-picture") is None
-    assert [link["href"] for link in built.all("a")] == [EDITION_LINK]
+    assert [link["href"] for link in built.all("a")] == ["/"]
     assert '<i id="end" hidden></i>' in html and "Back to the edition" in html
 
 
@@ -1213,7 +1363,7 @@ def test_the_check_of_a_built_site_opens_the_privacy_page_and_names_one_that_is_
 def test_the_check_names_a_privacy_page_whose_text_does_not_match_the_music_of_the_site(built):
     base = "https://readmeproject.app"
     page = built / "privacy/index.html"
-    page.write_text(page.read_text("utf-8").replace(PRIVACY_WITH_MUSIC, PRIVACY_WITHOUT_MUSIC), "utf-8")
+    page.write_text(page.read_text("utf-8").replace("<li>Music · Jamendo</li>", ""), "utf-8")
     result = check_site(base, ["2030-02-04", "2030-02-03"], served(built))
     assert any("privacy" in failure.lower() and "music" in failure for failure in result.failures)
 
@@ -1227,9 +1377,10 @@ def test_the_check_names_a_page_of_ours_that_sets_a_cookie(built, path):
     assert any(failure.startswith(path) and "Set-Cookie" in failure for failure in result.failures)
 
 
-def test_the_privacy_page_keeps_its_way_back_at_the_start_of_the_line():
+def test_the_privacy_page_keeps_its_way_back_under_the_companies_on_the_centre_line():
     outside, _ = _split_media(STYLE)
-    assert '[data-layout="note"] footer{display:block;width:min(34em,100%);' in outside
+    footer, way = _css_rule(outside, '[data-layout="note"] footer'), _css_rule(outside, '[data-layout="note"] .way')
+    assert "grid-area:way" in footer and "text-align:center" in footer and "justify-content:center" in way
 
 
 # The fault seen in the keys check (Chrome, and Firefox on GitHub): a press on Pause that came a few milliseconds after a press on Play was undone
@@ -1246,11 +1397,11 @@ def test_a_new_press_on_play_does_not_show_plays_from_the_time_the_last_play_mov
 # A value for "never" must not be a small number: the clock counts from the page's start, so 0 is "a moment ago" in the first seconds of a page
 
 def test_nothing_that_means_never_is_a_small_number_in_the_clock_of_the_page():
-    assert "lastByte = now(), lastMove = -Infinity," in SCRIPT
+    assert "stillSince = now(), lastMove = -Infinity," in SCRIPT
     assert SCRIPT.split("const start = () => {")[1].split("};")[0].count("lastMove = -Infinity;") == 1
     assert SCRIPT.split("const reload = () => {")[1].split("};")[0].count("lastMove = -Infinity;") == 1
-    assert "lastByte = -Infinity; check();" in SCRIPT
-    assert not re.search(r"(lastMove|lastByte) = 0\b", SCRIPT)
+    assert "stillSince = -Infinity; check();" in SCRIPT
+    assert not re.search(r"(lastMove|stillSince) = 0\b", SCRIPT)
 
 
 # Second reading: musts and shoulds
@@ -1285,16 +1436,16 @@ def test_the_hosts_own_certificate_folder_is_never_touched_and_every_other_unkno
 
 def test_a_second_press_while_the_first_still_loads_does_not_start_the_download_again():
     toggle = SCRIPT.split("const toggle = () => {")[1].split("};")[0]
-    assert "else if (stale) { tries = 0; reload(); } else if (!wanted) start();" in toggle
+    assert "else if (stale) { tries = 0; reload(); } else if (broken) { tries = 1; reload(); } else if (!wanted) start();" in toggle
 
 
-def test_the_credit_row_of_a_recording_that_does_not_come_goes_when_the_answer_is_an_error_or_5_s_have_passed():
+def test_the_credit_row_and_the_bar_go_when_the_recording_answers_with_an_error_and_not_because_it_is_slow():
     outside, _ = _split_media(STYLE)
     assert "html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}" in outside and "html[data-music=gone] .music-credit" not in outside
-    assert "{ delete root.dataset.music; root.dataset.sound = 'here'; }" in SCRIPT
-    assert "const gone = () => { if (!arrived) root.dataset.music = 'gone'; };" in SCRIPT
-    assert "audio.addEventListener('error', gone);" in SCRIPT and "setTimeout(gone, 5000);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
-    assert "delete root.dataset.music;" in SCRIPT
+    assert "{ if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }" in SCRIPT
+    assert "const gone = () => { if (arrived || started) return; delete root.dataset.sound; root.dataset.music = 'gone'; };" in SCRIPT
+    assert "audio.addEventListener('error', gone);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
+    assert "setTimeout(gone" not in SCRIPT
 
 
 # A standstill of the time does not take the Pause away (the three-browser run: plays, paused, plays within 2 s)
@@ -1304,3 +1455,77 @@ def test_once_the_time_has_moved_the_mark_says_pause_until_the_reader_the_browse
     assert SCRIPT.count("MOVING") == 2 and SCRIPT.count("recent()") == 1 and "const recent = () => now() - lastMove < MOVING;" in SCRIPT
     assert "moved = true;" in SCRIPT and "a standstill does not change what a press does" in SCRIPT
     assert "const was = moved; reload(); moved = was;" in SCRIPT
+
+
+def _css_rule(css, selector):
+    match = re.search(re.escape(selector) + r"\{([^}]*)\}", css)
+    assert match, selector
+    return match[1]
+
+
+def _contrast(one, two):
+    def light(hex_colour):
+        def channel(c):
+            c = int(c, 16) / 255
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        r, g, b = (channel(hex_colour[i:i + 2]) for i in (1, 3, 5))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    high, low = sorted((light(one), light(two)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_the_privacy_link_is_set_quieter_than_the_rest_of_the_footer_and_stays_easy_to_press():
+    # The owner, 19 Dec 2026, 18:40: the privacy notice quieter and subtler, in the same family.
+    css = (ASSETS / "page.css").read_text("utf-8")
+    footer = next(rule for rule in re.findall(r"(?:^|\n)footer\{([^}]*)\}", css) if "font:" in rule)
+    link = _css_rule(css, "footer #privacy")
+    footer_size = float(re.search(r"font:\s*\d+\s+([\d.]+)px", footer)[1])
+    size = float(re.search(r"font-size:([\d.]+)px", link)[1])
+    assert 11 <= size < footer_size and "font-weight:400" in link
+    assert not re.search(r"(?:^|;)color:", link)  # the footer's own quiet colour, which every night's colours keep readable
+    assert re.search(r"text-decoration-color:color-mix\(in srgb,currentColor (\d+)%", link) and int(re.search(r"currentColor (\d+)%", link)[1]) < 55
+    assert "min-height" not in link  # the footer's 44 px stays
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_privacy_page_reads_quietly_and_still_passes_the_contrast_floor(scheme):
+    css = (ASSETS / "page.css").read_text("utf-8")
+    # "Privacy" and the companies in the quiet colour, as the date and the credits; the sentence in ink, as the phrase.
+    heading, companies, said = (_css_rule(css, f'[data-layout="note"] {part}') for part in ("h1", ".src", ".say"))
+    assert "color:var(--quiet)" in heading and "color:var(--quiet)" in companies and "color:var(--ink)" in said
+    block = css if scheme == "light" else re.search(r"prefers-color-scheme:dark\)\{:root\{([^}]*)\}", css)[1]
+    colours = dict(re.findall(r"--(bg|quiet|ink):(#[0-9a-f]{6})", block))
+    assert _contrast(colours["quiet"], colours["bg"]) >= 4.5 and _contrast(colours["ink"], colours["bg"]) >= 4.5
+
+
+# The facts that the bar gives the browser's media controls on the first play (bar.js), from what the page already shows
+
+
+def test_the_bar_holds_the_title_the_maker_and_the_word_with_the_date_for_the_media_controls():
+    html = night_html(read_night(night()), Files(), True)
+    shown = read_night(night())
+    (bar,) = Page(html).classed("bar")
+    assert bar["data-title"] == str(shown.piece["title"]) and bar["data-artist"] == str(shown.piece["maker"])
+    assert bar["data-album"] == re.search(r"<title>(.*?)</title>", html)[1]
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_night_without_music_gives_the_media_controls_nothing(template):
+    html = night_html(read_night(silent(template)), Files(), False)
+    assert "data-album" not in html and "data-artist" not in html and "bar.js" not in html
+
+
+def test_the_media_facts_are_not_addresses_and_name_no_artwork(tmp_path, plates):
+    build_site([night()], plates, tmp_path / "site")
+    html = (tmp_path / "site/2030-02-03/index.html").read_text("utf-8")
+    (bar,) = Page(html).classed("bar")
+    assert not any(value.startswith(("/", "http")) for name, value in bar.items() if name in ("data-title", "data-artist", "data-album"))
+    assert "artwork" not in html
+
+
+def test_the_check_reads_the_whole_privacy_text_and_not_only_its_first_paragraph(built):
+    base = "https://readmeproject.app"
+    page = built / "privacy/index.html"
+    page.write_text(page.read_text("utf-8").replace("</p></main>", "</p><p>We count you.</p></main>"), "utf-8")
+    result = check_site(base, ["2030-02-04", "2030-02-03"], served(built))
+    assert any("privacy text" in failure for failure in result.failures)
