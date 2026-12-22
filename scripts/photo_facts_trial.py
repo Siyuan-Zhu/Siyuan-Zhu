@@ -12,10 +12,11 @@ New York.
 Each asked night leaves one private record, photo_facts_trial:DATE: the facts, why there are none when they are unsure
 (photo_facts.REASONS), the reply's finish reason and token counts, what the night was charged, the model. No reply text,
 photograph id or label is stored. Before each call a placeholder record (reason failed, the reserve as the charge) is
-stored, so a call that dies is still counted. N is a total for all starts together, 0.50 at most: a start may spend the
-smaller of N and 0.50 less what the stored records say earlier starts charged, and refuses when nothing is left. A night
+stored, so a call that dies is still counted. N caps one start and 0.50 caps all starts together: a start may spend
+the smaller of N and 0.50 less what the stored records say earlier starts charged, and refuses when nothing is left. A night
 whose record has facts or a reason of its own is not asked again; one that is malformed, cut_off or failed is asked again
-on the next start, except that a night with no facts on its second try is given_up. Each record counts its tries. The
+on the next start, except that a night with no facts on its second try is given_up. Each record counts its tries with
+the present prompt. The
 cap across starts needs the real store: the run refuses unless STATE_STORE_BACKEND is firestore and the store is
 Firestore. It publishes nothing. It prints one JSON object of numbers, true or false, dates and fixed words (the kinds
 and directions in the facts, and the word that says why a run stopped), with no free text: the words the model wrote
@@ -94,11 +95,8 @@ def quiet(now: datetime) -> bool:
 def _cap(text: str) -> Optional[Decimal]:
     if not CAP_RE.fullmatch(text.strip()):
         return None
-    try:
-        cap = Decimal(text)
-    except InvalidOperation:
-        return None
-    return cap if cap.is_finite() and Decimal("0") < cap <= MAX_USD else None
+    cap = Decimal(text)
+    return cap if 0 < cap <= MAX_USD else None
 
 
 def parse_plan(text: str) -> Optional[List[Tuple[str, str]]]:
@@ -308,7 +306,7 @@ def run_trial(pairs: List[Tuple[str, str]], fetch: Callable[[str], Optional[Tupl
             continue
         # An earlier ask's charge stays in the sum, so the cap holds.
         before = _charged(earlier)
-        tries = _count(earlier, "tries") + 1
+        tries = (_count(earlier, "tries") if earlier is not None and earlier.get("by") == BY else 0) + 1
         placed: List[bool] = []
 
         def place(day: str = day, record_id: str = record_id, before: Decimal = before) -> None:

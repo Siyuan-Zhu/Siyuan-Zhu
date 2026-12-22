@@ -192,9 +192,3 @@ def read(client: Any, model: str, image_bytes: bytes, mime: str) -> Reading:
         return Reading(facts, reason, text, reply)
     except Exception:
         return Reading(None, FAILED)
-
-
-def ask(client: Any, model: str, image_bytes: bytes, mime: str) -> Tuple[Optional[Dict[str, Any]], str]:
-    """One call, no retry: the facts and the reply text. Any fault gives no facts and an empty text."""
-    reading = read(client, model, image_bytes, mime)
-    return reading.facts, reading.text
