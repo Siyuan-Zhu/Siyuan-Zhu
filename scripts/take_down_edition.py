@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
 
 from src.sound import withdrawn
 from src.state_store import _commit_documents, _normalize_mood_tally, get_state_store, git_commit_and_push_with_retry
+from src.zeitgeist.edition_execution import taken_down_id
 from src.zeitgeist.public_schema import EDITION_METADATA_FIELDS
 from src.zeitgeist.publication_commit import PublicationWorkspace
 
@@ -47,10 +48,6 @@ class Unfinished(Exception):
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def record_id(date: str) -> str:
-    return f"edition_taken_down:{date}"
 
 
 def public_files(date: str) -> list[str]:
@@ -94,7 +91,7 @@ def take_down(root: Path, store, date: str, publication_id: str, *, apply: bool 
     def read(collection: str, name: str):
         return client.collection(store._col(collection)).document(name).get()
 
-    pulse, feed, record = read("profile_state", "daily_pulse"), read("pulse_feed", "v1"), read("run_records", record_id(date))
+    pulse, feed, record = read("profile_state", "daily_pulse"), read("pulse_feed", "v1"), read("run_records", taken_down_id(date))
     if not pulse.exists or not feed.exists:
         raise Refused("the store has no current edition or no feed")
     existing, envelope = pulse.to_dict(), feed.to_dict()
@@ -116,7 +113,8 @@ def take_down(root: Path, store, date: str, publication_id: str, *, apply: bool 
     files = bundle_from_history(root, shown["publication_id"])
     if files is None:
         raise Refused(f"the pictures of {shown['date'][:10]} are not in this checkout's history")
-    said = {"date": date, "shown": shown["date"][:10], "removed": public_files(date)}
+    said = {"date": date, "shown": shown["date"][:10], "removed": public_files(date),
+            "still_up": "the night's listening page, until the site publisher uploads again (it doesn't while SITE_PUBLISH is off)"}
     if not unfinished:
         state = existing
         if newest:
@@ -126,7 +124,7 @@ def take_down(root: Path, store, date: str, publication_id: str, *, apply: bool 
         _check_pages(root, store, files, state, shown, envelope)
         if apply:
             writes = [(store._col("pulse_feed"), "v1", {"entries": rest}, feed),
-                      (store._col("run_records"), record_id(date), {"run_id": record_id(date), "kind": "edition_taken_down", "date": date,
+                      (store._col("run_records"), taken_down_id(date), {"run_id": taken_down_id(date), "kind": "edition_taken_down", "date": date,
                                                                      "publication_id": publication_id, "taken_down_at": utc_now().isoformat()}, record)]
             if newest:
                 writes.append((store._col("profile_state"), "daily_pulse", state, pulse))

@@ -204,6 +204,13 @@ def stuck_month(monkeypatch, *, lost=True):
     return wire, sha, observation
 
 
+def plan_for_another_month(wire):
+    """A plan whose own checksum holds and that is for December, under November's name."""
+    plan = wire.docs["handoff_2026-11"]["plan"]
+    plan["destination_month"] = "2026-12"
+    plan["record_sha256"] = auto.digest({key: value for key, value in plan.items() if key != "record_sha256"})
+
+
 def free(wire, sha, apply=True, now=datetime(2026,11,1,9,tzinfo=timezone.utc)):
     return runtime.free_stuck_month(wire.store, expected_policy_sha=sha, now=now, apply=apply)
 
@@ -240,6 +247,8 @@ def test_a_change_of_month_that_arrived_is_left_to_the_engine(monkeypatch):
 @pytest.mark.parametrize("spoil,why", [
     (lambda wire: wire.versions.update({"2026-10": 2}), "changed since"),
     (lambda wire: wire.docs["2026-10"].update(cash_spent_before_ledger_usd="1"), "changed since"),
+    (lambda wire: wire.docs.update({"2026-11": {"month": "2026-11"}}) or wire.versions.update({"2026-11": 1}), "changed since"),
+    (lambda wire: plan_for_another_month(wire), "changed since"),
     (lambda wire: wire.docs["handoff_2026-11"]["plan"].update(destination_month="2026-12"), "digest mismatch"),
     (lambda wire: wire.docs["handoff_2026-11"].update(policy_sha256="a"*64), "Invalid"),
     (lambda wire: wire.docs["handoff_2026-11"].update(status="complete"), "No change of month"),

@@ -107,11 +107,18 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
             print(json.dumps({'status': 'already_current', 'date': str(target_date),
                               'generation_calls': 0}))
             return False
-        from src.zeitgeist.edition_execution import for_store
+        from src.zeitgeist.edition_execution import for_store, taken_down_id
         execution = for_store(store, target_date, env)
         if execution is not None:
             claim = execution.claim(now=now, source_revision=env.get('GITHUB_SHA','local'),
                                     trigger=outcome['trigger'])
+            if claim is None and store.load_run_record(taken_down_id(target_date)):
+                # It was published and taken down on purpose: the edition before it stays up, and none is made again today.
+                outcome.update(status='already_current', canonical_commit='not_required',
+                               git_publication='not_required', recovery_action='none')
+                save_outcome(receipt, outcome)
+                print(json.dumps({'status': 'taken_down', 'date': str(target_date), 'generation_calls': 0}))
+                return False
             if claim is None:
                 raise RuntimeError('Execution is published but public state is stale; reconcile before generation')
         if env.get('SPEND_POLICY_SHA256'):
