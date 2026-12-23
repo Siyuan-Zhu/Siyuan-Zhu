@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 import pytest
 
 from scripts import site_publish
-from src.site_publish import look, nightly, runner
+from src.site_publish import composition, look, nightly, runner
 from src.site_publish.shared_lock import Held
 from src.sound import compose, listen_page, withdrawn
 from src.sound.scene import SCENES
@@ -478,6 +478,12 @@ def test_a_chosen_page_is_built_with_what_was_seen_in_its_photograph(monkeypatch
     assert world.choice == "taken" and world.composed.startswith("QUIET space: light")
 
 
+def test_a_page_that_the_file_itself_holds_goes_to_the_builder_with_the_file(monkeypatch, tmp_path):
+    world, calls = chosen_build(monkeypatch, tmp_path, '{"pick": "composed", "page": {}}', [(0, "composed: QUIET composed\nicon: QUIET color\n[make_first] ok\n")])
+    assert calls == [["--compose", str(tmp_path / "photograph.jpg"), "--pick", "composed", "--photo-facts", str(tmp_path / "data/page_choice/2026-12-19.json")]]
+    assert (world.choice, world.composed, world.icon) == ("taken", "QUIET composed", "color")
+
+
 def test_without_a_choice_the_page_is_built_as_before(monkeypatch, tmp_path):
     world, calls = chosen_build(monkeypatch, tmp_path, None, [(0, RULE)])
     assert calls == [["--photograph", str(tmp_path / "photograph.jpg")]] and world.choice is None
@@ -522,9 +528,12 @@ def test_every_choice_file_in_this_repository_can_be_taken():
     assert files
     for path in files:
         given = runner.RunnerWorld.choice_file(path.stem)
-        assert datetime.date.fromisoformat(path.stem) and set(given) <= {"pick", "music", "focus", "home", "keep", "heart", "tones", "dress", "moves", "icon"}, path.name
+        assert datetime.date.fromisoformat(path.stem) and set(given) <= {"pick", "music", "focus", "home", "keep", "heart", "tones", "dress", "moves", "icon", "page"}, path.name
         if "pick" in given:
             assert runner.PAGE_NAME.match(given["pick"]), path.name
+        assert ("page" in given) == (given.get("pick") == "composed"), path.name
+        if "page" in given:
+            composition.read(given["page"])
         compose.read_move(given.get("moves"))
         assert "icon" not in given or compose.read_icon(given["icon"]), path.name
         facts = compose.read_facts(path) if "focus" in given else None

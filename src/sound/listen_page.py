@@ -25,7 +25,7 @@ import time
 import zlib
 from html.parser import HTMLParser
 from types import MappingProxyType
-from typing import Callable, Collection, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Callable, Collection, Iterable, Mapping, Sequence
 import urllib.error
 import urllib.request
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
@@ -36,6 +36,9 @@ from src.sound.scene import SCENES, Dress, warmed, worn
 from src.sound.space import (
     APART, BRIGHT, DEFAULT_SPACE, LIGHT, OFF_MIDDLE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
 )
+
+if TYPE_CHECKING:   # composed.py builds on this module
+    from src.sound.composed import ComposedPage
 
 SITE = "https://readmeproject.app"
 EDITION = "https://github.com/Siyuan-Zhu"
@@ -492,7 +495,10 @@ def _music_credit(raw: Mapping[str, object], narrow: bool = False) -> str:
     return f'{name}{NARROW_DOT if narrow else " · "}<span class="end">{links}</span>'
 
 
-def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False, icon: str | None = None) -> str:
+NEAR = 24   # letters: so long a name stands on one line with "Unsplash", under the longer words of a drawing
+
+
+def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False, icon: str | None = None, shown: str = "Photograph:") -> str:
     music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece, narrow)}</dd></div>' if night.piece else ""
     # On a night with music, by the owner's word (19 Dec 2026, 18:12), for Jamendo's API terms 3.1; the privacy page is always on the site.
     # The link carries the night and the mark of its icon, so that the privacy page can lead back to it and show the same icon (privacy.js).
@@ -501,9 +507,10 @@ def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool =
     unsplash = f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>'
     photograph = f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a>' + (
         f'{NARROW_DOT}<span class="end">{unsplash}</span>' if narrow else f" · {unsplash}")
+    near = ' class="nb"' if shown != "Photograph:" and len(night.photographer) <= NEAR else ""
     # One wording on every template. The music comes last, so that the place kept for it falls at the foot of the credits.
     return (f'<footer><div class="cred"><time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time><dl id="credits">'
-            f'<div><dt class="caps">Photograph:</dt><dd>{photograph}</dd></div>{music}</dl></div>'
+            f'<div><dt class="caps">{shown}</dt><dd{near}>{photograph}</dd></div>{music}</dl></div>'
             f'<div class="way"><a id="back" href="{EDITION}">Back to the edition</a>{privacy}</div></footer>')
 
 
@@ -655,7 +662,7 @@ def _marked(name: str, data: bytes) -> str:
     return f"{stem}.{hashlib.sha256(data).hexdigest()[:10]}.{ending}"
 
 
-def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
+def _publish_assets(out: Path, assets: Path, drawn: bool, composed: bool = False) -> dict[str, str]:
     """Copy style, script and fonts under names that change with their content, so a browser may keep them. Those of the drawing only for a site that has one."""
     files: dict[str, str] = {}
     (out / "a").mkdir()
@@ -670,7 +677,11 @@ def _publish_assets(out: Path, assets: Path, drawn: bool) -> dict[str, str]:
         publish(name, (assets / "fonts" / name).read_bytes())
         css = css.replace(f"url(fonts/{name})", f"url({files[name]})")
     publish("page.css", css.encode("utf-8"))
-    for name in ("space.css", "picture.js", "bar.js", "privacy.js", "icon.svg", *(("drawn.css", "drawn.js", "engraving.js") if drawn else ())):
+    if composed:   # such a page stands alone: the fonts, and its own style (composed.css)
+        faces = [line for line in css.splitlines() if line.startswith("@font-face") and "EntryLabel" not in line]
+        publish("composed.css", "\n".join([*faces, (assets / "composed.css").read_text("utf-8")]).encode("utf-8"))
+    kinds = ("drawn.css", "drawn.js") if drawn else (), ("engraving.js",) if drawn or composed else (), ("composed.js",) if composed else ()
+    for name in ("space.css", "picture.js", "bar.js", "privacy.js", "icon.svg", *(name for kind in kinds for name in kind)):
         data = (assets / name).read_bytes()
         if name.endswith(".js"):  # lines that are only a comment stay in the source, not in what each visitor loads
             data = "\n".join(line for line in data.decode("utf-8").splitlines() if not re.match(r"\s*//", line)).encode("utf-8") + b"\n"
@@ -717,8 +728,9 @@ def _weight(html: str, out: Path, night_files: Mapping[str, bytes]) -> tuple[int
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
                 templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts],
                 privacy_link: bool | None = None, template_bar: bool = False, casts: Mapping[str, bytes] = MappingProxyType({}),
-                dresses: Mapping[str, Dress] = MappingProxyType({}), icons: Mapping[str, Mapping[int, bytes]] = MappingProxyType({})) -> dict[str, dict[str, object]]:
-    files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
+                dresses: Mapping[str, Dress] = MappingProxyType({}), icons: Mapping[str, Mapping[int, bytes]] = MappingProxyType({}),
+                pages: Mapping[str, ComposedPage] = MappingProxyType({})) -> dict[str, dict[str, object]]:
+    files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values()), any(str(night.date) in pages for night in ordered)), {}
     icon = _icon_links("", {}, files)
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
@@ -746,7 +758,14 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         if space == LIGHT:
             marks["cast.webp"], own["cast.webp"] = _marked("cast.webp", light), light
             (folder / marks["cast.webp"]).write_bytes(light)
-        css = night_css(night, space, seen, f"/{night.date}/{marks['cast.webp']}" if space == LIGHT else "") + (drawn_css(night, picture.layout, seen) if picture.layout else "")
+        if page := pages.get(str(night.date)):
+            css = page.css
+            for name, data in page.drawing.items():
+                marks[name] = _marked(name, data)
+                (folder / marks[name]).write_bytes(data)
+            own |= {name: data for name, data in page.drawing.items() if name not in ("upright.bin", "flat.bin")}   # a visitor loads one of the three
+        else:
+            css = night_css(night, space, seen, f"/{night.date}/{marks['cast.webp']}" if space == LIGHT else "") + (drawn_css(night, picture.layout, seen) if picture.layout else "")
         marks["night.css"] = _marked("night.css", css.encode("utf-8"))
         (folder / marks["night.css"]).write_bytes(css.encode("utf-8"))
         both = {"plate.webp": plates / f"{night.date}.webp", "plate-dark.webp": dark}
@@ -762,7 +781,8 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
             (folder / marks[name]).write_bytes(data)
             if size == TAB_LOADS:
                 own[name] = data
-        html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link, template_bar)
+        html = (page.html(files, marks, privacy_link) if page else
+                night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link, template_bar))
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.
         for name, plate in both.items():
@@ -772,7 +792,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
             (out / "index.html").write_text(html, "utf-8")
             icon = _icon_links(f"/{night.date}/", marks, files)
         sent, on_disk = _weight(html, out, own | {"night.css": css.encode("utf-8")})
-        notes[str(night.date)] = {"template": picture.name or "photograph", "space": space, "reason": picture.reason, "bytes": sent, "disk_bytes": on_disk,
+        notes[str(night.date)] = {"template": picture.name or "photograph", "space": "composed" if page else space, "reason": picture.reason, "bytes": sent, "disk_bytes": on_disk,
                                   "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                                   "seconds": round(time.perf_counter() - began, 3)}
     (out / ".htaccess").write_text((assets / "htaccess").read_text("utf-8").replace("{policy}", _policy(ordered)), "utf-8")
@@ -814,7 +834,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
                kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
                spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None,
                template_bar: bool = False, casts: Mapping[str, bytes] | None = None, dresses: Mapping[str, Dress] | None = None,
-               icons: Mapping[str, Mapping[int, bytes]] | None = None) -> SiteReport:
+               icons: Mapping[str, Mapping[int, bytes]] | None = None, pages: Mapping[str, ComposedPage] | None = None) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
     templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
     night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
@@ -822,7 +842,8 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph.
     template_bar gives each drawn night the bar of its template instead of bar 3. casts holds the picture of the light (cast.py) for a night in
     the layout "light"; without it that night gets the whole photograph. dresses holds the colours and the lettering of a night in a scene (scene.py).
-    icons holds a night's own icon by size (tab_icon.py); a night without one has the site's sign."""
+    icons holds a night's own icon by size (tab_icon.py); a night without one has the site's sign. pages holds the nights that are built from a file
+    of their own (composed.py); for them templates, spaces, casts and dresses say nothing."""
     out, templates = out.resolve(), templates or {}
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
@@ -837,7 +858,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     try:
         pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
         report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar, casts or {},
-                                      dresses or {}, icons or {})
+                                      dresses or {}, icons or {}, pages or {})
         work.chmod(0o755)
         work.replace(out)
     except BaseException:

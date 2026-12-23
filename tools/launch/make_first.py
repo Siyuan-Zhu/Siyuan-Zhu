@@ -28,8 +28,8 @@ most 80 characters. CODE is from a-z 0-9 underscore hyphen, at most 40 character
 --compose PHOTO is the night's photograph for the branch's own choice of page (compose.py, as listen_page --photographs): for PAGE with its music
 and for QUIET without it, the drawing that puts the word in the picture, else the drawing under the picture, else a space, by the fixed rule. --photo-facts FILE gives what was seen in it.
 Each page says what was chosen: "composed: NAME PICK (REASON)", and what became of its icon: "icon: NAME WORDS". --compose takes none of --photograph, --drawings and --layout.
---pick NAME with --compose takes that page in place of the rule's, by the name that "composed" prints ("space: light", "drawn: under"). A night
-that does not allow it is refused.
+--pick NAME with --compose takes that page in place of the rule's, by the name that "composed" prints ("space: light", "drawn: under"), and
+--pick composed takes the page that --photo-facts FILE holds under "page". A night that does not allow it is refused.
 --unlike PLACE with --compose is where the page before had its words, as space.arrangement says it ("under, centre"): the rule takes a page that
 has them elsewhere, when it has one.
 
@@ -77,6 +77,8 @@ INVENTED = "2030-01-01"
 RAQM_FIX = ("the letters cannot be measured here: the library libraqm is missing "
             "(macOS: start with DYLD_LIBRARY_PATH=/opt/homebrew/lib; Debian or Ubuntu: apt install libraqm0)")
 HIDDEN_SHAPE = re.compile(r"[0-9a-f]{32}")
+COMPOSED = "composed"   # the pick of a night whose file holds the whole page
+NO_ICON = "no subject reads at 16 px"   # as compose._icons says it
 NO_COLOUR = "almost no colour in it"  # drawn.choose_layout: the one reason besides compose.PICTURE_SAYS_NO that the picture itself gives
 # The drawing was too slow, ran out of memory, died, or met its own input limits (engrave.py: MAX_PIXELS and MAX_BYTES). None of these stops the build.
 # This becomes compose.DRAWING_FAILED when the engrave-classes PR merges.
@@ -355,16 +357,43 @@ def composed_options(record: dict, plates: Path, photographs: Path, facts: Path 
     return more | ({"casts": found.casts, "dresses": found.dresses} if pick else {}), {"composed": found.choices[record["date"]]}
 
 
+def from_file(record: dict, plates: Path, photograph: Path, file: Path) -> tuple[dict, dict]:
+    """The page that is composed in the night's own file, under "page" (src/site_publish/composition.py), as build_site takes it."""
+    from src.site_publish.composition import read
+    from src.site_publish.night_page import icon_of, page_of
+    from src.sound import drawn
+    from src.sound.listen_page import accepted_nights
+    if not drawn.can_shape():
+        raise Refused(RAQM_FIX)
+    nights, left_out = accepted_nights([record], plates)
+    if left_out:
+        raise Refused(f"the builder leaves the night out: {left_out}")
+    data = photograph.read_bytes()
+    try:
+        page = read(json.loads(file.read_text("utf-8"))["page"])
+        composed = page_of(*nights.values(), page, data)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Refused(f"the night's file: {error}", "page_file") from None
+    try:
+        icon = icon_of(page, data)
+        said = page.finish if icon else NO_ICON
+    except Exception:   # as in compose._icons: whatever goes wrong with the icon, the night has its page
+        icon, said = {}, "failed"
+    more = {"pages": {record["date"]: composed}, "icons": {record["date"]: icon}}
+    return more, {"composed": {"pick": COMPOSED, "candidates": [], "icon": said}}
+
+
 def pages_made(options: argparse.Namespace, record: dict, plates: Path, root: Path, names: tuple[str, ...]) -> dict[str, tuple[dict, dict]]:
     """For each page to build (PAGE with its music, QUIET without it): what the builder takes and what to tell of it. Composed, the two
     pages are chosen apart, as the fixed rule has one choice with music and another without it."""
     if not options.compose:
         plan = builder_options(options, record, root)
         return {name: plan for name in names}
+    records = {name: record if name == "PAGE" else record | {"piece": None, "recording": None} for name in names}
+    if options.pick == COMPOSED:
+        return {name: from_file(each, plates, options.compose, options.photo_facts) for name, each in records.items()}
     photographs, facts = place_photograph(options, record["date"], root)
-    return {name: composed_options(record if name == "PAGE" else record | {"piece": None, "recording": None}, plates, photographs, facts, root / f"candidates-{name}",
-                                   options.pick, options.unlike)
-            for name in names}
+    return {name: composed_options(each, plates, photographs, facts, root / f"candidates-{name}", options.pick, options.unlike) for name, each in records.items()}
 
 
 def build(record: dict, plates: Path, out: Path, quiet: bool, more: dict, composed: bool = False) -> dict:
@@ -581,6 +610,8 @@ def make(options: argparse.Namespace) -> str:
         raise Refused("--compose chooses the page itself: not together with --photograph, --drawings or --layout")
     if options.pick and not options.compose:
         raise Refused("--pick needs --compose")
+    if options.pick == COMPOSED and not options.photo_facts:
+        raise Refused("--pick composed needs --photo-facts, the file with the page")
     if options.unlike and (options.pick or not options.compose):
         raise Refused("--unlike needs --compose, and a page that is named by --pick stands")
     if options.no_music and (options.track or options.facts or options.live or options.hidden_track or options.keep_hidden):

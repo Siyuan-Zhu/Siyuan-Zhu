@@ -5,6 +5,7 @@
    options.place(w, h)         where the 1350 x 900 sheet stands in the canvas, in CSS px: {s: scale, x, y}. Default: cover, centred
    options.weight(x, y)        0 to 1 at a place of the canvas, in CSS px: thins the strokes down to a hairline; at 0 they end. With options.loose each ends a little before or after its neighbour. Default: 1
    options.keep(x, y)          true where no stroke may stand. (Strokes that bend round a place are made in engrave.py: pack(photo, keep=...).)
+   options.from                [left, top, right, bottom] in shares of the sheet: the colour starts in this box and spreads evenly round it. Default: where the first strokes took colour
    The ground is the canvas's background-color, the ink its color.
    Returns a promise of {layout(), arrive(ms), colour(p), p, strokes, map}. p goes from 0 (ink) to 1 (every stroke has the photograph's colour) and is the share of the strokes that has it; in between the colour is one soft area that grows from where the first strokes took it.
    The promise fails, and nothing is drawn, for a file that is missing, cut, damaged, not sealed, of another night or of another version, for an ink picture the browser cannot read,
@@ -97,9 +98,9 @@ const build = async (T, quick) => {
 /* The colour comes as a soft area and not stroke by stroke, so that a calm sky has no stripes. Its order is that of the strokes, made smooth:
    one area that grows from the place where the first strokes took colour. */
 // colour amount: begin
-const FW = 90, FH = 60, EDGE = .30, turn = (() => { let a = new Float32Array(FW * FH), b = new Float32Array(FW * FH); for (const s of S) for (let j = 0; j < s.n; j += 2) { const x = s.X[j] / W * FW | 0, y = s.Y[j] / H * FH | 0; if (x >= 0 && y >= 0 && x < FW && y < FH) { a[y * FW + x] += s.start; b[y * FW + x]++ } }
+const FW = 90, FH = 60, EDGE = .30, from = o.from, turn = (() => { let a = new Float32Array(FW * FH), b = new Float32Array(FW * FH); for (const s of S) for (let j = 0; j < s.n; j += 2) { const x = s.X[j] / W * FW | 0, y = s.Y[j] / H * FH | 0; if (x >= 0 && y >= 0 && x < FW && y < FH) { a[y * FW + x] += s.start; b[y * FW + x]++ } }
   const blur = v => { for (const [n1, n2, d1, d2] of [[FH, FW, FW, 1], [FW, FH, 1, FW]]) { const o = new Float32Array(v.length), R = 4; for (let i = 0; i < n1; i++) for (let j = 0; j < n2; j++) { let t = 0; for (let k = -R; k <= R; k++) t += v[i * d1 + Math.max(0, Math.min(n2 - 1, j + k)) * d2]; o[i * d1 + j * d2] = t / (2 * R + 1) } v = o } return v };
-  a = blur(blur(a)); b = blur(blur(b)); const v = a.map((x, i) => x / (b[i] + .01)), o = [...v.keys()].sort((i, j) => v[i] - v[j]), r = new Float32Array(v.length); o.forEach((i, k) => r[i] = k / v.length); const c = o[0] % FW, d = o[0] / FW | 0, far = r.map((x, i) => .3 * x + .7 * Math.hypot(i % FW - c, (i / FW | 0) - d) / 70), rk = [...far.keys()].sort((i, j) => far[i] - far[j]); rk.forEach((i, k) => r[i] = k / v.length); return blur(r) })();
+  a = blur(blur(a)); b = blur(blur(b)); const v = a.map((x, i) => x / (b[i] + .01)), o = [...v.keys()].sort((i, j) => v[i] - v[j]), r = new Float32Array(v.length); o.forEach((i, k) => r[i] = k / v.length); const c = o[0] % FW, d = o[0] / FW | 0, [L0, T0, R0, B0] = from || [], far = r.map((x, i) => { const X = (i % FW + .5) / FW, Y = ((i / FW | 0) + .5) / FH; return from ? .06 * x + Math.hypot(Math.max(0, L0 - X, X - R0) * W, Math.max(0, T0 - Y, Y - B0) * H) / W : .3 * x + .7 * Math.hypot(i % FW - c, (i / FW | 0) - d) / 70 }), rk = [...far.keys()].sort((i, j) => far[i] - far[j]); rk.forEach((i, k) => r[i] = k / v.length); return blur(r) })();
 /* The colour of one cell of the soft area when its front stands at f, from 0 to 1. */
 const edge = (f, i) => { const q = Math.max(0, Math.min(1, (f * (1 + EDGE) - turn[i]) / EDGE)); return q * q * (3 - 2 * q) };
 /* p is the share of the drawn strokes, by the room their colour takes on the canvas, that has its colour. The soft edge alone would show 2 % of it at

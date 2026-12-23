@@ -1,0 +1,326 @@
+"""A page that is built from the night's file (src/sound/composed.py): it stands alone, says in words and numbers what the file says, and leaves the photograph
+as it was taken."""
+import copy
+import itertools
+from dataclasses import replace
+from pathlib import Path
+import re
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image, ImageDraw
+import pytest
+
+from src.site_publish import composition as made
+from src.site_publish.composition import Impossible, read
+from src.sound import composed, engrave
+from src.sound.composed import ComposedPage, drawing_files, night_css, over, seat, state, toward
+from src.sound.edition import contrast, read_night
+from src.sound.engrave import H, W
+from src.sound.listen_page import build_site
+from tests.shaping import SHAPED
+from tests.test_composition import GAUDETE, SOTTO_VOCE
+from tests.test_drawn import raw_strokes
+from tests.test_listen_page import night, plates  # noqa: F401 (plates is a fixture)
+
+DATE = "2030-02-03"
+ASSETS = Path(composed.__file__).parent / "assets"
+STYLE = re.sub(r"/\*.*?\*/", "", (ASSETS / "composed.css").read_text("utf-8"), flags=re.S)
+
+
+def a_drawing():
+    return engrave.Drawing(raw_strokes((500, 260, 120), (500, 700, 120)), Image.new("RGB", (8, 6), "#884422"), "night", .3, 2, 40, .2, .25, .1)
+
+
+def built(tmp_path, plates, file, name="site"):  # noqa: F811
+    record = night()
+    at, page = read_night(record), read(copy.deepcopy(file))
+    drawing = drawing_files(at, page, a_drawing()) if page.picture == "drawing" else {}
+    out = tmp_path / name
+    report = build_site([record], plates, out, pages={DATE: ComposedPage(at, page, drawing)})
+    folder = out / DATE
+    return report, folder, (folder / "index.html").read_text("utf-8")
+
+
+def sheets(html):
+    return re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
+
+
+def test_the_page_says_what_the_file_says_and_brings_its_own_style_only(tmp_path, plates):  # noqa: F811
+    report, folder, html = built(tmp_path, plates, SOTTO_VOCE)
+    root = re.search(r"<html [^>]*>", html)[0]
+    for words in ('data-layout="composed"', 'data-frame="small"', 'data-moves="light"', 'data-bar="loudness"', 'data-arrival="light"', 'data-toward="right"'):
+        assert words in root
+    shared, own = sheets(html)
+    assert re.fullmatch(r"/a/composed\.[0-9a-f]{10}\.css", shared) and own.startswith(f"/{DATE}/night.")
+    assert "@font-face" in (folder.parent / shared[1:]).read_text("utf-8")
+    assert '<i class="light" aria-hidden="true"></i>' in html and 'fetchpriority="high"' in html
+    assert report.pictures[DATE]["space"] == "composed"
+    wide, upright = (round(high * night()["photo_width"] / night()["photo_height"]) for high in (100, 45 / .56))
+    assert f'sizes="(max-aspect-ratio:1/1) {upright}vh,{wide}vh"' in html      # small: as high as its door asks, also where that is wider than a phone
+
+
+@SHAPED
+def test_a_drawing_names_both_cuts_and_a_visitor_loads_one(tmp_path, plates):  # noqa: F811
+    _, folder, html = built(tmp_path, plates, GAUDETE)
+    script = re.search(r'<script src="/a/composed\.[^>]*>', html)[0]
+    names = [re.search(rf'data-{name}="/{DATE}/([^"]+)"', script)[1] for name in ("wide", "upright", "ink")]
+    assert all((folder / name).is_file() for name in names) and 'data-from="[0.0, 0.6, 1.0, 0.68]"' in script
+    assert "engraving." in html and 'loading="lazy"' in html
+    assert re.search(r'sizes="max\(100vw,\d+vh\)"', html)      # it fills the window, and on a phone it is wider than that
+    _, _, plain = built(tmp_path, plates, SOTTO_VOCE, "plain")
+    assert "engraving." not in plain
+
+
+@SHAPED
+def test_everything_that_is_read_can_be_built():
+    """Every combination of the parts is refused in a sentence, or its page has every number and every rule that it needs."""
+    at, marks = read_night(night()), {name: name for name in ("night.css", "wide.bin", "upright.bin", "flat.bin", "ink.webp")}
+    files = dict.fromkeys(("composed.css", "composed.js", "bar.js", "engraving.js", "icon.svg", *(font for _, _, font in composed.FONTS.values())), "/a/x")
+    needed = {name for name in re.findall(r"var\(--([\w-]+)\)", STYLE)} - set(re.findall(r"(?:--|@property --)([\w-]+)[:{]", STYLE))
+    only = {"light": {"gx", "gy", "gw", "gh", "mx", "my"}, "drawing": {prefix + name for prefix in "wp" for name in ("k", "kx", "ky")}, "small": {"tall", "ptall"}, "script": {"p", "i"}}
+    accepted = 0
+    for picture, frame, moves, bar, arrival, sentence in itertools.product(made.PICTURES, made.FRAMES, made.MOVES, made.BARS, made.ARRIVALS, made.SENTENCES):
+        file = copy.deepcopy(SOTTO_VOCE)
+        file["act"]["by"] = "visitor"
+        file |= {"picture": {"kind": picture, "starts": [0, .6, 1, .7] if moves == "color" else None}, "frame": {"kind": frame, "focus": [.45, .45], "shows": None},
+                 "moves": {"kind": moves, "light": SOTTO_VOCE["moves"]["light"] if moves == "light" else None}, "bar": bar, "arrival": arrival, "sentence": sentence}
+        try:
+            page = read(file)
+        except Impossible:
+            continue
+        if why := composed.unbuilt(page):
+            assert picture == "drawing" and arrival != "lines", why
+            continue
+        accepted += 1
+        has = set(re.findall(r"--([\w-]+):", night_css(at, page)))
+        assert needed - only["script"] - (set() if page.light else only["light"]) - (set() if picture == "drawing" else only["drawing"]) - (set() if frame == "small" else only["small"]) - (set() if over(page) else {"keep-at"}) <= has, (picture, frame, moves, arrival)
+        html = ComposedPage(at, page).html(files, marks)
+        assert ("engraving" in html or "data-wide=" in html) == (picture == "drawing") and ("data-from=" in html) == (moves == "color")
+        for name, value in (("frame", frame), ("arrival", arrival)):
+            assert value == "window" or f'[data-{name}="{value}"]' in STYLE, value
+    assert accepted >= 40
+
+
+@pytest.mark.parametrize("part, value, why", [
+    ("frame", {"kind": "small", "focus": [.45, .45], "shows": [.4, 0, .6, 1]}, "too little of the photograph"),
+    ("word", {"place": "page", "on": "the dark that goes on", "wide": None, "phone": None}, "stands beside the photograph"),
+    ("touch", {"kind": "stay", "on": "the door", "at": None, "says": "Whoever stays sees more."}, "the press on the word")])
+def test_what_has_no_page_yet_is_refused_in_a_sentence(part, value, why):
+    file = copy.deepcopy(SOTTO_VOCE)
+    file["word"]["phone"] = [.1, .6, .4, .66]   # over the bar in every frame
+    page = read(file | {part: value})
+    assert why in composed.unbuilt(page)
+    with pytest.raises(ValueError, match=why):
+        ComposedPage(read_night(night()), page)
+
+
+def test_a_photograph_that_fades_to_one_side_makes_room_there_for_the_words():
+    for left, side in ((.05, "left"), (.7, "right")):
+        file = copy.deepcopy(SOTTO_VOCE) | {"frame": {"kind": "side", "focus": [.45, .45], "shows": None}, "keep": []}
+        file["word"] |= {"wide": [left, .6, left + .25, .7]}
+        assert composed.state(read_night(night()), read(file))["side"] == side
+
+
+def test_a_foot_on_the_ground_is_said_on_the_page_and_is_only_for_a_photograph_that_fills_the_window():
+    file = copy.deepcopy(SOTTO_VOCE) | {"frame": {"kind": "window", "focus": [.45, .45], "shows": None, "foot": "ground"}, "keep": []}
+    file["word"]["phone"] = [.1, .5, .4, .56]
+    assert composed.state(read_night(night()), read(file))["foot"] == "ground"
+    assert "foot" not in composed.state(read_night(night()), read(file | {"frame": {"kind": "window", "focus": [.45, .45], "shows": None}}))
+    for frame in ("small", "paper", "side"):
+        with pytest.raises(Impossible, match="fills the window fades"):
+            read(file | {"frame": file["frame"] | {"kind": frame}})
+
+
+def test_a_drawing_whose_lines_do_not_come_first_is_refused():
+    assert "lines come first" in composed.unbuilt(read(copy.deepcopy(GAUDETE) | {"arrival": "word"}))
+    assert composed.unbuilt(read(GAUDETE)) is None and composed.unbuilt(read(SOTTO_VOCE)) is None
+
+
+@pytest.mark.parametrize("name, letter", [("caslond", "B"), ("instr", "G"), ("caslond", "A"), ("instr_i", "B")])
+def test_the_sentence_begins_where_the_word_is_seen_to_begin(name, letter):
+    sheet = Image.new("L", (1400, 1200))
+    ImageDraw.Draw(sheet).text((300, 900), letter, font=composed._font(name, 400, 1000), fill=255, anchor="ls")
+    seen = np.flatnonzero(np.asarray(sheet).max(axis=0) > 64)[0] - 300
+    assert composed._bearing(SimpleNamespace(font=name, weight=400, word=letter + "ilan")) * 1000 == pytest.approx(seen, abs=3)
+
+
+def test_the_text_of_a_drawing_lies_where_its_letters_are_cut_out():
+    at, page = read_night(night()), read(GAUDETE)
+    css, place = night_css(at, page), composed.seat(at, page, "wide")
+    size, left, bear = (float(re.search(rf"--{name}:([^;]+);", css)[1]) for name in ("wk", "wkx", "bear"))
+    assert bear > 0 and (left - size * bear) * composed.W == pytest.approx(place.x, abs=1)
+
+
+@pytest.mark.parametrize("ink, ground", [("#d6c4b0", "#010101"), ("#2b2622", "#f1eeea"), ("#767676", "#ffffff"), ("#8a8a8a", "#101010")])
+def test_a_bar_at_rest_is_seen_on_every_ground(ink, ground):
+    quiet = composed._quiet(ink, ground)
+    assert contrast(quiet, ground) >= 3 and contrast(quiet, ground) <= contrast(ink, ground)
+    assert contrast(composed._mix(quiet, ground, composed.LINE), ground) >= 3 or quiet == ink
+    assert f"var(--quiet) {composed.LINE:.0%}" in STYLE and "opacity" not in re.search(r"\.track \.base\{([^}]*)\}", STYLE)[1]
+
+
+def test_a_small_photograph_is_as_high_as_its_tallest_marked_part_asks():
+    def high(*parts):
+        page = replace(read(SOTTO_VOCE), keep=tuple((0.1, 0.1, 0.2, 0.1 + part) for part in parts))
+        return composed.tall(page, "wide"), composed.tall(page, "upright")
+    assert high(.56) == pytest.approx((1, .45 / .56)) and high(.7, .3) == pytest.approx((.8, .7))
+    assert high(.2) == (1, 1) and high(.9) == (.7, .7) and high() == (.7, .7)   # never higher than the window, never lost in it
+
+
+def test_what_waits_for_the_count_comes_without_it_too():
+    """The photograph comes with the first strokes. A script that never came, or a recording that is gone, must not leave the page empty."""
+    motion = STYLE[STYLE.index("prefers-reduced-motion:no-preference"):]
+    waits = '[data-arrival="photograph"][data-bar="strokes"]'
+    assert re.search(re.escape(waits) + r" :is\(figure,\.word,\.phrase,footer\)\{animation-delay:\d+s\}", motion)
+    assert waits + '[data-music="gone"]:not([data-begun]) :is(figure,.word,.phrase,footer){animation-delay:' in motion
+    counted = "".join(line for line in motion.splitlines() if waits in line or ".count[data-first]" in line)
+    assert "data-sound" not in counted and "[data-begun] figure{animation:nearer" in counted   # begun stays when the recording fails, so nothing arrives twice
+    assert " both" not in motion[:motion.index("@keyframes")]   # what has arrived is left as it is, and no layer is kept for it
+    assert waits not in STYLE[:STYLE.index("prefers-reduced-motion:no-preference")]   # with less motion everything is there at once
+
+
+def test_a_drawing_names_who_took_the_photograph_that_it_was_drawn_from(tmp_path, plates):  # noqa: F811
+    _, _, photograph = built(tmp_path, plates, SOTTO_VOCE)
+    _, _, drawing = built(tmp_path, plates, GAUDETE, "drawing")
+    assert "Photograph:</dt>" in photograph and "Drawn from a photograph by</dt>" in drawing and "Photograph:</dt>" not in drawing
+
+
+def test_what_was_lit_stays_lit_also_for_who_asked_for_less_motion():
+    still = STYLE[:STYLE.index("@media screen and (prefers-reduced-motion:no-preference)")]
+    assert '[data-moves="light"]{--near:var(--reach,0)}' in still
+
+
+def test_the_same_file_gives_the_same_page(tmp_path, plates):  # noqa: F811
+    first, again = (built(tmp_path, plates, SOTTO_VOCE, name)[2] for name in ("first", "again"))
+    assert first == again
+
+
+def test_a_night_without_a_piece_has_no_bar_and_no_script_of_one(plates, tmp_path):  # noqa: F811
+    silent = night() | {"piece": None, "recording": None}
+    at, page = read_night(silent), read(SOTTO_VOCE)
+    build_site([silent], plates, tmp_path / "site", pages={DATE: ComposedPage(at, page)})
+    html = (tmp_path / "site" / DATE / "index.html").read_text("utf-8")
+    assert "<audio" not in html and "/a/bar." not in html
+
+
+def test_words_from_outside_are_escaped(tmp_path, plates):  # noqa: F811
+    record = night() | {"phrase": "A <b>light</b> & \"more\"."}
+    record["lines"]["phrase"][0]["text"] = record["phrase"]
+    at = replace(read_night(record), word='A <i>"word"')   # read_night refuses such a word; the page doesn't count on it
+    html = ComposedPage(at, read(SOTTO_VOCE)).html(*named(tmp_path, plates))
+    assert "<b>" not in html and "&lt;b&gt;light&lt;/b&gt; &amp;" in html
+    assert '<i>"' not in html and html.count("A &lt;i&gt;&quot;word&quot;") == 4   # title, description, the name of the photograph, heading
+
+
+def test_a_page_without_its_photograph_shows_its_word_on_the_ground():
+    """The word's colour was chosen for the photograph; --beside can be read on the ground."""
+    assert '[data-photo="none"]:not([data-picture="drawing"]) .word{color:var(--beside)}' in STYLE and '[data-photo="none"][data-moves="light"] .word span{--word:var(--beside)}' in STYLE
+
+
+@SHAPED
+def test_a_drawing_says_without_a_script_that_the_photograph_stands_in_for_it(tmp_path, plates):  # noqa: F811
+    tag = re.search(r"<html[^>]*>", built(tmp_path, plates, GAUDETE)[2])[0]
+    assert 'data-picture="photograph"' in tag and 'data-asked="drawing"' in tag and '[data-picture="photograph"][data-asked="drawing"] .word{color:var(--ink)}' in STYLE
+
+
+def named(tmp_path, plates):  # noqa: F811
+    """The names of the shared files and of the night's own, as a build gives them."""
+    _, folder, html = built(tmp_path, plates, SOTTO_VOCE, "names")
+    shared = {re.sub(r"\.[0-9a-f]{10}(?=\.)", "", path.name): f"/a/{path.name}" for path in (folder.parent / "a").iterdir()}
+    return shared, {"night.css": sheets(html)[1].rsplit("/", 1)[1]}
+
+
+def test_the_light_stands_where_the_file_names_it_and_fades_outside():
+    numbers = {name: float(value) for name, value in re.findall(r"--(g[xywh]|m[xy]):([-\d.]+);", night_css(read_night(night()), read(SOTTO_VOCE)))}
+    left, top, right, bottom = SOTTO_VOCE["moves"]["light"]
+    assert numbers["gx"] < left and numbers["gx"] + numbers["gw"] > right and numbers["gy"] < top and numbers["gy"] + numbers["gh"] > bottom
+    assert numbers["mx"] == pytest.approx((left + right) / 2, abs=1e-3) and numbers["my"] == pytest.approx((top + bottom) / 2, abs=1e-3)
+
+
+def test_the_word_knows_on_which_side_its_light_stands():
+    page = read(SOTTO_VOCE)
+    assert toward(page) == "right"
+    left = copy.deepcopy(SOTTO_VOCE)
+    left["word"].update(wide=[.55, .66, .9, .72])
+    assert toward(read(left)) == "left"
+    assert toward(read(GAUDETE)) is None
+
+
+@SHAPED
+@pytest.mark.parametrize("window", composed.WINDOWS)
+def test_a_word_cut_out_of_the_lines_stays_inside_the_window(window):
+    """Also in windows that the list doesn't name, and for a word that somebody put near an edge."""
+    by_the_edge = copy.deepcopy(GAUDETE)
+    by_the_edge["frame"]["focus"] = [.2, .5]
+    by_the_edge["word"].update(wide=[.55, .02, .97, .2], phone=[.55, .02, .97, .2])
+    shapes = {"wide": ((1000, 900), (1280, 720), (1366, 1024), (844, 390), (3440, 1440)), "upright": ((390, 844), (600, 960), (900, 1000))}
+    for file, (across, down) in itertools.product((GAUDETE, by_the_edge), composed.WINDOWS[window] + shapes[window]):
+        page = read(file)
+        place, scale = seat(read_night(night()), page, window), max(across / W, down / H)
+        left, top = (across - W * scale) * page.focus[0], (down - H * scale) * page.focus[1]
+        assert left + place.x * scale >= 20 and left + (place.x + place.width) * scale <= across - 20, (across, down)
+        assert top + (place.base - place.cap) * scale > 14 and top + place.base * scale < down - 14, (across, down)
+
+
+def test_nothing_on_the_page_changes_the_photograph():
+    """What touches it is the window's cut, a fade at its own edge, and a light of its own that grows."""
+    for rule in re.findall(r"([^{}]*\bfigure\b[^{}]*)\{([^{}]*)\}", STYLE):
+        assert not re.search(r"(?<![-\w])filter:|transform:|object-fit", rule[1]) or "print" in rule[0] or "static" in rule[1], rule
+    blends = re.findall(r"([^{}]*)\{[^{}]*mix-blend-mode:([\w-]+)", STYLE)
+    assert [(name.strip(), kind) for name, kind in blends] == [(".light", "color-dodge")]
+
+
+def test_movement_is_only_for_who_did_not_ask_for_less():
+    moving = STYLE.index("@media screen and (prefers-reduced-motion:no-preference)")
+    assert not re.search(r"(?<![-\w])(?:animation|transition):", STYLE[:moving].replace("transition:opacity .15s", ""))
+
+
+def test_neither_cut_needs_the_other(plates, tmp_path):  # noqa: F811
+    at, page = read_night(night()), read(GAUDETE)
+    files = drawing_files(at, page, a_drawing())
+    assert set(files) == {"wide.bin", "upright.bin", "flat.bin", "ink.webp"} and len({files[f"{window}.bin"] for window in ("wide", "upright", "flat")}) == 3
+
+
+def test_a_long_title_is_named_so_that_a_low_window_gives_it_room(tmp_path, plates):  # noqa: F811
+    at = read_night(night())
+    assert "long" not in composed.state(at, read(SOTTO_VOCE))
+    long = replace(at, piece=at.piece | {"title": "The very long road that leads home through the snow"})
+    assert " data-long " in ComposedPage(long, read(SOTTO_VOCE)).html(*named(tmp_path, plates))
+
+
+def test_what_plays_stands_in_the_flow_so_that_a_long_title_never_leaves_the_window():
+    assert not re.search(r"\.sound\{[^}]*position:absolute", STYLE)
+    assert re.search(r"main\{display:flex;flex-direction:column;justify-content:flex-end", STYLE) and re.search(r"footer\{[^}]*max-width:", STYLE)
+
+
+def test_on_a_phone_the_word_stands_over_what_must_be_seen_when_its_place_ends_above_it():
+    above = copy.deepcopy(SOTTO_VOCE)
+    above["word"]["phone"] = [.3, .02, .7, .16]
+    page, numbers = read(above), night_css(read_night(night()), read(above))
+    assert over(page) and "--keep-at:0.17;" in numbers and "over" in state(read_night(night()), page)
+    assert not over(read(SOTTO_VOCE)) and "--keep-at" not in night_css(read_night(night()), read(SOTTO_VOCE))
+    above["frame"] = {"kind": "window", "focus": [.45, .45], "shows": None}
+    assert not over(read(above))
+
+
+def test_a_phone_on_its_side_has_the_words_beside_the_photograph_on_the_side_that_is_free():
+    at, file = read_night(night()), copy.deepcopy(SOTTO_VOCE)
+    file["keep"] = [[.4, .1, .6, .7]]
+    assert "flat" not in composed.state(at, read(file)) and "--seen:0.5;" in composed.night_css(at, read(file))
+    file["frame"]["shows"], file["keep"] = None, [[.7, .1, .95, .7]]   # there it would run out into the ground
+    assert composed.state(at, read(file))["flat"] == "left"
+
+
+def test_a_word_that_was_chosen_for_a_bright_sky_takes_the_ink_where_it_stands_on_the_ground():
+    at, file = read_night(night()), copy.deepcopy(SOTTO_VOCE)
+    colours = read(file).colours
+    assert f"--beside:{colours['word']};" in composed.night_css(at, read(file))
+    file["colours"]["word"] = {**file["colours"]["word"], "is": colours["ground"]}
+    assert f"--beside:{colours['ink']};" in composed.night_css(at, read(file))
+
+
+@pytest.mark.parametrize("word, least", [("#ffffff", 56), ("#8a7a5c", 60)])
+def test_a_letter_without_light_can_still_be_read(word, least):
+    part = composed._least_lit(word, "#0a0800")
+    assert part >= least and contrast(composed._mix(word, "#0a0800", part / 100), "#0a0800") >= 3.3

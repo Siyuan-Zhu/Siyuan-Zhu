@@ -64,10 +64,20 @@
     root.style.setProperty('--reach', reach.toFixed(4));
     document.dispatchEvent(new CustomEvent('reach', {detail: {reach}}));
   };
+  // Strokes: the piece counted in fives, five seconds a stroke. A stroke is drawn while its seconds sound.
+  const EACH = 5;
+  let strokes = [], counted = -1;
+  const count = (part) => {
+    if (!strokes.length || part === counted) return;
+    counted = part;
+    strokes.forEach((stroke, i) => { stroke.style.strokeDashoffset = 1 - Math.max(0, Math.min(1, part * strokes.length - i)); });
+  };
+  const counting = (part) => started ? part : reach;   // a count that is complete stands until the next press or seek, as the picture does
   const paint = () => {
     const at = audio.currentTime, part = Math.min(1, at / total), second = Math.floor(at);
     follow(part);
     track.style.setProperty('--p', part);
+    count(counting(part));
     if (second === lastSecond) return;
     lastSecond = second;
     root.style.setProperty('--lv', level(part).toFixed(2));
@@ -164,7 +174,11 @@
   track.addEventListener('focus', setValue);
   // A finger may be scrolling the page, so touch moves the position only after 6 px sideways or on release.
   let press = null;
-  const at = (event) => { const box = track.getBoundingClientRect(); return (event.clientX - box.left) / box.width * total; };
+  // A count in rows (strokes) is read like lines of writing: a press in a lower row is a later place.
+  const at = (event) => {
+    const box = track.getBoundingClientRect(), rows = Number(track.dataset.rows) || 1, row = rows > 1 ? Math.max(0, Math.min(rows - 1, Math.floor((event.clientY - box.top) / box.height * rows))) : 0;
+    return (row + Math.max(0, Math.min(1, (event.clientX - box.left) / box.width))) / rows * total;
+  };
   track.addEventListener('pointerdown', (event) => {
     if (event.button) return;
     press = {x: event.clientX, moving: event.pointerType !== 'touch'};
@@ -228,6 +242,49 @@
     new ResizeObserver(draw).observe(track);
   }
 
+  // Loudness on a composed page: how quietly the piece speaks, one hair every four pixels round a middle line, never higher than the title's letters.
+  if (root.dataset.bar === 'loudness') {
+    const draw = () => {
+      const width = Math.round(track.clientWidth), high = track.clientHeight, n = Math.max(20, Math.floor(width / 4));
+      if (!width) return;
+      let marks = '';
+      for (let i = 0; i < n; i++) {
+        const place = (i + .5) / n * shape.length - .5, low = Math.max(0, Math.floor(place)), loud = shape.length ? shape[low] + ((shape[low + 1] ?? shape[low]) - shape[low]) * Math.max(0, place - low) : .3;
+        marks += 'M' + (Math.round(i * width / n) + .5) + ' ' + (high / 2 - 1 - loud * 8).toFixed(1) + 'V' + (high / 2 + 1 + loud * 8).toFixed(1);
+      }
+      track.innerHTML = ['base', 'played'].map((name) => '<svg class="' + name + '" viewBox="0 0 ' + width + ' ' + high + '" preserveAspectRatio="none" aria-hidden="true"><path d="' + marks + '" stroke="currentColor"/></svg>').join('');
+    };
+    draw();
+    new ResizeObserver(draw).observe(track);
+  }
+  if (root.dataset.bar === 'strokes') {
+    const all = Math.max(1, Math.round(total / EACH)), fives = Math.ceil(all / 5);
+    let size = '';
+    const draw = () => {
+      const width = Math.round(track.clientWidth), high = track.clientHeight, first = root.dataset.begun === undefined;   // until the bar has come (composed.js), the strokes still have their arrival before them
+      if (!width || size === `${width} ${high}`) return;
+      size = `${width} ${high}`;
+      // three fives in a row, or more where so many rows would not fit
+      const across = Math.max(3, Math.ceil(fives / Math.max(1, Math.floor(high / 28)))), rows = Math.ceil(fives / across), row = high / rows, tall = Math.min(row - 14, 34), gap = Math.min(width / (across - .28) * .18, tall * .8), step = (width - 4 * gap) / (across - 1), one = [];
+      // an upright stroke stands in the middle of a pixel, so that all are equally sharp
+      const left = track.getBoundingClientRect().left % 1, sharp = (x) => (Math.floor(x + left) + .5 - left).toFixed(2);
+      for (let i = 0; i < all; i++) {
+        const five = Math.floor(i / 5), k = i % 5, x = five % across * step, y = Math.floor(five / across) * row + (row - tall) / 2;
+        one.push(k < 4 ? `M${sharp(x + (k + .5) * gap)} ${y.toFixed(1)}v${tall.toFixed(1)}` : `M${x.toFixed(1)} ${(y + tall * .8).toFixed(1)}L${(x + 4 * gap).toFixed(1)} ${(y + tall * .2).toFixed(1)}`);
+      }
+      track.dataset.rows = rows;
+      let marks = '';
+      for (let five = 0; five < fives; five++) marks += '<g>' + ['', ' class="heard"'].map((kind) => one.slice(five * 5, five * 5 + 5).map((d) => `<path${kind} pathLength="1" d="${d}"/>`).join('')).join('') + '</g>';
+      track.innerHTML = `<svg class="count"${first ? ' data-first' : ''} viewBox="0 0 ${width} ${high}" width="${width}" preserveAspectRatio="none" aria-hidden="true">${marks}</svg>`;
+      track.querySelectorAll('g').forEach((five, i) => five.style.setProperty('--i', i));   // the arrival comes five by five, once
+      strokes = [...track.querySelectorAll('.heard')];
+      counted = -1;
+      count(counting(Math.min(1, audio.currentTime / total)));
+    };
+    draw();
+    new ResizeObserver(draw).observe(track);
+  }
+
   // Sleeve: the bar stands low at the right only while the title fits there on one line.
   if (root.dataset.slot === '1') {
     const fit = () => {
@@ -250,12 +307,12 @@
   // On a drawn page it also waits for the drawing: laid out (data-in="done"), given back as the photograph (data-fallback) or stopped where it is
   // (data-frozen), as drawn.js says, and 20 s at the most: the bar always comes. So a bar that comes or goes does not meet a drawing in the middle of its
   // cut. The photograph that the drawing stands in for is not asked for, so it is not waited for.
-  const drawn = root.dataset.layout === 'drawn';
+  const drawing = () => root.dataset.layout === 'drawn' || root.dataset.picture === 'drawing', drawn = drawing();
   let waited = false;
-  const settled = () => waited || root.dataset.layout !== 'drawn' || root.dataset.in === 'done' || root.dataset.fallback !== undefined || root.dataset.frozen !== undefined;
+  const settled = () => waited || !drawing() || root.dataset.in === 'done' || root.dataset.fallback !== undefined || root.dataset.frozen !== undefined;
   let due = false;
   const open = () => { due = true; if (settled()) requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }); };
-  if (drawn) new MutationObserver(() => { if (due) open(); }).observe(root, {attributeFilter: ['data-in', 'data-fallback', 'data-frozen', 'data-layout']});
+  if (drawn) new MutationObserver(() => { if (due) open(); }).observe(root, {attributeFilter: ['data-in', 'data-fallback', 'data-frozen', 'data-layout', 'data-picture']});
   if (drawn) setTimeout(() => { waited = true; open(); }, 20000);
   const pictures = [...document.images].filter((image) => !image.complete && !(drawn && image.closest('figure')) && image.getBoundingClientRect().top < innerHeight);
   Promise.all(pictures.map((image) => new Promise((done) => { image.addEventListener('load', done, {once: true}); image.addEventListener('error', done, {once: true}); }))).then(open);
