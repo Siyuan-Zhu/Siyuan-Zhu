@@ -88,8 +88,10 @@ const one = async (date, space, width, height) => {
   const loud = moved(await seen(page));
   check(name + 'the lamp and what it lights are clearly brighter at a loud place', loud.lamp >= 6 && loud.wall >= 2, loud);
   check(name + 'the dark part of the photograph stays dark', Math.abs(loud.dark) <= 2, loud.dark);
-  // In the scenes the word lies on the photograph, so only the sentence stands on the page's own ground.
-  check(name + 'the page round the photograph stays as it was', loud['.phrase'] === 0 && (space === 'corner' || space === 'spine' || loud['.word'] === 0), [loud['.word'], loud['.phrase']]);
+  // In the scenes the word lies on the photograph, so only the sentence stands on the page's own ground. In the room both stand where the photograph's light
+  // runs out: the light may reach them, a little.
+  if (space === 'room') check(name + 'the light reaches the words a little and takes none from them', [loud['.word'], loud['.phrase']].every((more) => more >= 0 && more <= 1), [loud['.word'], loud['.phrase']]);
+  else check(name + 'the page round the photograph stays as it was', loud['.phrase'] === 0 && (space === 'corner' || space === 'spine' || loud['.word'] === 0), [loud['.word'], loud['.phrase']]);
   check(name + 'no part of the photograph goes darker', Math.min(...Object.values(loud)) >= -.2, loud);
   if (space === 'corner' || space === 'spine') {
     check(name + 'the far window is clearly brighter past the middle', loud.far >= 6, loud.far);
@@ -218,7 +220,9 @@ if (!process.env.PART || process.env.PART === 'light') for (const [date, space] 
   await Promise.all([back(date, space), calm(date, space)]);
 }
 if (!process.env.PART || process.env.PART === 'fill') {
-  await Promise.all(['2030-03-16', '2030-03-19'].map((date) => joined(date, 'window ' + date)));
+  const windows = Object.keys(songs).filter((date) => songs[date].space === 'window' && songs[date].light === 'dark');
+  if (windows.length !== 2) check('two nights with a dark photograph in a window', false, windows);
+  await Promise.all(windows.map((date) => joined(date, 'window ' + date)));
 }
 console.log(failed ? failed + ' failed' : 'all ok');
 finish(failed ? 1 : 0);

@@ -218,7 +218,7 @@ def test_a_night_without_music_takes_no_trial_and_a_night_with_music_needs_one(w
 
 
 # What the cloud runner keeps of the two lines: nothing else is read.
-COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:across|aside|corner|edge|facing|light|spine|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
+COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:across|aside|corner|edge|facing|light|room|spine|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
 FELL_BACK = re.compile(r"fallback: (PAGE|QUIET) drawing fell back to photograph, reason: ([a-z0-9_-]{1,40})")
 
 

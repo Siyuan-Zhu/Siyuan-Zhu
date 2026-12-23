@@ -1,4 +1,4 @@
-"""The layouts off the middle: the two scenes, corner and spine, and the pages with the words apart from the photograph, aside, facing and across. Which
+"""The layouts off the middle: the three scenes, corner, spine and room, and the pages with the words apart from the photograph, aside, facing and across. Which
 nights they take, that only a choice takes them, what their page says of itself, and that the light of a playing page only grows."""
 from dataclasses import replace
 import json
@@ -11,7 +11,7 @@ from src.site_publish.runner import CREDIT
 from src.sound import compose
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
-from src.sound.scene import LETTERS, SCENES, read_dress, reads_on, takes_scene, worn
+from src.sound.scene import LETTERS, SCENES, read_dress, reads_on, takes_scene, warmed, worn
 from src.sound.space import ACROSS, APART, BESIDE, PhotoFacts, apart, arrangement_of, longest_part, pick_space
 from tests.test_engrave import encoded
 from tests.test_listen_page import Files, Page, night, plates  # noqa: F401
@@ -63,9 +63,35 @@ def test_a_scene_takes_a_wide_photograph_that_somebody_looked_at(scene):
 
 
 @pytest.mark.parametrize("heart, takes", [
-    ((0.6, 0.1, 0.9, 0.5), ("corner", "spine")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)), ((0.05, 0.5, 0.5, 0.9), ())])
+    ((0.6, 0.1, 0.9, 0.5), ("corner", "spine")), ((0.2, 0.6, 0.4, 0.84), ("spine", "room")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)),
+    ((0.05, 0.5, 0.5, 0.9), ())])
 def test_no_letter_covers_what_the_photograph_is_about(heart, takes):
     assert tuple(scene for scene in SCENES if takes_scene(wide(), scene, (heart,))) == takes
+
+
+def test_the_room_never_cuts_what_must_be_seen_whole():
+    jug = ((0.4, 0.3, 0.6, 0.7),)
+    assert takes_scene(wide(), "room", jug, ((0.2, 0.3, 0.7, 0.8),))
+    assert not takes_scene(wide(), "room", jug, ((0.05, 0.3, 0.6, 0.8),)) and not takes_scene(wide(), "room", jug, ((0.4, 0.3, 0.9, 0.8),))
+    assert not takes_scene(wide(), "room", ((0.2, 0.3, 0.3, 0.5), (0.65, 0.3, 0.75, 0.5)))    # a phone shows less than half of the width
+    assert takes_scene(wide(), "corner", jug, ((0.0, 0.0, 1.0, 1.0),))                        # the others show all of it
+
+
+def test_the_light_of_the_room_is_registered_and_moves_only_with_the_piece():
+    """Without @property a light cannot glide, and each step would jump."""
+    assert re.search(r"@property --in\{[^}]*syntax:.<number>.[^}]*\}", STYLE)
+    assert {name for name in re.findall(r"([^{}]*)\{[^{}]*--in:[^{}]*\}", STYLE) if "room" not in name and "@property" not in name} == set()
+    assert '<dl id="credits"><div><dt class="caps">Photograph:' in html("room") and 'class="music-credit"' in html("room")    # the lines that the light answers to
+
+
+@pytest.mark.parametrize("word, accent", [("#f0e5d6", "#e6ab5a"), ("#e9dcc0", "#ffe2a0"), ("#ffffff", "#7a4a1c"), ("#c8d2da", "#e08a3c"), ("#ffe8a0", "#ff2000")])
+def test_the_word_of_the_room_turns_warm_and_never_darker(word, accent):
+    (red, green, blue), (r, g, b) = ([int(colour[at:at + 2], 16) for at in (1, 3, 5)] for colour in (word, warmed(word, accent)))
+    assert 0.2126 * r + 0.7152 * g + 0.0722 * b >= 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def test_the_page_of_a_room_carries_the_warm_colour_of_its_word():
+    assert "--warm:#fce4c3;" in night_css(worn(wide(), read_dress(DRESS | {"word": "#f0e5d6", "accent": "#e6ab5a"})), "room", SEEN)
 
 
 def test_the_upright_word_never_gets_darker_while_it_fills():
@@ -83,7 +109,7 @@ def test_the_word_must_stand_out_from_the_photograph_under_it(scene):
     assert reads_on(picture(20, (left, top, right, top + 0.05 * (bottom - top))), scene, "#e9dcc0")       # a lamp or two under them is allowed
 
 
-@pytest.mark.parametrize("scene, bar", [("corner", "2"), ("spine", "3")])
+@pytest.mark.parametrize("scene, bar", [("corner", "2"), ("spine", "3"), ("room", "2")])
 def test_the_page_says_which_scene_it_is_and_carries_its_own_bar(scene, bar):
     page = html(scene)
     assert f'data-space="{scene}"' in page and f'data-bar="{bar}"' in page and "data-phone" not in page
@@ -126,20 +152,28 @@ def test_a_scene_is_offered_only_when_it_is_asked_for_and_never_taken_by_the_rul
     def names(facts, with_light):
         folder = tmp_path / f"{facts is None}{with_light}"
         return compose.candidates(at, photograph, facts, folder, with_light, read_dress(DRESS))
-    assert {"space: corner", "space: spine"} <= {each.name for each in names(SEEN, True)}
+    assert {"space: corner", "space: spine", "space: room"} <= {each.name for each in names(SEEN, True)}
     for facts, with_light in ((SEEN, False), (None, True)):
-        assert not {"space: corner", "space: spine"} & {each.name for each in names(facts, with_light)}
-    assert compose.fixed_choice(names(SEEN, True)).name not in ("space: corner", "space: spine")
+        assert not {"space: corner", "space: spine", "space: room"} & {each.name for each in names(facts, with_light)}
+    assert compose.fixed_choice(names(SEEN, True)).name not in ("space: corner", "space: spine", "space: room")
     assert pick_space(wide(), "corner", None) == "whole"
 
 
 def test_while_the_piece_plays_only_light_is_added():
     """The owner: nothing goes dark when the music starts, no picture changes its size and no title grows."""
-    playing = re.findall(r'\[data-space="spine"\]\)\[data-state="plays"\] ([^{]+)\{([^}]*)\}', STYLE)
+    playing = re.findall(r'\[data-space="room"\]\)\[data-state="plays"\] ([^{]+)\{([^}]*)\}', STYLE)
     assert [name for name, _ in playing] == ["figure::before", ".alone::after"]
-    assert all(rule.startswith("opacity:calc(") and ";" not in rule for _, rule in playing)
+    assert all(rule.startswith("--shine:calc(") and ";" not in rule for _, rule in playing)
+    assert "--fade:calc(47% - 13%*var(--in))" in STYLE and "--fade:calc(32% - 8%*var(--in))" in STYLE      # the dark of the room only draws back
     glows = re.search(r'figure::before,[^{]*\.alone::after,[^{]*\{([^}]*)\}', STYLE)[1]
-    assert "mix-blend-mode:color-dodge" in glows and "opacity:0" in glows and "pointer-events:none" in glows
+    assert "mix-blend-mode:color-dodge" in glows and "opacity:var(--shine,0)" in glows and "pointer-events:none" in glows
+
+
+def test_no_light_that_is_mixed_with_the_photograph_gets_a_layer_of_its_own():
+    """Where opacity or transform glide, Safari's engine on Linux lays the light over the photograph as a gray veil. So its strength glides, as a number."""
+    assert re.search(r"@property --shine\{[^}]*initial-value:0\}", STYLE) and re.search(r"@property --along\{[^}]*initial-value:0\}", STYLE)
+    mixed = [rule for rule in re.findall(r"\{([^{}]*)\}", STYLE) if "mix-blend-mode" in rule or "--shine 1s" in rule]
+    assert len(mixed) >= 4 and not any(re.search(r"transition:[^;]*\b(opacity|transform)\b", rule) for rule in mixed)
 
 
 def test_a_phone_too_keeps_the_letters_off_what_the_photograph_is_about():
@@ -200,8 +234,8 @@ def test_only_a_choice_takes_the_words_apart_from_the_photograph(tmp_path):
 
 def test_apart_from_the_photograph_too_a_playing_piece_only_adds_light():
     glow = re.search(r'\[data-space="across"\]\)\[data-side\] figure::after\{([^}]*)\}', STYLE)[1]
-    assert "color-dodge" in glow and "opacity:0" in glow and "pointer-events:none" in glow
-    assert re.findall(r'\[data-side\]\[data-state="plays"\] ([^{]+)\{([^:]+):', STYLE) == [("figure::after", "opacity")]
+    assert "color-dodge" in glow and "opacity:var(--shine,0)" in glow and "pointer-events:none" in glow
+    assert re.findall(r'\[data-side\]\[data-state="plays"\] ([^{]+)\{([^:]+):', STYLE) == [("figure::after", "--shine")]
 
 
 def composed_with(tmp_path, plates, tone, space, facts=None):

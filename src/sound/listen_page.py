@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
-from src.sound.scene import SCENES, Dress, worn
+from src.sound.scene import SCENES, Dress, warmed, worn
 from src.sound.space import (
     APART, BRIGHT, DEFAULT_SPACE, LIGHT, OFF_MIDDLE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
 )
@@ -280,6 +280,11 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%", **({"px": _short(place[0]), "py": _short(place[1])} if facts and facts.moves else {})}
     if space in SCENES:
         values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
+        if space == "room" and facts.keep:   # a phone shows the middle of what must be seen, and the word stands under it
+            values |= {"kx": _short((min(box[0] for box in facts.keep) + max(box[2] for box in facts.keep)) / 2), "ky": _short(max(box[3] for box in facts.keep))}
+        if space == "room":
+            colours = night.colours["dark"]   # a scene has one ground for every reader
+            values["warm"] = warmed(colours["word"] or colours["ink"], colours["accent"])
         if facts.home:
             values |= {"hx": _short(facts.home[0] * 100) + "%", "hy": _short(facts.home[1] * 100) + "%", "far": 1}
     if facts and facts.moves:

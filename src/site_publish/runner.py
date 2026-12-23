@@ -141,14 +141,14 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None
 
 
 # make_first's own lines, printed in a public log only when they have exactly these shapes
-COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (across|aside|corner|edge|facing|light|spine|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
+COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (across|aside|corner|edge|facing|light|room|spine|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
 FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
 # and what it says of the night's icon (compose.py, _icons)
 ICONS = ("color", "ink", "not chosen", "no subject reads at 16 px", "the file is not right", "failed")
 # what the night's row says of a page that took another arrangement than the page before it
 TURNED = "another arrangement than the last page"
 # a page by its name, as compose names it, and make_first's own word for why it refused
-PAGE_NAME = re.compile(r"(drawn: (in the sky|left free|inside|under)|space: (across|aside|corner|edge|facing|light|spine|whole|window))\Z")
+PAGE_NAME = re.compile(r"(drawn: (in the sky|left free|inside|under)|space: (across|aside|corner|edge|facing|light|room|spine|whole|window))\Z")
 REFUSED = re.compile(r"^\[make_first\] (?:refused=\d+ code|failed=\d+ error)=([\w-]{1,40})\n", re.M)
 # the licences that a piece may have, as the public log names them
 LICENCE = re.compile(r"(CC BY [0-9.]{3}( [A-Z]{2,8})?|CC0 1\.0|Public Domain Mark 1\.0)\Z")

@@ -53,7 +53,7 @@
     turn(false);
     $('figure').append(button);
   };
-  if (layout !== 'drawn' && (['corner', 'spine', 'window'].includes(space) || place === 'on')) alone();
+  if (layout !== 'drawn' && (['corner', 'spine', 'room', 'window'].includes(space) || place === 'on')) alone();
   // While a drawing stands in its place the photograph is not asked for, so nothing is wrong when it does not come.
   if (root.dataset.layout === 'drawn') document.addEventListener('photograph', watch, {once: true}); else watch();
 })();
