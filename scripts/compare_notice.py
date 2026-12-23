@@ -166,8 +166,8 @@ class CappedGuard:
         self._guard = guard
         self._budget = budget
 
-    def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any) -> Dict[str, Any]:
-        counted = self._guard.counted_genai_admission(operation, bounded, count_tokens)
+    def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **allowed: Any) -> Dict[str, Any]:
+        counted = self._guard.counted_genai_admission(operation, bounded, count_tokens, **allowed)
         self._budget.admit(counted)
         self._budget.before_call()
         return counted
