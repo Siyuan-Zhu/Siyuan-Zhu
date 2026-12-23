@@ -48,7 +48,14 @@
     button.className = 'alone';
     button.setAttribute('aria-label', 'Show the photograph without the word');
     const turn = (on) => { root.toggleAttribute('data-alone', on); button.setAttribute('aria-pressed', on); };
-    button.addEventListener('click', () => turn(!root.hasAttribute('data-alone')));
+    // A short press on one spot counts. A hand that rested on the photograph or was drawn across it asked for nothing. The keyboard's press has no detail and always counts.
+    let down = null;
+    button.addEventListener('pointerdown', ({clientX: x, clientY: y, timeStamp: at}) => { down = {x, y, at}; });
+    button.addEventListener('click', ({detail, clientX, clientY, timeStamp}) => {
+      const rested = detail && down && (timeStamp - down.at > 600 || Math.hypot(clientX - down.x, clientY - down.y) > 8);
+      down = null;
+      if (!rested) turn(!root.hasAttribute('data-alone'));
+    });
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape') turn(false); });
     turn(false);
     $('figure').append(button);
