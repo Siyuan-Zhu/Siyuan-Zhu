@@ -156,6 +156,14 @@ jobs:
           python -m tests.test_drawn_browser.artwork_parity make drawn-site
           node tests/test_drawn_browser/artwork_parity.mjs drawn-site
           python -m tests.test_drawn_browser.artwork_parity compare drawn-site
+      - name: The composed pages on a phone, on a computer and on paper, with the word over, under and on the picture
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_composed_browser.make_site composed-site
+          node tests/test_composed_browser/check.mjs composed-site
       # This step does not fail the job until it has been seen to pass on the runner: a 4 times slower CPU is harsher on 2 vCPUs than on a Mac.
       - name: The word of the night page is readable within 2 s on the slow line
         if: success() || failure()

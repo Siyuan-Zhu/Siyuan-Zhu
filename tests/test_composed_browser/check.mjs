@@ -1,0 +1,128 @@
+// The composed pages on an upright phone, on a computer and on paper, in headless Chrome. Nothing leaves 127.0.0.1.
+//   python -m tests.test_composed_browser.make_site FOLDER
+//   node tests/test_composed_browser/check.mjs FOLDER
+// Where the word stands to the photograph, its color and the side of its light; the phone's own crop; which file a drawing asks for; a word that can be read on
+// the photograph alone stays off the part that runs out; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without
+// it the check says SKIP and ends with 0, but on CI it fails. Its profile is deleted at the end.
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+
+const folder = process.argv[2], chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+if (!folder) { console.error('usage: node check.mjs FOLDER'); process.exit(2); }
+if (!fs.existsSync(chrome)) { console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': no Chrome at ' + chrome); process.exit(process.env.CI ? 1 : 0); }
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const site = path.join(folder, 'site'), names = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
+const kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2', '.bin': 'application/octet-stream'};
+const silence = Buffer.alloc(44 + 8000 * 4, 128);
+silence.write('RIFF', 0); silence.writeUInt32LE(silence.length - 8, 4); silence.write('WAVEfmt ', 8); silence.writeUInt32LE(16, 16); silence.writeUInt16LE(1, 20); silence.writeUInt16LE(1, 22);
+silence.writeUInt32LE(8000, 24); silence.writeUInt32LE(8000, 28); silence.writeUInt16LE(1, 32); silence.writeUInt16LE(8, 34); silence.write('data', 36); silence.writeUInt32LE(silence.length - 44, 40);
+const server = http.createServer((request, response) => {
+  const address = request.url.split('?')[0], give = (data, kind, code = 200, more = {}) => { response.writeHead(code, {'content-type': kind, 'content-length': data.length, ...more}); response.end(data); };
+  if (address === '/sound') return give(silence, 'audio/wav', 200, {'accept-ranges': 'none'});
+  if (address.startsWith('/photo/')) return give(fs.readFileSync(path.join(folder, address.slice(7))), 'image/jpeg');
+  let name = path.join(site, address);
+  if (fs.existsSync(name) && fs.statSync(name).isDirectory()) name = path.join(name, 'index.html');
+  if (!fs.existsSync(name)) return give(Buffer.from('no'), 'text/plain', 404);
+  let data = fs.readFileSync(name);
+  if (name.endsWith('.html')) {
+    const day = address.split('/')[1];
+    data = Buffer.from(data.toString().replace(/(<audio[^>]*src=")[^"]+/g, (_, start) => start + '/sound').replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo/' + day + '.jpg'));
+  }
+  return give(data, kinds[path.extname(name)] || 'application/octet-stream');
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const origin = 'http://127.0.0.1:' + server.address().port;
+
+const profile = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'composed-check-'));
+const child = spawn(chrome, ['--headless=new', '--mute-audio', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run', '--disable-background-networking',
+  '--hide-scrollbars', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank'], {stdio: 'ignore'});
+const finish = (code) => { try { child.kill('SIGKILL'); } catch {} server.close(); try { fs.rmSync(profile, {recursive: true, force: true, maxRetries: 8, retryDelay: 150}); } catch {} process.exit(code); };
+setTimeout(() => { console.log('FAIL took more than 900 s'); finish(1); }, 900000);
+let port;
+for (let i = 0; i < 600 && !port; i++) { await wait(100); try { port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
+const ws = new WebSocket((await (await fetch('http://127.0.0.1:' + port + '/json/version')).json()).webSocketDebuggerUrl);
+await new Promise((done) => { ws.onopen = done; });
+let id = 0;
+const waiting = new Map();
+ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); } };
+const raw = (method, params = {}, sessionId) => new Promise((done) => { const n = ++id; waiting.set(n, done); ws.send(JSON.stringify({id: n, method, params, ...(sessionId && {sessionId})})); });
+const {result: {targetId}} = await raw('Target.createTarget', {url: 'about:blank'});
+const {result: {sessionId}} = await raw('Target.attachToTarget', {targetId, flatten: true});
+const send = (method, params) => raw(method, params, sessionId);
+const ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true}); return r.result.exceptionDetails ? {error: JSON.stringify(r.result.exceptionDetails).slice(0, 300)} : r.result.result.value; };
+await send('Page.enable');
+await send('Runtime.enable');
+// What the page asks of the drawing is kept, so that its lines can be weighed.
+await send('Page.addScriptToEvaluateOnNewDocument', {source: 'let own; Object.defineProperty(window, "engraving", {configurable: true, get: () => own, set: (draw) => { own = Object.assign((canvas, given) => { window.asked = given; return draw(canvas, given); }, draw); }});'});
+
+const measure = `(async () => {
+  await document.fonts.ready;
+  const root = document.documentElement, img = document.querySelector('figure img'), drawn = root.dataset.asked === 'drawing' && matchMedia('screen').matches;
+  for (let i = 0; i < 200 && !(drawn ? root.dataset.in === 'done' : img.complete && img.naturalWidth); i++) await new Promise((done) => setTimeout(done, 50));
+  await new Promise((done) => setTimeout(done, 300));
+  const box = (one) => { if (!one) return null; const r = one.getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height}; };
+  const word = document.querySelector('.word'), canvas = document.querySelector('figure canvas'), picture = drawn ? canvas : img;
+  // The browser gives the stops of a fade in pixels or in shares of the box: the first and the last stop at which the picture is there in full.
+  const stops = [...(getComputedStyle(picture).maskImage.matchAll(/rgb\\(0, 0, 0\\)((?: [-0-9.]+(?:px|%))*)/g))].flatMap((m) => m[1].trim().split(' ').filter(Boolean)).map((stop) => picture.getBoundingClientRect().top + (stop.endsWith('%') ? parseFloat(stop) / 100 * picture.getBoundingClientRect().height : parseFloat(stop)));
+  const kid = word.querySelector('span'), shade = document.createElement('i');
+  shade.style.color = getComputedStyle(root).getPropertyValue('--beside'); document.body.append(shade);
+  const beside = getComputedStyle(shade).color; shade.remove();
+  const level = (colour) => { const c = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d'); c.fillStyle = colour; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0); };
+  const unlit = getComputedStyle(kid).backgroundImage.match(/(?:oklab|rgb|color)\\([^)]*\\)/)?.[0], ground = level(getComputedStyle(document.documentElement).backgroundColor);
+  return {unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
+    colour: getComputedStyle(word).color, beside, light: getComputedStyle(kid).backgroundImage.match(/^linear-gradient\\(([-0-9.a-z ]+deg|to [a-z]+)/)?.[1] ?? 'to bottom', fallback: root.dataset.fallback, main: document.querySelector('main').getBoundingClientRect().bottom,
+    ground: ['content', 'display'].every((name) => getComputedStyle(document.querySelector('.phrase'), '::before')[name] !== 'none'), seen: getComputedStyle(kid).visibility + ' ' + getComputedStyle(word).opacity,
+    files: performance.getEntriesByType('resource').map(({name}) => name.match(/\\/(wide|upright|flat)\\.[^/]*bin$/)?.[1]).filter(Boolean)};
+})()`;
+
+const nights = Object.fromEntries(Object.entries(names).map(([day, name]) => [name, day])), failures = [];
+let checks = 0;
+const check = (name, good, data) => { checks++; if (!good) { failures.push(name); console.log('FAIL ' + name + ' ' + JSON.stringify(data)); } };
+const open = async (name, width, height) => {
+  await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
+  await send('Emulation.setEmulatedMedia', {media: '', features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+  await send('Page.navigate', {url: origin + '/' + nights[name] + '/'});
+  for (let i = 0; i < 300 && (await ask('document.readyState')) !== 'complete'; i++) await wait(50);
+  const m = await ask(measure);
+  if (m.error) { console.log('FAIL ' + name + ': the page could not be measured ' + m.error); finish(1); }
+  return m;
+};
+for (const [width, height] of [[390, 844], [360, 640], [820, 1180]]) {
+  const at = ' at ' + width + 'x' + height, phone = {};
+  for (const name of Object.keys(nights)) phone[name] = await open(name, width, height);
+  for (const name of ['foot', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot']) {
+    const m = phone[name];
+    check(name + at + ': the word stands under what is seen in full of the picture', m.full.length && m.word.top > Math.max(...m.full) && m.picture.top < m.word.top, m);
+    check(name + at + ': the sentence stands under the word and over the bar', m.phrase.top > m.word.top && m.phrase.bottom <= m.bar.top + 1, m);
+  }
+  for (const name of ['head', 'drawing, head']) {
+    const m = phone[name];
+    check(name + at + ': word and sentence stand first, and the picture is seen in full under them', m.word.top < m.vh * .12 && m.phrase.bottom <= Math.min(...m.full) && Math.max(...m.full) <= m.bar.top, m);
+  }
+  for (const name of ['foot', 'head', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot', 'drawing, head']) {
+    const m = phone[name];
+    check(name + at + ': the word has the color that reads on the ground', m.colour === m.beside && m.seen === 'visible 1', m);
+    check(name + at + ': the bar ends in the first window', m.bar.bottom <= m.vh, m);
+  }
+  check('small, foot' + at + ': letters that no light has reached can be read on the ground', phone['small, foot'].unlit >= 4.5, phone['small, foot'].unlit);
+  for (const [name, whole] of [['drawing', false], ['drawing, foot', true], ['drawing, head', true]]) check(name + at + ': its lines grow thin only where the bar stands on them', (phone[name].lines === 1) === whole, phone[name].lines);
+  check('on it' + at + ': the word stands on what is seen in full of the photograph', phone['on it'].word.bottom < Math.max(...phone['on it'].full), phone['on it']);
+  check('its own crop' + at + ': the photograph begins at the left edge, and without it in the middle', Math.abs(phone['foot, its own crop'].picture.left) < 1 && phone.foot.picture.left < -40, [phone['foot, its own crop'].picture, phone.foot.picture]);
+  for (const [name, way] of [['foot', '90deg'], ['small, foot', '90deg'], ['head', '-90deg'], ['side', '-90deg']]) check(name + at + ': the light in the letters comes from its side', phone[name].light === way, phone[name].light);
+  for (const [name, file] of [['drawing', 'upright'], ['drawing, foot', 'flat'], ['drawing, head', 'flat']]) check(name + at + ': it is drawn from its own file', !phone[name].fallback && phone[name].files.join() === file, phone[name]);
+}
+for (const [width, height] of [[1440, 900], [1024, 768], [390, 844], [820, 1180]]) {
+  const m = await open('dark on bright', width, height);
+  check('a word that reads on the photograph alone stays off the part that runs out, at ' + width + 'x' + height, m.base <= Math.max(...m.full) + 1, m);
+}
+for (const name of ['drawing', 'drawing, foot', 'foot', 'head']) {
+  await open(name, 700, 1000);
+  await send('Emulation.setEmulatedMedia', {media: 'print', features: []});
+  const m = await ask(measure);
+  check(name + ' on paper: no ground lies over the page, and the picture stands whole over the words', !m.ground && !m.full.length && m.picture.top < 120 && m.word.top >= m.picture.bottom - 1 && m.phrase.top >= m.word.bottom - 1 && m.main <= m.phrase.bottom + 40, m);
+}
+console.log(failures.length ? 'FAIL ' + failures.length + ' of ' + checks + ' checks' : 'ok ' + checks + ' checks');
+finish(failures.length ? 1 : 0);

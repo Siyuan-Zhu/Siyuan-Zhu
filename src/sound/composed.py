@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Mapping
 
 from src.sound import engrave
 from src.sound.drawn import Lettering, Layout, _font, set_round_the_word
-from src.sound.edition import FONTS, Night, contrast
+from src.sound.edition import TEXT_CONTRAST, FONTS, Night, contrast
 from src.sound.engrave import H, W
 from src.sound.listen_page import ART, SITE, TAB_ICON, TAB_LOADS, Picture, _credits_html, _date_text, _figure, _icon_links, _sound_html
 from src.sound.scene import LARGE_CONTRAST
@@ -31,6 +31,7 @@ WINDOWS = {"wide": ((1001, 1000), (1024, 768), (1440, 900), (2560, 1080)), "upri
 LINE = 0.78       # so much of the quiet colour a line of one pixel has (composed.css)
 SEEN = {"wide": 0.56, "upright": 0.45}   # so much of the window's height the tallest marked part has in a small frame
 FADES = 0.22      # of the photograph's width: so much of it runs out into the ground on a phone held sideways
+ON_A_PHONE = 1.5  # of a phone's width: so high is what it shows of a photograph over or under a word on the ground
 LEFT = 0.3        # at least so much of the photograph's width and height shows in a small frame
 EDGE = 22, 44     # CSS pixels: the least room beside the word, and over and under it
 
@@ -83,9 +84,10 @@ def _quiet(ink: str, ground: str) -> str:
     return next((quiet for part in range(62, 100, 2) if contrast(_mix(quiet := _mix(ink, ground, part / 100), ground, LINE), ground) >= LARGE_CONTRAST), ink)
 
 
-def _least_lit(word: str, ground: str) -> int:
-    """How much of its colour a letter keeps that no light has reached yet, in percent: 56, and more where that can't be read."""
-    return next((part for part in range(56, 100, 2) if contrast(_mix(word, ground, part / 100), ground) >= LARGE_CONTRAST + 0.3), 100)
+def _least_lit(word: str, ground: str, least: float = LARGE_CONTRAST) -> int:
+    """How much of its colour a letter keeps that no light has reached yet, in percent: 56, and more where that can't be read. The browser's mix (oklab) is
+    a little darker than _mix, hence the tenth."""
+    return next((part for part in range(56, 100, 2) if contrast(_mix(word, ground, part / 100), ground) >= least * 1.1), 100)
 
 
 def toward(page: Composition) -> str | None:
@@ -95,9 +97,24 @@ def toward(page: Composition) -> str | None:
     return "right" if page.light[0] + page.light[2] > page.wide[0] + page.wide[2] else "left"
 
 
+def light_from(night: Night, page: Composition) -> str | None:
+    """From where the light falls on the word on a phone: from the side of the photograph's light in what a phone shows of it. Where the word is as wide as the text, a light that stands all but in the middle
+    falls on it from above, or from below when the word stands over the photograph."""
+    if not page.light:
+        return None
+    middle = (page.light[0] + page.light[2]) / 2
+    if page.frame == "small" and page.phone:
+        return toward(page)   # there the word stands beside its light as on a computer
+    if page.phone and page.frame != "side":
+        return "right" if middle > (page.phone[0] + page.phone[2]) / 2 else "left"
+    across = max(1.0, ON_A_PHONE * night.photo_width / night.photo_height)   # the photograph's width in windows
+    off = (1 - across) * page.focus_phone[0] + across * middle - .5
+    return "right" if off > 1 / 6 else "left" if off < -1 / 6 else "below" if page.stands == "head" else "above"
+
+
 def over(page: Composition) -> bool:
     """Whether the word stands over a small photograph's marked parts on a phone, because its place there ends above them. Otherwise it stands at their foot."""
-    return page.frame == "small" and bool(page.keep) and page.phone[3] <= min(top for _, top, _, _ in page.keep)
+    return page.frame == "small" and bool(page.keep) and page.phone is not None and page.phone[3] <= min(top for _, top, _, _ in page.keep)
 
 
 def beside(page: Composition) -> str:
@@ -125,11 +142,15 @@ def state(night: Night, page: Composition) -> dict[str, str]:
         words["foot"] = "ground"
     if page.frame == "side":
         words["side"] = "right" if page.wide[0] + page.wide[2] > 1 else "left"   # it fades to the side of the word
+    if page.frame == "paper" and contrast(page.colours["word"], page.colours["ground"]) < LARGE_CONTRAST:
+        words["lies"] = "photograph"
+    if page.phone is None or page.frame == "side":
+        words["phone"] = "head" if page.stands == "head" else "foot"
     if over(page):
         words["over"] = ""
     if beside(page) == "left":
         words["flat"] = "left"
-    return words | ({"toward": side} if (side := toward(page)) else {})
+    return words | ({"toward": toward(page), "falls": light_from(night, page)} if page.light else {})
 
 
 def _bearing(lettering: Lettering) -> float:
@@ -154,12 +175,13 @@ def night_css(night: Night, page: Composition) -> str:
     family, italic, _ = FONTS[line.font]
     colours = page.colours
     values = {
-        "ar": _short(night.photo_width / night.photo_height), "fx": _short(page.focus[0]), "fy": _short(page.focus[1]),
+        "ar": _short(night.photo_width / night.photo_height), "wfx": _short(page.focus[0]), "wfy": _short(page.focus[1]), "pfx": _short(page.focus_phone[0]), "pfy": _short(page.focus_phone[1]),
         "wf": family, "wt": line.weight, "ws": "italic" if italic else "normal", "tr": _short(line.tracking) + "em",
-        "wl": _short(width), "cap": _short(cap), "bear": _short(_bearing(lettering)), "mid": _short((ascent - descent) / 2000),
+        "wl": _short(width), "cap": _short(cap), "bear": _short(_bearing(lettering)), "mid": _short((ascent - descent) / 2000), "deep": _short(font.getbbox(lettering.word, anchor="ls")[3] / 1000),
         "bg": colours["ground"], "ink": colours["ink"], "accent": colours["accent"], "word": colours["word"], "beside": colours["word"] if contrast(colours["word"], colours["ground"]) >= LARGE_CONTRAST else colours["ink"],
-        "least-lit": f"{_least_lit(colours['word'], colours['ground'])}%", "seen": _short(sum(_seen(page)) / 2), "quiet": _quiet(colours["ink"], colours["ground"])}
-    for prefix, box in (("w", page.wide), ("p", page.phone)):
+        "least-lit": f"{_least_lit(colours['word'], colours['ground'])}%", "seen": _short(sum(_seen(page)) / 2), "quiet": _quiet(colours["ink"], colours["ground"]),
+        "foot-lit": f"{_least_lit(colours['word'], colours['ground'], TEXT_CONTRAST)}%"}
+    for prefix, box in (("w", page.wide), ("p", page.phone or page.wide)):
         values |= {prefix + name: _short(value) for name, value in zip("xywh", (box[0], box[1], box[2] - box[0], box[3] - box[1]))}
     if page.frame == "small":
         values |= {"tall": _short(tall(page, "wide")), "ptall": _short(tall(page, "upright"))}
@@ -185,12 +207,13 @@ def seat(night: Night, page: Composition, window: str) -> Layout:
     """Where the word stands on the sheet of a drawing. The lines make way for it there, so in every window it keeps this place and size on the sheet."""
     lettering = Lettering.of(night)
     _, width, cap = lettering.places(1)
-    left, top, right, bottom = page.wide if window == "wide" else page.phone
+    left, top, right, bottom = page.phone if window == "upright" and page.phone else page.wide
     room = [0.0, 0.0, float(W), float(H)]             # what every window of this kind shows of the sheet, without the room at its edge
     for across, down in WINDOWS[window]:
         scale = max(across / W, down / H)             # CSS pixels to one unit of the sheet
-        for side, seen, whole, focus in ((0, across / scale, W, page.focus[0]), (1, down / scale, H, page.focus[1])):
-            begin = (whole - seen) * focus
+        middle = page.focus if window == "wide" else page.focus_phone
+        for side, seen, whole in ((0, across / scale, W), (1, down / scale, H)):
+            begin = (whole - seen) * middle[side]
             room[side], room[side + 2] = max(room[side], begin + EDGE[side] / scale), min(room[side + 2], begin + seen - EDGE[side] / scale)
     size = min(W * (right - left) / width, H * (bottom - top) / 1.06, (room[2] - room[0]) / width)
     x = max(room[0], min(W * left, room[2] - size * width))
@@ -203,8 +226,8 @@ def drawing_files(night: Night, page: Composition, drawing: engrave.Drawing) -> 
     out, lettering = io.BytesIO(), Lettering.of(night)
     drawing.ink.save(out, "WEBP", quality=88)
     lines = {f"{window}.bin": gzip.compress(engrave.seal(set_round_the_word(drawing.raw, lettering, seat(night, page, window)), out.getvalue(), str(night.date)), 9, mtime=0)
-             for window in WINDOWS}
-    lines["flat.bin"] = gzip.compress(engrave.seal(drawing.raw, out.getvalue(), str(night.date)), 9, mtime=0)   # on a phone held sideways the word stands beside the drawing
+             for window in WINDOWS if window == "wide" or page.phone}
+    lines["flat.bin"] = gzip.compress(engrave.seal(drawing.raw, out.getvalue(), str(night.date)), 9, mtime=0)   # on a phone held sideways the word stands beside the drawing, and on an upright one it may stand over or under it
     return {**lines, "ink.webp": out.getvalue()}
 
 
@@ -235,7 +258,7 @@ def html(night: Night, page: Composition, files: Mapping[str, str], marks: Mappi
     scheme = "dark" if int(page.colours["ground"][3:5], 16) < 128 else "light"
     drawing = ""
     if page.picture == "drawing":
-        named = {name: folder + marks[f"{name}.bin"] for name in (*WINDOWS, "flat")} | {"ink": folder + marks["ink.webp"], "night": str(night.date)} | ({"from": str(list(page.starts))} if page.starts else {})
+        named = {name: folder + marks[f"{name if name == 'wide' or page.phone else 'flat'}.bin"] for name in (*WINDOWS, "flat")} | {"ink": folder + marks["ink.webp"], "night": str(night.date)} | ({"from": str(list(page.starts))} if page.starts else {})
         drawing = "".join(f' data-{name}="{escape(value)}"' for name, value in named.items())
     upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
     light = ('<i class="light" aria-hidden="true"></i>' if page.light else "")
