@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Recessional",
   "media_provenance": {
-    "allowance_exception": false,
-    "classification": "PHOTOGRAPHY",
     "camera_model": "Canon EOS 60D",
+    "source_statement_sha256": "",
+    "camera_make": "Canon",
+    "source_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
+    "classification": "PHOTOGRAPHY",
     "version": 1,
+    "allowance_exception": false,
     "source_claim": {
       "process": "unknown",
       "kind": "none",
       "statement": ""
     },
     "provider": "unsplash",
-    "camera_make": "Canon",
-    "basis": "camera_reported",
-    "source_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
     "asset_id": "oLXj4vAtN1Q",
-    "source_statement_sha256": ""
+    "basis": "camera_reported"
   },
   "analysis": {
     "arousal": 50.4,
@@ -123,21 +123,25 @@
     "window_hours": 96,
     "word": "Recessional",
     "media_provenance": {
+      "camera_make": "Canon",
+      "allowance_exception": false,
+      "source_statement_sha256": "",
       "source_claim": {
         "statement": "",
-        "process": "unknown",
-        "kind": "none"
+        "kind": "none",
+        "process": "unknown"
       },
-      "camera_make": "Canon",
-      "camera_model": "Canon EOS 60D",
-      "allowance_exception": false,
-      "basis": "camera_reported",
-      "source_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
-      "source_statement_sha256": "",
       "asset_id": "oLXj4vAtN1Q",
       "version": 1,
       "provider": "unsplash",
+      "basis": "camera_reported",
+      "source_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
+      "camera_model": "Canon EOS 60D",
       "classification": "PHOTOGRAPHY"
     }
+  },
+  "listening_page": {
+    "date": "2026-12-22",
+    "verified_at": "2026-12-23T00:43:41+00:00"
   }
 }
