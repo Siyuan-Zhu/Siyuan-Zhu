@@ -62,6 +62,8 @@ JOB_SETTINGS = {"if", "needs", "environment", "runs-on", "timeout-minutes", "con
 STEP_SETTINGS = frozenset({"timeout-minutes", "continue-on-error", "working-directory"})
 PACKAGES = re.compile(r"""(["']?)pip install [\w=:. -]+\1""")   # deploy/parts/start.py has installed them
 TOP = {"name", "run-name", "on", "permissions", "concurrency", "jobs"}
+BY_DAY = "config/page_by_day.json"
+CAN_ASK = {"rehearsal": False, "rollback": True, "tonight": True}   # of the actions in the form of site_publish.yml; whether it needs a night
 LAST_STEPS = 60   # seconds that a step has at least, when the job's time is over and the file still wants it to run
 
 TOKEN = re.compile(r"\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|[A-Za-z_][\w.-]*(?:\(\))?)")
@@ -221,6 +223,25 @@ def keys_from_secrets(wanted: set[str]) -> dict[str, str]:
     return {name: cloud_identity.secret(cloud_night.PROJECT, KEYS[name], token) for name in wanted}
 
 
+def asked_by_day(now: datetime) -> dict[str, str]:
+    """What the form of site_publish.yml would say, when BY_DAY names today: {"date": today, "action": ..., "night": the form's date}. Empty on any
+    other day. From 22:00 to noon the file isn't even read: nothing that was left in it may touch the night's own page, however late that is."""
+    there = now.astimezone(ZoneInfo("America/New_York"))
+    if not 12 <= there.hour < 22:
+        return {}
+    asked = json.loads((ROOT / BY_DAY).read_text("utf-8"))
+    if not isinstance(asked, dict):
+        raise Unknown("the form of the page by day")
+    if asked.get("date") != str(there.date()):
+        return {}
+    action, night = asked.get("action"), asked.get("night")
+    # without a night a rollback would send the one before the page that is up
+    fits = re.fullmatch(r"\d{4}-\d\d-\d\d", str(night)) is not None if CAN_ASK.get(action) else night is None
+    if action not in CAN_ASK or not fits or set(asked) - {"date", "action", "night"}:
+        raise Unknown("what the page by day is to do")
+    return {"github.event_name": "workflow_dispatch", "inputs.action": action, "inputs.date": night or ""}
+
+
 def turn_of(part: str, night: Mapping[str, str], now: datetime):
     """This part's side of the rule for whose night it is. None while the parts are switched off: then somebody started this one by hand."""
     if not cloud_night.START_PARTS:
@@ -244,7 +265,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         workflow = re.search(r"(?m)^name: (.+)", text)[1]
         now = now or datetime.now(timezone.utc)
         base = cloud_night.machine(env, now, commit) | {
-            "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_WORKFLOW": workflow, "GITHUB_WORKFLOW_REF": f"{env['TARGET_REPOSITORY']}/{part.file}@refs/heads/main"}
+            "GITHUB_WORKFLOW": workflow, "GITHUB_WORKFLOW_REF": f"{env['TARGET_REPOSITORY']}/{part.file}@refs/heads/main"}
         head, plan = job_head(text, part.job), steps_to_run(text, part)
         said = [head["env"], *(step["env"] for step in plan)]
         asked = {name for values in said for value in values.values() for name in re.findall(r"secrets\.([A-Z0-9_]+)", value)} & set(KEYS)
@@ -253,6 +274,10 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
                  "github.event.workflow_run.conclusion": "success", "github.event.workflow_run.head_repository.full_name": env["TARGET_REPOSITORY"]}
         if token := env.get("ENGINE_GITHUB_TOKEN"):   # the link's job alone has it
             names |= {"github.token": token, "secrets.GITHUB_TOKEN": token}
+        by_day = asked_by_day(now) if argv[0] == "page" else {}
+        names |= by_day
+        # The night's jobs hold the upload's lock as attempt 1, and GitHub may take it from them (scripts/site_publish.py, stopped_in_google). Not from this one.
+        base |= {"GITHUB_EVENT_NAME": names["github.event_name"]} | ({"GITHUB_RUN_ATTEMPT": "2"} if by_day else {})
         night = switches(env["SWITCHES_BUCKET"], now)
         names |= {f"vars.{name}": value for name, value in night.items()} | {f"secrets.{name}": "" for name in WITHOUT}
         wanted = holds(head.get("if"), names, "success")
@@ -267,7 +292,9 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
     except (Unknown, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as fault:
         print(f"[cloud_parts] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         return 2
-    turn = turn_of(argv[0], night, now)
+    if by_day:
+        print(f"[cloud_parts] page, asked for by day: {by_day['inputs.action']} {by_day['inputs.date']}".rstrip())
+    turn = None if by_day else turn_of(argv[0], night, now)   # by day there is no night to share; the upload has its lock
     if turn:
         if not turn.begin():
             print(f"[cloud_parts] {argv[0]}: not started, the night is GitHub's or the store doesn't answer")
