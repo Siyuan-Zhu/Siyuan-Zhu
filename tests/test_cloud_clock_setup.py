@@ -22,6 +22,8 @@ GOOD = {"resource_changes": [
     {"address": "google_cloud_run_v2_job.clock", "change": {"actions": ["create"], "before": None, "after": {}}},
     {"address": "data.google_project.this", "change": {"actions": ["read"], "before": None, "after": {}}}]}
 
+PAGE = ["page-jamendo", "page-hostinger", "page-hidden-path", "page-private-words", "page-vote-salt"]
+
 
 def changed(edit):
     plan = copy.deepcopy(GOOD)
@@ -57,8 +59,9 @@ def test_the_look_job_may_get_a_new_image_and_nothing_else():
 
     def plan(name, after):
         return changed(lambda items: items.append({"address": name, "change": {"actions": ["update"], "before": job("a"), "after": after, "after_unknown": {"etag": True}}}))
-    assert check_plan.faults(plan(check_plan.LOOK, job("b"))) == [] and check_plan.faults(plan("google_cloud_run_v2_job.engine", job("b"))) == []
-    assert check_plan.faults(plan(check_plan.LOOK, job("b", "60s"))) and check_plan.faults(plan("google_cloud_run_v2_job.clock", job("b")))
+    for name in ("site_look", "engine", "music", "director", "page", "link"):
+        assert check_plan.faults(plan(f"google_cloud_run_v2_job.{name}", job("b"))) == [] and check_plan.faults(plan(f"google_cloud_run_v2_job.{name}", job("b", "60s")))
+    assert check_plan.faults(plan("google_cloud_run_v2_job.clock", job("b")))
 
 
 def test_a_plan_that_cannot_be_read_stops():
@@ -81,7 +84,8 @@ if words == "version":
 elif "value(projectNumber)" in words:
     print("1234")
 elif words.startswith("secrets versions describe"):
-    print(os.environ["ENGINE_STATE" if "--secret engine-github-token" in words else "SECRET_STATE"])
+    empty = os.environ.get("EMPTY", "none").split()
+    print("" if any(f"--secret {name} " in words for name in empty) else os.environ["ENGINE_STATE" if "--secret engine-github-token" in words else "SECRET_STATE"])
 elif words.startswith("secrets versions add"):
     Path(os.environ["KEPT"]).write_text(sys.stdin.read())
     sys.exit(os.environ.get("STORE") == "refused")
@@ -134,10 +138,18 @@ def test_a_typed_yes_applies_the_plan_that_was_shown():
 def test_the_engines_image_and_its_empty_key_places_come_with_the_yes_and_no_value_does():
     _, _, calls = run()
     assert "built from Dockerfile requirements-ci.lock requirements.txt start.py" in calls and "engine_image=us-central1-docker.pkg.dev/" in calls
+    assert "built from Dockerfile requirements-ci.lock requirements-music.txt requirements.txt start.py" in calls and "parts_image=us-central1-docker.pkg.dev/" in calls
     made = [line for line in calls.splitlines() if "secrets create" in line]
-    assert [line.split()[3] for line in made] == ["engine-gemini", "engine-bfl", "engine-unsplash", "engine-apify"]
+    assert [line.split()[3] for line in made] == ["engine-gemini", "engine-bfl", "engine-unsplash", "engine-apify", *PAGE]
     assert calls.index("secrets create") < calls.index("terraform apply") and "secrets versions add" not in calls and "--data-file" not in calls
     assert "secrets create" not in run(answer="no\n")[2]
+
+
+def test_at_the_end_it_names_the_key_copies_that_are_still_missing_and_no_other():
+    for empty, named in (("none", ()), ("engine-gemini", ("engine_keys",)), ("page-hostinger", ("page_keys",)), ("engine-gemini page-hostinger", ("engine_keys", "page_keys"))):
+        code, words, _ = run(EMPTY=empty)
+        assert code == 0 and [name for name in ("engine_keys", "page_keys") if f"actions/workflows/{name}.yml" in words] == list(named)
+        assert ("One step is left" in words) is bool(named)
 
 
 def test_the_clocks_image_keeps_its_name_so_a_second_run_leaves_the_clock_alone():

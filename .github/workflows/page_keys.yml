@@ -1,0 +1,32 @@
+name: Page keys
+
+# One time, by hand: copies the five keys of the night's music, page and link into the owner's Secret Manager for their jobs in Google Cloud. Nothing is
+# shown, and this run's sign-in can only add to those five secrets (deploy/cloud-clock/terraform/parts.tf). Run it again only after a key was changed here.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main' && github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' && github.repository == 'Siyuan-Zhu/Siyuan-Zhu'
+    runs-on: ubuntu-latest
+    environment: site-publish
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Copy the keys without showing them
+        env:
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+          HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+          SITE_HIDDEN_PATH: ${{ secrets.SITE_HIDDEN_PATH }}
+          PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
+          PULSE_VOTE_SALT: ${{ secrets.PULSE_VOTE_SALT }}
+        run: python scripts/copy_engine_keys.py page
