@@ -102,6 +102,12 @@ def test_each_starter_may_start_one_job_and_no_timer_starts_any():
     assert sorted(timers) == ["clock_backup", "clock_main", "engine_night"]
 
 
+def test_no_timer_has_a_retry_setting():
+    """With retry_count = 0 written down, each later plan wants to change the timers, and the plan's reader stops the setup (Dec 23, 2026).
+    With more, a start that failed would be tried again."""
+    assert "retry_config" not in SETUP
+
+
 @pytest.mark.parametrize("name", HERE)
 def test_a_job_lives_longer_than_its_program_and_a_quarter_of_an_hour_to_get_ready(name):
     part = cloud_parts.PARTS[name]
