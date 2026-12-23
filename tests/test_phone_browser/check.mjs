@@ -218,7 +218,7 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
     const got = await ask('(' + measureLook + ')(' + JSON.stringify(look) + ')');
     if (look === 'wait-reduced') await send('Emulation.setEmulatedMedia', {features: []});
     if (typeof got === 'string') { console.log('FAIL ' + page + ' ' + look + ': ' + got); tally[11].fail++; continue; }
-    check(11, page + ' ' + look, got.press >= 24 && got.glyph !== null && got.glyph[1] > 0 && got.glyph[2] > 0 && got.dot !== null && Math.abs(got.dot) <= 1.5
+    check(11, page + ' ' + look, got.press >= 24 && got.glyph !== null && got.glyph[1] > 0 && got.glyph[2] > 0 && got.dot !== null && Math.abs(got.dot) <= .1
       && got.overflow[0] <= got.overflow[1] && got.reduced === (look === 'wait-reduced'), got);
   }
   await raw('Target.disposeBrowserContext', {browserContextId});

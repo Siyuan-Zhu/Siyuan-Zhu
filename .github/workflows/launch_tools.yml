@@ -11,6 +11,7 @@ on:
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
       - "tests/test_phone_browser/**"
+      - "tests/test_moves_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
       - "tests/test_drawn_give_up_browser/**"
@@ -29,6 +30,7 @@ on:
       - "tests/test_launch_tools.py"
       - "tests/test_player_browser/**"
       - "tests/test_phone_browser/**"
+      - "tests/test_moves_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
       - "tests/test_drawn_give_up_browser/**"
@@ -98,6 +100,14 @@ jobs:
         run: |
           python -m tests.test_phone_browser.make_site phone-site
           node tests/test_phone_browser/check.mjs phone-site
+      - name: What moves on the layouts off the middle, and the middle of the bar's line, seen in pictures from headless Chrome
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_moves_browser.make_site moves-site
+          node tests/test_moves_browser/check.mjs moves-site
 
   drawn:
     runs-on: ubuntu-24.04

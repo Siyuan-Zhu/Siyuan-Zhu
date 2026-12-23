@@ -438,11 +438,13 @@ def first(world, kept: Path) -> dict:
         return row
 
 
-def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, last_try: dt.time = LAST_TRY) -> dict:
-    """One try for the night of day. Returns the log row (also written). upload=False stops after the walk (rehearsal)."""
+def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, again: bool = False, last_try: dt.time = LAST_TRY) -> dict:
+    """One try for the night of day. Returns the log row (also written). upload=False stops after the walk (rehearsal). again makes the night that is
+    up anew, for a repair of the page: the way back is the one that was up. Only when nobody could check the new one (unseen) is it kept in its place:
+    the site is whole either way, and the next start puts the new one right, never the old one."""
     try:
         with alone(kept):
-            return _night(world, kept, day, alerts, upload, last_try)
+            return _night(world, kept, day, alerts, upload, again, last_try)
     except Red as held:
         if "lock" not in str(held):
             raise
@@ -513,13 +515,15 @@ def still_there(world, night: Path) -> list[str] | str | None:
         return str(unread)
 
 
-def _night(world, kept, day, alerts, upload, last_try):
+def _night(world, kept, day, alerts, upload, again, last_try):
     log, now, steps = Log(kept), world.now(), []
     row = {"day": day, "at": now.isoformat(timespec="seconds"), "steps": steps}
     earlier = log.of(day)
+    if again:
+        row["again"] = True
     if log.broken:
         row["log_broken"] = log.broken   # a cut line in the log (a crash mid-write) was skipped; the night's record says so
-    if upload and any(r.get("result") in ("green", "recovered") for r in earlier):
+    if upload and not again and any(r.get("result") in ("green", "recovered") for r in earlier):
         return {**row, "result": "already_done"}
     if upload and unfinished(tries := since_the_last_rollback(log, day)):
         up, took_back = night_up(log, kept, day), any(step[0] == "way_back" and step[2] for r in tries for step in r.get("steps", []) if isinstance(step, list))
@@ -537,7 +541,9 @@ def _night(world, kept, day, alerts, upload, last_try):
                 return row
             raise Red("no edition on main by 07:13")
         steps.append("edition")
-        if upload:   # a rehearsal seals nothing
+        if again and not (upload and log.up() == day and (kept / day).is_dir()):
+            raise Red("only the night that is up can be made again")
+        if upload and not again:   # a rehearsal seals nothing, and a night that is up has its seal
             try:
                 row["seal"] = world.seal(day)          # the holdout's seal comes before anything reads the night, and never stops the page
             except Exception as fault:
@@ -550,7 +556,7 @@ def _night(world, kept, day, alerts, upload, last_try):
                 row["settled"] = left
                 if log.up() == day and not canary_only:
                     return {**row, "result": "recovered", "up": day}
-            if not canary_only and (kept / day).is_dir() and world.live_equals(sealed(kept / day), None):
+            if not again and not canary_only and (kept / day).is_dir() and world.live_equals(sealed(kept / day), None):
                 row |= {"result": "recovered", "up": day}       # an earlier run put it up and stopped before its log line
                 log.write(row)
                 return row
@@ -612,7 +618,10 @@ def _night(world, kept, day, alerts, upload, last_try):
             raise Red("this machine gets no answer from the host: nothing uploaded, and a new run gets another machine")
         may_upload(world)
         canary = work / "canary"
-        tonight = union(last_up, built.folder, day, canary)
+        older = cleared(kept, last_up, work / "older", {day}, ())[0] if again else last_up
+        tonight = union(older, built.folder, day, canary)
+        if again and front_night(last_up) == day:   # the front page stays this night's
+            shutil.copyfile(built.folder / day / "index.html", canary / "index.html")
         canary_seal = seal(canary)
         if canary_seal == seal(last_up) and not cut and not world.front_switch():
             row |= {"result": "green", "up": up, "uploaded": False, "why": "nothing new: what is up already holds tonight's page"}

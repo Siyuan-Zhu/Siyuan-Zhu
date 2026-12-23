@@ -319,6 +319,92 @@ def test_a_night_already_done_does_nothing(tmp_path, kept):
     assert go(w, kept, tmp_path)["result"] == "already_done" and w.uploads == []
 
 
+def made_again(w, kept, tmp_path, word="repaired"):
+    """The night is up, and then the page is built with another word in it."""
+    if nightly.Log(kept).up() != "2026-12-20":
+        go(w, kept, tmp_path)
+    w.uploads.clear()
+    w.build = lambda day, half, out, piece: Built(site(out / "PAGE", day, word), "PAGE", "seal")
+    return go(w, kept, tmp_path, again=True)
+
+
+def test_the_night_that_is_up_is_made_again_on_a_persons_word(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    row = made_again(w, kept, tmp_path)
+    assert row["result"] == "green" and row["again"] and w.uploads == ["canary", "front"]
+    assert w.host["index.html"] == b"front 2026-12-20 repaired" and w.host["2026-12-20/index.html"] == b"page 2026-12-20 repaired"
+    assert w.host["2026-12-19/index.html"] == b"page 2026-12-19 last"
+    assert w.host == nightly.files(nightly.sealed(kept / "2026-12-20")) and nightly.Log(kept).up() == "2026-12-20"
+    w.uploads.clear()
+    assert go(w, kept, tmp_path)["result"] == "already_done" and w.uploads == []
+
+
+@pytest.mark.parametrize("front", [True, False])
+def test_the_front_page_is_never_an_older_night_while_a_night_is_made_again(tmp_path, kept, front):
+    w = World(tmp_path); up_now(w, kept)
+    w.front, w.tonight_plays = front, False   # so the builder's front page is the night's own page, as the real one makes it
+    go(w, kept, tmp_path)
+    before, seen, upload = w.host["index.html"], [], w.upload
+    w.upload = lambda folder: upload(folder) or seen.append(w.host["index.html"])
+    w.build = lambda day, half, out, piece: Built(music_site(out / "QUIET", day, False, "repaired"), "QUIET", "seal")
+    assert go(w, kept, tmp_path, again=True)["result"] == "green"
+    if front:
+        assert seen == [b"page 2026-12-20 repaired "] * 2
+    else:       # the switch of the front page is off: it stays the one that was there
+        assert seen == [before] == [b"front 2026-12-19 last"]
+
+
+def test_a_night_made_again_that_nobody_could_check_is_put_right_as_the_new_one(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    go(w, kept, tmp_path)
+    see, w.live_equals = w.live_equals, lambda folder, *more, **words: see(folder, *more, **words) if not w.uploads else (_ for _ in ()).throw(nightly.Unseen("no answer"))
+    assert made_again(w, kept, tmp_path)["result"] == "unseen"
+    w.live_equals = see
+    w.host.pop("2026-12-20/plate.webp", None)
+    assert go(w, kept, tmp_path)["result"] == "already_done"      # a plain start leaves a night that is done alone
+    row = nightly.night(w, kept, "2026-12-21", tmp_path / "alerts")
+    assert row["result"] == "green" and w.host["2026-12-20/index.html"] == b"page 2026-12-20 repaired" and "2026-12-20/plate.webp" in w.host
+
+
+def test_a_night_made_again_that_does_not_arrive_gives_way_to_the_one_that_was_up(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    go(w, kept, tmp_path)
+    was = dict(w.host)
+    w.break_upload = "drop:2026-12-20/plate.webp"
+    row = made_again(w, kept, tmp_path)
+    assert row["result"] == "red" and w.host == was == nightly.files(nightly.sealed(kept / "2026-12-20"))
+    assert "last night is back up" in (tmp_path / "alerts" / "ALERT-2026-12-20.txt").read_text()
+
+
+@pytest.mark.parametrize("up", ["2026-12-19", "2026-12-21"])
+def test_only_the_night_that_is_up_is_made_again(tmp_path, kept, up):
+    w = World(tmp_path); up_now(w, kept)
+    if up == "2026-12-21":
+        go(w, kept, tmp_path)
+        nightly.night(w, kept, up, tmp_path / "alerts")
+    w.uploads.clear()
+    row = go(w, kept, tmp_path, again=True)
+    assert row["result"] == "red" and "only the night that is up" in row["why"] and w.uploads == []
+
+
+def test_a_night_made_again_with_another_piece_credits_that_piece_alone(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); w.tonight_plays = True
+    for path, data in nightly.files(music_site(tmp_path / "first", "2026-12-19", False)).items():
+        w.host[path] = data
+    nightly.keep(kept, "2026-12-19", tmp_path / "first")
+    assert go(w, kept, tmp_path)["result"] == "green"
+    build = w.build
+
+    def other(day, half, out, piece):
+        built = build(day, half, out, piece)
+        listed = built.folder / "LICENCES.txt"
+        listed.write_text(listed.read_text().replace("Piece of", "Other piece of"))
+        return built
+    w.build = other
+    assert go(w, kept, tmp_path, again=True)["result"] == "green"
+    assert w.host["LICENCES.txt"].count(b"Other piece of 2026-12-20") == 1 and b"  Piece of 2026-12-20" not in w.host["LICENCES.txt"]
+
+
 def test_a_run_that_stopped_after_its_upload_is_recovered_without_a_second_upload(tmp_path, kept):
     w = World(tmp_path); up_now(w, kept)
     go(w, kept, tmp_path)

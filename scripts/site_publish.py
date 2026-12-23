@@ -5,6 +5,7 @@
   site_publish.py --rehearse           main's newest edition up to the local walk; no bucket, no upload
   site_publish.py --first-copy         the site that is up into the empty bucket, read from the host; no upload
   site_publish.py --rollback [DATE]    a kept night up again (default: the night before the one that is up); --force skips the proof of what is up
+  site_publish.py --again DATE         the night that is up, its page made again after a repair; the page that was up is the way back
   site_publish.py --after-stop         after a killed run: the night that was up goes back up
 
 SITE_PUBLISH off (the default) prints "site publish: off" and does nothing but a rehearsal or the first copy. The kept nights live in the private
@@ -84,6 +85,8 @@ def words_from_inputs(env) -> list[str] | None:
     day, words = env.get("WANT_DATE", "").strip(), ACTIONS.get(env.get("WANT_ACTION", "").strip())
     if words is None or day and not DATE.fullmatch(day):
         return None
+    if day and env.get("WANT_ACTION", "").strip() == "tonight":
+        words = ["--again"]
     return [*words, day] if day else words
 
 
@@ -98,9 +101,9 @@ def main(argv: list[str]) -> int:
             print("red: an action that the workflow does not have, or a date that is not YYYY-MM-DD")
             return 2
     flags, words = [a for a in argv if a.startswith("--")], [a for a in argv if not a.startswith("--")]
-    rehearse, back, after, copy = (flag in flags for flag in ("--rehearse", "--rollback", "--after-stop", "--first-copy"))
-    if flags not in (*ACTIONS.values(), ["--after-stop"]) or words and (not back or len(words) > 1 or not DATE.fullmatch(words[0])):
-        print("red: one of --rehearse, --first-copy, --rollback [--force] [DATE], --after-stop, or nothing")
+    rehearse, back, after, copy, again = (flag in flags for flag in ("--rehearse", "--rollback", "--after-stop", "--first-copy", "--again"))
+    if flags not in (*ACTIONS.values(), ["--after-stop"], ["--again"]) or again and not words or words and (not (back or again) or len(words) > 1 or not DATE.fullmatch(words[0])):
+        print("red: one of --rehearse, --first-copy, --rollback [--force] [DATE], --again DATE, --after-stop, or nothing")
         return 2
     if os.environ.get("SITE_PUBLISH", "").strip().lower() != "on" and flags not in WHILE_OFF:
         print("site publish: off")
@@ -128,7 +131,7 @@ def main(argv: list[str]) -> int:
             row = nightly_rollback(world, kept, alerts, day, force="--force" in flags)
         else:
             # waiting until 07:13 if the edition is not on main yet: a later catch-up edition starts this again
-            row = nightly_night(world, kept, newest_edition() if rehearse else today(), alerts, upload=not rehearse)
+            row = nightly_night(world, kept, day or (newest_edition() if rehearse else today()), alerts, upload=not rehearse, **({"again": True} if again else {}))
     except Exception as stop:
         row = {"result": "red", "why": str(stop) if isinstance(stop, nightly.Red) else f"unexpected {type(stop).__name__}", "steps": []}
     finally:
@@ -143,8 +146,8 @@ def main(argv: list[str]) -> int:
     print(masked(row))
     night = day or today()
     if not (rehearse or copy) and row.get("result") not in ("already_done", "nothing_to_recover"):
-        try:   # one record a night; a rollback or a recovery gets its own record and never replaces the night's
-            save_night(night if not (back or after) else f"{night}:{'rollback' if back else 'recover'}:{dt.datetime.now(dt.timezone.utc):%H%M%S}", row)
+        try:   # one record a night; a rollback, a recovery or a night made again gets its own record and never replaces the night's
+            save_night(night if not (back or after or again) else f"{night}:{'rollback' if back else 'recover' if after else 'again'}:{dt.datetime.now(dt.timezone.utc):%H%M%S}", row)
         except Exception:
             print("the night's record could not be saved in the store")
     if row.get("result") not in GOOD:

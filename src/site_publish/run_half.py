@@ -4,11 +4,11 @@
 
 With --address ({"date", "number", "src"} as the private store keeps it) it gets the photograph in the edition's own size, draws
 the plates again until one plan gives both of main's checksums byte for byte, and only then makes the half, with text shaping set
-as that plan drew. Main's manifest must be of DATE's edition. Without --address the run is a rehearsal: the smaller copy of the
+as that plan drew. The manifest and the plates are main's; for an older edition they are those that main had on its night. Without --address the run is a rehearsal: the smaller copy of the
 photograph on main, an invented address, no checksums. It writes to OUT and nowhere else (no bytecode either).
 
 Exit 0: proven and the half made (or a rehearsal made its half). 1: no plan gives both plates. 2: refused (wrong words, an address
-that is not main's photograph, main's manifest of another edition, OUT there already, or a fault while drawing). 3: make_half did
+that is not main's photograph, no manifest of DATE's edition on main, OUT there already, or a fault while drawing). 3: make_half did
 not make the half. The line "checksums: both plates equal main's" is printed only once the half is made. On any refusal OUT may hold
 the photograph; a caller starts the next run in a new OUT.
 """
@@ -52,6 +52,24 @@ def forget_shaped_styles() -> None:
                     value.cache_clear()
 
 
+def published(day: str, entry: dict) -> tuple[dict, dict[str, bytes]]:
+    """The manifest and the two plates of day's edition: main's own, or, once a newer edition is on main, those of its history."""
+    from src.sound import handover
+
+    def then(commit: str, path: str) -> bytes:
+        return subprocess.run(["git", "show", f"{commit}:{path}"], cwd=ROOT, capture_output=True, check=True).stdout
+    manifest = json.loads((ROOT / handover.MANIFEST_PATH).read_text("utf-8"))
+    if manifest.get("date") == day:
+        return manifest, {path: (ROOT / path).read_bytes() for path, _ in handover.PLATES}
+    history = subprocess.run(["git", "log", "--format=%H", "--", handover.MANIFEST_PATH], cwd=ROOT, capture_output=True, text=True).stdout
+    for commit in history.split():
+        older = json.loads(then(commit, handover.MANIFEST_PATH))
+        if (older.get("date"), older.get("publication_id")) == (day, entry.get("publication_id")):
+            print(f"main's manifest is of {manifest.get('date')}: the plates of {day} come from main's history", flush=True)
+            return older, {path: then(commit, path) for path, _ in handover.PLATES}
+    raise Refused(f"main's manifest is of another edition ({manifest.get('date')}), and its history has none of {day}")
+
+
 def same_plates(day: str, photo: Path) -> tuple[str | None, str]:
     """Draw every plan of the edition's code. Returns ("on" or "off", the plan) for the shaping that gave both published plates,
     or (None, "") when no plan does."""
@@ -60,17 +78,15 @@ def same_plates(day: str, photo: Path) -> tuple[str | None, str]:
     from src.sound import handover
     from src.zeitgeist.plate import edition_look as look
     from src.zeitgeist.visual_router import encode_plate
-    manifest = json.loads((ROOT / handover.MANIFEST_PATH).read_text("utf-8"))
-    if manifest.get("date") != day:
-        raise Refused(f"main's manifest is of another edition ({manifest.get('date')}), not of {day}")
     entry = next((entry for entry in json.loads((ROOT / handover.FEED_PATH).read_text("utf-8"))["entries"] if entry["date"] == day), None)
     if entry is None:
         raise Refused(f"main's feed has no edition of {day}")
+    manifest, plates = published(day, entry)
     values = handover.feed_values(entry)
     word, gloss, credit = values["word"], values["phrase"], "Photograph by " + values["name"]
     wanted = [manifest["files"][path] for path, _ in handover.PLATES]
     for path, checksum in zip((path for path, _ in handover.PLATES), wanted):
-        if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != checksum:
+        if hashlib.sha256(plates[path]).hexdigest() != checksum:
             raise Refused(f"main's {path} differs from main's manifest")
         print(f"main {path}: as the manifest says", flush=True)
     hero = Image.open(photo).convert("RGB")

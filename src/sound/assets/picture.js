@@ -5,7 +5,7 @@
   let plate = null;
   const arrived = () => photograph.complete && photograph.naturalWidth;
   // Without the photograph the page is the plain one.
-  const leave = () => { root.dataset.space = 'whole'; root.removeAttribute('data-alone'); $('.alone')?.remove(); };
+  const leave = () => { root.dataset.space = 'whole'; root.removeAttribute('data-alone'); root.removeAttribute('data-wait'); $('.alone')?.remove(); };
   // Neither picture comes: the figure keeps its place and its ground, and nothing in it looks broken.
   const none = () => {
     if (arrived() || root.dataset.photo === 'plate') return;
@@ -30,6 +30,11 @@
     image.addEventListener('error', none, {once: true});
   };
   const watch = () => {
+    // The pages off the middle open with the photograph (space.css), so on a slow line that waits until the photograph is there.
+    const come = () => root.removeAttribute('data-wait');
+    root.toggleAttribute('data-wait', !photograph.complete);
+    photograph.addEventListener('load', come);
+    setTimeout(come, 5000);
     if (photograph.complete && !photograph.naturalWidth) usePlate(); else photograph.addEventListener('error', usePlate);
     // An address that never answers, or stops halfway, raises no error.
     setTimeout(() => { if (!photograph.naturalWidth) usePlate(); }, 5000);
