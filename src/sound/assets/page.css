@@ -377,7 +377,7 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .sound{margin:calc(var(--phrase)*1.2) 0 0;justify-self:start;align-self:start}
   :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"]):not([data-place="on"]) .title{text-align:start}
   /* letters on the photograph (wider than 700 px): a smaller photograph, sized so that the bar fits under it */
-  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] body{--floor:0px;--below:calc(var(--sound) + var(--phrase)*1.1 + var(--m)*1.5)}
+  :root[lang][data-phone="label"][data-template][data-space="whole"]:not([data-layout="drawn"])[data-place="on"] body{--below:calc(var(--sound) + var(--phrase)*1.1 + var(--m)*1.5)}
   /* the drawn page, its words under the drawing: a smaller drawing; the word, phrase and bar closer under it */
   :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] body{--s:min(calc(var(--large)*100vw/1350),calc((100svh - 200px)/900))}
   :root[lang][data-phone="label"][data-layout="drawn"][data-drawing="under"] .word{margin-top:14px;font-size:min(84px,var(--most,84px),calc((100vw - 2*var(--m))/var(--em,8)),16svh)}

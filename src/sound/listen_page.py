@@ -271,7 +271,7 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         "ar": _short(night.photo_width / night.photo_height), "pr": _short(GRID / night.height), "pf": _short(phrase.size),
         "wf": family, "ww": word.weight, "ws": "italic" if italic else "normal",
         "wt": _short(word.tracking) + "em", "wr": _short(word.size / phrase.size), "wl": _short(longest_part(night, space)),
-        "pl": len(night.phrase_lines), "pw": _short(night.photo_width),
+        "pl": len(night.phrase_lines),
     }
     if place := photo_hold(night, space, facts) if space not in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else None:
         values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%", **({"px": _short(place[0]), "py": _short(place[1])} if facts and facts.moves else {})}

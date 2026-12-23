@@ -80,7 +80,7 @@ const measure = () => {
   const $ = (selector) => document.querySelector(selector), all = (selector) => [...document.querySelectorAll(selector)];
   const rect = (element) => { const box = element.getBoundingClientRect(); return {top: box.top + scrollY, bottom: box.bottom + scrollY, height: box.height, width: box.width}; };
   const bar = $('.bar'), mark = $('button.mark'), footer = $('footer'), phrase = $('.phrase');
-  const parts = {overflow: [document.documentElement.scrollWidth, innerWidth], hasBar: !!bar, picture: Math.min(rect($('figure')).top, rect($('.word')).top), word: rect($('.word')).bottom, phrase: rect(phrase).bottom,
+  const parts = {space: document.documentElement.dataset.space, overflow: [document.documentElement.scrollWidth, innerWidth], hasBar: !!bar, picture: Math.min(rect($('figure')).top, rect($('.word')).top), word: rect($('.word')).bottom, phrase: rect(phrase).bottom,
     mark: mark ? rect(mark).bottom : null, phone: document.documentElement.dataset.phone || null, line: document.documentElement.dataset.line || null,
     columns: getComputedStyle(footer).display === 'grid' ? getComputedStyle(footer).gridTemplateColumns.split(' ').length : 0, face: getComputedStyle(footer).fontFamily.split(',')[0].trim(), rows: bar ? getComputedStyle(bar).gridTemplateRows.split(' ').length : null, rowGap: bar ? getComputedStyle(bar).rowGap : null, size: parseFloat(getComputedStyle(phrase).fontSize), gap: bar ? rect(footer).top - rect(bar).bottom : null, height: innerHeight};
   // The height of what a finger can press. Where the box itself is under 24 px, the press area is the run of points above and below its middle that still
@@ -199,7 +199,8 @@ for (const night of nights) for (const [size, width, height, phone] of sizes) {
   if (night.light) check(12, page, m.light && m.light.off.every((each) => Math.abs(each) <= 3) && m.light.side <= 0 && m.light.foot <= m.height
     && await ask('fetch(' + JSON.stringify(m.light.cast) + ').then((got) => got.ok)') === true, m.light);
   if (size === '390x844') check(3, page, m.picture <= 48, m.picture);
-  if (upright.has(size) && m.gap !== null) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
+  // On an upright tablet the whole photograph's page has its credits at the foot of the window instead (tests/test_whole_fold_browser).
+  if (upright.has(size) && m.gap !== null && !(size === '744x1133' && m.space === 'whole')) check(4, page, m.gap <= 2.618 * m.size, {gap: Math.round(m.gap), most: Math.round(2.618 * m.size * 10) / 10});
   if (night.line) check(10, page, m.line === night.line && (night.line === 'frame' ? m.rows === 2 && m.rowGap === '3px' : m.rows === 1), {line: m.line, rows: m.rows, rowGap: m.rowGap, want: night.line});
   if (upright.has(size)) check(8, page, m.phone === night.phone && m.columns === (night.phone === 'label' ? 1 : 2) && m.face === 'Corm', {phone: m.phone, columns: m.columns, face: m.face, want: night.phone});
   const small = m.targets.filter(([, h]) => h < 24);

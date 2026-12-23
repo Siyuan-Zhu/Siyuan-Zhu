@@ -1674,7 +1674,7 @@ def test_the_workflow_proves_the_tools_on_ubuntu():
     pull_request = before_push.split("\n  pull_request:\n")[1]
     push = push.split("\npermissions:")[0]
     wanted = ["tools/launch/**", "src/sound/**", "assets/**", "requirements.txt", "requirements-ci.lock", "tests/test_launch_tools.py",
-              "tests/test_player_browser/**", "tests/test_phone_browser/**", "tests/test_moves_browser/**", "tests/test_drawn_browser/**",
+              "tests/test_player_browser/**", "tests/test_phone_browser/**", "tests/test_moves_browser/**", "tests/test_whole_fold_browser/**", "tests/test_drawn_browser/**",
               "tests/test_slow_line_browser/**",
               "tests/test_drawn_give_up_browser/**", "tests/test_both_ways_browser/**",
               "tests/test_fonts_browser/**",
@@ -1688,6 +1688,7 @@ def test_the_workflow_proves_the_tools_on_ubuntu():
                    "python -m tests.test_both_ways_browser.make_site both-site", "node tests/test_both_ways_browser/check.mjs both-site",
                    "node tests/test_both_ways_browser/check.mjs drawn-site", "node tests/test_both_ways_browser/check.mjs player-site",
                    "python -m tests.test_moves_browser.make_site moves-site", "node tests/test_moves_browser/check.mjs moves-site",
+                   "python -m tests.test_whole_fold_browser.make_site fold-site", "node tests/test_whole_fold_browser/check.mjs fold-site",
                    "python -m tests.test_fonts_browser.make_site fonts-site", "node tests/test_fonts_browser/check.mjs fonts-site"):
         assert needed in text, needed
     assert "secrets." not in text and "SOUND_REQUIRE_SHAPING" not in text

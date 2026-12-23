@@ -201,12 +201,24 @@ const reach = async (date, space) => {
   check(space + ': no letter reaches further out of its box than Safari paints it again', found.over > .02 && found.clear.every((side) => side > found.over), found);
   await page.close();
 };
+// On a phone held sideways no strip of the photograph shows between the words and the credits.
+const box = (page, name) => page.ask(`(() => { const b = document.querySelector('${name}').getBoundingClientRect(); return {left: b.left, top: b.top, right: b.right, bottom: b.bottom}; })()`);
+const joined = async (date, look) => {
+  const page = await tab(844, 390);
+  await page.go(`/${date}/`); await page.until(ready); await page.until(still);
+  const [words, credits] = [await box(page, '.plate'), await box(page, 'footer')];
+  check(look + ', a phone held sideways: the ground of the credits joins the words and is as wide as the window', credits.left <= .5 && credits.right >= 843.5 && credits.top - words.bottom <= .5, {words, credits});
+  await page.close();
+};
 if (!process.env.PART || process.env.PART === 'song') for (const [date, one] of Object.entries(songs)) await Promise.all([song(date, one, 390, 844), song(date, one, 1440, 900)]);
 if (!process.env.PART || process.env.PART === 'line') for (const [date, look] of Object.entries({...nights, ...lines})) for (const [width, height] of [[390, 844], [1440, 900]]) await Promise.all([1, 2, 3].map((density) => centred(date, look, density, width, height)));
 if (!process.env.PART || process.env.PART === 'light') for (const [date, space] of Object.entries(nights)) {
   await Promise.all([one(date, space, 390, 844), one(date, space, 1440, 900)]);
   await slow(date, space); await reach(date, space);
   await Promise.all([back(date, space), calm(date, space)]);
+}
+if (!process.env.PART || process.env.PART === 'fill') {
+  await Promise.all(['2030-03-16', '2030-03-19'].map((date) => joined(date, 'window ' + date)));
 }
 console.log(failed ? failed + ' failed' : 'all ok');
 finish(failed ? 1 : 0);
