@@ -22,6 +22,7 @@ import argparse
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 import gzip
+import http.client
 import json
 import os
 from pathlib import Path
@@ -85,6 +86,13 @@ def unpacked(answer: Answer) -> bytes | None:
     return answer.body
 
 
+def _read(error: urllib.error.HTTPError, most: int) -> bytes:
+    try:
+        return error.read(most)
+    except (OSError, http.client.HTTPException):
+        return b""
+
+
 class _NoFollow(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_: object) -> None:
         return None
@@ -96,6 +104,7 @@ class Asker:
     def __init__(self, local: str | None, stand_in: str | None, pace: float = 1.0) -> None:
         self.local, self.stand_in, self.pace, self.last, self.count = local, stand_in, pace, None, 0
         self.cookies: set[str] = set()  # names only
+        self.tested = False  # the host gave us its test of a visitor, or said that we ask too much, in place of an answer
         # No proxy from the environment: a local check must not leave this machine by one.
         self.open = urllib.request.build_opener(_NoFollow, *([urllib.request.ProxyHandler({})] if local else [])).open
 
@@ -103,6 +112,7 @@ class Asker:
         wanted = urlsplit(address)
         answer = self._ask(address, headers, most)
         if wanted.netloc.removeprefix("www.") == urlsplit(SITE).netloc:
+            self.tested |= answer.status == 429 or b"hecking your browser" in (unpacked(answer) or b"")
             self.cookies |= {re.sub(r"[^\w.-]", "?", cookie.split("=")[0].strip())[:40] for cookie in answer.headers.get("set-cookie", "").splitlines()}
         return answer
 
@@ -117,7 +127,7 @@ class Asker:
             with self.open(request, timeout=20) as reply:
                 return Answer(reply.status, _headers(reply.headers), reply.read(most))
         except urllib.error.HTTPError as error:
-            return Answer(error.code, _headers(error.headers))
+            return Answer(error.code, _headers(error.headers), _read(error, most))
         except (OSError, ValueError, urllib.error.URLError):
             return Answer(0)
         except Exception:  # an answer that breaks off in the middle
@@ -335,11 +345,13 @@ class Check:
 
     def run(self) -> tuple[int, str]:
         began = time.monotonic()
-        self.pages()
-        self.own_files()
-        self.rules()
-        self.hidden_page()
-        self.others()
+        for part in (self.pages, self.own_files, self.rules, self.hidden_page, self.others):
+            known = list(self.faults)
+            part()
+            if self.asker.tested:  # what this part found is about the test and not about our page, and the parts after it would find the same
+                self.faults = known
+                self.unsure.insert(0, "the host tests its visitors")  # first, because the line names five things at most
+                break
         word, code = ("fault", 1) if self.faults else ("unsure", 3) if self.unsure else ("ok", 0)
         line = f"live={word} folder={self.name} date={self.facts['date']} files={len(self.found)} music={self.music} licence={self.licence} hidden={self.hidden} cookie={','.join(sorted(self.asker.cookies)) or 'none'} late={self.late} requests={self.asker.count} seconds={time.monotonic() - began:.0f}"
         said = self.faults + self.unsure

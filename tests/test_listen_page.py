@@ -14,7 +14,7 @@ import pytest
 import zlib
 
 from src.sound.edition import read_night
-from src.sound.listen_page import ASSETS, SITE, TEMPLATE_KINDS, SealedFiles, TemplateFile, TemplateKind, _Addresses, build_site, fetch_over_the_network, main, night_css, night_html, sent_size
+from src.sound.listen_page import ASSETS, SITE, TEMPLATE_KINDS, SealedFiles, TemplateFile, TemplateKind, _Addresses, _credits_html, build_site, fetch_over_the_network, main, night_css, night_html, sent_size
 from tests import listen_records
 from tests.listen_records import IXID, TEMPLATES
 
@@ -127,6 +127,12 @@ def test_the_music_credit_names_the_maker_the_source_and_the_licence_and_not_the
     assert not built.classed("ctitle")
     credit = re.search(r'<div class="music-credit">(.*?)</div>', night_html(read_night(night()), Files(), False), re.S)[1]
     assert " ".join(re.sub(r"<[^>]+>", " ", credit).split()) == "Music: Sample Ensemble · Jamendo · CC BY 3.0"
+
+
+def test_in_a_narrow_column_no_line_of_the_credits_starts_with_a_dot():
+    """The first dot stays with the name before it, and what follows it goes to the next line as one piece."""
+    credits = _credits_html(read_night(night()), narrow=True)
+    assert credits.count("\u00a0· <span class=\"end\"><a") == 2 and ">·" not in credits
 
 
 def test_the_finished_plate_gives_a_listener_the_night_s_alt_text():

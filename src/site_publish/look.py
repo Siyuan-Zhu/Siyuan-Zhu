@@ -26,7 +26,9 @@ OLD_COPY_WAIT = 300
 FORMS, ROUNDS = ("identity", "gzip", "br"), 3
 NIGHT = re.compile(r"(\d{4}-\d{2}-\d{2})/")
 MARKED = re.compile(r"(?:a|\d{4}-\d{2}-\d{2})/.+\.[0-9a-f]{10}\.[a-z0-9]+\Z")   # a content-marked file: its name changes with its bytes
-NO_ANSWER = object()   # the host did not answer, which is not the same as a 404
+NO_ANSWER = object()   # the host said nothing about the file, which is not the same as a 404
+TEST_PAGE = b"Checking your browser before accessing"   # the host's test of a visitor, which it may give to anyone for some minutes in place of a file
+QUIET_NAP = 30   # seconds between rounds while the host does not answer: many requests are one reason for its test
 ASKED = re.compile(r"ask/([0-9a-f]{16})\Z")   # the time in seconds, then chance
 WORDS = ("equal", "not equal", "no answer")
 VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()   # both places must compare with the same code
@@ -40,22 +42,33 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 _OPEN = urllib.request.build_opener(_Stay)
 
 
+def plain(body: bytes, packing: str) -> bytes:
+    if packing == "gzip":
+        return gzip.decompress(body)
+    if packing == "br":
+        return subprocess.run([shutil.which("brotli") or "brotli", "-d", "-c"], input=body, capture_output=True, check=True).stdout
+    return body
+
+
+def tests_visitors(refused: urllib.error.HTTPError) -> bool:
+    try:
+        return TEST_PAGE in plain(refused.read(20_000_000), (refused.headers or {}).get("Content-Encoding", "identity"))
+    except Exception:   # a refusal that cannot be read is a refusal
+        return False
+
+
 def ask(path: str, form: str) -> object:
-    """One paced request. The body as a browser reads it, None for an answer that is not a 200 or cannot be read, NO_ANSWER for none."""
+    """One paced request. The body as a browser reads it, None for an answer that is not a 200 or cannot be read. NO_ANSWER for none, for the host's
+    test of its visitors, and for its word that we ask too much. A plain 403 stays an answer, because a broken folder of ours gives it too."""
     address = SITE + "/" + (path[: -len("index.html")] if path.endswith("index.html") else path)
     request = urllib.request.Request(address, headers={"User-Agent": AGENT, "Accept-Encoding": form})
     try:
         with _OPEN.open(request, timeout=30) as answer:
             body, packing, status = answer.read(20_000_000), answer.headers.get("Content-Encoding", "identity"), answer.status
-        if status != 200:
-            return None
-        if packing == "gzip":
-            return gzip.decompress(body)
-        if packing == "br":
-            return subprocess.run([shutil.which("brotli") or "brotli", "-d", "-c"], input=body, capture_output=True, check=True).stdout
-        return body
-    except urllib.error.HTTPError:
-        return None
+        body = plain(body, packing)
+        return NO_ANSWER if TEST_PAGE in body else body if status == 200 else None
+    except urllib.error.HTTPError as refused:
+        return NO_ANSWER if refused.code == 429 or tests_visitors(refused) else None
     except (gzip.BadGzipFile, zlib.error, EOFError, subprocess.CalledProcessError):
         return None
     except FileNotFoundError:   # no brotli here: this machine's fault, not the host's
@@ -84,24 +97,27 @@ def checks(mine: dict[str, str], paths, absent=(), rounds=ROUNDS) -> dict[tuple[
     return made
 
 
-def equal(asked: dict, *, ask=ask, clock=time.monotonic, nap=time.sleep) -> bool:
-    """Every check holds as many times in a row as it must. One that holds is not asked again. It gives up only after OLD_COPY_WAIT seconds in which
-    no check newly held, because a host serves old copies for a while."""
+def compared(asked: dict, *, ask=ask, clock=time.monotonic, nap=time.sleep) -> str:
+    """equal when every check holds as many times in a row as it must. One that holds is not asked again. It gives up only after OLD_COPY_WAIT
+    seconds in which no check newly held, because a host serves old copies for a while: not equal when one check that is left got a wrong answer
+    in the last round, else no answer."""
     streak, last_progress = {key: 0 for key in asked}, clock()
     while open_checks := [key for key in asked if streak[key] < asked[key][1]]:
-        progressed = False
+        progressed, wrong, quiet = False, False, False
         for key in open_checks:
             (want, times), body = asked[key], ask(*key)
             holds = body is None if want is None else isinstance(body, bytes) and fingerprint(body) == want
             streak[key] = streak[key] + 1 if holds else 0
             progressed |= holds and streak[key] >= times
+            quiet |= body is NO_ANSWER
+            wrong |= not holds and body is not NO_ANSWER
         if progressed:
             last_progress = clock()
         elif clock() - last_progress > OLD_COPY_WAIT:
-            return False
+            return "not equal" if wrong else "no answer"
         if any(streak[key] < asked[key][1] for key in asked):
-            nap(5)
-    return True
+            nap(QUIET_NAP if quiet else 5)
+    return "equal"
 
 
 def silent(asked: dict, *, ask=ask, times=3) -> bool:
@@ -111,12 +127,8 @@ def silent(asked: dict, *, ask=ask, times=3) -> bool:
 
 
 def verdict(asked: dict, *, ask=ask, clock=time.monotonic, nap=time.sleep) -> str:
-    """equal, not equal, or no answer: also when the host fell silent while it was being asked."""
-    if silent(asked, ask=ask):
-        return "no answer"
-    if equal(asked, ask=ask, clock=clock, nap=nap):
-        return "equal"
-    return "no answer" if silent(asked, ask=ask) else "not equal"
+    """compared, but at once no answer from a host that is silent from the start: there is a second place to ask."""
+    return "no answer" if silent(asked, ask=ask) else compared(asked, ask=ask, clock=clock, nap=nap)
 
 
 def packed(asked: dict) -> bytes:

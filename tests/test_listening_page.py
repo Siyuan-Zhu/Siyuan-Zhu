@@ -3,9 +3,11 @@
 No network: every test gives a fake fetch that answers by address.
 """
 from html import escape
+import io
 import socket
 import ssl
 import urllib.error
+import urllib.request
 
 import pytest
 
@@ -437,11 +439,23 @@ def test_a_page_that_does_not_answer_says_how(raised, said):
 
 
 
-def test_answered_is_false_only_when_the_page_request_got_no_answer():
+def test_the_text_of_a_refusal_is_read(monkeypatch):
+    refusal = urllib.error.HTTPError("u", 403, "no", {}, io.BytesIO(b"<title>Checking your browser before accessing</title>"))
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda self, request, timeout: (_ for _ in ()).throw(refusal))
+    assert verify_page("2026-12-21", "Interstice").answered is False
+
+
+def test_answered_is_true_when_the_answer_is_about_the_page():
     def raising(url, headers, limit=0):
         raise urllib.error.URLError(ConnectionResetError(104, "reset"))
     def status(code):
         return lambda url, headers, limit=0: Answer(code, {}, b"")
     assert verify_page("2026-12-21", "Interstice", raising).answered is False
     assert verify_page("2026-12-21", "Interstice", status(404)).answered is True
-    assert verify_page("2026-12-21", "Interstice", status(403)).answered is True
+    assert verify_page("2026-12-21", "Interstice", status(403)).answered is True   # a plain refusal: a broken page of ours gives it too
+
+
+@pytest.mark.parametrize("reply", [Answer(429, {}, b""), *(Answer(status, {}, b"<title>Checking your browser before accessing. Just a moment...</title>") for status in (200, 403, 503))])
+def test_a_host_that_tests_its_visitors_says_nothing_about_the_page(reply):
+    page = verify_page("2026-12-21", "Interstice", lambda url, headers, limit=0: reply)
+    assert (page.state, page.reason, page.answered) == ("missing", f"the page did not answer (the host tests its visitors, {reply.status})", False)

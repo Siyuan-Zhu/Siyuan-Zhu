@@ -638,6 +638,8 @@ def _night(world, kept, day, alerts, upload, last_try):
                 raise Red("the front is not on the host as sealed")
             if asked is None and world.checked_from == "GitHub":       # GitHub sees the site again
                 asked = world.check_front(built, front)
+                if asked is None:                                      # the files are right, and the host refuses the check of its rules
+                    raise Unseen("GitHub gets no answer from the site")
                 if not asked:
                     raise Red("the front is not on the host as sealed")
             if asked is None:

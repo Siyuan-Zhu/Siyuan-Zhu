@@ -84,16 +84,15 @@ def said_no(text: str, tool: str) -> bool:
 
 def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None, ask=look.ask, clock=time.monotonic, nap=time.sleep) -> bool:
     """Each of our files (or the paths given) is served with our bytes, and no path in absent answers with a page. When this machine gets no answer
-    at all, elsewhere(checks) gives the word of a second place: equal, not equal, or no answer from there either, which is Unseen."""
+    at all, elsewhere(checks) gives the word of a second place: equal, not equal, or no answer from there either. No answer is Unseen: it says
+    nothing about the files."""
     mine = {p.relative_to(folder).as_posix(): look.fingerprint(p.read_bytes()) for p in folder.rglob("*") if p.is_file()}
     asked = look.checks(mine, served(mine if paths is None else paths), served(absent), rounds)
-    if elsewhere is None:
-        return look.equal(asked, ask=ask, clock=clock, nap=nap)
-    word = look.verdict(asked, ask=ask, clock=clock, nap=nap)
-    if word == "no answer":
+    word = (look.verdict if elsewhere else look.compared)(asked, ask=ask, clock=clock, nap=nap)
+    if word == "no answer" and elsewhere:
         word = elsewhere(asked)
     if word == "no answer":
-        raise Unseen("neither GitHub nor Google Cloud gets an answer from the site")
+        raise Unseen("neither GitHub nor Google Cloud gets an answer from the site" if elsewhere else "GitHub gets no answer from the site")
     return word == "equal"
 
 
@@ -109,6 +108,7 @@ REFUSED = re.compile(r"^\[make_first\] (?:refused=\d+ code|failed=\d+ error)=([\
 LICENCE = re.compile(r"(CC BY [0-9.]{3}( [A-Z]{2,8})?|CC0 1\.0|Public Domain Mark 1\.0)\Z")
 # the last line of make_first listen when it gives no piece
 NO_MUSIC = re.compile(r"(quiet: [a-z0-9_ ]{1,80}|waiting: [a-z0-9_ ]{1,40}|error: \w{1,60})\Z")
+HOST_TEST = "the host tests its visitors"   # check_live.py says so when the host gave its test in place of a page
 # the credit on a page with a piece, as the builder writes it (src/sound/listen_page.py, _music_credit)
 CREDIT = re.compile(r'<div class="music-credit">.*?<span class="nb">(?:played by )?(?P<maker>[^<]*)</span>.*?<a [^>]*href="(?P<url>[^"]*)">(?P<source>[^<]*)</a>', re.S)
 
@@ -515,15 +515,16 @@ class RunnerWorld:
 
     def check_front(self, built: Built, front: Path) -> bool | None:
         """check_live.py on the sealed folder, inside the whole site that went up: plain, gzip and brotli, three whole rounds. Exit 3 (could not
-        read) is tried twice more. None when this machine gets no answer from the site and there is a second place to ask."""
+        read) is tried twice more. None when the host tests or does not answer this machine: at once with a second place to ask, else after the last try."""
         for attempt in range(3):
             done = run(PY, LAUNCH / "check_live.py", built.folder.parent, built.name, "--in", front, cwd=LAUNCH, timeout=900)
             if done.returncode != 3:
                 return done.returncode == 0
-            if self.elsewhere() is not None and look.silent({("LICENCES.txt", "identity"): None, ("privacy/index.html", "identity"): None}):
+            refused = HOST_TEST in done.stdout or look.silent({("LICENCES.txt", "identity"): None, ("privacy/index.html", "identity"): None})
+            if refused and self.elsewhere() is not None:
                 return None
             time.sleep(120)
-        return False
+        return None if refused else False
 
     def live_equals(self, folder: Path, paths, absent=(), rounds=ROUNDS):
         """checked_from says afterwards which place gave the answer."""

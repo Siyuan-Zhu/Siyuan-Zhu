@@ -461,13 +461,16 @@ def _sound_html(night: Night, bar: int, art: Sequence[str] = ()) -> str:
     )
 
 
+NARROW_DOT = "\u00a0· "
+
+
 def _music_credit(raw: Mapping[str, object], narrow: bool = False) -> str:
-    """In a narrow column the first dot goes to the next line with what follows it."""
+    """In a narrow column the first dot stays with the name, and what follows it goes to the next line in one piece."""
     piece = {name: escape(str(value)) for name, value in raw.items()}
     maker = piece["maker"] if piece["credit"] == "by" else f'{piece["credit"]} {piece["maker"]}'
     links = f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> · <a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>'
     name = f'<span class="nb">{maker}</span>'
-    return f'{name} <span class="end">· {links}</span>' if narrow else f'{name} · <span class="end">{links}</span>'
+    return f'{name}{NARROW_DOT if narrow else " · "}<span class="end">{links}</span>'
 
 
 def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False) -> str:
@@ -477,7 +480,7 @@ def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool =
     privacy = f'<a id="privacy" href="{PRIVACY_PATH}?from={night.date}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
     unsplash = f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>'
     photograph = f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a>' + (
-        f' <span class="end">· {unsplash}</span>' if narrow else f" · {unsplash}")
+        f'{NARROW_DOT}<span class="end">{unsplash}</span>' if narrow else f" · {unsplash}")
     # One wording on every template. The music comes last, so that the place kept for it falls at the foot of the credits.
     return (f'<footer><div class="cred"><time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time><dl id="credits">'
             f'<div><dt class="caps">Photograph:</dt><dd>{photograph}</dd></div>{music}</dl></div>'

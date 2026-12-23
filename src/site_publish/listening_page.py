@@ -22,6 +22,7 @@ DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 MAX_BYTES = 2_000_000
 SOUND_BYTES = 4096
 TIMEOUT = 20
+TEST_PAGE = b"Checking your browser before accessing"   # the host's test of a visitor, in place of the page
 FAULTS = (OSError, ValueError, http.client.HTTPException)
 
 
@@ -39,7 +40,7 @@ Fetch = Callable[..., Answer]   # fetch(url, headers, limit=MAX_BYTES)
 class Page:
     state: str   # "music", "quiet", "missing" or "wrong"
     reason: str
-    answered: bool = True   # False only when the page request got no HTTP answer at all: that says nothing about the page
+    answered: bool = True   # False when the page request got no HTTP answer, or the host tested us or said that we ask too much: that says nothing about the page
 
 
 def valid_date(text: str) -> str:
@@ -98,7 +99,11 @@ def fetch_once(url: str, headers: Mapping[str, str], limit: int = MAX_BYTES) -> 
             return Answer(reply.status, {k.lower(): v for k, v in reply.headers.items()}, reply.read(limit + 1))
     except urllib.error.HTTPError as error:
         with error:
-            return Answer(error.code, {k.lower(): v for k, v in (error.headers or {}).items()}, b"")
+            try:
+                body = error.read(limit + 1)
+            except FAULTS:   # the status is the answer
+                body = b""
+            return Answer(error.code, {k.lower(): v for k, v in (error.headers or {}).items()}, body)
 
 
 class _Parts(HTMLParser):
@@ -156,6 +161,8 @@ def verify_page(date: str, word: str, fetch: Fetch = fetch_once) -> Page:
         answer = fetch(address, {}, limit=MAX_BYTES)
     except FAULTS as error:
         return Page("missing", f"the page did not answer ({_how(error)})", answered=False)
+    if answer.status == 429 or TEST_PAGE in answer.body:
+        return Page("missing", f"the page did not answer (the host tests its visitors, {answer.status})", answered=False)
     if answer.status != 200:
         return Page("missing", f"the page answers {answer.status}")
     if len(answer.body) > MAX_BYTES:
