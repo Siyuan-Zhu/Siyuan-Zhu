@@ -40,7 +40,8 @@
     setTimeout(() => { if (!photograph.naturalWidth) usePlate(); }, 5000);
     setTimeout(() => { if (!photograph.complete) usePlate(); }, 12000);
   };
-  // In a scene the word lies on the photograph. A press on the photograph shows it alone; the next press, or Escape, brings the word back.
+  // Where the word lies on the photograph, a press on the photograph shows it alone; the next press, or Escape, brings the word back.
+  const {space, place, layout} = root.dataset;
   const alone = () => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -52,7 +53,7 @@
     turn(false);
     $('figure').append(button);
   };
-  if (root.dataset.space === 'corner' || root.dataset.space === 'spine') alone();
+  if (layout !== 'drawn' && (['corner', 'spine', 'window'].includes(space) || place === 'on')) alone();
   // While a drawing stands in its place the photograph is not asked for, so nothing is wrong when it does not come.
   if (root.dataset.layout === 'drawn') document.addEventListener('photograph', watch, {once: true}); else watch();
 })();

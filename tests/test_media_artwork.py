@@ -9,6 +9,7 @@ browser loads before the first play. Invented strokes only.
 5  Nights without music, photograph nights: no picture                                                                                       test_no_picture_...
 6  A drawing that cannot be painted: the night builds without the picture, and the job is told one word                                      test_a_drawing_that_...
 """
+from dataclasses import replace
 import hashlib
 import re
 import struct
@@ -23,7 +24,7 @@ import pytest
 from src.sound import artwork
 from src.sound.edition import read_night
 from src.sound.listen_page import SealedFiles, _Addresses, _weight, build_site, lettering_of
-from src.sound.space import PhotoFacts
+from src.sound.space import BRIGHT, UNSEEN, PhotoFacts
 from tests.test_listen_page import night
 
 DATE = "2030-02-03"
@@ -125,6 +126,14 @@ def test_four_files_square_webp_named_by_their_bytes_in_the_night_s_folder(tmp_p
         with Image.open(path) as image:
             assert image.format == "WEBP" and image.size == (size, size)
     assert report.pictures[DATE]["template"] == "drawing.bin"
+
+
+def test_what_moves_in_the_photograph_does_not_say_where_to_cut(tmp_path):
+    record = night()
+    plain, moving, looked = (
+        [path.name for path in art_files(built(tmp_path, record, drawn(record), name, facts={DATE: facts} if facts else {})[1])]
+        for name, facts in (("plain", None), ("moving", replace(UNSEEN, moves=BRIGHT, lift=0.3)), ("looked", PhotoFacts(keep=((0.4, 0.4, 0.6, 0.6),)))))
+    assert moving == plain != looked
 
 
 def test_the_picture_is_painted_on_the_page_s_ground_with_the_page_s_ink(tmp_path):

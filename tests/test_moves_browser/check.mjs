@@ -13,13 +13,12 @@ const folder = process.argv[2], chrome = process.env.CHROME || '/Applications/Go
 if (!folder) { console.error('usage: node check.mjs FOLDER'); process.exit(2); }
 if (!fs.existsSync(chrome)) { console.log((process.env.CHROME ? 'FAIL' : 'SKIP') + ': no Chrome at ' + chrome); process.exit(process.env.CHROME ? 1 : 0); }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const site = path.join(folder, 'site'), {nights, lines, parts} = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
+const site = path.join(folder, 'site'), {nights, lines, songs, parts} = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
 const policy = fs.readFileSync(path.join(site, '.htaccess'), 'utf8').match(/Content-Security-Policy "([^"]+)"/)[1].replace('media-src ', "media-src 'self' ");
 const kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2'};
 const RATE = 8000, SECONDS = 223, sound = Buffer.alloc(44 + RATE * SECONDS, 128);
 sound.write('RIFF', 0); sound.writeUInt32LE(sound.length - 8, 4); sound.write('WAVEfmt ', 8); sound.writeUInt32LE(16, 16); sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22);
 sound.writeUInt32LE(RATE, 24); sound.writeUInt32LE(RATE, 28); sound.writeUInt16LE(1, 32); sound.writeUInt16LE(8, 34); sound.write('data', 36); sound.writeUInt32LE(sound.length - 44, 40);
-const photo = fs.readFileSync(path.join(folder, 'photo.jpg'));
 let late = 0;   // milliseconds that the photograph takes
 const server = http.createServer((request, response) => {
   const address = request.url.split('?')[0], give = (data, kind, code = 200, more = {}) => { response.writeHead(code, {'content-type': kind, 'content-length': data.length, 'content-security-policy': policy, ...more}); response.end(data); };
@@ -27,12 +26,12 @@ const server = http.createServer((request, response) => {
     const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || ''), from = range ? Number(range[1]) : 0, to = range && range[2] ? Math.min(Number(range[2]), sound.length - 1) : sound.length - 1;
     return give(sound.subarray(from, to + 1), 'audio/wav', range ? 206 : 200, {'accept-ranges': 'bytes', ...(range && {'content-range': `bytes ${from}-${to}/${sound.length}`})});
   }
-  if (address === '/photo') return setTimeout(() => give(photo, 'image/jpeg', 200, {'cache-control': 'no-store'}), late);
+  if (address.startsWith('/photo/')) return setTimeout(() => give(fs.readFileSync(path.join(folder, address.slice(7) + '.jpg')), 'image/jpeg', 200, {'cache-control': 'no-store'}), late);
   let name = path.join(site, address);
   if (fs.existsSync(name) && fs.statSync(name).isDirectory()) name = path.join(name, 'index.html');
   if (!fs.existsSync(name)) return give(Buffer.from('no'), 'text/plain', 404);
   let data = fs.readFileSync(name);
-  if (name.endsWith('.html')) data = Buffer.from(data.toString().replace(/(<audio[^>]*src=")[^"]+/g, '$1/sound').replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo'));
+  if (name.endsWith('.html')) data = Buffer.from(data.toString().replace(/(<audio[^>]*src=")[^"]+/g, '$1/sound').replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo/' + address.split('/')[1]));
   return give(data, kinds[path.extname(name)] || 'application/octet-stream');
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
@@ -42,7 +41,7 @@ const profile = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'mov
 const child = spawn(chrome, ['--headless=new', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run', '--disable-background-networking', '--hide-scrollbars',
   ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank'], {stdio: 'ignore'});
 const finish = (code) => { try { child.kill('SIGKILL'); } catch {} server.close(); try { fs.rmSync(profile, {recursive: true, force: true, maxRetries: 8, retryDelay: 150}); } catch {} process.exit(code); };
-setTimeout(() => { console.log('FAIL took more than 400 s'); finish(1); }, 400000);
+setTimeout(() => { console.log('FAIL took more than 900 s'); finish(1); }, 900000);
 let port;
 for (let i = 0; i < 600 && !port; i++) { await wait(100); try { port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
 const ws = new WebSocket((await (await fetch('http://127.0.0.1:' + port + '/json/version')).json()).webSocketDebuggerUrl);
@@ -53,6 +52,7 @@ const raw = (method, params = {}, sessionId) => new Promise((done) => { waiting.
 ws.onmessage = ({data}) => { const message = JSON.parse(data); if (message.id) { waiting.get(message.id)(message.result || message.error); waiting.delete(message.id); } };
 const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + '  ' + JSON.stringify(got)); if (!ok) failed++; };
 
+class Gone extends Error {}   // the page left while it was asked; until() asks the next one
 const tab = async (width, height, media = [], density = 1) => {
   const {targetId} = await raw('Target.createTarget', {url: 'about:blank'}), {sessionId} = await raw('Target.attachToTarget', {targetId, flatten: true});
   const send = (method, params) => raw(method, params, sessionId);
@@ -60,8 +60,8 @@ const tab = async (width, height, media = [], density = 1) => {
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: density, mobile: width < 600});
   await send('Emulation.setEmulatedMedia', {features: media});
   const page = {close: () => raw('Target.closeTarget', {targetId}), send};
-  page.ask = async (expression) => { const answer = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture: true}); if (answer.exceptionDetails) throw new Error(JSON.stringify(answer.exceptionDetails).slice(0, 400)); return answer.result.value; };
-  page.until = async (expression) => { for (let i = 0; i < 300; i++) { if (await page.ask(`!!(document.documentElement && (${expression}))`)) return; await wait(100); } throw new Error('never: ' + expression); };
+  page.ask = async (expression) => { const answer = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true, userGesture: true}); if (!answer.result) throw new Gone(); if (answer.exceptionDetails) throw new Error(JSON.stringify(answer.exceptionDetails).slice(0, 400)); return answer.result.value; };
+  page.until = async (expression) => { for (let i = 0; i < 300; i++) { if (await page.ask(`!!(document.documentElement && (${expression}))`).catch((fault) => { if (!(fault instanceof Gone)) throw fault; })) return; await wait(100); } throw new Error('never: ' + expression); };
   page.go = (address) => send('Page.navigate', {url: origin + address});
   return page;
 };
@@ -111,7 +111,8 @@ const slow = async (date, space) => {
 const back = async (date, space) => {
   const page = await tab(390, 844);
   await page.go(`/${date}/`); await page.until(ready); await page.until(still); await page.go('/privacy/'); await page.until("document.documentElement.dataset.layout === 'note'");
-  await page.ask('history.back()'); await page.until(ready); await page.until(still); await wait(300);
+  // Later, so that the answer comes before the page goes.
+  await page.ask('setTimeout(() => history.back(), 0)'); await page.until(ready); await page.until(still); await wait(300);
   const now = await seen(page), word = await page.ask("Number(getComputedStyle(document.querySelector('.word')).opacity)");
   check(space + ': the page is whole after the Back button', word === 1 && now.lamp > 20, {word, lamp: Math.round(now.lamp)});
   await page.close();
@@ -147,8 +148,50 @@ const centred = async (date, look, density, width, height) => {
   check(name + 'the dot and the played part lie in the middle of the line', Object.values(looks).flat().every((gap) => Math.abs(gap) <= .1), looks);
   await page.close();
 };
-if (process.env.PART !== 'light') for (const [date, look] of Object.entries({...nights, ...lines})) for (const [width, height] of [[390, 844], [1440, 900]]) await Promise.all([1, 2, 3].map((density) => centred(date, look, density, width, height)));
-if (process.env.PART !== 'line') for (const [date, space] of Object.entries(nights)) {
+// What follows the piece in a photograph where somebody named it, or where nothing is named: the change 2 seconds after Play and at a loud place, in steps
+// of 255, over the box (a light) or the whole photograph, and how much of it is newly burned out or darker, in percent.
+const compared = async (page, before, box) => {
+  const {data} = await page.send('Page.captureScreenshot', {format: 'png'});
+  if (!before) return data;
+  return reader.ask(`(async () => { const get = async (data) => { const picture = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob()), canvas = new OffscreenCanvas(picture.width, picture.height), pen = canvas.getContext('2d'); pen.drawImage(picture, 0, 0); return pen.getImageData(${box.map(Math.round)}).data; };
+    const a = await get('${before}'), z = await get('${data}'), light = (d, i) => .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]; let change = 0, burnt = 0, darker = 0, most = 0;
+    for (let i = 0; i < a.length; i += 4) { change += light(z, i) - light(a, i); most = Math.max(most, Math.abs(z[i] - a[i]), Math.abs(z[i + 1] - a[i + 1]), Math.abs(z[i + 2] - a[i + 2])); if (Math.min(z[i], z[i + 1], z[i + 2]) >= 250 && Math.min(a[i], a[i + 1], a[i + 2]) < 250) burnt++; if (light(z, i) < light(a, i) - 2) darker++; }
+    return {change: Math.round(change / a.length * 40) / 10, burnt: Math.round(burnt / a.length * 4000) / 10, darker: Math.round(darker / a.length * 4000) / 10, most}; })()`);
+};
+const song = async (date, {kind, box}, width, height) => {
+  const page = await tab(width, height), name = `${kind} in ${await (async () => { await page.go(`/${date}/`); await page.until(ready); return page.ask(state + '.space'); })()} ${width}x${height}: `;
+  await page.until(still);
+  // The photograph alone keeps what lies under the bar, so that whoever hides the word can still see how to stop the piece.
+  const bar = await page.ask("(() => { document.querySelector('.sound').scrollIntoView({block: 'nearest'}); const b = document.querySelector('.sound').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; })()"), worded = await compared(page);
+  await page.ask("document.querySelector('.alone')?.click()"); await wait(900);
+  const under = await compared(page, worded, bar);
+  check(name + 'the bar stays as clear when the word is hidden', Math.abs(under.change) <= 6, under);
+  await page.ask('scrollTo(0, 0)'); await wait(100);
+  // Letters on the photograph get half the glow, so that they stay readable; on a phone they stand under it. The whole window shows a part of the
+  // photograph only, and that part may rise less than the photograph does on average.
+  const lying = await page.ask(`${state}.space === 'window' ? 'window' : ${state}.place`), half = width > 700 && ['on', 'window'].includes(lying) ? 2 : 1;
+  const least = kind === 'light' ? 10 : (lying === 'window' ? 8 : 10) / half;
+  // The part of the figure in the window, and the named box in the frame of the glow, which is the whole photograph also where a layout shows a part of it.
+  const [shown, named] = await page.ask(`(() => { const cut = (b) => { const l = Math.max(0, b.left), t = Math.max(0, b.top); return [l, t, Math.min(innerWidth, b.right) - l, Math.min(innerHeight, b.bottom) - t]; }, f = document.querySelector('figure').getBoundingClientRect(), g = document.querySelector('.glow').getBoundingClientRect(), [l, t, r, b] = ${JSON.stringify(box)};
+    return [cut(f), cut({left: Math.max(f.left, g.left + l * g.width), top: Math.max(f.top, g.top + t * g.height), right: Math.min(f.right, g.left + r * g.width), bottom: Math.min(f.bottom, g.top + b * g.height)})]; })()`);
+  if (lying === 'window' && width > 700) shown[3] *= .7;   // below it the bar has its ground
+  // Before Play the glow must leave no trace: the page without it has the same picture and the same size.
+  const size = "[document.documentElement.scrollWidth, document.documentElement.scrollHeight]", marked = [await compared(page), await page.ask(size)];
+  await page.ask("(() => { const glow = document.querySelector('.glow'); window.back = () => { document.querySelector('figure').append(glow); document.documentElement.dataset.moves = glow.dataset.kind; }; glow.dataset.kind = document.documentElement.dataset.moves; glow.remove(); delete document.documentElement.dataset.moves; })()"); await wait(300); await page.until(still);
+  const same = await compared(page, marked[0], [0, 0, width, height]), plain = await page.ask(size);
+  check(name + 'before Play the page is the one without the glow, and no wider than the window', same.most <= 2 && marked[1].join() === plain.join() && marked[1][0] <= width, {...same, marked: marked[1], plain});
+  await page.ask('window.back()'); await wait(300); await page.until(still);
+  const rest = await compared(page), at = kind === 'light' ? named : shown, seen = {};
+  await play(page); await wait(2200); seen.soon = await compared(page, rest, at);
+  for (const share of [.15, .6]) { await seek(page, share); seen[share] = await compared(page, rest, at); }
+  seen.all = await compared(page, rest, shown);
+  check(name + 'it is seen 2 seconds after Play and more at a loud place', seen.soon.change >= least && seen[.6].change > seen.soon.change, seen);
+  check(name + 'nothing burns out and nothing goes darker', Object.values(seen).every((one) => one.burnt <= 2 && one.darker <= .5), Object.values(seen).map((one) => [one.burnt, one.darker]));
+  await page.close();
+};
+if (!process.env.PART || process.env.PART === 'song') for (const [date, one] of Object.entries(songs)) await Promise.all([song(date, one, 390, 844), song(date, one, 1440, 900)]);
+if (!process.env.PART || process.env.PART === 'line') for (const [date, look] of Object.entries({...nights, ...lines})) for (const [width, height] of [[390, 844], [1440, 900]]) await Promise.all([1, 2, 3].map((density) => centred(date, look, density, width, height)));
+if (!process.env.PART || process.env.PART === 'light') for (const [date, space] of Object.entries(nights)) {
   await Promise.all([one(date, space, 390, 844), one(date, space, 1440, 900)]);
   await slow(date, space);
   await Promise.all([back(date, space), calm(date, space)]);

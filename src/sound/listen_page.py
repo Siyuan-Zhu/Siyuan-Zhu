@@ -34,7 +34,7 @@ from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night
 from src.sound.handover import check_record
 from src.sound.scene import SCENES, Dress, worn
 from src.sound.space import (
-    APART, DEFAULT_SPACE, LIGHT, OFF_MIDDLE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
+    APART, BRIGHT, DEFAULT_SPACE, LIGHT, OFF_MIDDLE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
 )
 
 SITE = "https://readmeproject.app"
@@ -274,11 +274,18 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         "pl": len(night.phrase_lines), "pw": _short(night.photo_width),
     }
     if place := photo_hold(night, space, facts) if space not in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else None:
-        values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%"}
+        values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%", **({"px": _short(place[0]), "py": _short(place[1])} if facts and facts.moves else {})}
     if space in SCENES:
         values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
         if facts.home:
             values |= {"hx": _short(facts.home[0] * 100) + "%", "hy": _short(facts.home[1] * 100) + "%", "far": 1}
+    if facts and facts.moves:
+        values["lift"] = _short(facts.lift)
+    if box := getattr(facts.moves, "box", None) if facts else None:
+        # The glow fades out over half the box's own size, at least a sixteenth of the photograph, round it.
+        (left, top, right, bottom), soft = box, 1 / 16
+        wide, high = max((right - left) / 2, soft), max((bottom - top) / 2, soft)
+        values |= {name: _short(value * 100) + "%" for name, value in (("gx", left - wide), ("gy", top - high), ("gw", right - left + 2 * wide), ("gh", bottom - top + 2 * high))}
     if space == LIGHT and cast:
         values["cast"] = f"url({cast})"
 
@@ -381,12 +388,14 @@ def _photo_height(night: Night, width: int) -> int:
     return round(width * night.photo_height / night.photo_width)
 
 
-def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: bool, marks: Mapping[str, str]) -> str:
+def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: bool, marks: Mapping[str, str], glows: bool = False) -> str:
     candidates = [(width, escape(_with_query(night.photo_src, w=width, h=_photo_height(night, width), fit="crop", auto="format", q=80)))
                   for width in PHOTO_WIDTHS]
     fallback = dict(candidates)[FALLBACK_WIDTH]
     srcset = ", ".join(f"{address} {width}w" for width, address in candidates)
     folder, height, tall = f"/{night.date}/", _photo_height(night, PHOTO_WIDTHS[-1]), f"{round(night.photo_width / night.photo_height * 100)}vh"
+
+    glow = '<i class="glow" aria-hidden="true"></i>' if glows else ""
 
     def named(name: str) -> str:
         return escape(marks.get(name, name))
@@ -407,7 +416,7 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
     else:
         shown = (f'<figure><img src="{fallback}" srcset="{srcset}" '
                  f'sizes="{sizes}" width="{PHOTO_WIDTHS[-1]}" '
-                 f'height="{height}" alt="{escape(night.alt)}" fetchpriority="high"></figure>')
+                 f'height="{height}" alt="{escape(night.alt)}" fetchpriority="high">{glow}</figure>')
     plate = named("plate-dark.webp" if dark and dark_plate else "plate.webp")
     other = f'<source media="(prefers-color-scheme:dark)" srcset="{folder}{named("plate-dark.webp")}">' if dark_plate and not dark else ""
     # Shown only when the picture does not come: the finished plate from our own files. The heading and the
@@ -539,6 +548,10 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
              "picture": "template" if picture.name else "photograph"}
     if bar == 1:
         state["line"] = night.bar_style or turns(night.date)[1]
+    if moves := facts.moves if facts and music and not picture.name else None:
+        # Where the letters lie on the photograph, no light passes behind them.
+        kind = getattr(moves, "kind", moves)
+        state["moves"] = BRIGHT if kind == "field" and (place == "on" or space == "window") else kind
     if picture.reason:
         state["fallback"] = picture.reason
     if layout:
@@ -578,7 +591,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <link rel="stylesheet" href="{files['space.css']}">
 {style}<link rel="stylesheet" href="{folder}{escape(marks.get("night.css", "night.css"))}">
-<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark, marks)}<p class="phrase"{italic}>{_phrase_html(night, space == "spine")}</p>{sound}</div></div></main>
+<main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark, marks, "moves" in state)}<p class="phrase"{italic}>{_phrase_html(night, space == "spine")}</p>{sound}</div></div></main>
 {_credits_html(night, privacy_link, space in SCENES)}
 <i id="end" hidden></i>
 {scripts}</html>
@@ -709,7 +722,8 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         both = {"plate.webp": plates / f"{night.date}.webp", "plate-dark.webp": dark}
         marks |= {name: _marked(name, plate.read_bytes()) for name, plate in both.items() if plate.is_file()}
         if picture.layout and night.piece:
-            marks |= _artwork(night, templates[str(night.date)], picture.layout, None if seen == UNSEEN else seen, folder)
+            looked = seen and replace(seen, moves=None, lift=UNSEEN.lift) != UNSEEN   # what moves says nothing about where to cut
+            marks |= _artwork(night, templates[str(night.date)], picture.layout, seen if looked else None, folder)
         html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link, template_bar)
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.
