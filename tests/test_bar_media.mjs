@@ -9,7 +9,7 @@ const BAR = fs.readFileSync(new URL('../src/sound/assets/bar.js', import.meta.ur
 
 const ART = '/2026-12-20/art-64.0123456789.webp 64w, /2026-12-20/art-128.0123456789.webp 128w, /2026-12-20/art-256.0123456789.webp 256w, /2026-12-20/art-512.0123456789.webp 512w';
 
-const page = ({session = true, art = null, picture = 'template', fallback} = {}) => {
+const page = ({session = true, art = null, icon = false, picture = 'template', fallback} = {}) => {
   const element = (more = {}) => Object.assign({
     dataset: {}, style: {setProperty() {}}, textContent: '', clientWidth: 100, scrollWidth: 100, addEventListener() {}, setAttribute() {}, removeAttribute() {},
     toggleAttribute() {}, getAttribute: () => null, append() {}, setPointerCapture() {}, getBoundingClientRect: () => ({left: 0, width: 100, top: 0}),
@@ -21,7 +21,7 @@ const page = ({session = true, art = null, picture = 'template', fallback} = {})
   const elements = {'.sound': element(), '.bar': bar, '.plain': audio, '.track': element(), '.time': element(), '.title': element(),
     '.mark': element({dataset: {name: 'the piece'}, addEventListener: (type, listener) => { (markListeners[type] ||= []).push(listener); }})};
   // The picture for the media controls, in a template that the browser does not load: <template id="art"><img alt="" srcset="..."></template>.
-  if (art !== null) elements['#art'] = {content: {querySelector: (selector) => selector === 'img' ? {getAttribute: (name) => name === 'srcset' ? art : null} : null}};
+  if (art !== null) elements['#art'] = {dataset: icon ? {photograph: ''} : {}, content: {querySelector: (selector) => selector === 'img' ? {getAttribute: (name) => name === 'srcset' ? art : null} : null}};
   const root = {dataset: {picture, ...(fallback ? {fallback} : {})}, style: {setProperty() {}}, classList: {add() {}}};
   const document = {documentElement: root, images: [], readyState: 'loading', activeElement: null, fonts: {ready: Promise.resolve()},
     querySelector: (selector) => elements[selector] || null, querySelectorAll: () => [], createElement: () => element(), addEventListener() {}, dispatchEvent() {}};
@@ -98,4 +98,10 @@ test('a browser without a media session gets no picture either, and the bar stil
   const at = page({session: false, art: ART});
   assert.doesNotThrow(() => at.press());
   assert.equal(at.told.length, 0);
+});
+
+test('a photograph page gives the square of the night\'s icon, when it has one', () => {
+  const night = page({picture: 'photograph', icon: true, art: '/2026-12-20/art-512.0123456789.webp 512w'});
+  night.press(); night.play();
+  assert.deepEqual(night.told[0].artwork, [{src: '/2026-12-20/art-512.0123456789.webp', sizes: '512x512', type: 'image/webp'}]);
 });

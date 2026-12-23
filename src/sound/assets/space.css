@@ -9,7 +9,7 @@
   --col:calc(100vw - 2*var(--m));--big:1.15;--face:calc(var(--phrase)*var(--wr,2)*var(--big));
   /* the height that the first window keeps for the words, line by line, and for the bar */
   --lines:calc(var(--phrase)*(.72 + (var(--pl,1) - 1)*1.28));--below:calc(var(--phrase)*2.27 + var(--face)*.72 + var(--lines) + var(--rise) + var(--sound) + var(--m)*.25);
-  --W:min(var(--col),max(280px,var(--floor,0px),calc((100svh - var(--m) - var(--below))*var(--ar))));--block:max(var(--W),min(var(--col),calc(var(--phrase)*24)));--fit:var(--block);
+  --W:min(var(--col),max(280px,calc((100svh - var(--m) - var(--below))*var(--ar))));--block:max(var(--W),min(var(--col),calc(var(--phrase)*24)));--fit:var(--block);
   display:block;min-height:0;padding:0}
 [data-space][data-side="apart"] body{--big:1.5;--rise:calc(var(--phrase)*1.45);--fit:calc(var(--block)*.5)}
 [data-space][data-place="on"] body{--big:1.5}
@@ -43,10 +43,10 @@
 @media print{.alone{display:none}[data-space] .plate-in{padding-top:0}[data-space] figure{width:min(100%,150mm)}[data-space] .plate-in,[data-space] footer{width:100%}}
 
 @media screen and (min-width:701px){
-  /* Whole: the photograph, the word, the sentence and the bar are in the first window. In a low window the photograph is still
-     1.25 times as wide as in the README, which shows the 1200 units of a plate 846 px wide; it is never taller than the window. */
-  [data-space="whole"] body{--floor:min(calc(var(--pw)*.882px),calc(100svh*var(--ar)))}
-  [data-space="whole"][data-side="left"] body{--below:calc(var(--phrase)*2.27 + var(--face)*.72 + var(--lines) + var(--m))}
+  /* Whole: the photograph, the word, the sentence and the bar are in the first window; the photograph takes the height that the others leave. --below is what
+     stands under it: the sentence beside the word, or the bar beside the sentence, share a row. */
+  [data-space="whole"][data-side="apart"] body{--below:calc(max(var(--phrase)*1.2 + var(--face)*.72,var(--lines)) + var(--rise) + var(--sound))}
+  [data-space="whole"][data-side="left"] body{--below:calc(var(--phrase)*2.27 + var(--face)*.72 + max(var(--lines) + var(--m),var(--sound) + var(--m)*.25))}
   /* the bar stands at the right, its foot on the foot of the phrase */
   [data-space][data-side="left"] .plate-in{grid-template:"photo photo" var(--row,auto) "word word" auto "phrase sound" auto/minmax(0,1fr) auto;column-gap:calc(var(--phrase)*2)}
   [data-space][data-side="left"][data-place="above"] .plate-in{grid-template:"word word" auto "photo photo" var(--row,auto) "phrase sound" auto/minmax(0,1fr) auto}
@@ -63,6 +63,14 @@
   [data-space="whole"][data-place="on"] .sound{margin-top:calc(var(--phrase)*1.1)}
 }
 @media screen and (min-width:701px) and (max-width:1000px){[data-space] footer{display:grid;grid-template-columns:auto auto;justify-content:space-between}}
+/* Whole, in a window that is higher than wide, like an upright iPad: the width sets the photograph, so it leaves height over. The word takes some of it, the
+   credits go to the foot of the window, and the rest stands above and below the photograph and its words, as 1 to 1.618. */
+@media screen and (min-width:701px) and (max-aspect-ratio:1/1){
+  [data-space="whole"] body{min-height:100svh;display:flex;flex-direction:column}
+  [data-space="whole"]:not([data-place="on"]) body{--big:2}
+  [data-space="whole"] body::before{content:"";flex:1 1 0}
+  [data-space="whole"] .plate{flex:1.618 1 auto}
+}
 @media screen and (max-width:700px){
   [data-space] body{--big:1.5}
   [data-space][data-side="apart"] body{--fit:var(--col)}
@@ -81,7 +89,7 @@
 
 @media screen{
   /* The finished plate stands in the photograph's place: it has its own shape, and the words are in it. */
-  [data-space][data-photo="plate"] body{--floor:0px;--ar:var(--pr,1.2);--below:calc(var(--sound) + var(--phrase)*2 + var(--m)*.5)}
+  [data-space][data-photo="plate"] body{--ar:var(--pr,1.2);--below:calc(var(--sound) + var(--phrase)*2 + var(--m)*.5)}
 
   /* edge to edge */
   [data-space="edge"] body{--narrow:0.8;--wide:2.6;--block:var(--col);--row:minmax(max(46svh,calc(100vw/var(--wide))),1fr);--least:calc(100svh - var(--m)*.77);--tall:calc(100vw/var(--narrow))}
@@ -306,6 +314,11 @@
   [data-space="window"][data-side="apart"] .phrase{margin-top:0}
   [data-space="window"][data-side="left"] .plate-in{grid-template:"word word" auto "phrase sound" auto/minmax(0,1fr) auto}
   [data-space="window"][data-side="left"] .phrase br{display:none}
+}
+/* On a phone held sideways page.css sets the credits as a narrower block with air above it. Here the photograph lies behind them and would show round that
+   block, so their ground is as wide as the window and starts where the ground of the words ends: the air is inside. */
+@media screen and (min-width:701px) and (max-width:760px),screen and (min-width:701px) and (max-width:950px) and (max-height:500px) and (orientation:landscape){
+  html:root:root[lang][data-phone][data-space="window"] footer{width:auto;max-width:none;margin:0;padding:calc(var(--phrase)*1.2) var(--m) calc(var(--m)*1.2)}
 }
 @media screen and (max-width:700px){
   /* A phone shows the photograph in the upper part, down to where the words begin, so that more of it is seen. */

@@ -19,7 +19,7 @@ RedirectMatch 404 "/\.git"
   </FilesMatch>
   # A name with a mark of the content changes when the content does. The browser and the host's cache keep such a file for a year;
   # the page, asked for again each time, names the new file. This rule comes last, so it wins for a marked .webp or .bin.
-  <FilesMatch "\.[0-9a-f]{10}\.(css|js|svg|woff2|webp|bin)$">
+  <FilesMatch "\.[0-9a-f]{10}\.(css|js|svg|woff2|webp|bin|png)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
   # The answer that leads a lost address to the front page is never kept.

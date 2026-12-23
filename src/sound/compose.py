@@ -27,6 +27,7 @@ from src.sound.moves import lift, read_move
 from src.sound.moves import refused as not_there
 from src.sound.scene import SCENES, Dress, read_dress, reads_on, takes_scene, worn
 from src.sound.space import ACROSS, APART, BRIGHT, LIGHT, OFF_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, place_and_side, takes_light
+from src.sound.tab_icon import icons, read_icon
 
 # The drawn layouts as drawn.py names them, in the order that they are made in, with the folder that each one is made in.
 DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": "under"}
@@ -180,6 +181,8 @@ def read_facts(path: Path) -> PhotoFacts | None:
         moves = (read_move(given["moves"]) or BRIGHT) if "moves" in given else None
         if moves and "focus" not in given:   # somebody named what moves and nothing else
             return replace(UNSEEN, moves=moves)
+        if "icon" in given and not {"focus", "keep", "tones"} & set(given):   # or what the icon shows, and nothing of the photograph
+            return None
         return PhotoFacts(tuple(given["focus"]), tuple(tuple(box) for box in given["keep"]), tuple(given["tones"]),
                           tuple(tuple(box) for box in given.get("heart", ())), tuple(given["home"]) if given.get("home") else None,
                           moves=moves)
@@ -196,6 +199,7 @@ class Composed:
     facts: dict[str, PhotoFacts] = field(default_factory=dict)
     choices: dict[str, dict[str, object]] = field(default_factory=dict)
     casts: dict[str, bytes] = field(default_factory=dict)
+    icons: dict[str, dict[int, bytes]] = field(default_factory=dict)
     dresses: dict[str, Dress] = field(default_factory=dict)
 
 
@@ -294,12 +298,31 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
                 composed.facts[date] = replace(facts or UNSEEN, dark=is_night(photograph))
             if dress:
                 composed.dresses[date] = dress
-        composed.choices[date] = record_of(found, pick, why)
+        composed.icons[date], said = _icons(night, photograph, facts, dress, fact_folder / f"{date}.json" if fact_folder else None)
+        composed.choices[date] = record_of(found, pick, why) | {"icon": said}
     if every is not None and not used:
         raise ValueError(f"--pick {every!r} was used by no night: none has a record and a photograph here that is not named by its own DATE=")
     if unknown := sorted(set(by_date) - seen):
         raise ValueError(f"--pick names {', '.join(unknown)}, which has no record and photograph here")
     return composed
+
+
+def _icons(night: Night, photograph: bytes, facts: PhotoFacts | None, dress: Dress | None, path: Path | None) -> tuple[dict[int, bytes], str]:
+    """The night's icon (tab_icon.py), as the file with its choice asks for it, and one word for the log. Whatever goes wrong here, the night has its page,
+    with the site's own sign."""
+    try:
+        given = json.loads(path.read_text("utf-8")).get("icon") if path and path.is_file() else None
+        if given is None:
+            return {}, "not chosen"
+        icon = read_icon(given)
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        return {}, "the file is not right"
+    try:
+        theme = worn(night, dress).colours["dark"] if dress else night.colours["dark" if is_night(photograph) else "light"]
+        made = icons(photograph, icon, facts, (theme["bg"], theme["ink"]))
+    except Exception:
+        return {}, "failed"
+    return made, icon.finish if made else "no subject reads at 16 px"
 
 
 def refused(code: str, why: str) -> ValueError:

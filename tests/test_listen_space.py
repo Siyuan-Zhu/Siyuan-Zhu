@@ -169,14 +169,6 @@ def test_the_photograph_leaves_room_for_every_line_and_for_the_bar():
     assert all(name in below for name in ("--face", "--phrase", "--pl", "--sound", "--rise"))
 
 
-def test_the_whole_photograph_is_clearly_larger_than_in_the_readme_in_every_window():
-    # The README shows the 1200 units of a plate 846 px wide, so this is the photograph's width there, in px for each unit.
-    factor = float(re.search(r"--floor:min\(calc\(var\(--pw\)\*([\d.]+)px\),calc\(100svh\*var\(--ar\)\)\)", STYLE)[1])
-    assert factor >= 1.25 * 846 / 1200
-    for template in TEMPLATES:
-        assert f"--pw:{edition(template).photo_width:g};" in night_css(edition(template))
-
-
 def test_the_whole_photograph_leaves_room_for_the_sentence_in_the_first_window():
     # Two readers of 17 past nights, 22 Dec 2026: on a wide screen the sentence was cut by the lower edge, or stood below it.
     wide = block("screen and (min-width:701px)")

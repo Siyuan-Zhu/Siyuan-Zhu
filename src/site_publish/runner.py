@@ -99,6 +99,8 @@ def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None
 # make_first's own lines, printed in a public log only when they have exactly these shapes
 COMPOSED = re.compile(r"(PAGE|QUIET) (drawn: (in the sky|left free|inside|under)|space: (across|aside|corner|edge|facing|light|spine|whole|window))( \([a-z0-9 ,:_-]{0,80}\))?\Z")
 FALLBACK = re.compile(r"(PAGE|QUIET) drawing fell back to photograph, reason: [a-z0-9_-]{1,40}\Z")
+# and what it says of the night's icon (compose.py, _icons)
+ICONS = ("color", "ink", "not chosen", "no subject reads at 16 px", "the file is not right", "failed")
 # what the night's row says of a page that took another arrangement than the page before it
 TURNED = "another arrangement than the last page"
 # a page by its name, as compose names it, and make_first's own word for why it refused
@@ -216,7 +218,7 @@ def answers(port: int) -> bool:
 class RunnerWorld:
     def __init__(self):
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
-        self.photograph, self.composed, self.fallback, self.music, self.choice, self.dropped = None, None, None, None, None, False
+        self.photograph, self.composed, self.fallback, self.icon, self.music, self.choice, self.dropped = None, None, None, None, None, None, False
         self.before, self.turn = None, None   # where the page before had its words, and what came of it for this one
         self.checked_from = "GitHub"
         self._words = None
@@ -392,7 +394,7 @@ class RunnerWorld:
         if not isinstance(pick, str) or not PAGE_NAME.match(pick):
             self.choice = "not taken: the file is not right"
             return []
-        return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if {"focus", "moves"} & set(given) else [])]
+        return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if {"focus", "moves", "icon"} & set(given) else [])]
 
     def build(self, day, half, out: Path, piece: list):
         """PAGE with the words of piece, QUIET without any: as somebody chose it, else the usual page, or another one when the usual page would have
@@ -458,6 +460,7 @@ class RunnerWorld:
         said = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith(f"composed: {name} ")), None)
         self.composed = said if said and COMPOSED.match(said) else ("not a known shape" if said else None)   # it is printed in a public log
         fell = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith(f"fallback: {name} ")), None)
+        self.icon = next((said for said in ICONS if f"icon: {name} {said}" in text.splitlines()), None)
         self.fallback = fell if fell and FALLBACK.match(fell) else ("not a known shape" if fell else None)
         seals = json.loads((out / "SEALS.json").read_text())["seals"]
         return Built(out / name, name, seals[name], out / "QUIET" if piece else None)   # with a piece make_first builds both

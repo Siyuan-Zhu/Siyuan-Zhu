@@ -12,6 +12,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_phone_browser/**"
       - "tests/test_moves_browser/**"
+      - "tests/test_whole_fold_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
       - "tests/test_drawn_give_up_browser/**"
@@ -31,6 +32,7 @@ on:
       - "tests/test_player_browser/**"
       - "tests/test_phone_browser/**"
       - "tests/test_moves_browser/**"
+      - "tests/test_whole_fold_browser/**"
       - "tests/test_drawn_browser/**"
       - "tests/test_slow_line_browser/**"
       - "tests/test_drawn_give_up_browser/**"
@@ -108,6 +110,14 @@ jobs:
         run: |
           python -m tests.test_moves_browser.make_site moves-site
           node tests/test_moves_browser/check.mjs moves-site
+      - name: On the whole photograph's page the word, the sentence and the bar are on the first screen, from a tablet to a wide screen
+        if: success() || failure()
+        env:
+          CHROME: /usr/bin/google-chrome
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m tests.test_whole_fold_browser.make_site fold-site
+          node tests/test_whole_fold_browser/check.mjs fold-site
 
   drawn:
     runs-on: ubuntu-24.04

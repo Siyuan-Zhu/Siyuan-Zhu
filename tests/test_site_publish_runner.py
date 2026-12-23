@@ -450,9 +450,11 @@ def test_every_choice_file_in_this_repository_can_be_taken():
     assert files
     for path in files:
         given = runner.RunnerWorld.choice_file(path.stem)
-        assert datetime.date.fromisoformat(path.stem) and set(given) <= {"pick", "music", "focus", "home", "keep", "heart", "tones", "dress"}, path.name
+        assert datetime.date.fromisoformat(path.stem) and set(given) <= {"pick", "music", "focus", "home", "keep", "heart", "tones", "dress", "moves", "icon"}, path.name
         if "pick" in given:
             assert runner.PAGE_NAME.match(given["pick"]), path.name
+        compose.read_move(given.get("moves"))
+        assert "icon" not in given or compose.read_icon(given["icon"]), path.name
         facts = compose.read_facts(path) if "focus" in given else None
         if given.get("pick") in {f"space: {scene}" for scene in SCENES}:
             assert facts and facts.heart is not None and compose.dress_beside(path), path.name

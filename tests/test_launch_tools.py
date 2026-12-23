@@ -278,6 +278,16 @@ def test_a_scene_is_built_in_the_dress_of_its_choice_file(world, tmp_path):
     assert "--bg:#101112" in style and "--hx:40%" in style
 
 
+def test_a_page_with_an_icon_of_its_own_may_go_up(world, tmp_path):
+    (choice := tmp_path / "choice.json").write_text(json.dumps({"pick": "space: whole", "icon": {"finish": "color", "of": [0.6, 0.2, 0.74, 0.42]}}))
+    photo = str(a_night_photograph(tmp_path / "photo.webp"))
+    done, out = build(world, tmp_path / "icon", extra=("--compose", photo, "--pick", "space: whole", "--photo-facts", str(choice)))
+    assert done.returncode == 0 and {"icon: PAGE color", "icon: QUIET color"} <= set(done.stdout.splitlines()), done.stdout + done.stderr[-600:]
+    for name, squares in (("PAGE", 1), ("QUIET", 0)):
+        assert len(list((out / name / DAY).glob("tab-*.png"))) == 3 and len(list((out / name / DAY).glob("art-512.*.webp"))) == squares
+        assert verify(out, name, seals(out)["seals"][name]).returncode == 0
+
+
 @pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "not_possible"), (["--pick", "space: light"], "other")])
 def test_a_page_that_the_night_does_not_allow_is_refused(world, tmp_path, words, code):
     photo = str(a_night_photograph(tmp_path / "photo.webp"))
@@ -1674,7 +1684,7 @@ def test_the_workflow_proves_the_tools_on_ubuntu():
     pull_request = before_push.split("\n  pull_request:\n")[1]
     push = push.split("\npermissions:")[0]
     wanted = ["tools/launch/**", "src/sound/**", "assets/**", "requirements.txt", "requirements-ci.lock", "tests/test_launch_tools.py",
-              "tests/test_player_browser/**", "tests/test_phone_browser/**", "tests/test_moves_browser/**", "tests/test_drawn_browser/**",
+              "tests/test_player_browser/**", "tests/test_phone_browser/**", "tests/test_moves_browser/**", "tests/test_whole_fold_browser/**", "tests/test_drawn_browser/**",
               "tests/test_slow_line_browser/**",
               "tests/test_drawn_give_up_browser/**", "tests/test_both_ways_browser/**",
               "tests/test_fonts_browser/**",
@@ -1688,6 +1698,7 @@ def test_the_workflow_proves_the_tools_on_ubuntu():
                    "python -m tests.test_both_ways_browser.make_site both-site", "node tests/test_both_ways_browser/check.mjs both-site",
                    "node tests/test_both_ways_browser/check.mjs drawn-site", "node tests/test_both_ways_browser/check.mjs player-site",
                    "python -m tests.test_moves_browser.make_site moves-site", "node tests/test_moves_browser/check.mjs moves-site",
+                   "python -m tests.test_whole_fold_browser.make_site fold-site", "node tests/test_whole_fold_browser/check.mjs fold-site",
                    "python -m tests.test_fonts_browser.make_site fonts-site", "node tests/test_fonts_browser/check.mjs fonts-site"):
         assert needed in text, needed
     assert "secrets." not in text and "SOUND_REQUIRE_SHAPING" not in text
