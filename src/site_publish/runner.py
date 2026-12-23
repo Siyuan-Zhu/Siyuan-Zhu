@@ -24,6 +24,7 @@ from src.site_publish import first_copy, look
 from src.site_publish.look import ROUNDS
 from src.site_publish.nightly import TAKEN, Built, Red, Unread, Unseen, Unsent, playing, served
 from src.sound.space import arrangement_of
+from src.sound.tab_icon import same_picture
 
 ET = ZoneInfo("America/New_York")
 TREE = Path(os.environ.get("GITHUB_WORKSPACE") or Path(__file__).resolve().parents[2])
@@ -82,15 +83,58 @@ def said_no(text: str, tool: str) -> bool:
     return any(line.startswith("refused") for line in text.splitlines())
 
 
+ICON = re.compile(r"\d{4}-\d{2}-\d{2}/tab-\d+\.[0-9a-f]{10}\.png")
+KINDS = (("png", rb"\x89PNG"), ("webp", rb"RIFF....WEBP"), ("jpeg", rb"\xff\xd8"), ("avif", rb"....ftypavif"), ("html", rb"\s*<(?:!doctype )?html"))
+
+
+def sizes(sent: bytes, got: bytes) -> str:
+    kind = next((kind for kind, start in KINDS if re.match(start, got, re.S | re.I)), "other")
+    return f"sent {len(sent)} bytes, got {len(got)} of {kind}"
+
+
+def differences(ours: dict[str, bytes], asked: dict, last: dict, most=8) -> list[str]:
+    """One line for each file whose last answer was not ours, for the public log: its ending, both sizes and the kind that came back."""
+    def said(path, form):
+        body, want = last.get((path, form)), asked[path, form][0]
+        if want is None:
+            return "gone from the site, and still answered" if body is not None and body is not look.NO_ANSWER else None
+        if body is look.NO_ANSWER:
+            return "no answer"
+        if body is None:
+            return "refused or not there"
+        if body == ours.get(path):
+            return None
+        return sizes(ours.get(path, b""), body)
+    lines = [f"not as made: {Path(path).suffix or 'no ending'} ({form}): {why}" for path, form in asked if (why := said(path, form))]
+    return lines[:most] + ([f"not as made: {len(lines) - most} more"] if len(lines) > most else [])
+
+
 def live_equals(folder: Path, paths, absent=(), rounds=ROUNDS, *, elsewhere=None, ask=look.ask, clock=time.monotonic, nap=time.sleep) -> bool:
     """Each of our files (or the paths given) is served with our bytes, and no path in absent answers with a page. When this machine gets no answer
     at all, elsewhere(checks) gives the word of a second place: equal, not equal, or no answer from there either. No answer is Unseen: it says
-    nothing about the files."""
-    mine = {p.relative_to(folder).as_posix(): look.fingerprint(p.read_bytes()) for p in folder.rglob("*") if p.is_file()}
-    asked = look.checks(mine, served(mine if paths is None else paths), served(absent), rounds)
-    word = (look.verdict if elsewhere else look.compared)(asked, ask=ask, clock=clock, nap=nap)
+    nothing about the files.
+
+    The host may pack a PNG again, so a night's icon counts as ours when it shows our picture. The second place compares bytes only: icons stay out
+    of its list. What came back changed is printed by its ending, never by its path."""
+    ours = {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    icons, last = {path for path in ours if ICON.fullmatch(path)}, {}
+
+    def as_ours(path, form):
+        body = ask(path, form)
+        if path in icons and isinstance(body, bytes) and body != ours[path] and same_picture(ours[path], body):
+            print(f"packed again by the host: {Path(path).suffix}: {sizes(ours[path], body)}")
+            body = ours[path]
+        last[path, form] = body
+        return body
+    asked = look.checks({path: look.fingerprint(body) for path, body in ours.items()}, served(ours if paths is None else paths), served(absent), rounds)
+    word = (look.verdict if elsewhere else look.compared)(asked, ask=as_ours, clock=clock, nap=nap)
     if word == "no answer" and elsewhere:
-        word = elsewhere(asked)
+        word = elsewhere({key: check for key, check in asked.items() if key[0] not in icons})
+        if icons & {path for path, _ in asked}:
+            print("the icons were not looked at: the second place compares bytes only")
+    elif word == "not equal":
+        for line in differences(ours, asked, last):
+            print(line)
     if word == "no answer":
         raise Unseen("neither GitHub nor Google Cloud gets an answer from the site" if elsewhere else "GitHub gets no answer from the site")
     return word == "equal"

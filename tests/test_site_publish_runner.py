@@ -1,11 +1,13 @@
 """The GitHub side of the night's publish: the kept nights in a bucket, the switches, what is printed, and the workflow file.
 Fakes only: no bucket, no host, no store, no network."""
 import datetime
+import io
 import json
 from pathlib import Path
 import re
 from types import SimpleNamespace
 
+from PIL import Image, ImageDraw
 import pytest
 
 from scripts import site_publish
@@ -588,6 +590,88 @@ def test_a_path_that_should_be_gone_must_not_answer(tmp_path):
     assert not runner.live_equals(folder, None, ["old/index.html"], 3, ask=ask, clock=clock, nap=clock.nap)
     host.pop("old/index.html")
     assert runner.live_equals(folder, None, ["old/index.html"], 3, ask=ask, clock=Clock(), nap=Clock().nap)
+
+
+ICON = "2026-12-23/tab-64.0123456789.png"
+
+
+def picture(colour="orange", side=64, kind="PNG", **how) -> bytes:
+    made = Image.new("RGBA", (side, side))
+    ImageDraw.Draw(made).ellipse((0, 0, side - 1, side - 1), fill=colour)
+    (made if kind != "JPEG" else made.convert("RGB")).save(buffer := io.BytesIO(), kind, **how)
+    return buffer.getvalue()
+
+
+def without_its_lower_quarter() -> bytes:
+    made = Image.open(io.BytesIO(picture()))
+    made.paste((0, 0, 0, 0), (0, 48, 64, 64))
+    made.save(buffer := io.BytesIO(), "WEBP", quality=90)
+    return buffer.getvalue()
+
+
+def on_the_host(folder, served):
+    """live_equals with a host that serves the folder's files, but for those in served. An icon that is ours is asked for once."""
+    clock, files = Clock(), nightly.files(folder) | served
+    asked = []
+
+    def ask(path, form):
+        clock.t += 1.0
+        asked.append(path)
+        return files.get(path)
+    equal = runner.live_equals(folder, None, (), 3, ask=ask, clock=clock, nap=clock.nap)
+    assert not equal or asked.count(ICON) == 1
+    return equal
+
+
+def with_an_icon(root):
+    (root / "2026-12-23").mkdir(parents=True)
+    (root / ICON).write_bytes(picture())
+    return big_site(root, 4)
+
+
+@pytest.mark.parametrize("served", [picture(kind="WEBP", quality=40), picture(kind="PNG", compress_level=0)])
+def test_an_icon_that_the_host_packed_again_is_ours(tmp_path, served, capsys):
+    """And without a wait: the five minutes are for old copies."""
+    folder = with_an_icon(tmp_path / "s")
+    assert served != (folder / ICON).read_bytes() and on_the_host(folder, {ICON: served})
+    kind = "webp" if served.startswith(b"RIFF") else "png"
+    assert capsys.readouterr().out == f"packed again by the host: .png: sent {len(picture())} bytes, got {len(served)} of {kind}\n"
+
+
+def test_an_icon_as_we_sent_it_says_nothing(tmp_path, capsys):
+    assert on_the_host(with_an_icon(tmp_path / "s"), {}) and capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("served", [picture("navy"), picture("black"), picture((0, 0, 0, 0)), picture(side=32), picture(kind="JPEG"), without_its_lower_quarter(),
+                                    (cut_off := picture(kind="WEBP", quality=90))[:len(cut_off) * 2 // 3], (cut_off := picture())[:len(cut_off) * 2 // 3], b"RIFF0000WEBP", b"<!doctype html>", b"", None])
+def test_another_icon_or_none_is_not_ours(tmp_path, served):
+    assert not on_the_host(with_an_icon(tmp_path / "s"), {ICON: served})
+
+
+@pytest.mark.parametrize("path", ["2026-12-23/plate.0123456789.webp", "2026-12-23/art-512.0123456789.webp", "a/tab-64.0123456789.png"])
+def test_every_other_picture_must_come_back_byte_for_byte(tmp_path, path):
+    folder = with_an_icon(tmp_path / "s")
+    (folder / path).write_bytes(picture(kind="WEBP", quality=90))
+    assert on_the_host(folder, {}) and not on_the_host(folder, {path: picture(kind="WEBP", quality=80)})
+
+
+def test_the_log_says_what_kind_of_file_came_back_changed_and_no_path(tmp_path, capsys):
+    folder = with_an_icon(tmp_path / "s")
+    page = (folder / "p0/index.html").read_bytes()
+    assert not on_the_host(folder, {ICON: picture("navy", kind="WEBP"), "p0/index.html": b"<html>another", "a/f1.0000000001.css": None})
+    lines = capsys.readouterr().out.splitlines()
+    assert f"not as made: .png (identity): sent {len(picture())} bytes, got {len(picture('navy', kind='WEBP'))} of webp" in lines
+    assert f"not as made: .html (gzip): sent {len(page)} bytes, got 13 of html" in lines and "not as made: .css (identity): refused or not there" in lines
+    assert len(lines) == 5 and not any(word in line for line in lines for word in ("tab-", "p0", "f1", "/"))
+
+
+def test_the_second_place_is_not_asked_about_icons(tmp_path, capsys):
+    """It compares bytes, and an icon may be packed again. The log says that nobody looked at them."""
+    lists = []
+    assert runner.live_equals(with_an_icon(tmp_path / "s"), None, (), 3, ask=lambda path, form: look.NO_ANSWER, clock=Clock(), nap=Clock().nap,
+                              elsewhere=lambda asked: lists.append(asked) or "equal")
+    assert lists[0] and ICON not in {path for path, _ in lists[0]}
+    assert "the icons were not looked at" in capsys.readouterr().out
 
 
 # the workflow file, read as text as the repo's other workflow tests do

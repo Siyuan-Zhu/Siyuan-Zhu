@@ -43,6 +43,8 @@ HERE_ONLY = re.compile(r"http://127\.0\.0\.1:\d{1,5}")
 MOST = 20_000_000
 LICENCE = re.compile(r"https?://creativecommons\.org/((?:licenses|publicdomain)/[\w-]+/[\d.]+)")
 GONE = {404, 410, 451}
+ICON = re.compile(r"\d{4}-\d{2}-\d{2}/tab-\d+\.[0-9a-f]{10}\.png")
+PICTURE = re.compile(rb"\x89PNG\r\n\x1a\n|RIFF....WEBP|\xff\xd8\xff", re.S)  # how a PNG, a WebP and a JPEG begin
 # The host keeps a copy of a page for each way of packing, and each edge its own (OLD-COPY.md).
 FORMS = {"identity": "plain", "gzip": "gzip", "br": "br"}
 ROUNDS, APART, LATE = 3, 5, 300  # whole rounds in a row; seconds between them; seconds that an old copy may stay after an upload
@@ -218,13 +220,14 @@ class Check:
             time.sleep(APART * self.asker.pace)
 
     def own_files(self) -> None:
-        """Every other file by its bytes, and each page once past any cache."""
+        """Every other file by its bytes, and each page once past any cache. The host may pack a PNG again, so an icon only has to be a picture here;
+        the publisher compares what it shows (live_equals in src/site_publish/runner.py)."""
         for path in self.found:
             if path == ".htaccess":
                 continue
             address, page = "/" + path.removesuffix("index.html"), path.endswith("index.html")
             answer = self.asker.twice(SITE + address + (f"?check={secrets.token_hex(6)}" if page else ""))
-            if answer.status == 200 and answer.body == self.found[path]:
+            if answer.status == 200 and (answer.body == self.found[path] or ICON.fullmatch(path) and PICTURE.match(answer.body)):
                 continue
             where = address + (" past the cache" if page else "")
             if b"hecking your browser" in answer.body or unclear(answer.status):

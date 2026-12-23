@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from types import SimpleNamespace
 import urllib.error
 
 import numpy as np
@@ -527,7 +528,6 @@ def test_layout_takes_its_facts_as_compose_reads_them(world, tmp_path):
 
 def fake_builder(monkeypatch, reason):
     """A build_site that takes no drawing of the night and says why."""
-    from types import SimpleNamespace
     from src.sound import listen_page
 
     def build_site(records, plates, out, without_music=(), templates=None, spaces=None, facts=None):
@@ -1063,6 +1063,18 @@ def test_live_faults(made, host):
     (site.root / ".htaccess").write_text("")
     code, line = live(made, "PAGE", site, others)
     assert code == 1 and "rules" in line
+
+
+def test_only_an_icon_may_come_back_packed_again():
+    from check_live import Answer, Check
+    icon, plate, webp = f"{DAY}/tab-64.0123456789.png", f"{DAY}/plate.0123456789.webp", b"RIFF\x10\0\0\0WEBPVP8 "
+
+    def faults(path, body):
+        check = Check({path: b"ours"}, {"date": DAY, "hidden": "x", "hidden_track": False}, "QUIET", SimpleNamespace(twice=lambda address: Answer(200, {}, body)))
+        check.own_files()
+        return check.faults
+    assert not faults(icon, webp) and not faults(plate, b"ours")
+    assert faults(plate, webp) and faults(icon, b"<title>Not found</title>") and faults(icon, b"RIFF\x10\0\0\0WAVEfmt ")
 
 
 def test_live_inside_a_site_with_other_nights(made, host, tmp_path):
