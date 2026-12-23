@@ -4,7 +4,7 @@ Each clash runs the real nightly refresh, the real publisher, the real visitor j
 at once: the cloud's edition, and GitHub's own queue with the visitors' jobs in it. A lane gives way at every read, write and git
 call, and a clock that only the simulation moves decides who goes next. So a seed always gives the same clash, and none takes long.
 
-ZEITGEIST_CLASHES sets how many are run. The pass mark of the move is 200.
+ZEITGEIST_CLASHES sets how many are run. The pass mark of the move is 200. The second test does the same for the README's link.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import cloud_night, process_visitor_event, publish_readme
+from scripts import cloud_night, listening_link, process_visitor_event, publish_readme
 from scripts import refresh_daily_digest as daily
 from scripts.build_readme import build_all_readmes
 from src import state_store
@@ -41,6 +41,8 @@ GITHUB = {"GITHUB_RUN_ID": "1001", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_NAME
 # How long things take, in seconds from and to: what the runs of December 2026 show, with room above.
 READ, WRITE, GIT, PUSH = (0.05, 0.4), (0.1, 0.8), (0.3, 3), (1, 5)
 SETUP, MAKING, RECORDS, STEP = (25, 60), (20, 60), (3, 130), (2, 12)
+ON_GITHUB, AT_ONCE = SETUP, (0, 0)
+MET = {}   # for each kind of clash: how many were run, met in the store, met at the push
 
 
 class Turns:
@@ -100,6 +102,7 @@ class Store:
 
     def __init__(self, turns, docs):
         self.turns, self.docs = turns, {path: (copy.deepcopy(value), 1) for path, value in docs.items()}
+        self.met = 0   # commits refused because the other lane had written in between
 
     def collection(self, name):
         def document(doc_id):
@@ -120,6 +123,7 @@ class Store:
         for name, doc_id, _, seen in writes:
             _, revision = self.docs.get((name, doc_id), (None, None))
             if (revision and f"r{revision}") != seen.update_time:
+                self.met += 1
                 raise state_store.PublicationConflict("changed")
         for name, doc_id, value, _ in writes:
             before, revision = self.docs.get((name, doc_id), ({}, 0))
@@ -183,7 +187,7 @@ def _adapter(documents, root):
 
 class Clash:
     def __init__(self, seed, folder, yesterday, patch):
-        self.turns, self.folder, self.paid, self.jobs, self.stopped = Turns(seed), folder, [], [], []
+        self.turns, self.folder, self.paid, self.jobs, self.stopped, self.refused = Turns(seed), folder, [], [], [], 0
         self.origin, self.yesterday = folder / "origin.git", yesterday
         shutil.copytree(yesterday.origin, self.origin)
         self.documents = Store(self.turns, yesterday.docs)
@@ -192,7 +196,9 @@ class Clash:
 
         def run(command, **kwargs):
             turns.takes(PUSH if command[1] == "push" else GIT if command[1] in {"fetch", "worktree"} else (0, 0))
-            return real(command, **{"capture_output": True, **kwargs})
+            result = real(command, **{"capture_output": True, **kwargs})
+            self.refused += command[1] == "push" and result.returncode != 0
+            return result
         patch.setattr(state_store, "subprocess", SimpleNamespace(run=run))
         patch.setattr(state_store, "get_state_store", lambda repo_root=None, **_: _adapter(self.documents, repo_root))
         patch.setattr(publish_readme, "git_commit_and_push_with_retry", partial(state_store.git_commit_and_push_with_retry, sleep_fn=turns.sleep))
@@ -241,11 +247,11 @@ class Clash:
             assert publish_readme.main(["--message", "edition", "--repo-root", str(root)]) == 0, "the edition was not published"
         return made
 
-    def visitor(self, number, kind):
+    def visitor(self, number, kind, setup=ON_GITHUB):
         """One visitor's job, as GitHub does it: fetch main, apply the move or the vote, publish, tell the visitor."""
         self.mine.env = {}
         begun, root = self.turns.now, self.checkout()
-        self.turns.takes(SETUP)
+        self.turns.takes(setup)
         store, game = _adapter(self.documents, root), self.documents["active_game"]
         if kind == "move":
             column = next(c for c in self.turns.random.sample(range(7), 7) if game["board"][0][c] in ("", None, ".", "E", " ", 0))
@@ -272,17 +278,60 @@ class Clash:
         except (RuntimeError, ValueError) as error:
             self.stopped.append((name, str(error)))
 
-    def run(self):
+    def run(self, patch=None):
+        """With a patch the edition hardly waits between its steps and the first visitor comes right in them, so that they meet in the store.
+        At the push they don't meet: a visitor who comes after the edition is stored waits until its pictures are on main."""
+        if patch:
+            self.at_once(patch, SETUP=(0, 1), MAKING=(0, 1), RECORDS=(0, 1), STEP=(0, 0.5))
         jobs = [self.turns.random.choice(["move", "vote"]) for _ in range(self.turns.random.randint(1, 4))]
         if self.turns.random.random() < 0.3:
             jobs.insert(self.turns.random.randint(0, len(jobs)), "start")
 
         def queue():
             for number, kind in enumerate(jobs, 1):
-                self.start(GITHUB, "github") if kind == "start" else self.visitor(number, kind)
+                self.start(GITHUB, "github") if kind == "start" else self.visitor(number, kind, AT_ONCE if patch and number == 1 else ON_GITHUB)
         self.turns.lane("edition", lambda: self.start(CLOUD, "cloud"), 0.0)
         # The visitors arrive so that their jobs meet the minutes in which the edition is stored and pushed.
-        self.turns.lane("visitors", queue, self.turns.random.uniform(0, 120))
+        self.turns.lane("visitors", queue, self.turns.random.uniform(0, 9 if patch else 120))
+        self.turns.run()
+
+    def at_once(self, patch, **waits):
+        """Shorter waits, and origin writes down every push, so that one which threw another away shows."""
+        for name, span in waits.items():
+            patch.setitem(globals(), name, span)
+        git(self.origin, "config", "core.logAllRefUpdates", "always")
+
+    def nothing_thrown_away(self):
+        return set(git(self.origin, "reflog", "show", "--format=%H", "main").split()) <= set(git(self.origin, "log", "--format=%H", "main").split())
+
+    def link(self, patch):
+        """The link's part in Google Cloud: fetch main, link the night's page in the store, build, publish. The page answers.
+
+        Nobody waits before the first writes here, so that the link's and the first visitor's meet. The visitors after that take
+        as long as they do on GitHub."""
+        self.at_once(patch, STEP=(0, 2))
+        said = []
+        patch.setattr(listening_link, "_outputs", lambda changed, check, date, **_: said.append((changed, date)))
+        patch.setattr(listening_link, "_verify", lambda *_: SimpleNamespace(state="music", answered=True, reason=""))
+
+        def job():
+            self.mine.env = {}
+            root = self.checkout()
+            store = _adapter(self.documents, root)
+            assert listening_link.main(["--switch", "on"], store=store, now=self.now(), readme=(root / "README.md").read_text()) == 0
+            assert said == [(True, OLD)]
+            self.turns.takes(STEP)
+            build_all_readmes(root, state_store=store)
+            self.turns.takes(STEP)
+            assert publish_readme.main(["--message", "link", "--repo-root", str(root)]) == 0, "the link was not published"
+
+        def queue():
+            # Only a vote writes the document that the link stands in, so the first visitor votes.
+            later = [self.turns.random.choice(["move", "vote"]) for _ in range(self.turns.random.randint(0, 3))]
+            for number, kind in enumerate(["vote", *later], 1):
+                self.visitor(number, kind, AT_ONCE if number == 1 else ON_GITHUB)
+        self.turns.lane("link", job, self.turns.random.uniform(1.2, 2.2))   # a vote reads that document later in its job than the link does
+        self.turns.lane("visitors", queue, self.turns.random.uniform(0, 0.2))
         self.turns.run()
 
     def published(self):
@@ -294,15 +343,21 @@ class Clash:
         return found
 
 
+def note(kind, night):
+    runs, store, push = MET.get(kind, (0, 0, 0))
+    MET[kind] = runs + 1, store + (night.documents.met > 0), push + (night.refused > 0)
+
+
 @pytest.fixture
 def clash(tmp_path, yesterday, monkeypatch):
     return lambda seed: Clash(seed, tmp_path, yesterday, monkeypatch)
 
 
+@pytest.mark.parametrize("close", [False, True])
 @pytest.mark.parametrize("seed", range(CLASHES))
-def test_no_move_is_lost_no_edition_is_made_twice_and_no_push_undoes_another(clash, seed):
+def test_no_move_is_lost_no_edition_is_made_twice_and_no_push_undoes_another(clash, seed, close, monkeypatch):
     night = clash(seed)
-    night.run()
+    night.run(monkeypatch if close else None)
     documents, pulse = night.documents, night.documents["daily_pulse"]
     moves = [job for job in night.jobs if job["kind"] == "move"]
     polls = [job for job in night.jobs if job["kind"] == "vote" and job["result"].get("status") == "recorded_vote"]
@@ -330,5 +385,38 @@ def test_no_move_is_lost_no_edition_is_made_twice_and_no_push_undoes_another(cla
     assert [day for day, *_ in seen] == sorted(day for day, *_ in seen)
     for earlier, later in zip(seen, seen[1:]):
         assert later[2] >= earlier[2] and (later[0] != earlier[0] or later[1] >= earlier[1])
+    assert not close or night.nothing_thrown_away()
     # At the end main shows exactly what the store holds.
     assert seen[-1] == (NEW, sum(pulse["visitor_mood_tally"].values()), documents["active_game"]["turn"], pulse["publication_id"])
+    if close:
+        note("edition", night)
+
+
+@pytest.mark.parametrize("seed", range(CLASHES))
+def test_the_link_from_the_cloud_and_visitors_on_github_undo_nothing_of_each_other(clash, seed, monkeypatch):
+    night = clash(seed)
+    night.link(monkeypatch)
+    documents, pulse = night.documents, night.documents["daily_pulse"]
+    assert all(job.get("published") is True and (job["result"].get("accepted") is True or job["result"].get("status") == "recorded_vote") for job in night.jobs), night.jobs
+    receipts = [path for path, (value, _) in documents.docs.items() if path[0] == PREFIX + "processed_events" and value.get("event_type") == "github_issue_game"]
+    assert len(receipts) == sum(job["kind"] == "move" for job in night.jobs)
+    votes = sum(job["kind"] == "vote" for job in night.jobs)
+    assert sum(pulse["visitor_mood_tally"].values()) == sum(night.yesterday.pulse["visitor_mood_tally"].values()) + votes
+    assert pulse["listening_page"]["date"] == OLD
+    # Main never goes back, ends as the store says, and a link that was there once stays.
+    seen = night.published()
+    assert [turn for *_, turn, _ in seen] == sorted(turn for *_, turn, _ in seen) and [count for _, count, *_ in seen] == sorted(count for _, count, *_ in seen)
+    assert seen[-1] == (OLD, sum(pulse["visitor_mood_tally"].values()), documents["active_game"]["turn"], pulse["publication_id"])
+    commits = git(night.origin, "log", "--reverse", "--format=%H", "main").split()
+    assert night.nothing_thrown_away()
+    linked = [f"readmeproject.app/{OLD}/" in git(night.origin, "show", f"{commit}:README.md") for commit in commits]
+    assert linked[-1] and linked == sorted(linked)
+    note("link", night)
+
+
+def test_they_really_met():
+    """A clash in which nobody met proves nothing. So a change of the timing can't empty the tests above unseen."""
+    print(MET)
+    link, edition = MET.get("link", (0, 0, 0)), MET.get("edition", (0, 0, 0))
+    assert link[0] < 12 or (link[1] >= link[0] / 4 and link[2] >= link[0] / 4), link
+    assert edition[0] < 40 or edition[1] >= edition[0] / 20, edition

@@ -56,12 +56,13 @@ gcloud scheduler jobs resume zeitgeist-engine-night --location us-east1
 
 The jobs `zeitgeist-music`, `zeitgeist-director`, `zeitgeist-page` and `zeitgeist-link` run the steps of `site_publish.yml` and `listening_link.yml` in this project. The setup makes them and nothing starts them yet. Each has its own account and its own keys, fetches main when it starts, and starts the next one when it ends, whatever became of it. The art director's job has no steps in the workflow file yet. Until it has, `zeitgeist-director` does nothing but start the page.
 
-The repository variables of the night come from the bucket `git-readme-features-night-switches`, a file for each New York day. Only the edition's job may write there. Without that file a part stops before its first step.
+The repository variables of the night come from the bucket `git-readme-features-night-switches`, a file for each New York day. The edition's job writes it after its last step, and only that job may write there. Without that file a part stops before its first step.
 
-Three things have to be there before they may run at night:
+`START_PARTS` in `scripts/cloud_night.py` is off. With it on, a night whose steps all ended well also starts the music, once: a second file, `<day>.started`, is written before the start and never twice. So a start that fails isn't tried again, and the edition's log says so in its last line.
 
-- The upload to the site needs a lock that GitHub's page job and this one both keep to.
-- On GitHub, music and link wait in one queue with everything else that writes the profile or the spend records (`readme-state-writer`). Google's jobs aren't in that queue, so they need a lock for the same.
+Two things have to be there before they may run at night:
+
+- GitHub's own page job, which the 04:20 run starts every night, has to see when these jobs are at work. Otherwise both make the night's page. The upload itself has its lock.
 - A container that Google kills, for its memory or its time, starts nothing after it. Something has to notice that the page never started.
 
 Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can't put the last page back, as GitHub's job does.

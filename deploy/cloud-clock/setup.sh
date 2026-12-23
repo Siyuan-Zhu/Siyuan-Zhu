@@ -115,7 +115,7 @@ for name in engine-gemini engine-bfl engine-unsplash engine-apify page-jamendo p
     gcloud secrets create "$name" --replication-policy automatic --project "$PROJECT" --quiet
 done
 terraform apply -input=false "$plan"
-say "Everything in the plan is made. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
+say "Everything in the plan is made. The clock starts the edition at 03:47 New York time from the next night, unless you paused it. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
 
 missing=""
 there engine-gemini || missing+="
