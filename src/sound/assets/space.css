@@ -22,6 +22,9 @@
 /* An upper-case word gives its trailing letter-spacing back with a negative right margin (page.css); its box may grow by that much, or the last letter wraps. */
 [data-space] .word[data-upper]{max-width:calc(100% + var(--wt,0))}
 [data-space] .phrase{margin-top:calc(var(--phrase)*1.07);max-width:100%;overflow-wrap:break-word}
+/* Safari paints letters again only inside their box and its shadows. The foot of an italic R lies outside the box: it was cut off, or stayed on the page when
+   the word was hidden. This clear shadow covers the way that any letter reaches out, and shows nothing. */
+[data-space] :is(.word,.phrase){text-shadow:-.35em -.35em transparent,.35em .35em transparent}
 [data-space] .sound{justify-self:start;margin:var(--rise) 0 0;width:fit-content;min-width:min(15em,var(--col));max-width:min(100%,24em)}
 [data-space] .bar{width:100%}
 [data-space] .title{color:var(--quiet)}[data-space][data-state="plays"] .title,[data-space] .bar:hover .title,[data-space] .bar:focus-within .title{color:var(--ink)}

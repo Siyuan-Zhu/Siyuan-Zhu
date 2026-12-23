@@ -189,11 +189,23 @@ const song = async (date, {kind, box}, width, height) => {
   check(name + 'nothing burns out and nothing goes darker', Object.values(seen).every((one) => one.burnt <= 2 && one.darker <= .5), Object.values(seen).map((one) => [one.burnt, one.darker]));
   await page.close();
 };
+// An R in italics stands on a foot that lies outside its own box, and a g hangs below it: the box ends at the baseline. Safari paints a word again only inside
+// its box and its shadows, so such a foot was cut off, or stayed on the page when a press had taken the word away. The clear shadow has to reach as far as any letter.
+const reach = async (date, space) => {
+  const page = await tab(1440, 900); await page.go(`/${date}/`); await page.until(ready);
+  const found = await page.ask(`(async () => {
+    const pen = document.createElement('canvas').getContext('2d'), faces = new Set([...document.fonts].map((face) => face.style + ' 100px ' + face.family)), far = {over: 0};
+    for (const face of faces) { await document.fonts.load(face, 'R'); pen.font = face; const cap = pen.measureText('H').actualBoundingBoxAscent; for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÅÉÖç') { const box = pen.measureText(letter), over = Math.max(box.actualBoundingBoxLeft, box.actualBoundingBoxRight - box.width, box.actualBoundingBoxDescent, box.actualBoundingBoxAscent - cap) / 100; if (over > far.over) Object.assign(far, {over, letter, face}); } }
+    const clear = ['.word', '.phrase'].map((part) => { const style = getComputedStyle(document.querySelector(part)), sides = [...style.textShadow.matchAll(/rgba\\(0, 0, 0, 0\\) (-?[\\d.]+)px/g)].map((side) => side[1] / parseFloat(style.fontSize)); return Math.min(-Math.min(0, ...sides), Math.max(0, ...sides)); });
+    return {...far, clear}; })()`);
+  check(space + ': no letter reaches further out of its box than Safari paints it again', found.over > .02 && found.clear.every((side) => side > found.over), found);
+  await page.close();
+};
 if (!process.env.PART || process.env.PART === 'song') for (const [date, one] of Object.entries(songs)) await Promise.all([song(date, one, 390, 844), song(date, one, 1440, 900)]);
 if (!process.env.PART || process.env.PART === 'line') for (const [date, look] of Object.entries({...nights, ...lines})) for (const [width, height] of [[390, 844], [1440, 900]]) await Promise.all([1, 2, 3].map((density) => centred(date, look, density, width, height)));
 if (!process.env.PART || process.env.PART === 'light') for (const [date, space] of Object.entries(nights)) {
   await Promise.all([one(date, space, 390, 844), one(date, space, 1440, 900)]);
-  await slow(date, space);
+  await slow(date, space); await reach(date, space);
   await Promise.all([back(date, space), calm(date, space)]);
 }
 console.log(failed ? failed + ' failed' : 'all ok');
