@@ -683,6 +683,46 @@ def test_the_upload_gets_the_same_token_as_the_plan(tmp_path, monkeypatch):
     assert all(words[words.index("--type") + 1] == "static" for words, _ in calls)
 
 
+SITE_API = "/api/hosting/v1/accounts/u123_private/websites/readmeproject.app"
+SERVER = "https://srv9.example.com/rest/site_1.zip?override=true"
+
+
+@pytest.mark.parametrize("text, step, cause, before", [
+    (f'starting upload: Post "{SERVER}": dial tcp 203.0.113.9:443: i/o timeout', "upload_start", "no_connection", True),
+    ('starting upload: Post "https://srv9": dial tcp: lookup srv9: no such host', "upload_start", "no_name", True),
+    ("starting upload: HTTP 503: <html>private words</html>", "upload_start", "http_503", True),
+    ("upload rejected: HTTP 413: too large", "upload_refused", "http_413", True),
+    (f'upload failed after 6 retries: Patch "{SERVER}": net/http: timeout awaiting response headers', "upload_broken_off", "no_answer", True),
+    ("upload failed: the server lost the upload 3 times", "upload_broken_off", "other_reason", True),
+    ("Server Error (HTTP 500 from POST /api/hosting/v1/files/upload-urls)", "upload_address", "http_500", True),
+    ("the file server gave no upload URL; run the command again in a moment", "upload_address", "other_reason", True),
+    ('Get "https://developers.hostinger.com/api/hosting/v1/websites": net/http: TLS handshake timeout', "find_the_site", "no_secure_line", True),
+    (f"Too Many Requests (HTTP 429 from POST {SITE_API}/deploy)", "unpack", "http_429", False),
+    (f'Post "https://developers.hostinger.com{SITE_API}/deploy": read tcp 10.1.0.4: connection reset by peer', "unpack", "cut_off", False),
+    ("something new, private words", "other_step", "other_reason", False),
+    (None, "no_step", "no_reason", False)])
+def test_a_failed_upload_says_its_step_and_its_cause_in_our_words_only(tmp_path, monkeypatch, text, step, cause, before):
+    host(monkeypatch, 0, "")
+    answer = runner.subprocess.CompletedProcess((), 1, json.dumps({"domain": "readmeproject.app", "username": "u123_private", "error": text}) if text else "no JSON", text or "")
+    monkeypatch.setattr(runner, "run", lambda *words, **more: answer if words[0] == "hostinger" else runner.subprocess.CompletedProcess(words, 0, "", ""))
+    with pytest.raises(nightly.Red) as stop:
+        object.__new__(runner.RunnerWorld).upload(tmp_path)
+    assert re.fullmatch(rf"the upload ended with exit 1 after \d+ s: {step}, {cause}", str(stop.value)) and isinstance(stop.value, nightly.Unsent) is before
+
+
+def test_an_upload_that_hangs_is_stopped_and_repeats_nothing_of_what_the_tool_said(tmp_path, monkeypatch):
+    def run(*words, **more):
+        if words[0] == "hostinger":
+            raise runner.subprocess.TimeoutExpired(words, more["timeout"], output="private words")
+        return runner.subprocess.CompletedProcess(words, 0, "", "")
+
+    monkeypatch.setenv("HOSTINGER_API_TOKEN", "a-token")
+    monkeypatch.setattr(runner, "run", run)
+    with pytest.raises(nightly.Red, match=r"^the upload was stopped after 900 s\Z") as stop:
+        object.__new__(runner.RunnerWorld).upload(tmp_path)
+    assert not isinstance(stop.value, nightly.Unsent) and stop.value.__suppress_context__
+
+
 def test_a_token_that_the_host_refuses_or_none_at_all_is_not_signed_in(monkeypatch):
     asked = host(monkeypatch, 3, "")
     assert runner.RunnerWorld.signed_in(None) is False and len(asked) == 1

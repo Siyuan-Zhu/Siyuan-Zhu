@@ -542,12 +542,95 @@ def test_a_rehearsal_is_red_when_the_host_tool_is_not_signed_in_and_says_that_th
     assert row["result"] == "red" and row["why"] == "the page is built and walked, but the host tool is not signed in" and world.uploads == []
 
 
-def test_an_unfinished_upload_blocks_even_after_a_later_rehearsal_row(tmp_path, kept):
+STOPPED = {"day": "2026-12-20", "result": "red", "uploaded": True, "steps": [["way_back", "2026-12-19", False]]}
+
+
+@pytest.mark.parametrize("end", [{"day": "2026-12-20", "result": "walked"}, STOPPED])
+@pytest.mark.parametrize("spoiled", ["half", "one new file", "nobody can tell"])
+def test_an_unfinished_upload_blocks_when_last_night_is_not_up_whole(tmp_path, kept, end, spoiled):
     w = World(tmp_path); up_now(w, kept)
     log = nightly.Log(kept)
     log.write({"day": "2026-12-20", "result": "uploading"})
-    log.write({"day": "2026-12-20", "result": "walked"})
+    log.write(end)
+    if spoiled == "half":
+        w.host.pop("2026-12-19/plate.webp")
+    elif spoiled == "one new file":
+        w.host["2026-12-20/index.html"] = b"half new"
+    else:
+        w.live_equals = lambda *words, **more: (_ for _ in ()).throw(nightly.Unseen("no answer"))
     assert go(w, kept, tmp_path)["result"] == "blocked" and w.uploads == []
+
+
+@pytest.mark.parametrize("end", [{"day": "2026-12-20", "result": "walked"}, STOPPED])
+def test_an_unfinished_upload_is_settled_when_last_night_is_up_whole_and_the_night_goes_on(tmp_path, kept, end):
+    w = World(tmp_path); up_now(w, kept)
+    log = nightly.Log(kept)
+    log.write({"day": "2026-12-20", "result": "uploading"})
+    log.write(end)
+    w.address = None
+    w.store_photo_address = lambda day: None   # the first try after it stops before any upload, and doesn't have to look again
+    assert go(w, kept, tmp_path)["result"] == "red" and [r["result"] for r in log.rows()][-2:] == ["still_up", "red"] and not nightly.unfinished(log.of("2026-12-20"))
+    w.address = "https://images.unsplash.com/photo-1"
+    row = go(w, kept, tmp_path)
+    assert row["result"] == "green" and w.uploads == ["canary", "front"]
+
+
+def test_a_rollback_by_hand_opens_the_way_for_a_night_that_was_up_and_wrong(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); w.break_upload = "drop:2026-12-20/plate.webp"
+    nightly.Log(kept).write({"day": "2026-12-19", "result": "green", "up": "2026-12-19"})
+    assert ("way_back", "2026-12-19", True) in go(w, kept, tmp_path)["steps"] and go(w, kept, tmp_path)["result"] == "blocked"
+    assert nightly.rollback(w, kept, tmp_path / "alerts", "2026-12-19")["result"] == "rolled_back"   # its row is of the 19th
+    w.uploads.clear()
+    assert go(w, kept, tmp_path)["result"] == "green" and w.uploads == ["canary", "front"]
+    assert go(w, kept, tmp_path)["result"] == "already_done"
+
+
+def never_sent(w, *, at):
+    """The upload with this number stops before the host is asked to change the site."""
+    real, count = w.upload, []
+
+    def upload(folder):
+        count.append(folder.name)
+        if len(count) == at:
+            raise nightly.Unsent("the upload ended with exit 1 after 261 s: upload_start, no_connection")
+        real(folder)
+    w.upload = upload
+    return count
+
+
+def test_an_upload_that_never_reached_the_site_leaves_last_night_alone_and_can_be_tried_again(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); before, count = dict(w.host), never_sent(w, at=1)
+    row = go(w, kept, tmp_path)
+    assert (row["result"], row["uploaded"]) == ("red", False) and "upload_start, no_connection" in row["why"] and "still up" in row["last_night"]
+    assert w.host == before and count == ["canary"] and "BROKEN" not in (tmp_path / "alerts" / "ALERT-2026-12-20.txt").read_text()
+    assert go(w, kept, tmp_path)["result"] == "green"
+
+
+def test_a_front_that_was_never_sent_still_brings_last_night_back_after_the_canary(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); before, count = dict(w.host), never_sent(w, at=2)
+    row = go(w, kept, tmp_path)
+    assert (row["result"], row["uploaded"], row["last_night"]) == ("red", True, "last night is back up") and w.host == before and count == ["canary", "front", "site"]
+
+
+def test_an_upload_that_stopped_after_the_unpacking_began_brings_last_night_back(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); before, real, count = dict(w.host), w.upload, []
+
+    def upload(folder):
+        count.append(folder.name)
+        real(folder)
+        if len(count) == 1:
+            raise Red("the upload ended with exit 1 after 40 s: unpack, http_504")
+    w.upload = upload
+    row = go(w, kept, tmp_path)
+    assert (row["result"], row["uploaded"]) == ("red", True) and w.host == before and count == ["canary", "site"]
+
+
+def test_a_machine_that_the_host_does_not_answer_uploads_nothing(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept); w.checked_from = "Google Cloud"
+    row = go(w, kept, tmp_path)
+    assert (row["result"], row["uploaded"]) == ("red", False) and "no answer from the host" in row["why"] and w.uploads == []
+    w.checked_from = "GitHub"   # the next run's machine
+    assert go(w, kept, tmp_path)["result"] == "green"
 
 
 def test_a_rehearsal_seals_nothing_and_stores_a_missing_photo_address(tmp_path, kept):
@@ -1269,9 +1352,14 @@ def test_a_rollback_looks_first_at_an_upload_that_nobody_could_check(tmp_path, k
 
 @pytest.mark.parametrize("sees_again, walked, result", [("GitHub", True, "green"), ("GitHub", False, "red"), ("GitHub", None, "red"), ("Google Cloud", None, "green")])
 def test_the_front_needs_its_own_check_unless_only_the_second_place_sees_it(tmp_path, kept, sees_again, walked, result):
-    w = World(tmp_path); up_now(w, kept); w.checked_from = sees_again
+    w = World(tmp_path); up_now(w, kept); real = w.upload
     answers = iter([None, walked])
     w.check_front = lambda built, front: next(answers)
+
+    def upload(folder):
+        real(folder)
+        w.checked_from = sees_again   # before the upload GitHub saw the site, else nothing would have been sent
+    w.upload = upload
     row = go(w, kept, tmp_path)
     assert row["result"] == result and (row.get("rules") == "not checked") is (sees_again == "Google Cloud")
     assert result == "red" or row["checked_from"] == sees_again
