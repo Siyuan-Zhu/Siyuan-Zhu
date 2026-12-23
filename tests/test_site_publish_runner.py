@@ -259,6 +259,16 @@ def test_a_rollback_never_replaces_the_nights_record_and_already_done_saves_noth
     assert len(wired.saved) == count
 
 
+@pytest.mark.parametrize("action, said", [("tonight", {"upload": True, "by_hand": True}), ("", {"upload": True}), (None, {"upload": True})])
+def test_the_night_knows_whether_a_person_started_it(wired, monkeypatch, action, said):
+    given = []
+    monkeypatch.delenv("WANT_ACTION", raising=False)
+    if action is not None:
+        monkeypatch.setenv("WANT_ACTION", action)
+    monkeypatch.setattr(site_publish, "nightly_night", lambda *_, **more: given.append(more) or {"result": "held", "steps": []})
+    assert site_publish.main(["--inputs"]) == 0 and given == [said]
+
+
 def test_a_night_is_made_again_with_a_record_of_its_own(wired, monkeypatch):
     monkeypatch.setattr(site_publish, "today", lambda: "2026-12-21")
     asked = []

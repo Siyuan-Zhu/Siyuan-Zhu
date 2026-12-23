@@ -109,6 +109,7 @@ def main(argv: list[str]) -> int:
         print("site publish: off")
         return 0
     day = words[0] if words else None
+    by_hand = os.environ.get("WANT_ACTION", "").strip() == "tonight"   # chosen in the workflow's form; the edition's start leaves it empty
     kept, alerts = WORK / "kept", WORK / "kept" / "alerts"
     world = bucket = None
     pulled = False
@@ -131,7 +132,7 @@ def main(argv: list[str]) -> int:
             row = nightly_rollback(world, kept, alerts, day, force="--force" in flags)
         else:
             # waiting until 07:13 if the edition is not on main yet: a later catch-up edition starts this again
-            row = nightly_night(world, kept, day or (newest_edition() if rehearse else today()), alerts, upload=not rehearse, **({"again": True} if again else {}))
+            row = nightly_night(world, kept, day or (newest_edition() if rehearse else today()), alerts, upload=not rehearse, **({"again": True} if again else {"by_hand": True} if by_hand else {}))
     except Exception as stop:
         row = {"result": "red", "why": str(stop) if isinstance(stop, nightly.Red) else f"unexpected {type(stop).__name__}", "steps": []}
     finally:

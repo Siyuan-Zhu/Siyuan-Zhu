@@ -438,13 +438,14 @@ def first(world, kept: Path) -> dict:
         return row
 
 
-def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, again: bool = False, last_try: dt.time = LAST_TRY) -> dict:
+def night(world, kept: Path, day: str, alerts: Path, *, upload: bool = True, again: bool = False, by_hand: bool = False, last_try: dt.time = LAST_TRY) -> dict:
     """One try for the night of day. Returns the log row (also written). upload=False stops after the walk (rehearsal). again makes the night that is
     up anew, for a repair of the page: the way back is the one that was up. Only when nobody could check the new one (unseen) is it kept in its place:
-    the site is whole either way, and the next start puts the new one right, never the old one."""
+    the site is whole either way, and the next start puts the new one right, never the old one. by_hand: a person started it. Only then does a night
+    go up again that was up and was taken back since: the edition's own late start must not undo what a person did."""
     try:
         with alone(kept):
-            return _night(world, kept, day, alerts, upload, again, last_try)
+            return _night(world, kept, day, alerts, upload, again, by_hand, last_try)
     except Red as held:
         if "lock" not in str(held):
             raise
@@ -515,7 +516,7 @@ def still_there(world, night: Path) -> list[str] | str | None:
         return str(unread)
 
 
-def _night(world, kept, day, alerts, upload, again, last_try):
+def _night(world, kept, day, alerts, upload, again, by_hand, last_try):
     log, now, steps = Log(kept), world.now(), []
     row = {"day": day, "at": now.isoformat(timespec="seconds"), "steps": steps}
     earlier = log.of(day)
@@ -523,7 +524,7 @@ def _night(world, kept, day, alerts, upload, again, last_try):
         row["again"] = True
     if log.broken:
         row["log_broken"] = log.broken   # a cut line in the log (a crash mid-write) was skipped; the night's record says so
-    if upload and not again and any(r.get("result") in ("green", "recovered") for r in earlier):
+    if upload and not again and any(r.get("result") in ("green", "recovered") for r in (since_the_last_rollback(log, day) if by_hand else earlier)):
         return {**row, "result": "already_done"}
     if upload and unfinished(tries := since_the_last_rollback(log, day)):
         up, took_back = night_up(log, kept, day), any(step[0] == "way_back" and step[2] for r in tries for step in r.get("steps", []) if isinstance(step, list))
