@@ -15,7 +15,7 @@ The engine's own job, `zeitgeist-engine`, is here too. It makes the whole editio
 ## Set it up (David, once)
 
 1. **Make the GitHub token.** On GitHub: Settings, Developer settings, Fine-grained tokens. Only this repository, with one permission: Actions, read and write. Put it in Secret Manager's web form as a new secret named `github-dispatch-token`. Never type a token into a command or a chat. Note the day it ends: on that day the clock stops starting the edition.
-   Make a second token the same way for the engine, only for this repository, with two permissions: Contents, read and write, and Variables, read. Keep its page open: step 2 asks for it once, without showing it, and puts it into Secret Manager as `engine-github-token`. To put a newer one there, run step 2 with `NEW_ENGINE_TOKEN=yes` in front. The day it ends, the engine stops and GitHub makes the edition.
+   Make a second token the same way for the engine, only for this repository, with two permissions: Contents, read and write, and Variables, read. Keep its page open: step 2 asks for it once, without showing it, and puts it into Secret Manager as `engine-github-token`. To put a newer one there, run the script with `NEW_ENGINE_TOKEN=yes` in front, then delete the old one on GitHub. The day it ends, the engine stops and GitHub makes the edition.
 2. **Open Google Cloud Shell** and run:
 
 ```

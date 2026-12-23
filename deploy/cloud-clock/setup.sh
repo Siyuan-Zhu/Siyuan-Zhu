@@ -38,11 +38,13 @@ if [ "${NEW_ENGINE_TOKEN:-}" = "yes" ] || ! there "$ENGINE_SECRET"; then
   read -r -s token || true
   printf '\n'
   # A fine-grained token of GitHub's. Anything else is most likely a wrong paste, and it is not kept.
-  [[ "${token:-}" =~ ^github_pat_[A-Za-z0-9_]{20,255}$ ]] || stop "that is not a fine-grained GitHub token (README, step 1). Nothing was kept; run this again."
+  [[ "${token:-}" =~ ^github_pat_[A-Za-z0-9_]{20,255}$ ]] || stop "that is not a fine-grained GitHub token, which begins with github_pat_ (README, step 1). Nothing was kept. Copy the token again and run this again."
   gcloud secrets describe "$ENGINE_SECRET" --project "$PROJECT" >/dev/null 2>&1 || \
     gcloud secrets create "$ENGINE_SECRET" --replication-policy automatic --project "$PROJECT" --quiet
-  printf '%s' "$token" | gcloud secrets versions add "$ENGINE_SECRET" --data-file=- --project "$PROJECT" --quiet
+  printf '%s' "$token" | gcloud secrets versions add "$ENGINE_SECRET" --data-file=- --project "$PROJECT" --quiet || \
+    stop "Secret Manager did not take the token, for the reason above. Run this again."
   unset token
+  say "The token is in Secret Manager."
 fi
 
 # Cloud Shell has a command named terraform that only prints how to install it.
@@ -111,15 +113,25 @@ for name in engine-gemini engine-bfl engine-unsplash engine-apify; do
     gcloud secrets create "$name" --replication-policy automatic --project "$PROJECT" --quiet
 done
 terraform apply -input=false "$plan"
-say "Done. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
+say "Everything in the plan is made. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
 
-say "One tap is left. On GitHub open Actions, Engine keys. Start it there if no run is waiting, and approve it. It copies the four service keys."
-read -r -p "When that run is green, press Enter for the free check. To leave it for later, type later: " answer || answer="later"
-[ -z "$answer" ] || { say "The check is not done yet. Its line is in the README, under Move the night to the engine."; exit 0; }
-if gcloud run jobs execute zeitgeist-engine --region us-east1 --project "$PROJECT" --args check --wait; then
+say "One step is left, on GitHub: copy the four service keys. Open this page, choose Run workflow, then approve the run:
+https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/workflows/engine_keys.yml"
+read -r -p "When the run is green, press Enter for the free check. To check another time, type later: " answer || answer="later"
+check=(gcloud run jobs execute zeitgeist-engine --region us-east1 --project "$PROJECT" --args check --wait)
+[ -z "$answer" ] || { say "The free check has not run yet. To run it: ${check[*]}"; exit 0; }
+since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # an earlier check's reasons are not this one's
+if "${check[@]}"; then
   say "Ready: the engine can make an edition here. It makes none until its timer is switched on."
 else
-  gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="zeitgeist-engine"' --project "$PROJECT" \
-    --freshness 15m --limit 20 --order asc --format 'value(textPayload)' || true
-  stop "the check found something missing, and nothing public changed. If it names the token, the variables, the checkout or the right to write, make a new token and run this again with NEW_ENGINE_TOKEN=yes in front."
+  reasons=""
+  for wait in 5 10 20 0; do   # the log can come a little after the job's end
+    reasons="$(gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"zeitgeist-engine\" AND timestamp>=\"$since\"" \
+      --project "$PROJECT" --limit 200 --order asc --format 'value(textPayload,jsonPayload)' || true)"
+    [ -z "$reasons" ] || break
+    sleep "$wait"
+  done
+  say "${reasons:-The log is still empty. Look at the job zeitgeist-engine in Cloud Run.}"
+  stop "the free check failed. Nothing public changed and nothing was paid. When the last lines above name the token, the variables, the checkout or the right to write, make a new token and run: NEW_ENGINE_TOKEN=yes $0
+For any other reason, keep those lines for the repair."
 fi

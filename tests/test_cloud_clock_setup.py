@@ -84,6 +84,7 @@ elif words.startswith("secrets versions describe"):
     print(os.environ["ENGINE_STATE" if "--secret engine-github-token" in words else "SECRET_STATE"])
 elif words.startswith("secrets versions add"):
     Path(os.environ["KEPT"]).write_text(sys.stdin.read())
+    sys.exit(os.environ.get("STORE") == "refused")
 elif words.startswith("run jobs execute"):
     sys.exit(os.environ["CHECK"] == "failed")
 elif words.startswith("logging read"):
@@ -206,9 +207,17 @@ def test_the_free_check_runs_after_the_keys_and_only_on_enter():
     assert "--args check --wait" in calls and "--args rehearse" not in calls and "gcloud scheduler" not in calls
     for answer in ("yes\nlater\n", "yes\n"):
         code, words, calls = run(answer=answer)
-        assert code == 0 and "run jobs execute" not in calls and "not done yet" in words and "Ready:" not in words
+        assert code == 0 and "run jobs execute" not in calls and "has not run yet" in words and "Ready:" not in words
+        assert "gcloud run jobs execute zeitgeist-engine --region us-east1 --project git-readme-features --args check --wait" in words
 
 
 def test_a_failed_check_says_where_it_stopped():
-    code, words, _ = run(answer="yes\n\n", check="failed")
-    assert code != 0 and "stopped at the right to write" in words and "NEW_ENGINE_TOKEN=yes" in words and "Ready:" not in words
+    code, words, calls = run(answer="yes\n\n", check="failed")
+    assert code != 0 and "stopped at the right to write" in words and "Ready:" not in words
+    assert f"NEW_ENGINE_TOKEN=yes {FOLDER / 'setup.sh'}" in words, "the next command is there to copy"
+    assert "timestamp>=" in calls, "the reasons of an earlier check are left out"
+
+
+def test_a_token_that_the_store_refuses_ends_with_a_reason_and_builds_nothing():
+    code, words, calls = run(engine="", answer=f"{TOKEN}\nyes\n", STORE="refused")
+    assert code != 0 and "did not take the token" in words and TOKEN not in words and "builds submit" not in calls
