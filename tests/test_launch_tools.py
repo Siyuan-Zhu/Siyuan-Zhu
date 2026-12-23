@@ -278,6 +278,16 @@ def test_a_scene_is_built_in_the_dress_of_its_choice_file(world, tmp_path):
     assert "--bg:#101112" in style and "--hx:40%" in style
 
 
+def test_a_page_with_an_icon_of_its_own_may_go_up(world, tmp_path):
+    (choice := tmp_path / "choice.json").write_text(json.dumps({"pick": "space: whole", "icon": {"finish": "color", "of": [0.6, 0.2, 0.74, 0.42]}}))
+    photo = str(a_night_photograph(tmp_path / "photo.webp"))
+    done, out = build(world, tmp_path / "icon", extra=("--compose", photo, "--pick", "space: whole", "--photo-facts", str(choice)))
+    assert done.returncode == 0 and {"icon: PAGE color", "icon: QUIET color"} <= set(done.stdout.splitlines()), done.stdout + done.stderr[-600:]
+    for name, squares in (("PAGE", 1), ("QUIET", 0)):
+        assert len(list((out / name / DAY).glob("tab-*.png"))) == 3 and len(list((out / name / DAY).glob("art-512.*.webp"))) == squares
+        assert verify(out, name, seals(out)["seals"][name]).returncode == 0
+
+
 @pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "not_possible"), (["--pick", "space: light"], "other")])
 def test_a_page_that_the_night_does_not_allow_is_refused(world, tmp_path, words, code):
     photo = str(a_night_photograph(tmp_path / "photo.webp"))

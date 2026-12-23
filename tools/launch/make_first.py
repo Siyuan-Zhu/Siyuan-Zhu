@@ -524,7 +524,7 @@ def check_texts(found: dict[str, bytes], hosts: set[str], strings: set[str]) -> 
     from src.zeitgeist.soundtrack import private_text
     words = private_words(os.environ)
     for name, raw in found.items():
-        if name.endswith((".webp", ".woff2", ".bin", ".m4a")) or name.startswith("fonts/"):
+        if name.endswith((".webp", ".png", ".woff2", ".bin", ".m4a")) or name.startswith("fonts/"):
             continue
         text = raw.decode("utf-8")
         plain = " ".join(unescape(re.sub(r"<[^>]+>", "", text)).split()).casefold()
