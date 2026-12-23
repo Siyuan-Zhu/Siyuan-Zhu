@@ -155,7 +155,7 @@
   html:is([data-space="corner"],[data-space="spine"]) .bar .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;font-size:1.06em;color:var(--ink);text-align:left}
   html:is([data-space="corner"],[data-space="spine"]) .bar .time{font-size:.86em;color:var(--quiet)}
   html:is([data-space="corner"],[data-space="spine"]) .track .line{background:color-mix(in srgb,var(--accent) 58%,var(--bg))}
-  html:is([data-space="corner"],[data-space="spine"]) .track .line::before{background:var(--accent);height:2px}
+  html:is([data-space="corner"],[data-space="spine"]) .track .line::before{--side:50%}
   /* the credits: one plain line for each */
   html:is([data-space="corner"],[data-space="spine"]) footer{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:2px;margin:0;padding:0;text-align:left;text-transform:none;letter-spacing:.02em;font-size:14px}
   html:is([data-space="corner"],[data-space="spine"]) footer :is(dt,.caps){text-transform:none;letter-spacing:inherit}
@@ -276,7 +276,7 @@
   html:is([data-space="corner"],[data-space="spine"]) .word{pointer-events:none}
   html:is([data-space="corner"],[data-space="spine"]) footer a{text-decoration-color:color-mix(in srgb,var(--accent) 50%,transparent)}
   html:is([data-space="corner"],[data-space="spine"]) footer a:is(:hover,:active,:focus-visible){color:var(--ink);text-decoration-color:var(--accent);text-underline-offset:.34em}
-  html:is([data-space="corner"],[data-space="spine"]) .bar:is(:hover,:active,:focus-within) .track .line::before{height:3px}
+  html:is([data-space="corner"],[data-space="spine"]) .bar:is(:hover,:active,:focus-within) .track .line::before{--side:100%}
   html:is([data-space="corner"],[data-space="spine"]) .bar .mark:active svg{scale:.86}
 }
 /* spine: the word fills from its foot with the accent as the piece goes on. A browser that cannot count the steps keeps the plain word. */
@@ -320,21 +320,25 @@
   html:is([data-space="corner"],[data-space="spine"]) .phrase{animation:come 1.3s cubic-bezier(.2,0,.1,1) 1.7s both}
   html:is([data-space="corner"],[data-space="spine"])[data-sound="here"] .sound{animation:come 1.2s cubic-bezier(.2,0,.1,1) 2.1s both}
   html:is([data-space="corner"],[data-space="spine"]) footer{animation:come 1.2s linear 2.3s both}
-  /* While the piece plays its loudness lies as light round the lamps, and over the length of the piece that light goes to the photograph's other, far light
-     (--hx, --hy), if it has one: only more light than at rest, never less. */
-  html:is([data-space="corner"],[data-space="spine"]) figure::before,html:is([data-space="corner"],[data-space="spine"]) .alone::after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;mix-blend-mode:screen;opacity:0;transition:opacity 2.4s linear}
-  html:is([data-space="corner"],[data-space="spine"]) figure::before{background:radial-gradient(circle at var(--lx) var(--ly),color-mix(in srgb,var(--accent) 66%,transparent),transparent 46%)}
-  html:is([data-space="corner"],[data-space="spine"]) .alone::after{background:radial-gradient(ellipse 27% 22% at var(--hx,50%) var(--hy,50%),color-mix(in srgb,var(--accent) 62%,#000),#000)}
-  /* the far light grows only where the photograph is already bright: the windows, not the air between them */
-  html:is([data-space="corner"],[data-space="spine"]) .alone::after{mix-blend-mode:color-dodge}
+  /* What waits for the photograph (picture.js): its arrival starts when it is there. */
+  html:is([data-space="corner"],[data-space="spine"],[data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-wait] figure img{opacity:0;animation:none}
+  /* While the piece plays its loudness brightens the lamps, and over the length of the piece the photograph's other, far light (--hx, --hy) comes up, if it
+     has one. Only what is bright in the photograph grows brighter (color-dodge), never the dark round it. The photograph lies under these lights: its mask
+     and its arrival would lift it over them otherwise. */
+  html:is([data-space="corner"],[data-space="spine"],[data-space="aside"],[data-space="facing"],[data-space="across"]) figure{isolation:isolate}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"]) figure{position:relative}   /* or its light would cover the whole page */
+  html:is([data-space="corner"],[data-space="spine"],[data-space="aside"],[data-space="facing"],[data-space="across"]) figure img{position:relative;z-index:-1}
+  html:is([data-space="corner"],[data-space="spine"]) figure::before,html:is([data-space="corner"],[data-space="spine"]) .alone::after,html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{content:"";position:absolute;inset:0;pointer-events:none;mix-blend-mode:color-dodge;opacity:0;transition:opacity 1s linear}
+  html:is([data-space="corner"],[data-space="spine"]) figure::before{background:radial-gradient(circle at var(--lx) var(--ly),color-mix(in srgb,var(--accent) 58%,#000),#000 58%)}
+  html:is([data-space="corner"],[data-space="spine"]) .alone::after{background:radial-gradient(ellipse 34% 26% at var(--hx,50%) var(--hy,50%),color-mix(in srgb,var(--accent) 80%,#000),#000)}
+  html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] figure::before{opacity:calc(.25 + .6*var(--lv,.5))}
   html:is([data-space="corner"],[data-space="spine"]) .word,html:is([data-space="corner"],[data-space="spine"]) figure::after{transition:opacity .5s}
   html:is([data-space="corner"],[data-space="spine"]) footer a{transition:color .25s,text-decoration-color .25s,text-underline-offset .25s}
-  html:is([data-space="corner"],[data-space="spine"]) .track .line::before{transition:height .25s}
+  html:is([data-space="corner"],[data-space="spine"]) .track .line::before{transition:--side .25s}
   /* --step is the place in the piece in fiftieths: the light moves on every few seconds and glides between, so nothing is painted again for each frame */
   @supports (opacity:round(1,1)){
     html:is([data-space="corner"],[data-space="spine"]){--step:round(var(--reach,0),.02)}
-    html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] figure::before{opacity:calc((.22 + .68*var(--lv,.5))*(1 - .3*var(--step)*var(--far,0)))}
-    html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] .alone::after{opacity:calc((.4 + .6*var(--lv,.5))*var(--step)*var(--far,0))}
+    html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] .alone::after{opacity:calc((.65 + .35*var(--lv,.5))*var(--step)*var(--far,0))}
   }
   /* aside and facing: the photograph opens from the side of the words, which come after it */
   html:is([data-space="aside"],[data-space="facing"])[data-side] figure img{-webkit-mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));animation:scene 2.2s cubic-bezier(.3,0,.2,1) both}
@@ -346,8 +350,8 @@
   html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] .phrase{animation:come 1.2s linear 1.2s both}
   html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-sound="here"] .sound{animation:come 1.2s linear 1.6s both}
   /* while the piece plays, its loudness brightens what is bright in the photograph already */
-  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{content:"";position:absolute;inset:0;pointer-events:none;background:color-mix(in srgb,var(--accent) 40%,#000);mix-blend-mode:color-dodge;opacity:0;transition:opacity 2.4s linear}
-  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-state="plays"] figure::after{opacity:calc(.1 + .45*var(--lv,.5))}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{background:color-mix(in srgb,var(--accent) 50%,#000)}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-state="plays"] figure::after{opacity:calc(.2 + .6*var(--lv,.5))}
   /* above: the photograph spreads from one point, as colour on wet paper */
   [data-space][data-place="above"] figure img{-webkit-mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));animation:spread 2.25s cubic-bezier(.25,.1,.3,1) both}
   /* on: one voice first; the photograph answers, then the phrase */
@@ -367,6 +371,6 @@
 @keyframes spread{from{--spread:28%}to{--spread:190%}}
 @keyframes focus{from{filter:blur(26px);scale:1.07}}
 /* The plain colours of forced colours would replace the glow over the photograph by a white sheet. */
-@media (forced-colors:active){html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{content:none}}
+@media (forced-colors:active){html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after,html:is([data-space="corner"],[data-space="spine"]) figure::before,html:is([data-space="corner"],[data-space="spine"]) .alone::after{content:none}}
 /* Without text-box the page trims a line of 1.04 (page.css). */
 @supports not (text-box:trim-both cap alphabetic){html:is([data-space="aside"],[data-space="facing"])[data-side] .word{line-height:1.04}}

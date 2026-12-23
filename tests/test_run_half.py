@@ -192,8 +192,10 @@ def test_the_address_must_be_main_s_own_photograph_on_unsplash(tmp_path, monkeyp
 
 
 def test_main_s_manifest_of_another_edition_is_refused_before_drawing(tmp_path, monkeypatch):
-    (tmp_path / "assets").mkdir()
+    for folder in ("assets", "data"):
+        (tmp_path / folder).mkdir()
     (tmp_path / "assets/pulse_manifest.json").write_text(json.dumps({"date": "2026-12-19", "files": {}, "archetype": "x"}))
+    (tmp_path / "data/pulse_feed.json").write_text(json.dumps({"entries": [{"date": "2026-12-20"}]}))
     monkeypatch.setattr(run_half, "ROOT", tmp_path)
     with pytest.raises(run_half.Refused, match="another edition"):
         run_half.same_plates("2026-12-20", tmp_path / "photo.jpg")
@@ -241,6 +243,35 @@ def test_the_real_comparison_proves_only_plates_equal_to_main_s(edition, capsys)
     drawn["pair"] = [b"light plate", b"another dark plate"]
     assert run_half.same_plates("2026-12-20", root / "photograph.jpg") == (None, "")
     assert "none of 1 plans gives both plates (most equal: 1 of 2)" in capsys.readouterr().out
+
+
+def commit(root):
+    for words in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "an edition"]):
+        subprocess.run(["git", *words], cwd=root, check=True, capture_output=True)
+
+
+def test_an_older_edition_is_proven_against_the_plates_that_main_had_on_its_night(edition, capsys):
+    """A page is made again by daylight, when the next edition is on main."""
+    root, drawn, handover = edition
+    commit(root)
+    for (path, _), data in zip(handover.PLATES, (b"next light", b"next dark")):
+        (root / path).write_bytes(data)
+    (root / handover.MANIFEST_PATH).write_text(json.dumps({"date": "2026-12-21", "archetype": "S1_PLATE", "files": {}}))
+    commit(root)
+    assert run_half.same_plates("2026-12-20", root / "photograph.jpg")[0] == "off"
+    assert "come from main's history" in capsys.readouterr().out
+    drawn["pair"] = [b"next light", b"next dark"]
+    assert run_half.same_plates("2026-12-20", root / "photograph.jpg") == (None, "")
+
+
+def test_an_edition_that_was_drawn_again_is_the_one_that_the_feed_names(edition):
+    root, _, handover = edition
+    (root / handover.FEED_PATH).write_text(json.dumps({"entries": [{"date": "2026-12-20", "publication_id": "the second"}]}))
+    commit(root)
+    (root / handover.MANIFEST_PATH).write_text(json.dumps({"date": "2026-12-21", "files": {}}))
+    commit(root)
+    with pytest.raises(run_half.Refused, match="history has none of 2026-12-20"):
+        run_half.same_plates("2026-12-20", root / "photograph.jpg")
 
 
 def test_a_plate_on_main_that_differs_from_main_s_manifest_is_refused(edition):

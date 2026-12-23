@@ -257,9 +257,20 @@ def test_a_rollback_never_replaces_the_nights_record_and_already_done_saves_noth
     assert len(wired.saved) == count
 
 
+def test_a_night_is_made_again_with_a_record_of_its_own(wired, monkeypatch):
+    monkeypatch.setattr(site_publish, "today", lambda: "2026-12-21")
+    asked = []
+    monkeypatch.setattr(site_publish, "nightly_night", lambda world, kept, day, alerts, **more: asked.append((day, more)) or {"result": "green", "steps": []})
+    assert site_publish.main(["--again", "2026-12-20"]) == 0 and site_publish.main([]) == 0
+    assert asked == [("2026-12-20", {"upload": True, "again": True}), ("2026-12-21", {"upload": True})]
+    assert [key.rpartition(":")[0] for key, _ in wired.saved] == ["2026-12-20:again", ""]
+    assert site_publish.main(["--again"]) == site_publish.main(["--again", "2026-12-20", "2026-12-19"]) == 2
+
+
 @pytest.mark.parametrize("env, words", [
     ({}, []),
     ({"WANT_ACTION": "tonight"}, []),
+    ({"WANT_ACTION": "tonight", "WANT_DATE": "2026-12-20"}, ["--again", "2026-12-20"]),
     ({"WANT_ACTION": "rehearsal"}, ["--rehearse"]),
     ({"WANT_ACTION": "first copy"}, ["--first-copy"]),
     ({"WANT_ACTION": "rollback"}, ["--rollback"]),

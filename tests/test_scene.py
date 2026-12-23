@@ -138,8 +138,8 @@ def test_while_the_piece_plays_only_light_is_added():
     playing = re.findall(r'\[data-space="spine"\]\)\[data-state="plays"\] ([^{]+)\{([^}]*)\}', STYLE)
     assert [name for name, _ in playing] == ["figure::before", ".alone::after"]
     assert all(rule.startswith("opacity:calc(") and ";" not in rule for _, rule in playing)
-    glows = re.search(r'figure::before,[^{]*\.alone::after\{([^}]*)\}', STYLE)[1]
-    assert "mix-blend-mode:screen" in glows and "opacity:0" in glows and "pointer-events:none" in glows
+    glows = re.search(r'figure::before,[^{]*\.alone::after,[^{]*\{([^}]*)\}', STYLE)[1]
+    assert "mix-blend-mode:color-dodge" in glows and "opacity:0" in glows and "pointer-events:none" in glows
 
 
 def test_a_phone_too_keeps_the_letters_off_what_the_photograph_is_about():

@@ -91,9 +91,12 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 .track svg{position:absolute;left:0;right:0;top:12px;width:100%;height:20px;display:block}
 .track .base{color:var(--quiet);opacity:.8}
 .track .played{color:var(--ink);clip-path:inset(-2px calc(100% - var(--p)*100%) -2px 0)}
+/* The dot and the part that has played lie on the middle of the line. The line is 1 px high and a browser moves each box to whole pixels by itself, so only a
+   box that is higher by whole pixels at both sides stays in the middle: the played part is 3 px, and --side says how much ink its first and last pixel have. */
+@property --side{syntax:"<percentage>";inherits:false;initial-value:25%}
 .track .line,.track .line::before{position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--quiet) 78%,transparent)}
-.track .line::before{content:"";top:-.25px;height:1.5px;right:auto;width:calc(var(--p)*100%);background:var(--accent)}
-.track .dot{position:absolute;top:50%;left:calc(var(--p)*100%);width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .15s}
+.track .line::before{--done:var(--accent);--edge:color-mix(in srgb,var(--done) var(--side,25%),transparent);content:"";top:-1px;height:3px;right:auto;width:calc(var(--p)*100%);background:linear-gradient(var(--edge) 1px,var(--done) 0 2px,var(--edge) 0)}
+.track .dot{position:absolute;top:calc(50% + .5px);left:calc(var(--p)*100%);width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent);opacity:0;transition:opacity .15s}
 .bar:not([data-state=ready]) .dot,.track:hover .dot,.track:focus-visible .dot{opacity:1}
 .time{grid-area:time;display:grid;font:500 max(15px,.85em)/1 Corm,Georgia,serif;font-variant-numeric:lining-nums tabular-nums;color:var(--quiet);white-space:nowrap;text-align:right}
 .time::after{content:attr(data-full);height:0;visibility:hidden}
@@ -520,7 +523,7 @@ html[data-bar="1"][data-line="frame"] .track .line{top:4px}
 html[data-bar="1"][data-line="frame"] .track .dot{top:4.5px}
 /* At rest the track shows where it starts: the thumb waits at 0, small and in the quiet ink, so the only red is the mark. Playing, it grows to the accent dot. */
 html[data-bar="1"][data-line="frame"] .bar[data-state=ready] .dot{opacity:1;width:5px;height:5px;margin:-2.5px 0 0;background:var(--quiet)}
-html[data-bar="1"][data-line="frame"] .track .line::before{top:-.5px;height:2px}
+html[data-bar="1"][data-line="frame"] .track .line::before{--side:50%}
 html[data-bar="1"][data-line="frame"] .track:focus-visible::after{inset:-3px -6px 13px}
 /* Keyboard focus rings the glyph, not the wide press area over the title. */
 html[data-bar="1"][data-line="frame"] .bar .mark:focus-visible{outline:none}
@@ -543,10 +546,10 @@ html[data-bar="1"][data-line="frame"] .bar .mark:focus-visible svg{outline:2px s
 /* The track shares the title's cell. Its touch area is 30 px tall: 3 px above the line, so it stops below the title's descenders, and 25 px below it. */
 [data-bar="1"][data-line="track"] .track{grid-area:title;align-self:end;height:2px;padding:3px 0 25px;margin:0 0 -25px}
 [data-bar="1"][data-line="track"] .track .line{top:3px}
-[data-bar="1"][data-line="track"] .track .line::before{top:-.5px;height:2px;background:var(--ink)}
+[data-bar="1"][data-line="track"] .track .line::before{--side:50%;--done:var(--ink)}
 /* At rest the start of the line is a short upright stub in the quiet colour, so the line reads as a slider; once the piece has started, the ink dot marks the place. */
 [data-bar="1"][data-line="track"] .track .dot{top:3.5px;width:1.5px;height:7px;margin:-3.5px 0 0;border-radius:1px;background:var(--quiet);opacity:1}
-[data-bar="1"][data-line="track"] .bar:not([data-state=ready]) .track .dot{width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--ink)}
+[data-bar="1"][data-line="track"] .bar:not([data-state=ready]) .track .dot{width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--ink)}
 /* Focused by keyboard, the frame takes in the line and the words that ride on it. */
 [data-bar="1"][data-line="track"] .track:focus-visible::after{inset:calc(3px - 1.5em) -6px 18px}
 /* The time ends the line, on the same baseline, a size smaller (never under 12 px). */
