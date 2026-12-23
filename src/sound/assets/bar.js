@@ -16,8 +16,9 @@
     told = true;
     if (typeof navigator !== 'object' || !('mediaSession' in navigator) || !window.MediaMetadata) return;
     const {title, artist, album} = bar.dataset;
-    // On a drawn night, a square of the drawing at four sizes (a template that no browser loads before now); none once the page shows the photograph.
-    const art = $('#art'), picture = art && root.dataset.picture !== 'photograph' && art.content.querySelector('img');
+    // On a drawn night a square of the drawing at four sizes, none once the page shows the photograph; else the square of the night's icon, when it has one.
+    // It lies in a template, so no browser loads it before now.
+    const art = $('#art'), picture = art && (root.dataset.picture !== 'photograph' || 'photograph' in art.dataset) && art.content.querySelector('img');
     const artwork = picture ? (picture.getAttribute('srcset') || '').split(',').map((part) => part.trim().split(/\s+/)).filter(([src, wide]) => src && /^\d+w$/.test(wide || ''))
       .map(([src, wide]) => ({src, sizes: parseInt(wide, 10) + 'x' + parseInt(wide, 10), type: 'image/webp'})) : [];
     navigator.mediaSession.metadata = new window.MediaMetadata(artwork.length ? {title, artist, album, artwork} : {title, artist, album});

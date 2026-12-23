@@ -27,7 +27,7 @@ Both lines have a fixed shape. In the composed line the reason is the pick's own
 most 80 characters. CODE is from a-z 0-9 underscore hyphen, at most 40 characters.
 --compose PHOTO is the night's photograph for the branch's own choice of page (compose.py, as listen_page --photographs): for PAGE with its music
 and for QUIET without it, the drawing that puts the word in the picture, else the drawing under the picture, else a space, by the fixed rule. --photo-facts FILE gives what was seen in it.
-Each page says what was chosen: "composed: NAME PICK (REASON)". --compose takes none of --photograph, --drawings and --layout.
+Each page says what was chosen: "composed: NAME PICK (REASON)", and what became of its icon: "icon: NAME WORDS". --compose takes none of --photograph, --drawings and --layout.
 --pick NAME with --compose takes that page in place of the rule's, by the name that "composed" prints ("space: light", "drawn: under"). A night
 that does not allow it is refused.
 --unlike PLACE with --compose is where the page before had its words, as space.arrangement says it ("under, centre"): the rule takes a page that
@@ -351,7 +351,7 @@ def composed_options(record: dict, plates: Path, photographs: Path, facts: Path 
         raise Refused(f"the composition refuses the night: {error}", getattr(error, "code", "compose")) from None
     if record["date"] not in found.choices:
         raise Refused("the composition made no choice for the night")
-    more = {"templates": found.drawings, "spaces": found.spaces, "facts": found.facts}
+    more = {"templates": found.drawings, "spaces": found.spaces, "facts": found.facts, "icons": found.icons}
     return more | ({"casts": found.casts, "dresses": found.dresses} if pick else {}), {"composed": found.choices[record["date"]]}
 
 
@@ -396,6 +396,8 @@ def page_notes(name: str, notes: dict, picture: dict) -> list[str]:
         own = next((each["reason"] for each in choice["candidates"] if each["name"] == choice["pick"]), "")
         why = re.sub(r"[^a-z0-9 ,:_-]+", " ", own.lower()).strip()[:80].strip()
         lines.append(f"composed: {name} {choice['pick']}" + (f" ({why})" if why else ""))
+        if "icon" in choice:
+            lines.append(f"icon: {name} {choice['icon']}")
     if reason := notes.get("fallback") or picture.get("fallback"):
         lines.append(f"fallback: {name} drawing fell back to photograph, reason: {code_of(reason, 'unknown')}")
     return lines

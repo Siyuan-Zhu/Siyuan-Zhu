@@ -162,6 +162,9 @@ LAYOUT_NUMBERS = {"x": 1350, "base": 900, "size": 400, "width": 1350, "cap": 400
 THEMES = {"paper": "light", "night": "dark"}
 # The squares of a drawn night for the browser's media controls, by size in px, as named in the night's folder.
 ART = {size: f"art-{size}.webp" for size in (64, 128, 256, 512)}
+# The icon of a night, by size in px. A dense screen loads the one of TAB_LOADS; a home screen or the favourites take the largest.
+TAB_ICON, TAB_LOADS = "tab-{}.png", 64
+PLAYER = 512   # the size that goes to the media controls
 
 
 SEAL_HEAD = 40
@@ -445,7 +448,7 @@ def _mark_svg(bar: int) -> str:
     return f'<svg viewBox="0 0 11 12" aria-hidden="true">{play}{pause}</svg>'
 
 
-def _sound_html(night: Night, bar: int, art: Sequence[str] = ()) -> str:
+def _sound_html(night: Night, bar: int, art: Sequence[str] = (), photograph: bool = False) -> str:
     title, maker = escape(str(night.piece["title"])), escape(str(night.piece["maker"]))
     italic = " data-italic" if night.phrase_lines[0].italic else ""
     shape = f' data-shape="{" ".join(str(round(value * 100)) for value in night.shape)}"' if night.shape else ""
@@ -465,7 +468,7 @@ def _sound_html(night: Night, bar: int, art: Sequence[str] = ()) -> str:
         # and the bar comes in when the browser has it.
         f'<audio class="plain" preload="metadata" src="{escape(night.audio)}"></audio>'
         # The picture for the media controls (artwork.py), set by bar.js on the first play. Inside a template no browser loads it before then.
-        + (f'<template id="art"><img alt="" srcset="{", ".join(art)}"></template>' if art else "")
+        + (f'<template id="art"{" data-photograph" if photograph else ""}><img alt="" srcset="{", ".join(art)}"></template>' if art else "")
         + '</section>'
     )
 
@@ -531,6 +534,14 @@ def turns(date: datetime.date) -> tuple[str, str]:
     return CREDIT_WAYS[coin[0] % 2], LINE_WAYS[coin[1] % 2]
 
 
+def _icon_links(folder: str, marks: Mapping[str, str], files: Mapping[str, str]) -> str:
+    """The night's own icon when it has one, else the site's sign. Never both: a browser would take the sign, because it fits every size."""
+    if TAB_ICON.format(TAB_LOADS) not in marks:
+        return f'<link rel="icon" type="image/svg+xml" href="{files["icon.svg"]}">'
+    tab = [f'<link rel="icon" type="image/png" sizes="{size}x{size}" href="{folder}{marks[TAB_ICON.format(size)]}">' for size in (32, 64)]
+    return "\n".join([*tab, f'<link rel="apple-touch-icon" href="{folder}{marks[TAB_ICON.format(180)]}">'])
+
+
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
                facts: PhotoFacts | None = None, marks: Mapping[str, str] | None = None, privacy_link: bool | None = None, template_bar: bool = False) -> str:
     """The whole page. files gives each asset's published path, marks each night file's name with the mark of its content (else the plain name).
@@ -562,7 +573,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
     title = f"{word} · {_date_text(night.date)}"
     upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
     art = [f"{folder}{escape(marks[name])} {size}w" for size, name in ART.items() if name in marks]
-    sound = _sound_html(night, bar, art if len(art) == len(ART) else ()) if music else ""
+    sound = _sound_html(night, bar, art, photograph=len(art) == 1) if music else ""
     fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2], SMALL_FONT))
     preload = "".join(f'<link rel="preload" href="{files[name]}" as="font" type="font/woff2" crossorigin>\n' for name in fonts)
     theme = "".join(
@@ -587,7 +598,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
 {theme}<title>{title}</title>
 <meta name="description" content="{summary}">
 <link rel="canonical" href="{SITE}{folder}">
-<link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
+{_icon_links(folder, marks, files)}
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <link rel="stylesheet" href="{files['space.css']}">
 {style}<link rel="stylesheet" href="{folder}{escape(marks.get("night.css", "night.css"))}">
@@ -688,7 +699,7 @@ def _weight(html: str, out: Path, night_files: Mapping[str, bytes]) -> tuple[int
 def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path, pictures: Mapping[str, Picture],
                 templates: Mapping[str, TemplateFile | SealedFiles], spaces: Mapping[str, str], facts: Mapping[str, PhotoFacts],
                 privacy_link: bool | None = None, template_bar: bool = False, casts: Mapping[str, bytes] = MappingProxyType({}),
-                dresses: Mapping[str, Dress] = MappingProxyType({})) -> dict[str, dict[str, object]]:
+                dresses: Mapping[str, Dress] = MappingProxyType({}), icons: Mapping[str, Mapping[int, bytes]] = MappingProxyType({})) -> dict[str, dict[str, object]]:
     files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
@@ -724,6 +735,14 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
         if picture.layout and night.piece:
             looked = seen and replace(seen, moves=None, lift=UNSEEN.lift) != UNSEEN   # what moves says nothing about where to cut
             marks |= _artwork(night, templates[str(night.date)], picture.layout, seen if looked else None, folder)
+        for size, data in icons.get(str(night.date), {}).items():
+            if size == PLAYER and (ART[PLAYER] in marks or not night.piece):
+                continue   # a drawn night has its own square, and a quiet one has no player
+            name = ART[PLAYER] if size == PLAYER else TAB_ICON.format(size)
+            marks[name] = _marked(name, data)
+            (folder / marks[name]).write_bytes(data)
+            if size == TAB_LOADS:
+                own[name] = data
         html = night_html(night, files, dark.is_file(), picture, space, seen, marks, privacy_link, template_bar)
         (folder / "index.html").write_text(html, "utf-8")
         # A page that is dark for every reader names the dark plate only.
@@ -774,14 +793,16 @@ def accepted_nights(records: Iterable[object], plates: Path, without_music: Coll
 def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path = ASSETS, templates: Mapping[str, TemplateFile | SealedFiles] | None = None,
                kinds: Mapping[str, TemplateKind] = TEMPLATE_KINDS, without_music: Collection[str] = (),
                spaces: Mapping[str, str] | None = None, facts: Mapping[str, PhotoFacts] | None = None, privacy_link: bool | None = None,
-               template_bar: bool = False, casts: Mapping[str, bytes] | None = None, dresses: Mapping[str, Dress] | None = None) -> SiteReport:
+               template_bar: bool = False, casts: Mapping[str, bytes] | None = None, dresses: Mapping[str, Dress] | None = None,
+               icons: Mapping[str, Mapping[int, bytes]] | None = None) -> SiteReport:
     """Write the whole site into the empty folder out. plates holds DATE.webp and DATE-dark.webp, each as its record names it.
     templates holds the template's own file for each night (by date) where there is one; a night whose file is not whole, not of its
     night or not of the version that the page reads gets the photograph page. A night named in without_music is built as a night without a
     piece: this is how the check of the site takes the bar off a night whose music address does not answer.
     spaces names a layout for a night (by date) and facts what was seen in its photograph; a night without them gets the whole photograph.
     template_bar gives each drawn night the bar of its template instead of bar 3. casts holds the picture of the light (cast.py) for a night in
-    the layout "light"; without it that night gets the whole photograph. dresses holds the colours and the lettering of a night in a scene (scene.py)."""
+    the layout "light"; without it that night gets the whole photograph. dresses holds the colours and the lettering of a night in a scene (scene.py).
+    icons holds a night's own icon by size (tab_icon.py); a night without one has the site's sign."""
     out, templates = out.resolve(), templates or {}
     if out.exists() and any(out.iterdir()):
         raise ValueError("the output folder is not empty")
@@ -796,7 +817,7 @@ def build_site(records: Iterable[object], plates: Path, out: Path, assets: Path 
     try:
         pictures = {str(night.date): plan_picture(night, kinds, templates) for night in ordered}
         report.pictures = _write_site(ordered, plates, work, assets, pictures, templates, spaces or {}, facts or {}, privacy_link, template_bar, casts or {},
-                                      dresses or {})
+                                      dresses or {}, icons or {})
         work.chmod(0o755)
         work.replace(out)
     except BaseException:
@@ -977,7 +998,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         except (OSError, ValueError, RecursionError):
             print(f"left out {path.name}: not JSON", file=sys.stderr)
     drawings = {path.stem: files for path in sorted(options.drawings.glob("*.bin")) if (files := read_drawn(path.stem, options.drawings))} if options.drawings else {}
-    spaces, facts, choices, casts, dresses, private = {}, {}, {}, {}, {}, None
+    spaces, facts, choices, casts, dresses, icons, private = {}, {}, {}, {}, {}, {}, None
     if options.photographs:
         from src.sound.compose import compose_nights, is_inside
         site = options.out.resolve()
@@ -998,10 +1019,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
             print(f"refused: {refusal}", file=sys.stderr)
             return 2
         drawings |= composed.drawings
-        spaces, facts, choices, casts, dresses = composed.spaces, composed.facts, composed.choices, composed.casts, composed.dresses
+        spaces, facts, choices, casts, dresses, icons = composed.spaces, composed.facts, composed.choices, composed.casts, composed.dresses, composed.icons
     try:
         report = build_site(records, options.plates, options.out, templates=drawings, spaces=spaces, facts=facts, template_bar=options.template_bar,
-                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link], casts=casts, dresses=dresses)
+                            privacy_link={"music": None, "always": True, "never": False}[options.privacy_link], casts=casts, dresses=dresses, icons=icons)
     except ValueError as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 2
