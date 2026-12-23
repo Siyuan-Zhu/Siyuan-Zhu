@@ -12,6 +12,9 @@ and GitHub's own run, half an hour later, makes the edition.
 
 The repository variables come in SWITCHES as JSON (deploy/engine/start.py), the four service keys from the owner's Secret Manager. A step sees only the
 names that its own env lists. The job's account signs in to the store and to Secret Manager by itself (src/cloud_identity.py).
+
+After the night's last step the repository variables go into a bucket, where the jobs of the music, the page and the link read them (scripts/cloud_parts.py).
+With START_PARTS on, a night whose steps all ended well also starts the music, once.
 """
 from __future__ import annotations
 
@@ -27,8 +30,10 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -47,6 +52,11 @@ WITHOUT = ("APIFY_API_TOKEN", "GCP_PROJECT_ID", "GOOGLE_CLOUD_PROJECT", "FIRESTO
 MACHINE = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION")
 SECONDS = 14 * 60   # GitHub gives the job 15 minutes; the last steps need a little of them
 LAST_STEPS = 60
+# Off: GitHub makes the music, the page and the link. On needs the owner's yes, and first GitHub's own page job has to see when these parts are at work:
+# the clock at 4:20 starts it on every night.
+START_PARTS = False
+SWITCHES_BUCKET = f"{PROJECT}-night-switches"   # deploy/cloud-clock/terraform/parts.tf
+MUSIC_JOB = f"projects/{PROJECT}/locations/us-east1/jobs/zeitgeist-music"
 
 
 class Unknown(Exception):
@@ -154,10 +164,33 @@ def keep(paths: list[str], name: str, bucket: str, opener=urllib.request.urlopen
         with tarfile.open(fileobj=packed, mode="w:gz") as tar:
             for each in files:
                 tar.add(each, each.relative_to(ROOT).as_posix())
-        opener(urllib.request.Request(
-            f"https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o?uploadType=media&ifGenerationMatch=0&name={urllib.parse.quote(name, safe='')}",
-            data=packed.getvalue(), method="POST", headers={"Authorization": "Bearer " + token()[0], "Content-Type": "application/gzip"}), timeout=60).close()
+        put(bucket, name, packed.getvalue(), "application/gzip", opener, token()[0], once=True)
     return len(files)
+
+
+def put(bucket: str, name: str, data: bytes, kind: str, opener, token: str, *, once: bool, seconds: int = 60) -> None:
+    """Puts one file into a bucket. once: Google answers 412 when a file of that name is there already."""
+    address = f"https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o?uploadType=media{'&ifGenerationMatch=0' * once}&name={urllib.parse.quote(name, safe='')}"
+    opener(urllib.request.Request(address, data=data, method="POST", headers={"Authorization": "Bearer " + token, "Content-Type": kind}), timeout=seconds).close()
+
+
+def hand_over(switches: dict[str, str], now: datetime, start: bool, *, opener=urllib.request.urlopen, token=cloud_identity.job_token) -> str:
+    """Leaves the night's switches for the music, the page and the link, and starts the music when asked to. Returns what became of it."""
+    day = str(now.astimezone(ZoneInfo("America/New_York")).date())
+    key, seconds = token()[0], 10   # the edition is out and the job's time is nearly over
+    put(SWITCHES_BUCKET, f"{day}.json", json.dumps(switches).encode(), "application/json", opener, key, once=False, seconds=seconds)
+    if not start:
+        return "the parts have their switches, nothing is started"
+    # The note comes first: a start whose answer got lost is then never asked for again.
+    try:
+        put(SWITCHES_BUCKET, f"{day}.started", b"", "text/plain", opener, key, once=True, seconds=seconds)
+    except urllib.error.HTTPError as answer:
+        if answer.code != 412:
+            raise
+        return "the music was started before"
+    opener(urllib.request.Request(f"https://run.googleapis.com/v2/{MUSIC_JOB}:run", data=b"{}", method="POST",
+                                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}), timeout=seconds).close()
+    return "the music is started"
 
 
 def keys_from_secrets() -> dict[str, str]:
@@ -179,7 +212,7 @@ def machine(env: dict[str, str], now: datetime, commit: str) -> dict[str, str]:
                    "GITHUB_WORKFLOW": "Daily Zeitgeist Commissioning", "GITHUB_WORKFLOW_REF": f"{env['TARGET_REPOSITORY']}/{WORKFLOW}@refs/heads/main"}
 
 
-def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, keep=keep, keys=keys_from_secrets) -> int:
+def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, keep=keep, keys=keys_from_secrets, hand_over=hand_over) -> int:
     env = dict(os.environ if env is None else env)
     if len(argv) != 1 or argv[0] not in JOBS:
         print("[cloud_night] refused: check, night or rehearse")
@@ -187,7 +220,8 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
     try:
         switches = json.loads(env["SWITCHES"])
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
-        base = machine(env, now or datetime.now(timezone.utc), commit)
+        now = now or datetime.now(timezone.utc)
+        base = machine(env, now, commit)
         if argv[0] != "check" and switches.get("ZEITGEIST_WRITER_ENABLED") != "true":
             print("[cloud_night] off: ZEITGEIST_WRITER_ENABLED is not true")
             return 0
@@ -236,6 +270,11 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         return 1
     if argv[0] == "rehearse":
         print("[cloud_night] rehearsed on stored posts. NOT covered: a live read of Instagram from the cloud", flush=True)
+    if argv[0] == "night":
+        try:
+            print(f"[cloud_night] {hand_over(switches, now, START_PARTS and state['ok'])}", flush=True)
+        except Exception as fault:   # the edition is out or not, whatever becomes of the parts
+            print(f"[cloud_night] the parts were not handed their night: {type(fault).__name__} {getattr(fault, 'code', '')}".rstrip(), flush=True)
     return 0 if state["ok"] else 1
 
 

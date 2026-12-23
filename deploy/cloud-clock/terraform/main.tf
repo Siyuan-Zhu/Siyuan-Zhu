@@ -101,6 +101,11 @@ resource "google_cloud_scheduler_job" "clock_main" {
       service_account_email = google_service_account.scheduler.email
     }
   }
+
+  # The owner pauses and starts it. A later setup leaves it as it is.
+  lifecycle {
+    ignore_changes = [paused]
+  }
 }
 
 # The job skips itself when a run has started since 03:45.
@@ -127,6 +132,11 @@ resource "google_cloud_scheduler_job" "clock_backup" {
     oauth_token {
       service_account_email = google_service_account.scheduler.email
     }
+  }
+
+  # The owner pauses and starts it. A later setup leaves it as it is.
+  lifecycle {
+    ignore_changes = [paused]
   }
 }
 

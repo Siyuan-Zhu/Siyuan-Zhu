@@ -1,6 +1,6 @@
 """The night in Google Cloud: the steps come from the nightly workflow file, the keys stay where they belong. Fakes only: no network, no store, no paid call."""
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import io
 import json
 from pathlib import Path
@@ -13,7 +13,7 @@ import urllib.error
 
 import pytest
 
-from scripts import cloud_night, copy_engine_keys
+from scripts import cloud_night, cloud_parts, copy_engine_keys
 from src import cloud_identity, state_store
 from src.zeitgeist import intake, owner_alert
 
@@ -26,7 +26,7 @@ START = {"SWITCHES": json.dumps(SWITCHES), "TARGET_REPOSITORY": "Siyuan-Zhu/Siyu
          "CLOUD_RUN_JOB": "zeitgeist-engine", "RECOVERY_BUCKET": "a-bucket", "SOMETHING_ELSE": "stays out"}
 
 
-def night(outcomes=None, words=("night",), env=START, publish="true", **more):
+def night(outcomes=None, words=("night",), env=START, publish="true", hand_over=lambda *given: "", **more):
     """Runs the program with steps that only say how they end; gives its exit code and each step's script and env."""
     ran, kept = [], []
 
@@ -36,7 +36,7 @@ def night(outcomes=None, words=("night",), env=START, publish="true", **more):
             Path(given["GITHUB_OUTPUT"]).write_text(f"publish_required=false\npublish_required={publish}\n")
         return next((how for part, how in (outcomes or {}).items() if part in script), "success")
 
-    code = cloud_night.main(list(words), env, run=run, now=NOW, keep=lambda *given: kept.append(given) or 1, keys=lambda: KEYS, **more)
+    code = cloud_night.main(list(words), env, run=run, now=NOW, keep=lambda *given: kept.append(given) or 1, keys=lambda: KEYS, hand_over=hand_over, **more)
     return code, ran, kept
 
 
@@ -191,6 +191,93 @@ def test_the_recovery_files_go_into_the_bucket_as_one_file(tmp_path, monkeypatch
     with tarfile.open(fileobj=io.BytesIO(sent[0].data)) as tar:
         assert sorted(tar.getnames()) == [".daily-outcomes/attempt.json", ".publication-recovery/a/assets/plate.webp"]
     assert "/b/b/o?" in sent[0].full_url and "ifGenerationMatch=0" in sent[0].full_url
+
+
+class Google:
+    """The bucket and Cloud Run, as far as the hand-over asks them. refuse: the part of an address that is answered with that number."""
+
+    def __init__(self, refuse=None):
+        self.files, self.started, self.refuse = {}, [], refuse or {}
+
+    def __call__(self, request, timeout):
+        for part, number in self.refuse.items():
+            if part in request.full_url:
+                raise urllib.error.HTTPError(request.full_url, number, "", {}, None)
+        assert request.get_header("Authorization") == "Bearer t" and request.get_method() == "POST"
+        if request.full_url.startswith("https://run.googleapis.com/"):
+            self.started.append((request.full_url, request.data))
+            return io.BytesIO()
+        bucket, name = re.fullmatch(r"https://storage\.googleapis\.com/upload/storage/v1/b/([\w-]+)/o\?uploadType=media(?:&ifGenerationMatch=0)?&name=(.+)", request.full_url).groups()
+        assert bucket == "git-readme-features-night-switches"
+        if "ifGenerationMatch=0" in request.full_url and name in self.files:
+            raise urllib.error.HTTPError(request.full_url, 412, "", {}, None)
+        self.files[name] = request.data
+        return io.BytesIO()
+
+
+def hand(google, now=NOW, switches=SWITCHES, start=True):
+    return cloud_night.hand_over(switches, now, start, opener=google, token=lambda: ("t", 60))
+
+
+def test_the_nights_switches_are_written_under_new_yorks_day_and_the_parts_read_them():
+    google = Google()
+    hand(google, datetime(2030, 1, 3, 3, 30, tzinfo=timezone.utc), start=False)   # half past ten on the evening of the second in New York
+    assert list(google.files) == ["2030-01-02.json"] and google.started == []
+    read = cloud_parts.tonights_switches(cloud_night.SWITCHES_BUCKET, NOW, token=lambda: ("t", 60), opener=lambda request, timeout: io.BytesIO(
+        google.files[re.search(r"/o/(.+)\?alt=media", request.full_url)[1]]))
+    assert read == SWITCHES
+    hand(google, switches=SWITCHES | {"ZEITGEIST_LINKS": "0"}, start=False)
+    assert json.loads(google.files["2030-01-02.json"])["ZEITGEIST_LINKS"] == "0"   # the newer one stands
+
+
+def test_the_music_is_started_once_a_night_after_its_switches_are_there():
+    google = Google()
+    assert hand(google) == "the music is started"
+    assert google.started == [("https://run.googleapis.com/v2/projects/git-readme-features/locations/us-east1/jobs/zeitgeist-music:run", b"{}")]
+    assert hand(google) == "the music was started before" and len(google.started) == 1
+    hand(google, NOW + timedelta(days=1))
+    assert len(google.started) == 2
+
+
+@pytest.mark.parametrize("refused, number", [("name=2030-01-02.json", 500), ("name=2030-01-02.started", 403), ("run.googleapis.com", 500)])
+def test_a_start_that_fails_is_never_tried_twice_and_nothing_starts_without_its_switches(refused, number):
+    google = Google({refused: number})
+    with pytest.raises(urllib.error.HTTPError):
+        hand(google)
+    assert google.started == []
+    if refused == "run.googleapis.com":   # the answer may have got lost after Google took the start
+        google.refuse = {}
+        assert hand(google) == "the music was started before" and google.started == []
+
+
+def test_the_parts_are_off_until_the_owner_says_yes():
+    assert cloud_night.START_PARTS is False
+
+
+@pytest.mark.parametrize("on, outcomes, words, wanted", [
+    (False, {}, ("night",), [False]), (True, {}, ("night",), [True]),
+    (True, {"publish_readme": "failure"}, ("night",), [False]),   # the parts get their switches and no start
+    (True, {}, ("rehearse",), []), (True, {}, ("check",), []),
+])
+def test_only_a_night_hands_over_and_only_one_whose_steps_all_ended_well_starts_the_music(monkeypatch, on, outcomes, words, wanted):
+    monkeypatch.setattr(cloud_night, "START_PARTS", on)
+    handed = []
+    night(outcomes, words, hand_over=lambda switches, now, start: handed.append((switches, now, start)) or "")
+    assert handed == [(SWITCHES, NOW, start) for start in wanted]
+
+
+def test_a_night_that_is_turned_off_hands_over_nothing():
+    handed = []
+    night(env=START | {"SWITCHES": "{}"}, hand_over=lambda *given: handed.append(given))
+    assert handed == []
+
+
+def test_a_hand_over_that_fails_leaves_the_edition_as_it_is(capsys):
+    def broken(*_):
+        raise urllib.error.HTTPError("https://an.address/with-a-name", 403, "", {}, None)
+    code, ran, kept = night(hand_over=broken)
+    said = capsys.readouterr().out
+    assert code == 0 and len(kept) == 1 and "[cloud_night] the parts were not handed their night: HTTPError 403\n" in said and "an.address" not in said
 
 
 def answers(given):

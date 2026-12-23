@@ -1,5 +1,5 @@
 # The night's music, director, page and link as jobs in this project (deploy/parts, scripts/cloud_parts.py). Each has its own account and its own keys, and starts the
-# next one when it ends. The director's job is made now, so that the setup needn't run again when the art director comes; until then it only starts the page. No timer starts any of them. The engine's account may start the music; the line in scripts/cloud_night.py that does so comes with the owner's yes.
+# next one when it ends. The director's job is made now, so that the setup needn't run again when the art director comes; until then it only starts the page. No timer starts any of them. The engine's account may start the music: scripts/cloud_night.py does so once START_PARTS is on, with the owner's yes.
 locals {
   # What each part may read. A test compares this with the keys that its job names in the workflow file. The director's stand here ahead of its job:
   # the model's, the two that building a page asks for, and all four of the edition's for the refresh of the spend ledger, which reads each account.

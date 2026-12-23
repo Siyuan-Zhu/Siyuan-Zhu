@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from scripts import cloud_parts, copy_engine_keys
+from scripts import cloud_night, cloud_parts, copy_engine_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 SIGN = chr(36)   # the repository allows it in no test, so in what is read here an @ stands for it
@@ -100,6 +100,16 @@ def test_each_starter_may_start_one_job_and_no_timer_starts_any():
     assert {job: rights.get(job) for job in cloud_parts.PARTS} == {"music": "engine", "director": "music", "page": "director", "link": "site_publish"}
     timers = re.findall(r'(?ms)^resource "google_cloud_scheduler_job" "(\w+)"', SETUP)
     assert sorted(timers) == ["clock_backup", "clock_main", "engine_night"]
+
+
+def test_what_the_edition_hands_over_goes_where_the_setup_made_the_place():
+    assert 'name                        = "@{var.project}-night-switches"' in SETUP and cloud_night.SWITCHES_BUCKET == f"{cloud_night.PROJECT}-night-switches"
+    assert cloud_night.MUSIC_JOB == f"projects/{cloud_night.PROJECT}/locations/us-east1/jobs/" + re.search(r'name     = "(.+)"', block("google_cloud_run_v2_job", "music"))[1]
+
+
+@pytest.mark.parametrize("timer", ["clock_main", "clock_backup", "engine_night"])
+def test_a_later_setup_leaves_every_timer_paused_or_running_as_the_owner_set_it(timer):
+    assert "    ignore_changes = [paused]\n" in block("google_cloud_scheduler_job", timer)
 
 
 def test_no_timer_has_a_retry_setting():
