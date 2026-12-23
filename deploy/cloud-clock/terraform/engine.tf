@@ -131,10 +131,6 @@ resource "google_cloud_scheduler_job" "engine_night" {
   time_zone = "America/New_York"
   paused    = true
 
-  retry_config {
-    retry_count = 0
-  }
-
   http_target {
     http_method = "POST"
     uri         = "https://run.googleapis.com/v2/projects/${var.project}/locations/${var.region}/jobs/${google_cloud_run_v2_job.engine.name}:run"
