@@ -11,7 +11,7 @@ from src.site_publish.runner import CREDIT
 from src.sound import compose
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
-from src.sound.scene import LETTERS, SCENES, read_dress, reads_on, takes_scene, worn
+from src.sound.scene import LETTERS, SCENES, read_dress, reads_on, takes_scene, warmed, worn
 from src.sound.space import ACROSS, APART, BESIDE, PhotoFacts, apart, arrangement_of, longest_part, pick_space
 from tests.test_engrave import encoded
 from tests.test_listen_page import Files, Page, night, plates  # noqa: F401
@@ -82,6 +82,16 @@ def test_the_light_of_the_room_is_registered_and_moves_only_with_the_piece():
     assert re.search(r"@property --in\{[^}]*syntax:.<number>.[^}]*\}", STYLE)
     assert {name for name in re.findall(r"([^{}]*)\{[^{}]*--in:[^{}]*\}", STYLE) if "room" not in name and "@property" not in name} == set()
     assert '<dl id="credits"><div><dt class="caps">Photograph:' in html("room") and 'class="music-credit"' in html("room")    # the lines that the light answers to
+
+
+@pytest.mark.parametrize("word, accent", [("#f0e5d6", "#e6ab5a"), ("#e9dcc0", "#ffe2a0"), ("#ffffff", "#7a4a1c"), ("#c8d2da", "#e08a3c"), ("#ffe8a0", "#ff2000")])
+def test_the_word_of_the_room_turns_warm_and_never_darker(word, accent):
+    (red, green, blue), (r, g, b) = ([int(colour[at:at + 2], 16) for at in (1, 3, 5)] for colour in (word, warmed(word, accent)))
+    assert 0.2126 * r + 0.7152 * g + 0.0722 * b >= 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def test_the_page_of_a_room_carries_the_warm_colour_of_its_word():
+    assert "--warm:#fce4c3;" in night_css(worn(wide(), read_dress(DRESS | {"word": "#f0e5d6", "accent": "#e6ab5a"})), "room", SEEN)
 
 
 def test_the_upright_word_never_gets_darker_while_it_fills():

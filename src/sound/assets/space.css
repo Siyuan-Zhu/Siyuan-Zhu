@@ -221,7 +221,7 @@
   html[data-space="room"] figure{position:absolute;left:calc(var(--from) - var(--W)*.795);top:calc(var(--H)*-.028);width:var(--W);--fade:calc(47% - 13%*var(--in));
     --dusk:rgb(0 0 0/1) calc(100% - var(--fade)*1),rgb(0 0 0/0.97) calc(100% - var(--fade)*0.9),rgb(0 0 0/0.9) calc(100% - var(--fade)*0.8),rgb(0 0 0/0.78) calc(100% - var(--fade)*0.7),rgb(0 0 0/0.62) calc(100% - var(--fade)*0.6),rgb(0 0 0/0.45) calc(100% - var(--fade)*0.5),rgb(0 0 0/0.3) calc(100% - var(--fade)*0.41),rgb(0 0 0/0.18) calc(100% - var(--fade)*0.32),rgb(0 0 0/0.09) calc(100% - var(--fade)*0.23),rgb(0 0 0/0.04) calc(100% - var(--fade)*0.16),rgb(0 0 0/0.014) calc(100% - var(--fade)*0.09),rgb(0 0 0/0.003) calc(100% - var(--fade)*0.04),rgb(0 0 0/0) calc(100% - var(--fade)*0);--room:radial-gradient(58% 150% at 41% 24%,var(--dusk));-webkit-mask-image:var(--room);mask-image:var(--room)}
   html[data-space="room"] :is(.word,.phrase,.sound){position:relative;justify-self:start;text-align:left}
-  html[data-space="room"] .word{margin:-.3em -.1em -.3em -.155em;padding:.3em .1em;font-size:var(--type);color:color-mix(in oklab,var(--word,var(--ink)),color-mix(in oklab,var(--accent) 50%,#fff) calc(70%*var(--in)))}
+  html[data-space="room"] .word{margin:-.3em -.1em -.3em -.155em;padding:.3em .1em;font-size:var(--type);color:color-mix(in oklab,var(--word,var(--ink)),var(--warm) calc(100%*var(--in)))}
   html[data-space="room"] .phrase{margin-top:calc(var(--type)*.12 + var(--say)*.9);line-height:1.2}
   html[data-space="room"] .phrase .part{display:block;text-wrap:balance}
   html[data-space="room"] .sound{margin-top:clamp(8px,3.6svh,40px)}

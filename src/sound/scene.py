@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import io
+import math
 import re
 from typing import Mapping
 
@@ -82,6 +83,18 @@ def worn(night: Night, dress: Dress | None) -> Night:
     word = replace(night.word_line, font=dress.font, weight=night.word_line.weight if dress.font == night.word_line.font else 400, upper=dress.upper,
                    tracking=dress.tracking)
     return replace(night, word_line=word, colours={"light": colours, "dark": dict(colours)})
+
+
+def warmed(word: str, accent: str) -> str:
+    """The colour of the word in the room when all of the light has reached it: a quarter of the way to the accent, and as bright as the word is at rest,
+    because nothing on the page may get darker while the piece plays."""
+    first, other = ([int(colour[at:at + 2], 16) for at in (1, 3, 5)] for colour in (word, accent))
+    brightness = lambda colour: 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]
+    warm = [one + (two - one) / 4 for one, two in zip(first, other)]
+    scale = min(max(1.0, brightness(first) / max(brightness(warm), 1)), 255 / max(*warm, 1))
+    warm = [value * scale for value in warm]
+    white = max(0.0, brightness(first) - brightness(warm)) / max(255 - brightness(warm), 1)   # what a full channel could not give
+    return "#" + "".join(f"{min(255, math.ceil(value + white * (255 - value))):02x}" for value in warm)
 
 
 def word_width(night: Night) -> float:

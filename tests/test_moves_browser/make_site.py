@@ -76,7 +76,7 @@ if __name__ == "__main__":
         facts[date] = FACTS
         if song:
             facts[date] = replace(FACTS, keep=(), heart=(), tones=FACTS.tones if light == "dark" else (.4, .5, .9), moves=Move(song[0], BOXES[song[0]]) if song[0] else BRIGHT, lift=lift(encoded(picture)))
-            songs[date] = {"kind": song[0] or BRIGHT, "box": BOXES.get(song[0], (0, 0, 1, 1))}
+            songs[date] = {"space": space, "light": light, "kind": song[0] or BRIGHT, "box": BOXES.get(song[0], (0, 0, 1, 1))}
         if song and space not in (*SCENES, *APART):
             picture = picture.resize((SIZE[0], round(SIZE[0] * record["photo_height"] / record["photo_width"])))
         elif space == "whole":
