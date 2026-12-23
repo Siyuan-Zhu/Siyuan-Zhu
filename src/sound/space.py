@@ -62,6 +62,9 @@ _WIDTHS = {letter: width for width, letters in {
 _WIDEST = 1.1
 
 
+BRIGHT = "bright"
+
+
 @dataclass(frozen=True)
 class PhotoFacts:
     """What somebody has seen in the photograph. The record does not hold it, so without it a night gets the whole photograph.
@@ -69,6 +72,7 @@ class PhotoFacts:
     Places are shares of the photograph, from its left and its top. keep holds what must be seen whole: each face, and the subject where
     it can be named. heart holds, for each box of keep, the part of it that matters most, inside it; without hearts each box is its own
     heart. home is another, far light in the photograph, to which a scene's own light goes with the piece (scene.py). tones are the darkest, the middle and the lightest grey of the part where letters may stand, as tones() gives them.
+    moves says what in the photograph follows the piece: a Move of moves.py, or BRIGHT for whatever is bright. With None the layout keeps its own way.
     """
 
     focus: tuple[float, float] = (0.5, 0.5)
@@ -77,11 +81,15 @@ class PhotoFacts:
     heart: tuple[Box, ...] = ()
     home: tuple[float, float] | None = None
     dark: bool = False   # mostly dark, as cast.is_night measures it; compose says it for the pages of APART
+    moves: object = None
+    lift: float = 0.5    # how strong the glow of moves is, as moves.lift measures it
 
     def __post_init__(self) -> None:
         boxes = all(len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1 for box in (*self.keep, *self.heart))
         if not boxes or not all(0 <= value <= 1 for value in (*self.focus, *self.tones, *(self.home or ()))) or len(self.focus) != 2 or len(self.home or (0, 0)) != 2 or len(self.tones) != 3:
             raise ValueError("the facts of the photograph are not shares of it")
+        if self.moves not in (None, BRIGHT) and not hasattr(self.moves, "kind"):
+            raise ValueError("what moves in the photograph is a light, a field or whatever is bright")
         if not self.heart:
             object.__setattr__(self, "heart", self.keep)
         inside = len(self.heart) == len(self.keep) and all(

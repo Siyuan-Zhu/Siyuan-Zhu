@@ -398,8 +398,9 @@ LIGHT = "composed: QUIET space: light (the whole photograph)\n[make_first] ok\n"
 RULE = "composed: QUIET drawn: under (no quiet place)\n[make_first] ok\n"
 
 
-def test_a_chosen_page_is_built_with_what_was_seen_in_its_photograph(monkeypatch, tmp_path):
-    choice = {"pick": "space: light", "focus": [.5, .5], "keep": [], "tones": [.1, .2, .3]}
+@pytest.mark.parametrize("seen", [{"focus": [.5, .5], "keep": [], "tones": [.1, .2, .3]}, {"moves": {"kind": "none"}}])
+def test_a_chosen_page_is_built_with_what_was_seen_in_its_photograph(monkeypatch, tmp_path, seen):
+    choice = {"pick": "space: light", **seen}
     world, calls = chosen_build(monkeypatch, tmp_path, json.dumps(choice), [(0, LIGHT)])
     assert calls == [["--compose", str(tmp_path / "photograph.jpg"), "--pick", "space: light", "--photo-facts", str(tmp_path / "data/page_choice/2026-12-19.json")]]
     assert world.choice == "taken" and world.composed.startswith("QUIET space: light")

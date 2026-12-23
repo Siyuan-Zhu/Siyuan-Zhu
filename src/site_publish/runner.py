@@ -392,7 +392,7 @@ class RunnerWorld:
         if not isinstance(pick, str) or not PAGE_NAME.match(pick):
             self.choice = "not taken: the file is not right"
             return []
-        return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if "focus" in given else [])]
+        return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if {"focus", "moves"} & set(given) else [])]
 
     def build(self, day, half, out: Path, piece: list):
         """PAGE with the words of piece, QUIET without any: as somebody chose it, else the usual page, or another one when the usual page would have

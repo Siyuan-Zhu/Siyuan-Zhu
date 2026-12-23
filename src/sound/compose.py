@@ -23,8 +23,10 @@ from src.sound.cast import cast, is_night
 from src.sound.edition import JAMENDO_HOST, Night
 from src.sound.engrave import MAX_BYTES
 from src.sound.listen_page import DRAWN_LAYOUTS, SealedFiles, SiteReport, accepted_nights, fits_a_phone, read_drawn
+from src.sound.moves import lift, read_move
+from src.sound.moves import refused as not_there
 from src.sound.scene import SCENES, Dress, read_dress, reads_on, takes_scene, worn
-from src.sound.space import ACROSS, APART, LIGHT, OFF_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, place_and_side, takes_light
+from src.sound.space import ACROSS, APART, BRIGHT, LIGHT, OFF_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, place_and_side, takes_light
 
 # The drawn layouts as drawn.py names them, in the order that they are made in, with the folder that each one is made in.
 DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": "under"}
@@ -175,8 +177,12 @@ def read_facts(path: Path) -> PhotoFacts | None:
         return None
     try:
         given = json.loads(path.read_text("utf-8"))
+        moves = (read_move(given["moves"]) or BRIGHT) if "moves" in given else None
+        if moves and "focus" not in given:   # somebody named what moves and nothing else
+            return replace(UNSEEN, moves=moves)
         return PhotoFacts(tuple(given["focus"]), tuple(tuple(box) for box in given["keep"]), tuple(given["tones"]),
-                          tuple(tuple(box) for box in given.get("heart", ())), tuple(given["home"]) if given.get("home") else None)
+                          tuple(tuple(box) for box in given.get("heart", ())), tuple(given["home"]) if given.get("home") else None,
+                          moves=moves)
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as fault:
         raise ValueError(f"the facts of the photograph in {path.name} are not right: {fault}") from fault
 
@@ -249,6 +255,11 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         facts = read_facts(fact_folder / f"{date}.json") if fact_folder else None
         dress = dress_beside(fact_folder / f"{date}.json") if fact_folder else None
         photograph = read_photograph(path, date)
+        if facts and facts.moves:
+            facts = replace(facts, lift=lift(photograph))
+        if facts and hasattr(facts.moves, "kind") and (why := not_there(photograph, facts.moves)):
+            print(f"{date}: the {facts.moves.kind} that was named is not in the photograph ({why}): what is bright follows the piece", file=sys.stderr)
+            facts = replace(facts, moves=BRIGHT)
         try:
             found = candidates(night, photograph, facts, work / date, with_light, dress)
         except OSError as fault:
