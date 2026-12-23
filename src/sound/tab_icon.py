@@ -31,6 +31,7 @@ DIM = 0.25  # below this mean the middle tones are lifted, so that a door in a d
 # the cranes of 9 December, which nobody could read, have 32 in colour and 30 in ink, and the others 43 to 127.
 READS = 40
 LUMA = np.array((0.2126, 0.7152, 0.0722))
+SAME = 8  # of 255: how far a picture that was only packed again may lie from ours on average. WebP at quality 30 gives 5 at most, another icon 19 or more
 
 
 @dataclass(frozen=True)
@@ -144,3 +145,16 @@ def icons(photograph: bytes, icon: Icon, facts: PhotoFacts | None, inks: tuple[s
     home, player = SQUARE
     return {**{side: _file(_circle(small(*shown, side)), "PNG", optimize=True) for side in ROUND},
             home: _file(large[home], "PNG", optimize=True), player: _file(large[player], "WEBP", quality=82)}
+
+
+def same_picture(ours: bytes, given: bytes) -> bool:
+    """Whether given shows our icon: a picture of the same size with nearly the same pixels, whatever it is packed as."""
+    def pixels(packed: bytes) -> np.ndarray:
+        with Image.open(io.BytesIO(packed), formats=("PNG", "WEBP", "JPEG")) as opened:
+            made = np.asarray(opened.convert("RGBA"), float)
+        return np.concatenate((made[..., :3] * made[..., 3:] / 255, made[..., 3:]), axis=2)  # what lies under a clear corner doesn't count
+    try:
+        mine, theirs = pixels(ours), pixels(given)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):  # no picture, or a broken one
+        return False
+    return mine.shape == theirs.shape and bool(np.abs(mine - theirs).mean() <= SAME)
