@@ -410,6 +410,8 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
 
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
     sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    if space == "room":   # on an upright window it is 72 of 100 parts of the window high, so far wider than the window: at 100vw a phone would load a blurred one
+        sizes = f"(orientation:portrait) {round(72 * night.photo_width / night.photo_height)}vh, " + sizes
     if picture.name and picture.companion:
         # Under a drawing the photograph waits: a browser loads it only when the page shows it, or has no script.
         asked = 'loading="lazy"' if picture.layout else 'fetchpriority="high"'

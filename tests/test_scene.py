@@ -94,6 +94,13 @@ def test_the_page_of_a_room_carries_the_warm_colour_of_its_word():
     assert "--warm:#fce4c3;" in night_css(worn(wide(), read_dress(DRESS | {"word": "#f0e5d6", "accent": "#e6ab5a"})), "room", SEEN)
 
 
+def test_a_phone_loads_the_photograph_of_a_room_as_large_as_it_shows_it():
+    """There it is 72 of 100 parts of the window high and more than twice as wide as the window."""
+    assert "--H:max(72svh,112vw/var(--ar))" in STYLE
+    assert re.search(r'sizes="\(orientation:portrait\) (\d+)vh, ', html("room"))[1] == str(round(72 * wide().photo_width / wide().photo_height))
+    assert "orientation" not in re.search(r'sizes="([^"]*)"', html("corner"))[1]
+
+
 def test_the_upright_word_never_gets_darker_while_it_fills():
     dim = wide(DRESS | {"accent": "#c9b88f"})
     assert not takes_scene(dim, "spine", ()) and takes_scene(dim, "corner", ())
