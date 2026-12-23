@@ -71,7 +71,8 @@ class Google:
 
     def sign(self) -> None:
         at = self.clock()
-        self.store.save_run_record(f"night_parts:{self.day}", {"kind": "night_parts", "date": self.day, "part": self.part, "at": at})
+        name = f"night_parts:{self.day}"
+        self.store.save_run_record(name, {"run_id": name, "kind": "night_parts", "date": self.day, "part": self.part, "at": at})
         self.signed = at
 
     def look(self) -> None:
@@ -114,6 +115,8 @@ class Google:
 
 def look(store, day: str, clock=time.time, nap=time.sleep) -> dict[str, str]:
     """GitHub's side. A store that doesn't answer is asked until every part in Google that can't reach it either has stopped."""
+    note = f"night_taken:{day}"
+
     def ask(question):
         return insist(question, STOPPED, clock, nap)
 
@@ -122,10 +125,10 @@ def look(store, day: str, clock=time.time, nap=time.sleep) -> dict[str, str]:
         return bool(sign) and clock() - float(sign["at"]) < DEAD
 
     try:
-        if ask(lambda: store.load_run_record(f"night_taken:{day}")) is None:
+        if ask(lambda: store.load_run_record(note)) is None:
             if alive():
                 return AT_WORK
-            ask(lambda: store.create_run_record(f"night_taken:{day}", {"kind": "night_taken", "date": day, "at": clock()}))
+            ask(lambda: store.create_run_record(note, {"run_id": note, "kind": "night_taken", "date": day, "at": clock()}))
         if alive():
             nap(STOPPED)
         return {"google": "", "taken": day}
