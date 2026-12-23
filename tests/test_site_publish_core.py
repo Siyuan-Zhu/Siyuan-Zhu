@@ -1456,3 +1456,14 @@ def test_a_way_back_that_nobody_can_check_is_not_called_broken(tmp_path, kept):
     assert go(w, kept, tmp_path)["result"] == "red"
     told = (tmp_path / "alerts" / "ALERT-2026-12-20.txt").read_text()
     assert "uploaded again and could not be checked" in told and "BROKEN" not in told
+
+
+def test_a_night_that_was_up_and_taken_back_goes_up_again_only_when_a_person_starts_it(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    assert go(w, kept, tmp_path)["result"] == "green"
+    assert nightly.rollback(w, kept, tmp_path / "alerts")["result"] == "rolled_back"
+    w.uploads.clear()
+    assert go(w, kept, tmp_path)["result"] == "already_done" and w.uploads == []   # the edition's late second start
+    assert go(w, kept, tmp_path, by_hand=True)["result"] == "green" and w.uploads == ["canary", "front"]
+    w.uploads.clear()
+    assert go(w, kept, tmp_path, by_hand=True)["result"] == "already_done" and w.uploads == []
