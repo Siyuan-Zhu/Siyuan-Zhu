@@ -12,6 +12,7 @@ import pytest
 
 from scripts import site_publish
 from src.site_publish import look, nightly, runner
+from src.site_publish.shared_lock import Held
 from src.sound import compose, listen_page, withdrawn
 from src.sound.scene import SCENES
 from src.zeitgeist.soundtrack import LICENCES
@@ -132,6 +133,22 @@ class Recorder:
         return dict(self.row, day=day or "2026-12-18")
 
 
+class FakeLock:
+    """Stands in for the lock: says what the bucket had seen when it was taken and when it was given back."""
+
+    def __init__(self, bucket, held=False):
+        self.bucket, self.held, self.said = bucket, held, []
+
+    def take(self):
+        if self.held:
+            raise Held("another run holds the lock")
+        self.said.append(("take", self.bucket.pulls, self.bucket.pushes))
+
+    def release(self):
+        if not self.held:
+            self.said.append(("release", self.bucket.pulls, self.bucket.pushes))
+
+
 @pytest.fixture
 def wired(monkeypatch, tmp_path):
     monkeypatch.setenv("SITE_PUBLISH", "on")
@@ -139,6 +156,8 @@ def wired(monkeypatch, tmp_path):
     bucket = FakeBucket()
     monkeypatch.setattr(site_publish, "make_world", lambda: object())
     monkeypatch.setattr(site_publish, "make_bucket", lambda: bucket)
+    bucket.lock = FakeLock(bucket)
+    monkeypatch.setattr(site_publish, "make_lock", lambda: bucket.lock)
     monkeypatch.setattr(site_publish, "WORK", tmp_path / "work")
     monkeypatch.setattr(site_publish, "save_alert", lambda day, text: None)
     saved = []
@@ -219,6 +238,47 @@ def test_rollback_goes_through_the_core_with_the_bucket(wired, monkeypatch):
     monkeypatch.setattr(site_publish, "nightly_rollback", rec.rollback)
     assert site_publish.main(["--rollback", "2026-12-18"]) == 0
     assert rec.calls == [("rollback", "2026-12-18")] and wired.pulls == 1 and wired.pushes >= 1
+
+
+@pytest.mark.parametrize("words", [[], ["--again", "2026-12-20"], ["--rollback"], ["--rollback", "--force"], ["--first-copy"], ["--after-stop"]])
+def test_the_lock_is_there_from_before_the_first_read_to_after_the_last_write(wired, monkeypatch, words):
+    for name in ("nightly_night", "nightly_rollback", "nightly_recover", "nightly_first"):
+        monkeypatch.setattr(site_publish, name, lambda *a, **k: {"result": "green", "steps": []})
+    assert site_publish.main(words) == 0
+    assert wired.lock.said[0] == ("take", 0, 0) and wired.lock.said[-1] == ("release", 1, wired.pushes) and wired.pushes and len(wired.lock.said) == 2
+
+
+@pytest.mark.parametrize("words", [[], ["--rollback", "--force"], ["--after-stop"]])
+def test_a_run_without_the_lock_reads_and_writes_nothing_and_leaves_the_nights_record_to_the_other(wired, monkeypatch, words):
+    wired.lock.held = True
+    for name in ("nightly_night", "nightly_rollback", "nightly_recover"):
+        monkeypatch.setattr(site_publish, name, lambda *a, **k: pytest.fail("another run is at work"))
+    assert site_publish.main(words) == 1
+    assert (wired.pulls, wired.pushes, wired.saved, wired.lock.said) == (0, 0, [], [])
+
+
+def test_the_lock_is_given_back_when_the_night_fails(wired, monkeypatch):
+    def fail(*a, **k):
+        raise RuntimeError
+    monkeypatch.setattr(site_publish, "nightly_night", fail)
+    assert site_publish.main([]) == 1 and [said[0] for said in wired.lock.said] == ["take", "release"]
+
+
+def test_a_rehearsal_asks_for_no_lock(wired, monkeypatch):
+    monkeypatch.setattr(site_publish, "nightly_night", Recorder({"result": "walked", "steps": []}).night)
+    assert site_publish.main(["--rehearse"]) == 0 and wired.lock.said == []
+
+
+def test_each_step_of_a_run_has_the_same_name_for_the_lock_and_another_try_a_new_one(monkeypatch):
+    monkeypatch.setenv("SITE_KEPT_BUCKET", "gs://b/kept")
+    monkeypatch.setenv("GITHUB_RUN_ID", "7")
+    names = []
+    for attempt in ("1", "1", "2"):
+        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", attempt)
+        names.append(site_publish.make_lock().holder)
+    assert names[0] == names[1] != names[2]
+    assert "/b/b/o/" in site_publish.make_lock().note and site_publish.make_lock().seconds > 60 * max(
+        int(minutes) for minutes in re.findall(r"(?m)^    timeout-minutes: (\d+)", (ROOT / ".github/workflows/site_publish.yml").read_text("utf-8")))
 
 
 def test_a_failed_pull_is_never_pushed_back(wired, monkeypatch):
