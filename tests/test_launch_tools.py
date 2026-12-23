@@ -289,6 +289,30 @@ def test_a_page_with_an_icon_of_its_own_may_go_up(world, tmp_path):
         assert verify(out, name, seals(out)["seals"][name]).returncode == 0
 
 
+@pytest.mark.parametrize("name, photograph, marks", [("GAUDETE", a_photograph, ['data-picture="photograph"', 'data-wide="', "engraving."]), ("SOTTO_VOCE", a_night_photograph, ['data-frame="small"', 'data-moves="light"', 'data-bar="loudness"'])])
+def test_a_page_that_the_nights_file_holds_is_built_and_may_go_up(world, tmp_path, name, photograph, marks):
+    from tests import test_composition
+    page = getattr(test_composition, name)
+    if name == "GAUDETE":   # this photograph is pale, so its lines need a light ground and a dark ink
+        page = {**page, "colours": {part: {"is": shade, "of": "the hills"} for part, shade in (("ground", "#ece4e0"), ("ink", "#241614"), ("accent", "#8a3c34"), ("word", "#ece4e0"))}}
+    (choice := tmp_path / "choice.json").write_text(json.dumps({"pick": "composed", "page": page}))
+    done, out = build(world, tmp_path / "page", extra=("--compose", str(photograph(tmp_path / "photo.webp")), "--pick", "composed", "--photo-facts", str(choice)))
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    for folder in ("PAGE", "QUIET"):
+        assert {f"composed: {folder} composed", f"icon: {folder} color"} <= set(done.stdout.splitlines()), done.stdout
+        page = (out / folder / DAY / "index.html").read_text("utf-8")
+        assert 'data-layout="composed"' in page and "tab-64." in page and ('data-bar="' in page) == (folder == "PAGE")
+        assert seals(out)["pictures"][folder]["space"] == "composed" and verify(out, folder, seals(out)["seals"][folder]).returncode == 0
+    assert all(mark in (out / "PAGE" / DAY / "index.html").read_text("utf-8") for mark in marks)
+
+
+@pytest.mark.parametrize("page, code", [({"page": {}}, "page_file"), ({}, "page_file"), (None, "other")])
+def test_a_page_that_the_nights_file_does_not_hold_is_refused(world, tmp_path, page, code):
+    (choice := tmp_path / "choice.json").write_text(json.dumps(page))
+    done, out = build_quiet(world, tmp_path / "q", ["--compose", str(a_night_photograph(tmp_path / "photo.webp")), "--pick", "composed", *([] if page is None else ["--photo-facts", str(choice)])])
+    assert done.returncode == 2 and done.stdout.startswith(f"refused: {code} ") and not out.exists(), done.stdout
+
+
 @pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "not_possible"), (["--pick", "space: light"], "other")])
 def test_a_page_that_the_night_does_not_allow_is_refused(world, tmp_path, words, code):
     photo = str(a_night_photograph(tmp_path / "photo.webp"))

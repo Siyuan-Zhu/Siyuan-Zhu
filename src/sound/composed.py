@@ -1,0 +1,262 @@
+"""One page from the night's file (src/site_publish/composition.py): build() asks nobody, and the same file gives the same page.
+
+The file says what tonight is: which picture, how it stands in the window, where the word lies on it, what moves with the piece, which bar, what comes first,
+and where each colour comes from. This module turns it into the page's words (the data- attributes of <html>) and numbers (night.css). How each part looks
+in every window is in assets/composed.css, and how it moves in assets/composed.js and bar.js. The photograph itself is never changed: the page may cut it at
+the window's edge, let its edge run out, and let a light that is lit in it grow with the piece.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import gzip
+from html import escape
+import io
+import re
+from typing import TYPE_CHECKING, Mapping
+
+from src.sound import engrave
+from src.sound.drawn import Lettering, Layout, _font, set_round_the_word
+from src.sound.edition import FONTS, Night, contrast
+from src.sound.engrave import H, W
+from src.sound.listen_page import ART, SITE, TAB_ICON, TAB_LOADS, Picture, _credits_html, _date_text, _figure, _icon_links, _sound_html
+from src.sound.scene import LARGE_CONTRAST
+
+if TYPE_CHECKING:
+    from src.site_publish.composition import Box, Composition
+
+SOFT = 1 / 16     # a light fades out over half its own size, and at least over this share of the photograph
+LONG_TITLE = 36   # letters: in a low window a longer title gets the whole width, or it would climb into the sentence
+# The windows of both kinds that show least of a sheet's width or height: a word that has room in all of them has it in every one.
+WINDOWS = {"wide": ((1001, 1000), (1024, 768), (1440, 900), (2560, 1080)), "upright": ((344, 882), (360, 800), (820, 1180), (1000, 1000))}
+LINE = 0.78       # so much of the quiet colour a line of one pixel has (composed.css)
+SEEN = {"wide": 0.56, "upright": 0.45}   # so much of the window's height the tallest marked part has in a small frame
+FADES = 0.22      # of the photograph's width: so much of it runs out into the ground on a phone held sideways
+LEFT = 0.3        # at least so much of the photograph's width and height shows in a small frame
+EDGE = 22, 44     # CSS pixels: the least room beside the word, and over and under it
+
+
+def unbuilt(page: Composition) -> str | None:
+    """Why this page can't be built yet, in a sentence for whoever composed it. The file knows more parts than there are pages for."""
+    if page.place == "page":
+        return "no page is built yet whose word stands beside the photograph: it lies on a quiet part of it"
+    if page.touch != "press":
+        return "no other touch is built yet than the press on the word"
+    if page.picture == "drawing" and page.arrival != "lines":
+        return "in a drawing the lines come first, because its word is cut out of them"
+    if page.shows and min(page.shows[2] - page.shows[0], page.shows[3] - page.shows[1]) < LEFT:
+        return f"too little of the photograph shows: at least {LEFT:.0%} of its width and height stay"
+    return None
+
+
+@dataclass(frozen=True)
+class ComposedPage:
+    """A night, its composition and, for a drawing, its files by name (drawing_files)."""
+
+    night: Night
+    composition: Composition
+    drawing: Mapping[str, bytes] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if why := unbuilt(self.composition):
+            raise ValueError(why)
+
+    @property
+    def css(self) -> str:
+        return night_css(self.night, self.composition)
+
+    def html(self, files: Mapping[str, str], marks: Mapping[str, str], privacy_link: bool | None = None) -> str:
+        return html(self.night, self.composition, files, marks, privacy_link)
+
+
+def _short(value: float) -> str:
+    return f"{value:.4f}".rstrip("0").rstrip(".") or "0"
+
+
+def _mix(one: str, other: str, part: float) -> str:
+    """The colour that has this part of the first, the rest of the second."""
+    mine, theirs = ([int(colour[at:at + 2], 16) for at in (1, 3, 5)] for colour in (one, other))
+    return "#" + "".join(f"{round(a * part + b * (1 - part)):02x}" for a, b in zip(mine, theirs))
+
+
+def _quiet(ink: str, ground: str) -> str:
+    """The colour of a bar at rest: well behind the ink, and never so faint that its line is lost."""
+    return next((quiet for part in range(62, 100, 2) if contrast(_mix(quiet := _mix(ink, ground, part / 100), ground, LINE), ground) >= LARGE_CONTRAST), ink)
+
+
+def _least_lit(word: str, ground: str) -> int:
+    """How much of its colour a letter keeps that no light has reached yet, in percent: 56, and more where that can't be read."""
+    return next((part for part in range(56, 100, 2) if contrast(_mix(word, ground, part / 100), ground) >= LARGE_CONTRAST + 0.3), 100)
+
+
+def toward(page: Composition) -> str | None:
+    """The side of the word on which the light stands."""
+    if not page.light:
+        return None
+    return "right" if page.light[0] + page.light[2] > page.wide[0] + page.wide[2] else "left"
+
+
+def over(page: Composition) -> bool:
+    """Whether the word stands over a small photograph's marked parts on a phone, because its place there ends above them. Otherwise it stands at their foot."""
+    return page.frame == "small" and bool(page.keep) and page.phone[3] <= min(top for _, top, _, _ in page.keep)
+
+
+def beside(page: Composition) -> str:
+    """The side on which the words stand beside the photograph on a phone held sideways: the right, unless what must be seen stands so close to the photograph's right edge that it would fade there."""
+    left, right = _seen(page)
+    return "left" if 1 - right < min(left, FADES) else "right"
+
+
+def _seen(page: Composition) -> tuple[float, float]:
+    """From where to where across the photograph the parts lie that must be seen; without any, the middle that the cut keeps."""
+    return min((part[0] for part in page.keep), default=page.focus[0]), max((part[2] for part in page.keep), default=page.focus[0])
+
+
+def state(night: Night, page: Composition) -> dict[str, str]:
+    """The words of the page, as the style and the scripts read them."""
+    words = {"layout": "composed", "picture": "photograph", "frame": page.frame, "sentence": page.sentence, "moves": page.moves,
+             "bar": page.bar, "arrival": page.arrival, "state": "ready"}
+    if not night.piece:
+        del words["bar"]   # nothing counts, and nothing waits for it
+    if page.picture == "drawing":
+        words["asked"] = "drawing"   # composed.js puts it in the photograph's place; without a script the photograph stays
+    if night.piece and len(str(night.piece["title"])) > LONG_TITLE:
+        words["long"] = ""
+    if page.foot == "ground":
+        words["foot"] = "ground"
+    if page.frame == "side":
+        words["side"] = "right" if page.wide[0] + page.wide[2] > 1 else "left"   # it fades to the side of the word
+    if over(page):
+        words["over"] = ""
+    if beside(page) == "left":
+        words["flat"] = "left"
+    return words | ({"toward": side} if (side := toward(page)) else {})
+
+
+def _bearing(lettering: Lettering) -> float:
+    """How far right of its place the word's first letter begins to be seen, in ems; the sentence under it begins there too."""
+    font, first = _font(lettering.font, lettering.weight, 1000), lettering.word[0]
+    inked = font.getmask(first).getbbox()   # getbbox of the font says 0 for every letter that begins right of its place
+    return (font.getbbox(first, anchor="ls")[0] + (inked[0] if inked else 0)) / 1000
+
+
+def tall(page: Composition, window: str) -> float:
+    """How high a small photograph is, as a share of the window: so high that the tallest thing that must be seen is as large as a visitor saw it on the card."""
+    highest = max((bottom - top for _, top, _, bottom in page.keep), default=1.0)
+    return min(1.0, max(0.7, SEEN[window] / highest))
+
+
+def night_css(night: Night, page: Composition) -> str:
+    """The numbers and colours of the night."""
+    lettering, line = Lettering.of(night), night.word_line
+    _, width, cap = lettering.places(1)
+    font = _font(lettering.font, lettering.weight, 1000)
+    ascent, descent = font.getmetrics()
+    family, italic, _ = FONTS[line.font]
+    colours = page.colours
+    values = {
+        "ar": _short(night.photo_width / night.photo_height), "fx": _short(page.focus[0]), "fy": _short(page.focus[1]),
+        "wf": family, "wt": line.weight, "ws": "italic" if italic else "normal", "tr": _short(line.tracking) + "em",
+        "wl": _short(width), "cap": _short(cap), "bear": _short(_bearing(lettering)), "mid": _short((ascent - descent) / 2000),
+        "bg": colours["ground"], "ink": colours["ink"], "accent": colours["accent"], "word": colours["word"], "beside": colours["word"] if contrast(colours["word"], colours["ground"]) >= LARGE_CONTRAST else colours["ink"],
+        "least-lit": f"{_least_lit(colours['word'], colours['ground'])}%", "seen": _short(sum(_seen(page)) / 2), "quiet": _quiet(colours["ink"], colours["ground"])}
+    for prefix, box in (("w", page.wide), ("p", page.phone)):
+        values |= {prefix + name: _short(value) for name, value in zip("xywh", (box[0], box[1], box[2] - box[0], box[3] - box[1]))}
+    if page.frame == "small":
+        values |= {"tall": _short(tall(page, "wide")), "ptall": _short(tall(page, "upright"))}
+    if over(page):
+        values["keep-at"] = _short(min(top for _, top, _, _ in page.keep))
+    if page.shows:
+        left, top, right, bottom = page.shows
+        values |= {name: _short(value * 100) + "%" for name, value in (("cl", left), ("ct", top), ("cw", right - left), ("ch", bottom - top))}
+    if page.picture == "drawing":
+        for prefix, window in (("w", "wide"), ("p", "upright")):
+            place = seat(night, page, window)
+            values |= {prefix + "k": _short(place.size / W), prefix + "kx": _short((place.x + place.size * _bearing(lettering)) / W), prefix + "ky": _short(place.base / H)}
+    values["foot-at"] = _short(page.wide[3])
+    if page.light:
+        left, top, right, bottom = page.light
+        wide, high = max((right - left) / 2, SOFT), max((bottom - top) / 2, SOFT)
+        values |= {name: _short(value) for name, value in (("gx", left - wide), ("gy", top - high), ("gw", right - left + 2 * wide), ("gh", bottom - top + 2 * high),
+                                                          ("mx", (left + right) / 2), ("my", (top + bottom) / 2))}
+    return ":root{" + "".join(f"--{name}:{value};" for name, value in values.items()) + "}\n"
+
+
+def seat(night: Night, page: Composition, window: str) -> Layout:
+    """Where the word stands on the sheet of a drawing. The lines make way for it there, so in every window it keeps this place and size on the sheet."""
+    lettering = Lettering.of(night)
+    _, width, cap = lettering.places(1)
+    left, top, right, bottom = page.wide if window == "wide" else page.phone
+    room = [0.0, 0.0, float(W), float(H)]             # what every window of this kind shows of the sheet, without the room at its edge
+    for across, down in WINDOWS[window]:
+        scale = max(across / W, down / H)             # CSS pixels to one unit of the sheet
+        for side, seen, whole, focus in ((0, across / scale, W, page.focus[0]), (1, down / scale, H, page.focus[1])):
+            begin = (whole - seen) * focus
+            room[side], room[side + 2] = max(room[side], begin + EDGE[side] / scale), min(room[side + 2], begin + seen - EDGE[side] / scale)
+    size = min(W * (right - left) / width, H * (bottom - top) / 1.06, (room[2] - room[0]) / width)
+    x = max(room[0], min(W * left, room[2] - size * width))
+    base = max(room[1] + size * cap, min(H * (top + bottom) / 2 + size * cap / 2, room[3]))
+    return Layout("left free", "by the night's file", x=x, base=base, size=size, width=size * width, cap=size * cap)
+
+
+def drawing_files(night: Night, page: Composition, drawing: engrave.Drawing) -> dict[str, bytes]:
+    """The files of a drawing (engrave.draw_photograph): its lines twice, each making way for the word in one kind of window, and once whole, and its colours. A visitor loads one."""
+    out, lettering = io.BytesIO(), Lettering.of(night)
+    drawing.ink.save(out, "WEBP", quality=88)
+    lines = {f"{window}.bin": gzip.compress(engrave.seal(set_round_the_word(drawing.raw, lettering, seat(night, page, window)), out.getvalue(), str(night.date)), 9, mtime=0)
+             for window in WINDOWS}
+    lines["flat.bin"] = gzip.compress(engrave.seal(drawing.raw, out.getvalue(), str(night.date)), 9, mtime=0)   # on a phone held sideways the word stands beside the drawing
+    return {**lines, "ink.webp": out.getvalue()}
+
+
+def _photograph(night: Night, page: Composition, marks: Mapping[str, str]) -> str:
+    """The photograph's own element, as the scenes of the other pages write it."""
+    image = re.search(r"<img .*?>", _figure(night, False, Picture(), "room", True, marks))[0]
+    shape = night.photo_width / night.photo_height
+    high = f"{round((82 if page.frame == 'paper' else 100) * shape)}vh"   # its width follows the height that its frame gives it
+    small = f"(max-aspect-ratio:1/1) {round(100 * tall(page, 'upright') * shape)}vh,{round(100 * tall(page, 'wide') * shape)}vh"
+    image = re.sub(r'sizes="[^"]*"', f'sizes="{small if page.frame == "small" else f"max(100vw,{high})"}"', image)
+    return image.replace('fetchpriority="high"', 'loading="lazy"') if page.picture == "drawing" else image   # there the press asks for it
+
+
+def _head(night: Night, files: Mapping[str, str], marks: Mapping[str, str]) -> str:
+    fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2]))
+    return "\n".join([
+        f"<title>{escape(night.word)} · {_date_text(night.date)}</title>",
+        f'<meta name="description" content="{escape(f"{night.word}. {night.phrase}")}">',
+        f'<link rel="canonical" href="{SITE}/{night.date}/">',
+        _icon_links(f"/{night.date}/", marks, files),
+        *(f'<link rel="preload" href="{files[name]}" as="font" type="font/woff2" crossorigin>' for name in fonts)])
+
+
+def html(night: Night, page: Composition, files: Mapping[str, str], marks: Mapping[str, str], privacy_link: bool | None = None) -> str:
+    """The page. files names the shared files, marks the night's own; the bar, the credits and the links are those of every night page (listen_page.py)."""
+    folder = f"/{night.date}/"
+    words = "".join(f' data-{name}="{escape(value)}"' if value else f" data-{name}" for name, value in state(night, page).items())
+    scheme = "dark" if int(page.colours["ground"][3:5], 16) < 128 else "light"
+    drawing = ""
+    if page.picture == "drawing":
+        named = {name: folder + marks[f"{name}.bin"] for name in (*WINDOWS, "flat")} | {"ink": folder + marks["ink.webp"], "night": str(night.date)} | ({"from": str(list(page.starts))} if page.starts else {})
+        drawing = "".join(f' data-{name}="{escape(value)}"' for name, value in named.items())
+    upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
+    light = ('<i class="light" aria-hidden="true"></i>' if page.light else "")
+    engraving = f'<script src="{files["engraving.js"]}" defer></script>\n' if drawing else ""
+    art = [f"{folder}{escape(marks[name])} {size}w" for size, name in ART.items() if name in marks]
+    sound = _sound_html(night, 2, art, photograph=len(art) == 1) if night.piece else ""
+    bar = f'<script src="{files["bar.js"]}" defer></script>\n' if night.piece else ""
+    return f"""<!doctype html>
+<html lang="en"{words}>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="{scheme}">
+<meta name="theme-color" content="{page.colours["ground"]}" data-play="{page.colours["ground"]}">
+{_head(night, files, marks)}
+<link rel="stylesheet" href="{files["composed.css"]}">
+<link rel="stylesheet" href="{folder}{marks["night.css"]}">
+<script src="{files["composed.js"]}"{drawing}></script>
+<main><figure>{_photograph(night, page, marks)}{light}</figure><h1 class="word"{upper}><span>{escape(night.word)}</span></h1><p class="phrase"{italic}>{escape(night.phrase)}</p>{sound}</main>
+{_credits_html(night, privacy_link, icon=marks.get(TAB_ICON.format(TAB_LOADS)), shown="Drawn from a photograph by" if drawing else "Photograph:")}
+<i id="end" hidden></i>
+{engraving}{bar}</html>
+"""

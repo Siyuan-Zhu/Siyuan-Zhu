@@ -27,12 +27,16 @@ const strokes = (order) => {
 // The page does not draw them all: none in a block of lettering near the place where the colour begins, none beyond the right edge of a narrow screen.
 // The layout gives the table the room of the strokes that it draws, cell by cell (table(many)).
 const drawnOnly = (s) => !(s.X[0] < 640 && s.Y[0] < 460) && s.X[0] < 1180;
-const sheet = (order) => {
-  const S = strokes(order), {amount, table, FW, FH} = new Function('S', 'W', 'H', amounts + "\nreturn {amount, FW, FH, table: typeof table === 'function' ? table : null};")(S, W, H);
+const area = (order, options = {}) => {
+  const S = strokes(order), {amount, table, FW, FH} = new Function('S', 'W', 'H', 'o', amounts + "\nreturn {amount, FW, FH, table: typeof table === 'function' ? table : null};")(S, W, H, options);
   const cells = S.filter(drawnOnly).flatMap((s) => Array.from(s.X, (x, j) => (s.Y[j] / H * FH | 0) * FW + Math.min(FW - 1, x / W * FW | 0)));
   const many = new Float32Array(FW * FH);
   for (const cell of cells) many[cell]++;
   if (table) table(many);
+  return {cells, amount, FW, FH};
+};
+const sheet = (order, options) => {
+  const {cells, amount} = area(order, options);
   return (p) => p <= 0 ? 0 : p >= 1 ? 1 : cells.reduce((sum, cell) => sum + amount(p, cell), 0) / cells.length;
 };
 
@@ -47,6 +51,12 @@ test('the colour that the sheet shows is the share that the pace asks, within a 
       near(shows(asked), asked, order + ', at ' + reach * 100 + ' % of the piece');
     }
   }
+});
+
+test('the colour begins in the box that the night names, spreads round it, and keeps the pace', () => {
+  const from = [.7, .6, .8, .7], {amount, FW, FH} = area('corner', {from}), at = (x, y) => amount(.12, Math.floor(y * FH) * FW + Math.floor(x * FW));
+  assert.ok(at(.75, .65) > .8 && at(.85, .65) > .5 && at(.1, .1) < .02 && at(.27, .33) < .02, [at(.75, .65), at(.85, .65), at(.1, .1), at(.27, .33)].join(' '));
+  for (const reach of [.25, .5, .75]) near(sheet('corner', {from})(reach), reach, 'from a box, at ' + reach);
 });
 
 test('the share at a quarter, a half and three quarters of the piece is clearly different', () => {
