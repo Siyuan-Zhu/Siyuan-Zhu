@@ -1,15 +1,21 @@
 name: Engine image
 
-# Proves the engine's container (deploy/engine) without a key and without a paid call: it builds, it refuses to start without its token, it draws five
-# past nights as GitHub's own machine draws them, and Google's setup files are well formed. Nothing is pushed or applied.
+# Proves the containers of the engine (deploy/engine) and of the night's other parts (deploy/parts) without a key and without a paid call. The engine's
+# draws five past nights as GitHub's own machine draws them. The parts' one brings what the page job needs, builds pages and plays one in Chrome.
+# Google's setup files are well formed. Nothing is pushed or applied.
 on:
   pull_request:
     paths:
       - "deploy/engine/**"
+      - "deploy/parts/**"
       - "deploy/cloud-clock/terraform/**"
+      - "scripts/cloud_parts.py"
       - "scripts/draw_past_nights.py"
       - "requirements.txt"
       - "requirements-ci.lock"
+      - "requirements-music.txt"
+      - ".github/workflows/site_publish.yml"
+      - ".github/workflows/listening_link.yml"
       - ".github/workflows/engine_image.yml"
   workflow_dispatch:
 
@@ -45,6 +51,52 @@ jobs:
           cat here.txt
           test "`grep -c ' S1_' here.txt`" -ge 50
           diff here.txt there.txt
+
+  parts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build the container as the owner's command does
+        run: |
+          mkdir image
+          cp deploy/parts/Dockerfile deploy/parts/start.py requirements.txt requirements-ci.lock requirements-music.txt image/
+          docker build --quiet --tag parts image
+      - name: The link without its token stops at once
+        run: |
+          if docker run --rm parts link > said.txt; then exit 1; fi
+          grep -Fx "[parts] refused: the link's token is missing" said.txt
+      - name: Switched off, music and page read their workflow files and do nothing
+        run: |
+          docker run --rm --volume "${{ github.workspace }}:/repo:ro" --workdir /repo --entrypoint python \
+            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/repo \
+            --env TARGET_REPOSITORY=Siyuan-Zhu/Siyuan-Zhu --env SWITCHES_BUCKET=none parts -c "
+          import sys
+          from scripts import cloud_parts
+          sys.exit(max(cloud_parts.main([part], switches=lambda *_: {'SITE_PUBLISH': 'off'}) for part in ('music', 'page')))" > said.txt
+          cat said.txt
+          grep -Fx "[cloud_parts] music: off" said.txt
+          grep -Fx "[cloud_parts] page: off" said.txt
+      - name: Its machine has what the page job needs, builds pages and plays one in Chrome
+        run: |
+          docker run --rm --volume "${{ github.workspace }}:/repo:ro" --workdir /work --entrypoint bash \
+            --env CHROME=/usr/bin/google-chrome parts -ec '
+              git config --global --add safe.directory "*"
+              git clone --quiet /repo profile
+              cd profile
+              git fetch --quiet origin refs/remotes/origin/main:refs/remotes/origin/main
+              node --version
+              hostinger version
+              gcloud version
+              python tools/launch/make_first.py doctor
+              python -m pytest tests/test_launch_tools.py -q -p no:cacheprovider
+              python -m tests.test_player_browser.make_site /work/player-site
+              node tests/test_player_browser/check.mjs /work/player-site
+              echo "Most memory at once, in bytes:"
+              cat /sys/fs/cgroup/memory.peak || true'
 
   setup-files:
     runs-on: ubuntu-latest

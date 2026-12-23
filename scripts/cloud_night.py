@@ -53,8 +53,8 @@ class Unknown(Exception):
     """The workflow file says something that this program doesn't know."""
 
 
-def job_steps(text: str, job: str) -> list[dict]:
-    """The steps of one job: name, id, if, env and run or uses, as they stand in the file."""
+def job_steps(text: str, job: str, more: frozenset = frozenset()) -> list[dict]:
+    """The steps of one job: name, id, if, env and run or uses, as they stand in the file. more: other settings of a step that the caller knows."""
     found = re.search(rf"(?ms)^  {re.escape(job)}:\n(.*?)(?=^  \S|\Z)", text)
     if not found or "    steps:\n" not in found[1]:
         raise Unknown("the job is not there")
@@ -85,7 +85,7 @@ def job_steps(text: str, job: str) -> list[dict]:
                 step[key] = value
             else:
                 raise Unknown(f"the form of {key}")
-        if set(step) - {"name", "id", "if", "env", "run", "uses", "with"} or ("run" in step) == ("uses" in step):
+        if set(step) - {"name", "id", "if", "env", "run", "uses", "with"} - more or ("run" in step) == ("uses" in step):
             raise Unknown("the kind of a step")
         if "{{" in step.get("run", ""):
             raise Unknown("a value inside a step's lines")

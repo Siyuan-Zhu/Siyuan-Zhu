@@ -50,7 +50,7 @@ fi
 # Cloud Shell has a command named terraform that only prints how to install it.
 [[ "$(terraform version 2>/dev/null || true)" == "Terraform v"* ]] || stop "terraform is not installed here. Install version 1.6 or later from HashiCorp (README, step 2), then run this again."
 
-say "3 of 5  Building the images of the clock, the site look and the engine"
+say "3 of 5  Building the images of the clock, the site look, the engine and the night's other parts"
 gcloud artifacts repositories describe "$REPOSITORY" --location "$IMAGE_REGION" --project "$PROJECT" >/dev/null 2>&1 || \
   gcloud artifacts repositories create "$REPOSITORY" --repository-format docker --location "$IMAGE_REGION" --project "$PROJECT" --quiet
 images="${IMAGE_REGION}-docker.pkg.dev/${PROJECT}/${REPOSITORY}"
@@ -80,19 +80,21 @@ built() {
   local name="$images/$1" tag digest
   tag="$(cd "$2" && cat Dockerfile $(ls | grep -v '^Dockerfile') | sha256sum | cut -c1-12)"
   gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" >/dev/null 2>&1 || \
-    gcloud builds submit "$2" --project "$PROJECT" --tag "$name:$tag" --quiet >&2 || no_build
+    gcloud builds submit "$2" --timeout 1800 --project "$PROJECT" --tag "$name:$tag" --quiet >&2 || no_build
   digest="$(gcloud artifacts docker images describe "$name:$tag" --project "$PROJECT" --format='value(image_summary.digest)')"
   [ -n "$digest" ] || stop "the image $1 was not found after the build."
   printf '%s@%s' "$name" "$digest"
 }
 
-mkdir "$work/clock" "$work/look" "$work/engine"
+mkdir "$work/clock" "$work/look" "$work/engine" "$work/parts"
 cp "$HERE/Dockerfile" "$HERE/clock.py" "$HERE/requirements.txt" "$work/clock"
 cp "$HERE/../site-look/Dockerfile" "$HERE/../../src/site_publish/look.py" "$work/look"
 cp "$HERE/../engine/Dockerfile" "$HERE/../engine/start.py" "$HERE/../../requirements.txt" "$HERE/../../requirements-ci.lock" "$work/engine"
+cp "$HERE/../parts/Dockerfile" "$HERE/../parts/start.py" "$HERE/../../requirements.txt" "$HERE/../../requirements-ci.lock" "$HERE/../../requirements-music.txt" "$work/parts"
 clock_image="$(built zeitgeist-clock "$work/clock")"
 look_image="$(built site-look "$work/look")"
 engine_image="$(built zeitgeist-engine "$work/engine")"
+parts_image="$(built zeitgeist-parts "$work/parts")"
 
 say "4 of 5  Making the plan"
 gcloud storage buckets describe "gs://$STATE_BUCKET" >/dev/null 2>&1 || \
@@ -101,23 +103,27 @@ gcloud storage buckets update "gs://$STATE_BUCKET" --versioning --quiet
 cd "$HERE/terraform"
 terraform init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null
 plan="$work/plan"
-terraform plan -input=false -out="$plan" -var "project=$PROJECT" -var "clock_image=$clock_image" -var "look_image=$look_image" -var "engine_image=$engine_image"
+terraform plan -input=false -out="$plan" -var "project=$PROJECT" -var "clock_image=$clock_image" -var "look_image=$look_image" -var "engine_image=$engine_image" -var "parts_image=$parts_image"
 terraform show -json "$plan" | python3 -I "$HERE/check_plan.py" || stop "this is not the expected plan. Nothing was changed by it."
 
 say "5 of 5  Your yes"
 read -r -p "Type yes to make what the plan shows: " answer
 [ "$answer" = "yes" ] || stop "nothing was applied."
-# Four empty places for the engine's service keys. The GitHub workflow "Engine keys" fills them later.
-for name in engine-gemini engine-bfl engine-unsplash engine-apify; do
+# Empty places for the engine's four service keys and the five of music, page and link. The GitHub workflows "Engine keys" and "Page keys" fill them later.
+for name in engine-gemini engine-bfl engine-unsplash engine-apify page-jamendo page-hostinger page-hidden-path page-private-words page-vote-salt; do
   gcloud secrets describe "$name" --project "$PROJECT" >/dev/null 2>&1 || \
     gcloud secrets create "$name" --replication-policy automatic --project "$PROJECT" --quiet
 done
 terraform apply -input=false "$plan"
 say "Everything in the plan is made. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
 
-say "One step is left, on GitHub: copy the four service keys. Open this page, choose Run workflow, then approve the run:
-https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/workflows/engine_keys.yml"
-read -r -p "When the run is green, press Enter for the free check. To check another time, type later: " answer || answer="later"
+missing=""
+there engine-gemini || missing+="
+https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/workflows/engine_keys.yml (the edition's four keys)"
+there page-hostinger || missing+="
+https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/workflows/page_keys.yml (the five of music, page and link)"
+[ -z "$missing" ] || say "One step is left, on GitHub: copy the keys. Open each page below, choose Run workflow, then approve the run if GitHub asks:$missing"
+read -r -p "When every run is green, press Enter for the free check. To check another time, type later: " answer || answer="later"
 check=(gcloud run jobs execute zeitgeist-engine --region us-east1 --project "$PROJECT" --args check --wait)
 [ -z "$answer" ] || { say "The free check has not run yet. To run it: ${check[*]}"; exit 0; }
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # an earlier check's reasons are not this one's

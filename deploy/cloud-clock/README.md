@@ -30,6 +30,8 @@ git clone --depth 1 https://github.com/Siyuan-Zhu/Siyuan-Zhu && Siyuan-Zhu/deplo
 
 5. **For the engine, give it its keys.** On GitHub: Settings, Environments, New environment, named `engine-keys`. Limit it to the branch `main` and name yourself as the reviewer before anything else, because this environment is what lets a run add a key. Do this before step 2. At its end the script asks for the workflow "Engine keys": start it once and approve it. It copies the four service keys into Secret Manager and shows none. Then the script runs the free check and prints `Ready` or the reason.
 
+6. **For the music, the page and the link, give them their keys.** Run the workflow "Page keys" the same way. It uses the environment `site-publish`, which exists.
+
 Running it again is safe. Terraform's state is kept in the private bucket `git-readme-features-terraform-state`.
 
 ## Move the night to the engine
@@ -49,6 +51,20 @@ gcloud scheduler jobs resume zeitgeist-engine-night --location us-east1
 ```
 
 `zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine stopped before it paid for anything, that run makes the edition. When it stopped later, that run stops too: somebody has to look, and the last edition and the last page stay up. So look at 04:25 after the first nights. When the edition is out, the run pays nothing, and its green end starts the night's page. The way back is the same two lines with `pause` and `resume` changed over.
+
+## Music, page and link
+
+The jobs `zeitgeist-music`, `zeitgeist-director`, `zeitgeist-page` and `zeitgeist-link` run the steps of `site_publish.yml` and `listening_link.yml` in this project. The setup makes them and nothing starts them yet. Each has its own account and its own keys, fetches main when it starts, and starts the next one when it ends, whatever became of it. The art director's job has no steps in the workflow file yet. Until it has, `zeitgeist-director` does nothing but start the page.
+
+The repository variables of the night come from the bucket `git-readme-features-night-switches`, a file for each New York day. Only the edition's job may write there. Without that file a part stops before its first step.
+
+Three things have to be there before they may run at night:
+
+- The upload to the site needs a lock that GitHub's page job and this one both keep to.
+- On GitHub, music and link wait in one queue with everything else that writes the profile or the spend records (`readme-state-writer`). Google's jobs aren't in that queue, so they need a lock for the same.
+- A container that Google kills, for its memory or its time, starts nothing after it. Something has to notice that the page never started.
+
+Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can't put the last page back, as GitHub's job does.
 
 ## Undo
 

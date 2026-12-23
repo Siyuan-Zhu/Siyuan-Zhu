@@ -28,6 +28,11 @@ variable "engine_image" {
   type        = string
 }
 
+variable "parts_image" {
+  description = "Container image of the jobs of the night's music, director, page and link, with tag or digest."
+  type        = string
+}
+
 variable "wif_pool_name" {
   description = "The existing workload identity pool of the GitHub runs."
   type        = string
