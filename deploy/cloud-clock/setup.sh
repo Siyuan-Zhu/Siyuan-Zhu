@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The owner's one command for the cloud clock and the private bucket. Made for Google Cloud Shell, where gcloud and terraform are
 # there and signed in. It shows the plan, stops when the plan is not the expected one, and applies only after a typed yes.
-# Running it again is safe: what exists stays. The GitHub token is never asked for here; it is entered in Secret Manager's web form.
+# Running it again is safe: what exists stays. The engine's GitHub token is asked for once, unseen, and goes straight into Secret Manager:
+# not on the screen, not into the command history, not into a file. The clock's token was entered in Secret Manager's web form.
 set -euo pipefail
 
 PROJECT="${PROJECT:-git-readme-features}"
@@ -14,6 +15,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 say() { printf '\n%s\n' "$*"; }
 stop() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
+PATH="$HOME/bin:$PATH"   # where the owner keeps Terraform, because Cloud Shell has none (README, step 2)
 
 for tool in gcloud terraform python3; do
   command -v "$tool" >/dev/null || stop "$tool is not here. Use Google Cloud Shell."
@@ -25,11 +27,25 @@ gcloud services enable run.googleapis.com cloudscheduler.googleapis.com secretma
   artifactregistry.googleapis.com iam.googleapis.com storage.googleapis.com --project "$PROJECT" --quiet
 
 say "2 of 5  Looking for the two GitHub tokens in Secret Manager (their values are not read)"
-for name in "$SECRET" "$ENGINE_SECRET"; do
-  state="$(gcloud secrets versions describe latest --secret "$name" --project "$PROJECT" --format='value(state)' 2>/dev/null || true)"
-  [ "$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')" = "ENABLED" ] || \
-    stop "no enabled secret named $name. Make it in the web form first (README, step 1), then run this again."
-done
+there() {
+  local state
+  state="$(gcloud secrets versions describe latest --secret "$1" --project "$PROJECT" --format='value(state)' 2>/dev/null || true)"
+  [ "$(printf '%s' "$state" | tr '[:lower:]' '[:upper:]')" = "ENABLED" ]
+}
+there "$SECRET" || stop "no enabled secret named $SECRET. Make it in the web form first (README, step 1), then run this again."
+if [ "${NEW_ENGINE_TOKEN:-}" = "yes" ] || ! there "$ENGINE_SECRET"; then
+  printf 'Paste the engine token from GitHub and press Enter. Nothing will show while you paste: '
+  read -r -s token || true
+  printf '\n'
+  # A fine-grained token of GitHub's. Anything else is most likely a wrong paste, and it is not kept.
+  [[ "${token:-}" =~ ^github_pat_[A-Za-z0-9_]{20,255}$ ]] || stop "that is not a fine-grained GitHub token, which begins with github_pat_ (README, step 1). Nothing was kept. Copy the token again and run this again."
+  gcloud secrets describe "$ENGINE_SECRET" --project "$PROJECT" >/dev/null 2>&1 || \
+    gcloud secrets create "$ENGINE_SECRET" --replication-policy automatic --project "$PROJECT" --quiet
+  printf '%s' "$token" | gcloud secrets versions add "$ENGINE_SECRET" --data-file=- --project "$PROJECT" --quiet || \
+    stop "Secret Manager did not take the token, for the reason above. Run this again."
+  unset token
+  say "The token is in Secret Manager."
+fi
 
 # Cloud Shell has a command named terraform that only prints how to install it.
 [[ "$(terraform version 2>/dev/null || true)" == "Terraform v"* ]] || stop "terraform is not installed here. Install version 1.6 or later from HashiCorp (README, step 2), then run this again."
@@ -97,4 +113,25 @@ for name in engine-gemini engine-bfl engine-unsplash engine-apify; do
     gcloud secrets create "$name" --replication-policy automatic --project "$PROJECT" --quiet
 done
 terraform apply -input=false "$plan"
-say "Done. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
+say "Everything in the plan is made. The clock starts the edition at 03:47 New York time from the next night. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
+
+say "One step is left, on GitHub: copy the four service keys. Open this page, choose Run workflow, then approve the run:
+https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/workflows/engine_keys.yml"
+read -r -p "When the run is green, press Enter for the free check. To check another time, type later: " answer || answer="later"
+check=(gcloud run jobs execute zeitgeist-engine --region us-east1 --project "$PROJECT" --args check --wait)
+[ -z "$answer" ] || { say "The free check has not run yet. To run it: ${check[*]}"; exit 0; }
+since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # an earlier check's reasons are not this one's
+if "${check[@]}"; then
+  say "Ready: the engine can make an edition here. It makes none until its timer is switched on."
+else
+  reasons=""
+  for wait in 5 10 20 0; do   # the log can come a little after the job's end
+    reasons="$(gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"zeitgeist-engine\" AND timestamp>=\"$since\"" \
+      --project "$PROJECT" --limit 200 --order asc --format 'value(textPayload,jsonPayload)' || true)"
+    [ -z "$reasons" ] || break
+    sleep "$wait"
+  done
+  say "${reasons:-The log is still empty. Look at the job zeitgeist-engine in Cloud Run.}"
+  stop "the free check failed. Nothing public changed and nothing was paid. When the last lines above name the token, the variables, the checkout or the right to write, make a new token and run: NEW_ENGINE_TOKEN=yes $0
+For any other reason, keep those lines for the repair."
+fi
