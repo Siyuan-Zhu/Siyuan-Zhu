@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Indwelling",
   "media_provenance": {
-    "camera_model": "EZ Controller",
-    "version": 1,
-    "source_url": "https://unsplash.com/photos/cpztYi1jWPs",
+    "asset_id": "cpztYi1jWPs",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
       "statement": ""
     },
     "provider": "unsplash",
+    "version": 1,
+    "classification": "PHOTOGRAPHY",
+    "source_url": "https://unsplash.com/photos/cpztYi1jWPs",
     "basis": "camera_reported",
-    "camera_make": "NORITSU KOKI",
+    "camera_model": "EZ Controller",
     "allowance_exception": false,
     "source_statement_sha256": "",
-    "asset_id": "cpztYi1jWPs",
-    "classification": "PHOTOGRAPHY"
+    "camera_make": "NORITSU KOKI"
   },
   "analysis": {
     "arousal": 53.7,
@@ -77,8 +77,8 @@
     ],
     "commissioned_thesis": "As the final Sunday before Christmas arrives, local congregations are marking their last in-person gathering of the year with heightened warmth\u2014music, holiday celebrations, and communal generosity\u2014before deliberately stepping back from their buildings. Across the calendar's closing stretch, the center of gravity shifts from public halls to the domestic threshold: packed holiday services give way to quiet, homebound worship for the year's final weekend. Indwelling captures this seasonal pivot, where collective ritual and spiritual presence do not vanish at year's end so much as fold gently inward around the family table.",
     "critic_scores": {
-      "semantic_alignment": 0.9,
-      "composite": 0.872
+      "composite": 0.872,
+      "semantic_alignment": 0.9
     },
     "date": "2026-12-23",
     "fallback_webp_path": "assets/pulse/2026-12-23.webp",
@@ -120,21 +120,25 @@
     "window_hours": 96,
     "word": "Indwelling",
     "media_provenance": {
+      "camera_make": "NORITSU KOKI",
+      "source_url": "https://unsplash.com/photos/cpztYi1jWPs",
       "asset_id": "cpztYi1jWPs",
+      "camera_model": "EZ Controller",
       "provider": "unsplash",
+      "classification": "PHOTOGRAPHY",
+      "version": 1,
+      "source_statement_sha256": "",
+      "basis": "camera_reported",
+      "allowance_exception": false,
       "source_claim": {
         "statement": "",
-        "kind": "none",
-        "process": "unknown"
-      },
-      "source_url": "https://unsplash.com/photos/cpztYi1jWPs",
-      "allowance_exception": false,
-      "camera_model": "EZ Controller",
-      "source_statement_sha256": "",
-      "version": 1,
-      "classification": "PHOTOGRAPHY",
-      "basis": "camera_reported",
-      "camera_make": "NORITSU KOKI"
+        "process": "unknown",
+        "kind": "none"
+      }
     }
+  },
+  "listening_page": {
+    "date": "2026-12-23",
+    "verified_at": "2026-12-23T18:33:50+00:00"
   }
 }
