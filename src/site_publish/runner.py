@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from src.site_publish import first_copy, look
 from src.site_publish.look import ROUNDS
-from src.site_publish.nightly import TAKEN, Built, Red, Unread, Unseen, playing, served
+from src.site_publish.nightly import TAKEN, Built, Red, Unread, Unseen, Unsent, playing, served
 from src.sound.space import arrangement_of
 
 ET = ZoneInfo("America/New_York")
@@ -47,6 +47,28 @@ def tool_env(extra: dict | None = None) -> dict:
 
 def run(*words, cwd=None, env=None, timeout=900) -> subprocess.CompletedProcess:
     return subprocess.run([str(w) for w in words], cwd=cwd, env=tool_env(env), capture_output=True, text=True, timeout=timeout)
+
+
+UPLOAD_SECONDS = 900
+# The steps of "hostinger up" (v10.0.0), by how its error begins or by the address of the API that it names. The site changes only in the last one.
+UPLOAD_STEPS = (("unpack", re.compile(r"/deploy[)\"]")), ("upload_address", re.compile(r"/files/upload-urls[)\"]|the file server gave no upload URL")),
+                ("upload_start", re.compile(r"starting upload: ")), ("upload_refused", re.compile(r"upload rejected: ")),
+                ("upload_broken_off", re.compile(r"upload failed")), ("find_the_site", re.compile(r"/api/hosting/v1/")))
+BEFORE_THE_SITE = ("find_the_site", "upload_address", "upload_start", "upload_refused", "upload_broken_off")
+UPLOAD_CAUSES = (("no_name", "no such host"), ("no_connection", "dial tcp"), ("no_secure_line", "TLS"), ("no_secure_line", "x509"), ("no_answer", "awaiting response headers"),
+                 ("no_answer", "Client.Timeout"), ("cut_off", "connection reset"), ("cut_off", "broken pipe"), ("cut_off", "EOF"))
+
+
+def upload_fault(printed: str) -> tuple[str, str]:
+    """Where the host's tool stopped and why, in words of our own: its own text can name the account and an address, and the log is public."""
+    try:
+        text = str(json.loads(printed)["error"])
+    except (ValueError, KeyError, TypeError):
+        return "no_step", "no_reason"
+    step = next((name for name, shape in UPLOAD_STEPS if shape.search(text)), "other_step")
+    if status := re.search(r"\bHTTP ([1-5][0-9]{2})\b", text):
+        return step, "http_" + status[1]
+    return step, next((name for name, words in UPLOAD_CAUSES if words in text), "other_reason")
 
 
 def said_no(text: str, tool: str) -> bool:
@@ -472,14 +494,19 @@ class RunnerWorld:
         if (folder / ".hostinger").exists():
             raise Red("the folder holds the host tool's own folder: it is never uploaded")
         had_tool_folder = False
+        began = time.monotonic()
         try:
             done = run("hostinger", "up", folder, "--domain", DOMAIN, "--type", "static", "--yes", "--no-input", "--format", "json", cwd=up,
-                       env={"HOSTINGER_API_TOKEN": host_token()}, timeout=900)
+                       env={"HOSTINGER_API_TOKEN": host_token()}, timeout=UPLOAD_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise Red(f"the upload was stopped after {UPLOAD_SECONDS} s") from None   # the fault itself holds what the tool had printed
         finally:
             if not had_tool_folder:
                 shutil.rmtree(folder / ".hostinger", ignore_errors=True)   # the tool may leave it in the folder; the checks refuse unknown files
         if done.returncode:
-            raise Red(f"the upload ended with exit {done.returncode}")   # its words are not repeated: they could carry more than we want
+            step, cause = upload_fault(done.stdout)
+            said = f"the upload ended with exit {done.returncode} after {time.monotonic() - began:.0f} s: {step}, {cause}"
+            raise Unsent(said) if step in BEFORE_THE_SITE else Red(said)
 
     def verify(self, built: Built):
         done = run(PY, LAUNCH / "make_first.py", "verify", built.folder.parent, built.name, built.seal, cwd=LAUNCH)
