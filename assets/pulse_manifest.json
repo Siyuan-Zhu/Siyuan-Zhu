@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-22",
-  "word": "Recessional",
-  "gloss": "Parting from the hall for quiet winter hearths.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-23",
+  "word": "Indwelling",
+  "gloss": "Ritual folding quietly into domestic presence",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "23b4951f28ff97f704f8b447381b4a6779c650e2c00ca333e522de93fed72fd4",
-    "assets/daily_pulse_dark.webp": "07e5b4cbeb50b5617f0c6538770b3f3da5325bd0a2cb5f0b8229dc09d4918cf2",
-    "assets/daily_pulse.svg": "1caa910f878f353986f6417070c144d9fc4819117773fb71fe48f72cb614ca93",
-    "assets/pulse/2026-12-22.webp": "44460a89011f0ac4b488190a520f4c5185f382a5d511d841118909f74cd25dde"
+    "assets/daily_pulse_light.webp": "7354a07bac56f986c46b933b0ca8065fe3d04e7a1f6827c2ef390f8c11617285",
+    "assets/daily_pulse_dark.webp": "3e6a12a090b6c155ae2716a0da30d3a3f8a0a10770a76fda436566f17968171c",
+    "assets/daily_pulse.svg": "b8bb138f2a4be4aab1cfc00c04e86c96b9ee276930824bbd47cf429c35599889",
+    "assets/pulse/2026-12-23.webp": "51d80f09c7ba26b689b0f112836e7d03bf3499bcde981a466d4433605f1afa2c"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "oLXj4vAtN1Q",
-    "source_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
-    "camera_make": "Canon",
-    "camera_model": "Canon EOS 60D",
+    "asset_id": "cpztYi1jWPs",
+    "source_url": "https://unsplash.com/photos/cpztYi1jWPs",
+    "camera_make": "NORITSU KOKI",
+    "camera_model": "EZ Controller",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "ec5da8ee9ab58e1221c6"
+  "publication_id": "facf863a9a948a4fd38e"
 }
