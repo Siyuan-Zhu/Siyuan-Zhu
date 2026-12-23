@@ -187,7 +187,7 @@ def links(site, page):
     return re.findall(r'<link rel="(icon|apple-touch-icon)"(?: type="[^"]+")?(?: sizes="([^"]+)")? href="([^"]+)">', (site / page).read_text("utf-8"))
 
 
-def test_the_page_and_the_front_page_name_the_night_s_own_icon_and_not_the_sign_beside_it(tmp_path):
+def test_the_page_the_front_page_and_the_privacy_page_name_the_night_s_own_icon_and_not_the_sign_beside_it(tmp_path):
     _, site = built(tmp_path, icons={DATE: ICONS})
     for page in (f"{DATE}/index.html", "index.html"):
         found = links(site, page)
@@ -195,8 +195,9 @@ def test_the_page_and_the_front_page_name_the_night_s_own_icon_and_not_the_sign_
         assert [(site / path[1:]).read_bytes() for *_, path in found] == [b"small", b"dense", b"home"]
         [player] = re.findall(r'<template id="art" data-photograph><img alt="" srcset="([^" ]+) 512w"></template>', (site / page).read_text("utf-8"))
         assert (site / player[1:]).read_bytes() == b"player"
-    [(kind, _, path)] = links(site, "privacy/index.html")
-    assert kind == "icon" and path.endswith(".svg")
+    assert links(site, "privacy/index.html") == links(site, "index.html")
+    mark = links(site, "index.html")[1][2].split(".")[-2]   # with it the privacy page shows this icon also when another night is on the front page
+    assert f'<a id="privacy" href="/privacy/?from={DATE}&amp;icon={mark}">' in (site / DATE / "index.html").read_text("utf-8")
     assert all(re.fullmatch(PATHS.replace("{night}", DATE), str(path.relative_to(site))) for path in site.rglob("*") if path.is_file())
 
 
@@ -213,8 +214,10 @@ def test_only_the_icon_that_a_dense_screen_loads_counts_in_the_weight(tmp_path):
 
 
 def test_a_night_without_an_icon_keeps_the_sign(tmp_path):
-    [(kind, _, path)] = links(built(tmp_path)[1], f"{DATE}/index.html")
+    _, site = built(tmp_path)
+    [(kind, _, path)] = links(site, f"{DATE}/index.html")
     assert kind == "icon" and path.endswith(".svg")
+    assert links(site, "privacy/index.html") == links(site, f"{DATE}/index.html")
 
 
 def test_the_browser_may_keep_an_icon_because_its_name_changes_with_the_picture(tmp_path):

@@ -1467,3 +1467,45 @@ def test_a_night_that_was_up_and_taken_back_goes_up_again_only_when_a_person_sta
     assert go(w, kept, tmp_path, by_hand=True)["result"] == "green" and w.uploads == ["canary", "front"]
     w.uploads.clear()
     assert go(w, kept, tmp_path, by_hand=True)["result"] == "already_done" and w.uploads == []
+
+
+def icon(day: str) -> str:
+    return f'<link rel="icon" type="image/png" sizes="64x64" href="/{day}/tab-64.0123456789.png">\n<link rel="apple-touch-icon" href="/{day}/tab-180.0123456789.png">\n'
+
+
+SIGN = '<link rel="icon" type="image/svg+xml" href="/a/icon.0123456789.svg">\n'
+
+
+def with_icons(root: Path, day: str, links: str) -> Path:
+    """One night as the builder makes it, whose page, front page and privacy page name these icons."""
+    music_site(root, day, True)
+    for path in ("index.html", f"{day}/index.html", "privacy/index.html"):
+        (root / path).write_text(links + (root / path).read_text())
+    return root
+
+
+@pytest.mark.parametrize("before, tonight", [(icon("2026-12-19"), icon("2026-12-20")), (SIGN, icon("2026-12-20")), (icon("2026-12-19"), SIGN)])
+def test_the_privacy_page_has_the_icon_of_the_night_on_the_front_page(tmp_path, before, tonight):
+    last, new = with_icons(tmp_path / "last", "2026-12-19", before), with_icons(tmp_path / "new", "2026-12-20", tonight)
+    nightly.union(last, new, "2026-12-20", tmp_path / "first")   # tonight's page beside last night's front page
+    nightly.carried(new, last, "2026-12-20", tmp_path / "then")
+    for folder, shown in (("first", before), ("then", tonight)):
+        page = (tmp_path / folder / "privacy/index.html").read_text()
+        assert page.startswith(shown + "<ul") and page.count("<link") == shown.count("<link")
+
+
+def test_a_privacy_page_from_before_it_had_the_night_s_icon_gets_it(tmp_path):
+    last, new = (with_icons(tmp_path / day, day, icon(day)) for day in ("2026-12-19", "2026-12-20"))
+    for side in (last, new):
+        (side / "privacy/index.html").write_text(SIGN + _privacy_body(PRIVACY_LINES[True]))
+    nightly.union(last, new, "2026-12-20", tmp_path / "first")
+    nightly.carried(new, last, "2026-12-20", tmp_path / "then")
+    assert [(tmp_path / folder / "privacy/index.html").read_text().split("<ul")[0] for folder in ("first", "then")] == [icon("2026-12-19"), icon("2026-12-20")]
+
+
+def test_the_icon_of_a_night_that_was_taken_down_leaves_the_privacy_page_with_it(tmp_path):
+    last, new = (with_icons(tmp_path / day, day, icon(day)) for day in ("2026-12-19", "2026-12-20"))
+    nightly.carried(new, last, "2026-12-20", tmp_path / "both")
+    left, changed = nightly.cleared(tmp_path / "kept", tmp_path / "both", tmp_path / "left", ["2026-12-20"], [])
+    assert changed == ["2026-12-20"] and not (left / "2026-12-20").exists()
+    assert (left / "privacy/index.html").read_text().startswith(icon("2026-12-19") + "<ul")

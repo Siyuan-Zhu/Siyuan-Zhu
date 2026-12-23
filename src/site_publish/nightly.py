@@ -16,7 +16,7 @@ import shutil
 import tempfile
 
 from src.sound.edition import JAMENDO_HOST
-from src.sound.listen_page import PRIVACY_LINES, _privacy_body
+from src.sound.listen_page import PRIVACY_LINES, _privacy_body, with_icon_of
 from src.sound.space import arrangement_of
 
 KEEP = 7
@@ -124,6 +124,13 @@ def for_all_nights(into: Path, other: Path) -> None:
     raise Red("a night has music and no privacy page names its host")
 
 
+def same_icon(site: Path) -> None:
+    """The privacy page shows the icon of the front page, whichever night that is now: an icon lies in its night's folder and goes with it."""
+    page, front = site / "privacy/index.html", site / "index.html"
+    if page.exists() and front.exists():
+        page.write_text(with_icon_of(page.read_text("utf-8"), front.read_text("utf-8")), "utf-8")
+
+
 SIZE_WATCH = 500_000_000   # the site grows by one night a day; past this the night's row says so
 
 
@@ -150,6 +157,7 @@ def carried(front: Path, last: Path, day: str, into: Path) -> None:
         (into / path).parent.mkdir(parents=True, exist_ok=True)
         (into / path).write_bytes(data)
     for_all_nights(into, last)
+    same_icon(into)
 
 
 def keep_copy(source: Path, into: Path) -> None:
@@ -177,6 +185,7 @@ def union(last: Path, tonight: Path, day: str, into: Path) -> list[str]:
         (into / path).write_bytes(data)
         added.append(path)
     for_all_nights(into, tonight)
+    same_icon(into)
     return [p for p in new if p.startswith(day + "/")] + [p for p in added if p.startswith("a/")]
 
 
@@ -319,6 +328,7 @@ def cleared(kept: Path, site: Path, into: Path, away, withdrawn) -> tuple[Path, 
         (into / "index.html").unlink()
         for night in left:
             shutil.copyfile(into / night / "index.html", into / "index.html")
+        same_icon(into)
     if (listed := into / "LICENCES.txt").exists():
         text = listed.read_text("utf-8")
         listed.write_text(with_credits(text, {match[1]: match[0] for match in CREDIT.finditer(text) if match[1] not in changed}), "utf-8")
