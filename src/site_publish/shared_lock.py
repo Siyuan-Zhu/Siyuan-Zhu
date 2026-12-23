@@ -22,7 +22,8 @@ class SharedLock:
 
     API = "https://storage.googleapis.com"
 
-    def __init__(self, bucket: str, holder: str, seconds: int, token, open_=urllib.request.urlopen, clock=time.time, nap=time.sleep):
+    def __init__(self, bucket: str, holder: str, seconds: int, token, open_=urllib.request.urlopen, clock=time.time, nap=time.sleep, over=lambda holder: False):
+        self.over = over   # says of a run that it has ended for certain, without giving the note back
         self.holder, self.seconds, self.token, self.open, self.clock, self.nap = holder, seconds, token, open_, clock, nap
         self.note = f"/storage/v1/b/{bucket}/o/{urllib.parse.quote(NAME, safe='')}"
         self.made = f"/upload/storage/v1/b/{bucket}/o?uploadType=media&name={urllib.parse.quote(NAME, safe='')}&ifGenerationMatch="
@@ -47,7 +48,7 @@ class SharedLock:
             holder, until = held["holder"], float(held["until"])
         except (ValueError, KeyError, TypeError):
             raise Red("the lock cannot be read: a person looks first") from None
-        if until <= self.clock():
+        if until <= self.clock() or self.over(holder):
             self._write(generation)
         elif holder == self.holder:   # an earlier step of this run, or a write of ours whose answer was lost
             self.generation = generation

@@ -60,10 +60,11 @@ The repository variables of the night come from the bucket `git-readme-features-
 
 `START_PARTS` in `scripts/cloud_night.py` is off. With it on, a night whose steps all ended well also starts the music, once: a second file, `<day>.started`, is written before the start and never twice. So a start that fails isn't tried again, and the edition's log says so in its last line.
 
-Two things have to be there before they may run at night:
+GitHub's own page job starts after every night, at about 04:25. With `START_PARTS` on, it first asks whether these jobs are at work (`scripts/night_turn.py`). They write a sign of life into the private store every minute. While the last sign is younger than 15 minutes, or today's edition isn't out yet, GitHub's job does nothing. Otherwise it takes the night over, and Google's jobs then stop. When a job broke off in the middle of an upload, GitHub's job first puts the last page back.
 
-- GitHub's own page job, which the 04:20 run starts every night, has to see when these jobs are at work. Otherwise both make the night's page. The upload itself has its lock.
-- A container that Google kills, for its memory or its time, starts nothing after it. Something has to notice that the page never started.
+Change `START_PARTS` by day only. A job that starts after the change reads the new line, so in the middle of a night both sides could be at work.
+
+Two things have to be there before they may run at night. GitHub's page job has to start a few more times in the morning, for a job that broke off after 04:25 and for a music start that failed. And GitHub's own link job, which also runs every hour, has to be tried beside the link job here: both write the profile's readme.
 
 Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can't put the last page back, as GitHub's job does.
 

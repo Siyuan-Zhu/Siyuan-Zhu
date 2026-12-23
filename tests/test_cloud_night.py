@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 from types import SimpleNamespace
 import urllib.error
 
@@ -178,6 +179,18 @@ def test_a_step_that_takes_too_long_is_ended_and_the_first_failing_command_ends_
     assert cloud_night.run_step("sleep 30", env, 1) == "cancelled"
     assert cloud_night.run_step(f"false\ntouch {tmp_path}/later\n", env, 10) == "failure" and not (tmp_path / "later").exists()
     assert cloud_night.run_step("true", env, 10) == "success"
+    began = time.monotonic()
+    assert cloud_night.run_step("sleep 30", env, 25, lost=lambda: True) == "lost" and time.monotonic() - began < 8
+
+
+def test_nothing_that_a_step_started_works_on_after_the_step_was_ended(tmp_path):
+    """An upload that ignores the first signal must not run beside the next one."""
+    alive = tmp_path / "alive"
+    script = f"(trap '' TERM; while true; do date +%s%N > {alive}; sleep 0.1; done) &\nsleep 30"
+    assert cloud_night.run_step(script, {"PATH": "/usr/bin:/bin"}, 1) == "cancelled"
+    last = alive.read_text()
+    time.sleep(0.5)
+    assert alive.read_text() == last
 
 
 def test_the_recovery_files_go_into_the_bucket_as_one_file(tmp_path, monkeypatch):
@@ -250,6 +263,21 @@ def test_a_start_that_fails_is_never_tried_twice_and_nothing_starts_without_its_
         assert hand(google) == "the music was started before" and google.started == []
 
 
+@pytest.mark.parametrize("fault", [None, OSError])
+def test_githubs_page_job_gets_a_sign_before_the_music_starts_and_a_lost_sign_stops_nothing(fault, capsys):
+    google, signs = Google(), []
+
+    def sign():
+        signs.append(len(google.started))
+        if fault:
+            raise fault
+    assert cloud_night.hand_over(SWITCHES, NOW, True, sign, opener=google, token=lambda: ("t", 60)) == "the music is started"
+    assert signs == [0] and len(google.started) == 1 and ("no sign" in capsys.readouterr().out) is bool(fault)
+    cloud_night.hand_over(SWITCHES, NOW, True, sign, opener=google, token=lambda: ("t", 60))
+    cloud_night.hand_over(SWITCHES, NOW, False, sign, opener=google, token=lambda: ("t", 60))
+    assert signs == [0]   # started before, or not at all: no part is at work because of this
+
+
 def test_the_parts_are_off_until_the_owner_says_yes():
     assert cloud_night.START_PARTS is False
 
@@ -262,7 +290,7 @@ def test_the_parts_are_off_until_the_owner_says_yes():
 def test_only_a_night_hands_over_and_only_one_whose_steps_all_ended_well_starts_the_music(monkeypatch, on, outcomes, words, wanted):
     monkeypatch.setattr(cloud_night, "START_PARTS", on)
     handed = []
-    night(outcomes, words, hand_over=lambda switches, now, start: handed.append((switches, now, start)) or "")
+    night(outcomes, words, hand_over=lambda switches, now, start, sign: handed.append((switches, now, start)) or "")
     assert handed == [(SWITCHES, NOW, start) for start in wanted]
 
 

@@ -377,6 +377,32 @@ def test_after_a_stop_the_work_of_the_killed_run_is_still_there(wired, monkeypat
     assert site_publish.main(["--after-stop"]) == 0
 
 
+def test_a_night_taken_over_from_a_killed_run_first_puts_the_last_page_back_when_its_upload_broke_off(wired, monkeypatch):
+    monkeypatch.setenv("NIGHT_TAKEN", site_publish.today())
+    night = Recorder({"result": "green", "steps": []})
+    monkeypatch.setattr(site_publish, "nightly_night", night.night)
+    monkeypatch.setattr(site_publish, "nightly_recover", lambda *a: {"result": "nothing_to_recover", "steps": []})
+    assert site_publish.main([]) == 0 and len(night.calls) == 1 and len(wired.saved) == 1   # no upload was open: tonight's page as ever
+    monkeypatch.setattr(site_publish, "nightly_recover", lambda *a: {"result": "red", "why": "the run was stopped during an upload", "steps": []})
+    assert site_publish.main([]) == 1 and len(night.calls) == 1   # its page isn't sent a second time unseen
+    assert ":recover:" in wired.saved[-1][0]   # beside the night's own record
+    monkeypatch.setenv("NIGHT_TAKEN", "2026-01-01")
+    assert site_publish.main([]) == 0 and len(night.calls) == 2   # a run of an earlier night that somebody repeats, like any other, asks nothing
+
+
+@pytest.mark.parametrize("taken, holder, over", [
+    ("2030-01-02", "github 20300102085701 1", True),
+    ("", "github 20300102085701 1", False),             # nobody took the night
+    ("2030-01-01", "github 20300102085701 1", False),   # a run of the night before, repeated today
+    ("2030-01-02", "github 20300102045000 1", False),   # started at 23:50 the evening before: still at work
+    ("2030-01-02", "github 20414141414 1", False)])     # a run on GitHub
+def test_only_tonights_jobs_in_google_lose_their_lock_and_only_once_the_night_is_githubs(monkeypatch, taken, holder, over):
+    monkeypatch.setenv("SITE_KEPT_BUCKET", "gs://b/kept")
+    monkeypatch.setenv("NIGHT_TAKEN", taken)
+    monkeypatch.setattr(site_publish, "today", lambda: "2030-01-02")
+    assert site_publish.make_lock().over(holder) is over
+
+
 def test_a_wrong_input_stops_with_two_and_runs_nothing(wired, monkeypatch):
     monkeypatch.setenv("WANT_DATE", "x")
     monkeypatch.setattr(site_publish, "nightly_night", lambda *a, **k: pytest.fail("nothing runs on a wrong input"))
@@ -758,7 +784,7 @@ def test_the_second_place_is_not_asked_about_icons(tmp_path, capsys):
 WORKFLOW = ROOT / ".github/workflows/site_publish.yml"
 WHOLE = WORKFLOW.read_text("utf-8") if WORKFLOW.exists() else ""
 HEAD, JOBS = WHOLE.split("\njobs:\n", 1)
-MUSIC_JOB, PUBLISH_JOB = JOBS.split("\n  publish:\n", 1)
+(TURN_JOB, MUSIC_JOB), PUBLISH_JOB = JOBS.split("\n  publish:\n", 1)[0].split("\n  music:\n", 1), JOBS.split("\n  publish:\n", 1)[1]
 TEXT = HEAD + "\njobs:\n  publish:\n" + PUBLISH_JOB   # the job that uploads; the music's own job has its tests at the end
 
 
@@ -786,7 +812,7 @@ def test_the_workflow_runs_from_main_in_its_environment_one_at_a_time():
     job, publish, stop = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TEXT))
     assert publish + stop <= job <= 180   # the after-stop step always has time left to run
     job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
-    assert "!cancelled()" in job_if and "    needs: [music]\n" in TEXT   # a music job that is off, or red, never holds the page back
+    assert "!cancelled()" in job_if and "    needs: [turn, music]\n" in TEXT   # a music job that is off, or red, never holds the page back
     assert "github.ref == 'refs/heads/main'" in job_if and "conclusion == 'success'" in job_if
 
 
@@ -1192,6 +1218,47 @@ def test_the_builders_closed_rule_is_the_one_that_the_core_opens():
     assert "media-src 'none';" in listen_page._policy([SimpleNamespace(audio=None)])
 
 
+# the job that asks whose night it is
+
+
+def condition(job):
+    return re.search(r"    if: >-\n(.*?)\n    [a-z]", job, re.S)[1]
+
+
+def test_music_and_page_stay_away_only_when_google_is_known_to_be_at_work():
+    from scripts.cloud_parts import answer
+    names = {"github.ref": "refs/heads/main", "github.event_name": "workflow_run", "github.event.workflow_run.conclusion": "success", "github.repository": "o/r",
+             "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "vars.SITE_MUSIC": "on"}
+    for job in (MUSIC_JOB, PUBLISH_JOB):
+        for status in ("success", "failure"):   # the job that asks may fail or be left out
+            assert answer(condition(job), names | {"needs.turn.outputs.google": ""}, status)
+            assert not answer(condition(job), names | {"needs.turn.outputs.google": "at_work"}, status)
+    by_hand = names | {"github.event_name": "workflow_dispatch", "needs.turn.outputs.google": "", "inputs.action": "rollback"}
+    assert answer(condition(PUBLISH_JOB), by_hand, "success") and not answer(condition(TURN_JOB), by_hand, "success")   # a person's start never waits for it
+
+
+def test_while_the_parts_are_off_the_question_costs_one_line_and_no_package():
+    steps = TURN_JOB.split("\n      - ")[1:]
+    assert "ref: main" in steps[0] and "id: parts" in steps[1] and "night_turn.py asked" in steps[1]
+    assert len(steps) == 5 and all("if: steps.parts.outputs.on == 'true'" in step for step in steps[2:]) and "secrets." not in TURN_JOB
+    assert "contents: write" not in TURN_JOB and "environment:" not in TURN_JOB
+
+
+def test_no_step_of_the_question_can_use_up_the_jobs_time():
+    """A step that takes too long fails the job, and the page is made. Whether a job that is ended by its own time counts as cancelled below, GitHub doesn't say."""
+    job, *steps = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TURN_JOB))
+    assert len(steps) == 5 and sum(steps) < job and sum(steps[:2]) < 5
+
+
+def test_what_the_question_finds_reaches_the_jobs_below():
+    value = lambda name: chr(36) + "{{ " + name + " }}"
+    assert f"google: {value('steps.look.outputs.google')}\n      taken: {value('steps.look.outputs.taken')}\n" in TURN_JOB
+    last = TURN_JOB.split("\n      - ")[-1]
+    assert "id: look" in last and "night_turn.py look" in last and "NIGHT_TAKEN: " + value("needs.turn.outputs.taken") in block("Publish the night")
+    for name in ("GCP_WIF_PROVIDER", "FIRESTORE_COLLECTION_PREFIX"):
+        assert name in last
+
+
 # the job that chooses the music
 
 
@@ -1200,7 +1267,7 @@ def test_the_music_job_runs_only_after_a_green_edition_with_both_switches_on():
     for part in ("vars.SITE_PUBLISH == 'on'", "vars.SITE_MUSIC == 'on'", "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_run'",
                  "github.event.workflow_run.conclusion == 'success'", "head_repository.full_name == github.repository"):
         assert part in job_if
-    assert "||" not in job_if
+    assert "||" not in job_if and "!cancelled() &&" in job_if
 
 
 def test_the_music_job_waits_its_turn_behind_the_edition_and_holds_no_way_to_publish():

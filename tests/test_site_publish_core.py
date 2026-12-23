@@ -792,6 +792,15 @@ def test_after_a_stop_mid_upload_the_night_that_was_up_goes_back(tmp_path, kept)
     assert nightly.recover(w, kept, tmp_path / "alerts", "2026-12-20")["result"] == "nothing_to_recover" and w.uploads == []
 
 
+def test_on_another_machine_the_recovery_still_asks_whether_the_new_page_is_gone(tmp_path, kept):
+    w = World(tmp_path); up_now(w, kept)
+    nightly.Log(kept).write({"day": "2026-12-20", "result": "uploading"})   # the folders of the run that was killed are not here
+    asked, answers = [], w.live_equals
+    w.live_equals = lambda folder, paths, absent=(), rounds=3: asked.extend(absent) or answers(folder, paths, absent, rounds)
+    assert nightly.recover(w, kept, tmp_path / "alerts", "2026-12-20")["steps"][-1] == ("way_back", "2026-12-19", True)
+    assert asked == ["2026-12-20/index.html"]
+
+
 def test_a_push_failure_on_the_green_line_does_not_undo_the_night(tmp_path, kept):
     w = World(tmp_path); up_now(w, kept)
     calls = []

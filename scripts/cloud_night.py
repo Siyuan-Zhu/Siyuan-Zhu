@@ -52,8 +52,8 @@ WITHOUT = ("APIFY_API_TOKEN", "GCP_PROJECT_ID", "GOOGLE_CLOUD_PROJECT", "FIRESTO
 MACHINE = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION")
 SECONDS = 14 * 60   # GitHub gives the job 15 minutes; the last steps need a little of them
 LAST_STEPS = 60
-# Off: GitHub makes the music, the page and the link. On needs the owner's yes, and first GitHub's own page job has to see when these parts are at work:
-# the clock at 4:20 starts it on every night.
+# Off: GitHub makes the music, the page and the link. On needs the owner's yes. GitHub's page job reads this line (site_publish.yml, turn); with it on, it
+# asks scripts/night_turn.py whether these parts are at work, because the clock at 4:20 starts it on every night.
 START_PARTS = False
 SWITCHES_BUCKET = f"{PROJECT}-night-switches"   # deploy/cloud-clock/terraform/parts.tf
 MUSIC_JOB = f"projects/{PROJECT}/locations/us-east1/jobs/zeitgeist-music"
@@ -133,19 +133,27 @@ def outputs_in(path: Path) -> dict[str, str]:
     return dict(line.split("=", 1) for line in path.read_text("utf-8").splitlines() if "=" in line) if path.exists() else {}
 
 
-def run_step(script: str, env: dict[str, str], seconds: float) -> str:
-    """success, failure, or cancelled when the time is over. As on GitHub, the first command that fails ends the step."""
+def run_step(script: str, env: dict[str, str], seconds: float, lost=lambda: False) -> str:
+    """success, failure, cancelled when the time is over, or lost when the caller says so meanwhile. As on GitHub, the first command that fails ends the step."""
     process = subprocess.Popen(["bash", "-e", "-c", script], cwd=ROOT, env=env, start_new_session=True)
-    try:
-        return "success" if process.wait(timeout=max(1, seconds)) == 0 else "failure"
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGTERM)
+    ends, ending = time.monotonic() + max(1, seconds), None
+    while ending is None:
         try:
-            process.wait(timeout=10)
+            return "success" if process.wait(timeout=max(0, min(2, ends - time.monotonic()))) == 0 else "failure"
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
-        return "cancelled"
+            ending = "lost" if lost() else "cancelled" if time.monotonic() >= ends else None
+    try:   # the whole group: what the step started can go on after the step itself has ended
+        os.killpg(process.pid, signal.SIGTERM)
+        grace = time.monotonic() + 10
+        while time.monotonic() < grace:
+            process.poll()
+            os.killpg(process.pid, 0)
+            time.sleep(0.1)
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass   # nothing of it is left
+    process.wait()
+    return ending
 
 
 def kept_paths(steps: list[dict]) -> list[str]:
@@ -174,7 +182,13 @@ def put(bucket: str, name: str, data: bytes, kind: str, opener, token: str, *, o
     opener(urllib.request.Request(address, data=data, method="POST", headers={"Authorization": "Bearer " + token, "Content-Type": kind}), timeout=seconds).close()
 
 
-def hand_over(switches: dict[str, str], now: datetime, start: bool, *, opener=urllib.request.urlopen, token=cloud_identity.job_token) -> str:
+def first_sign(switches: dict[str, str], now: datetime) -> None:
+    """For GitHub's page job: Google makes this night's music, page and link."""
+    from scripts import night_turn   # it reads this file's switch
+    night_turn.Google(night_turn.store_of(switches), night_turn.day_of(now), "edition").sign()
+
+
+def hand_over(switches: dict[str, str], now: datetime, start: bool, sign=lambda: None, *, opener=urllib.request.urlopen, token=cloud_identity.job_token) -> str:
     """Leaves the night's switches for the music, the page and the link, and starts the music when asked to. Returns what became of it."""
     day = str(now.astimezone(ZoneInfo("America/New_York")).date())
     key, seconds = token()[0], 10   # the edition is out and the job's time is nearly over
@@ -188,6 +202,10 @@ def hand_over(switches: dict[str, str], now: datetime, start: bool, *, opener=ur
         if answer.code != 412:
             raise
         return "the music was started before"
+    try:
+        sign()   # so that GitHub doesn't take the night while the music's container starts
+    except Exception as fault:
+        print(f"[cloud_night] no sign for GitHub's page job: {type(fault).__name__}", flush=True)
     opener(urllib.request.Request(f"https://run.googleapis.com/v2/{MUSIC_JOB}:run", data=b"{}", method="POST",
                                   headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}), timeout=seconds).close()
     return "the music is started"
@@ -272,7 +290,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         print("[cloud_night] rehearsed on stored posts. NOT covered: a live read of Instagram from the cloud", flush=True)
     if argv[0] == "night":
         try:
-            print(f"[cloud_night] {hand_over(switches, now, START_PARTS and state['ok'])}", flush=True)
+            print(f"[cloud_night] {hand_over(switches, now, START_PARTS and state['ok'], lambda: first_sign(switches, now))}", flush=True)
         except Exception as fault:   # the edition is out or not, whatever becomes of the parts
             print(f"[cloud_night] the parts were not handed their night: {type(fault).__name__} {getattr(fault, 'code', '')}".rstrip(), flush=True)
     return 0 if state["ok"] else 1

@@ -40,6 +40,70 @@ def part(name, outcomes=None, outputs=None, switches=SWITCHES, clock=time.monoto
     return code, ran
 
 
+class Turn:
+    """One part's side of scripts/night_turn.py. ends: after how many steps the night is lost."""
+
+    def __init__(self, begins=True, ends=99):
+        self.begins, self.ends, self.said, self.asked = begins, ends, [], None
+
+    def __call__(self, name, night, now):
+        self.asked = (name, night, now)
+        return self
+
+    def begin(self):
+        self.said.append("begin")
+        return self.begins
+
+    def keep_on(self):
+        self.said.append("keep on")
+
+    def end(self):
+        self.said.append("end")
+
+    def lost(self):
+        return self.ends <= 0
+
+
+def in_turn(name, turn, outcome="success", **outputs):
+    ran = []
+
+    def run(script, given, seconds, lost):
+        ran.append(script)
+        assert lost == turn.lost
+        turn.ends -= 1
+        return "lost" if lost() else outcome
+    return cloud_parts.main([name], START, run=run, now=NOW, switches=lambda bucket, now: SWITCHES, keys=lambda wanted: dict.fromkeys(wanted, "k"), turn_of=turn), ran
+
+
+def test_a_part_gives_its_sign_before_its_first_step_and_a_last_one_after():
+    turn = Turn()
+    code, ran = in_turn("page", turn)
+    assert code == 0 and len(ran) == 2 and turn.said == ["begin", "keep on", "end"] and turn.asked == ("page", SWITCHES, NOW)
+
+
+@pytest.mark.parametrize("name", HERE)
+def test_a_part_does_nothing_on_a_night_that_github_has_taken(name):
+    turn = Turn(begins=False)
+    assert in_turn(name, turn) == (0, []) and turn.said == ["begin"]
+
+
+def test_a_part_that_lost_the_night_touches_nothing_more_not_even_to_put_the_last_page_back():
+    code, ran = in_turn("page", Turn(ends=2))
+    assert code == 1 and len(ran) == 2 and "--inputs" in ran[-1]
+    assert in_turn("page", Turn(), "failure")[1][-1].strip().endswith("--after-stop")   # as it does after a fault of its own
+
+
+def test_a_part_that_lost_the_night_between_two_steps_starts_no_other():
+    assert in_turn("page", Turn(ends=0)) == (1, [])
+
+
+def test_a_part_started_by_hand_while_the_parts_are_off_asks_nobody(monkeypatch):
+    assert cloud_parts.turn_of("page", SWITCHES, NOW) is None
+    monkeypatch.setattr(cloud_parts.cloud_night, "START_PARTS", True)
+    turn = cloud_parts.turn_of("page", SWITCHES, NOW)
+    assert (turn.day, turn.part) == ("2030-01-02", "page")
+
+
 def words(ran):
     return [script.strip().removeprefix("python3 ").removeprefix("python ").split(" --message")[0] for script, _, _ in ran]
 

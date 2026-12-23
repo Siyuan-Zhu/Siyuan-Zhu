@@ -57,7 +57,19 @@ def make_lock():
     from src.site_publish.runner import access_token
     from src.site_publish.shared_lock import SharedLock
     holder = f"github {os.environ.get('GITHUB_RUN_ID', os.getpid())} {os.environ.get('GITHUB_RUN_ATTEMPT', 1)}"
-    return SharedLock(make_bucket().name, holder, LOCKED, access_token)
+    return SharedLock(make_bucket().name, holder, LOCKED, access_token, over=stopped_in_google)
+
+
+def taken_over() -> bool:
+    """Whether GitHub has this night to itself and every job in Google has stopped (scripts/night_turn.py). Not in a run that is repeated on a later day."""
+    return os.environ.get("NIGHT_TAKEN", "").strip() == today()
+
+
+def stopped_in_google(holder: str) -> bool:
+    """Whether this holder of the lock is one of tonight's jobs in Google and GitHub has the night. Such a job has its start in UTC as its number."""
+    from zoneinfo import ZoneInfo
+    began = re.fullmatch(r"github (\d{14}) 1", holder)
+    return began is not None and taken_over() and dt.datetime.strptime(began[1] + "+0000", "%Y%m%d%H%M%S%z").astimezone(ZoneInfo("America/New_York")).date().isoformat() == today()
 
 
 def _store_write(key: str, record: dict) -> None:
@@ -142,6 +154,8 @@ def main(argv: list[str]) -> int:
             row = nightly_first(world, kept)
         elif back:
             row = nightly_rollback(world, kept, alerts, day, force="--force" in flags)
+        elif taken_over() and (row := nightly_recover(world, kept, alerts, today()))["result"] != "nothing_to_recover":
+            after = True   # a job in Google broke off in the middle of an upload: the page that was up is back, and a person looks
         else:
             # waiting until 07:13 if the edition is not on main yet: a later catch-up edition starts this again
             row = nightly_night(world, kept, day or (newest_edition() if rehearse else today()), alerts, upload=not rehearse, **({"again": True} if again else {"by_hand": True} if by_hand else {}))

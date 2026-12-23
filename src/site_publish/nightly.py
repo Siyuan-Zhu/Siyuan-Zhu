@@ -761,11 +761,11 @@ def still_whole(world, night: Path, others) -> bool:
         return False
 
 
-def way_back(world, night: Path, replaced: list[Path]) -> tuple[bool, str]:
+def way_back(world, night: Path, replaced: list[Path], also=frozenset()) -> tuple[bool, str]:
     """back_up in place of an upload that failed, and the words for the alert and the row."""
     why = ""
     try:
-        ok = back_up(world, night, replaced)
+        ok = back_up(world, night, replaced, also)
     except Unseen:
         return False, "last night was uploaded again and could not be checked"
     except Exception as fault:
@@ -805,7 +805,8 @@ def recover(world, kept: Path, alerts: Path, day: str) -> dict:
                 clear(world, kept, up)
             except Exception:
                 pass   # the run that was stopped cleared it before its upload; a broken site is worse than waiting for the list
-            ok, said = way_back(world, kept / up, [p for p in (kept / f".{day}" / "canary", kept / f".{day}" / "front") if p.exists()])
+            ok, said = way_back(world, kept / up, [p for p in (kept / f".{day}" / "canary", kept / f".{day}" / "front") if p.exists()],
+                                {f"{rows[-1].get('day')}/index.html"})   # on another machine those folders are gone, and with them the list of what was new
         row |= {"result": "red", "uploaded": True, "why": "the run was stopped during an upload",
                 "steps": ["recover", ("way_back", up, ok)]}
         alert(alerts, day, f"{row['at']} nightly page: the run was stopped during an upload; {said}")

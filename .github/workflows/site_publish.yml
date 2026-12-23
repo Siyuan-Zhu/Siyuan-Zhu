@@ -34,8 +34,51 @@ permissions:
   id-token: write
 
 jobs:
-  music:
+  # Whose night is it? Only once Google's own jobs make music, page and link (START_PARTS in scripts/cloud_night.py): then this asks whether they are at
+  # work. When it fails, or while they are off, the jobs below go on as without it.
+  turn:
     if: >-
+      vars.SITE_PUBLISH == 'on' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 75   # each step has less: a step that takes too long fails this job, and the ones below go on
+    outputs:
+      google: ${{ steps.look.outputs.google }}
+      taken: ${{ steps.look.outputs.taken }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 3
+        with:
+          ref: main
+      - name: Are Google's parts switched on
+        id: parts
+        timeout-minutes: 1
+        run: python3 scripts/night_turn.py asked   # with the machine's own Python and no package
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: steps.parts.outputs.on == 'true'
+        timeout-minutes: 3
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+        if: steps.parts.outputs.on == 'true'
+        timeout-minutes: 5
+      - name: Look for their sign of life
+        id: look
+        if: steps.parts.outputs.on == 'true'
+        timeout-minutes: 60   # it asks a silent store four times at most, 11 minutes each, and may have to wait 11 more
+        env:
+          STATE_STORE_BACKEND: firestore
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          GCP_PROJECT_ID: git-readme-features
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+        run: python scripts/night_turn.py look
+
+  music:
+    needs: [turn]
+    if: >-
+      !cancelled() && needs.turn.outputs.google != 'at_work' &&
       vars.SITE_PUBLISH == 'on' && vars.SITE_MUSIC == 'on' && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -99,9 +142,9 @@ jobs:
         run: python scripts/night_music.py choose
 
   publish:
-    needs: [music]
+    needs: [turn, music]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
+      !cancelled() && needs.turn.outputs.google != 'at_work' && github.ref == 'refs/heads/main' &&
       (vars.SITE_PUBLISH == 'on' || inputs.action == 'rehearsal' || inputs.action == 'first copy') &&
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     environment: site-publish
@@ -163,6 +206,7 @@ jobs:
           FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
           WANT_DATE: ${{ inputs.date }}
           WANT_ACTION: ${{ inputs.action }}
+          NIGHT_TAKEN: ${{ needs.turn.outputs.taken }}
         run: python scripts/site_publish.py --inputs
       - name: After a stop, put the night that was up back
         if: cancelled() || failure()

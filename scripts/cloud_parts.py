@@ -17,6 +17,7 @@ GitHub, because the night's pick lands there after the edition. A step sees only
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -220,7 +221,15 @@ def keys_from_secrets(wanted: set[str]) -> dict[str, str]:
     return {name: cloud_identity.secret(cloud_night.PROJECT, KEYS[name], token) for name in wanted}
 
 
-def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, switches=tonights_switches, keys=keys_from_secrets) -> int:
+def turn_of(part: str, night: Mapping[str, str], now: datetime):
+    """This part's side of the rule for whose night it is. None while the parts are switched off: then somebody started this one by hand."""
+    if not cloud_night.START_PARTS:
+        return None
+    from scripts import night_turn
+    return night_turn.Google(night_turn.store_of(dict(night)), night_turn.day_of(now), part)
+
+
+def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, switches=tonights_switches, keys=keys_from_secrets, turn_of=turn_of) -> int:
     env = dict(os.environ if env is None else env)
     if len(argv) != 1 or argv[0] not in PARTS:
         print("[cloud_parts] refused: music, director, page or link")
@@ -240,10 +249,12 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         said = [head["env"], *(step["env"] for step in plan)]
         asked = {name for values in said for value in values.values() for name in re.findall(r"secrets\.([A-Z0-9_]+)", value)} & set(KEYS)
         names = {"github.ref": "refs/heads/main", "github.repository": env["TARGET_REPOSITORY"], "github.event_name": "workflow_run",
+                 "needs.turn.outputs.google": "", "needs.turn.outputs.taken": "",   # what GitHub's job asks before it takes a night
                  "github.event.workflow_run.conclusion": "success", "github.event.workflow_run.head_repository.full_name": env["TARGET_REPOSITORY"]}
         if token := env.get("ENGINE_GITHUB_TOKEN"):   # the link's job alone has it
             names |= {"github.token": token, "secrets.GITHUB_TOKEN": token}
-        names |= {f"vars.{name}": value for name, value in switches(env["SWITCHES_BUCKET"], now).items()} | {f"secrets.{name}": "" for name in WITHOUT}
+        night = switches(env["SWITCHES_BUCKET"], now)
+        names |= {f"vars.{name}": value for name, value in night.items()} | {f"secrets.{name}": "" for name in WITHOUT}
         wanted = holds(head.get("if"), names, "success")
         names |= {f"secrets.{name}": value for name, value in (keys(asked) if wanted else dict.fromkeys(asked, "")).items()}
         later = names | {f"steps.{step['id']}.outcome": "" for step in plan if "id" in step}
@@ -256,6 +267,13 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
     except (Unknown, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as fault:
         print(f"[cloud_parts] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         return 2
+    turn = turn_of(argv[0], night, now)
+    if turn:
+        if not turn.begin():
+            print(f"[cloud_parts] {argv[0]}: not started, the night is GitHub's or the store doesn't answer")
+            return 0
+        turn.keep_on()
+        run = partial(run, lost=turn.lost)
     status = "success"
     if not wanted:
         print(f"[cloud_parts] {argv[0]}: off")
@@ -263,6 +281,8 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         for number, step in enumerate(plan if wanted else ()):
             if status == "success" and clock() >= whole:
                 status = "cancelled"   # as GitHub does, whatever the step that was running then says of its faults
+            if turn and turn.lost():
+                break
             name, outcome = step.get("name", step["run"]).strip()[:80], "skipped"
             if holds(step.get("if"), names, status):
                 told = Path(folder) / str(number)
@@ -277,6 +297,11 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
                     status = outcome
             names[f"steps.{step.get('id')}.outcome"] = outcome
             print(f"[cloud_parts] {name}: {outcome}", flush=True)
+    if turn:
+        turn.end()
+        if turn.lost():   # nothing more is touched, not even to put a page back: GitHub does that
+            print(f"[cloud_parts] {argv[0]}: stopped, no sign of life got through or the night is GitHub's", flush=True)
+            return 1
     return 0 if status == "success" else 1
 
 
