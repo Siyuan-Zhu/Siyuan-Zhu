@@ -1,4 +1,6 @@
 """The second place to look at the site from: the check that both places share, the job in Google Cloud, and the publisher's side of it. Fakes only."""
+import gzip
+import io
 import json
 from pathlib import Path
 import re
@@ -13,6 +15,9 @@ from src.site_publish.nightly import Unseen
 ROOT = Path(__file__).resolve().parents[1]
 TERRAFORM = (ROOT / "deploy/cloud-clock/terraform/site_look.tf").read_text("utf-8")
 PAGES = {"index.html": b"front", "2026-12-20/index.html": b"tonight", "a/page.0123456789.css": b"style"}
+
+
+TEST_PAGE = b"<title>Checking your browser before accessing. Just a moment...</title>"
 
 
 class Clock:
@@ -124,11 +129,34 @@ def test_a_host_that_falls_silent_while_it_is_asked_is_no_answer(tmp_path):
     assert look.verdict(asked, ask=ask, clock=clock, nap=clock.nap) == "no answer"
 
 
+def test_a_wrong_file_is_a_word_about_the_page_also_when_the_host_is_silent_on_another(tmp_path):
+    clock = Clock()
+    asked = look.checks({path: look.fingerprint(body) for path, body in PAGES.items()}, PAGES)
+    host = {**PAGES, "2026-12-20/index.html": b"half of it", "a/page.0123456789.css": look.NO_ANSWER}
+    assert look.compared(asked, ask=lambda path, form: host[path], clock=clock, nap=clock.nap) == "not equal"
+
+
+def test_without_a_second_place_a_host_that_stays_silent_says_nothing_about_the_page(tmp_path):
+    """The upload may be right: it is not taken back for that. A silence that ends in time is waited for."""
+    clock = Clock()
+    with pytest.raises(Unseen):
+        runner.live_equals(folder(tmp_path / "s"), None, ask=blind, clock=clock, nap=clock.nap)
+    assert clock.t > look.OLD_COPY_WAIT
+    clock = Clock()
+    assert runner.live_equals(folder(tmp_path / "s"), None, ask=lambda path, form: PAGES.get(path) if clock.t > 200 else look.NO_ANSWER, clock=clock, nap=clock.nap)
+
+
+def test_a_host_that_gives_no_answer_is_asked_less_often():
+    clock, asked = Clock(), []
+    look.compared({("index.html", "identity"): ("x", 1)}, ask=lambda path, form: asked.append(path) or look.NO_ANSWER, clock=clock, nap=clock.nap)
+    assert len(asked) <= look.OLD_COPY_WAIT / look.QUIET_NAP + 2
+
+
 def test_a_path_that_should_be_gone_needs_an_answer_that_it_is():
     """No answer at all isn't proof that a page is gone."""
     clock = Clock()
-    assert look.equal(look.checks({}, [], ["old/index.html"]), ask=lambda path, form: None, clock=clock, nap=clock.nap)
-    assert not look.equal(look.checks({}, [], ["old/index.html"]), ask=blind, clock=clock, nap=clock.nap)
+    assert look.compared(look.checks({}, [], ["old/index.html"]), ask=lambda path, form: None, clock=clock, nap=clock.nap) == "equal"
+    assert look.compared(look.checks({}, [], ["old/index.html"]), ask=blind, clock=clock, nap=clock.nap) == "no answer"
 
 
 def test_one_missed_look_into_the_bucket_does_not_throw_the_word_away(tmp_path):
@@ -176,13 +204,28 @@ def test_a_list_comes_back_from_the_bucket_as_it_went_and_another_versions_list_
 @pytest.mark.parametrize("fault, body", [
     (urllib.error.HTTPError("u", 404, "no", {}, None), None), (urllib.error.HTTPError("u", 503, "later", {}, None), None),
     (urllib.error.URLError(TimeoutError()), look.NO_ANSWER), (TimeoutError(), look.NO_ANSWER), (ConnectionResetError(), look.NO_ANSWER),
-    (look.http.client.IncompleteRead(b"half"), look.NO_ANSWER)])
+    (look.http.client.IncompleteRead(b"half"), look.NO_ANSWER),
+    # the host's test of its visitors, whatever its status, and its word that we ask too much: neither is about the file
+    (urllib.error.HTTPError("u", 403, "no", {}, io.BytesIO(TEST_PAGE)), look.NO_ANSWER), (urllib.error.HTTPError("u", 503, "no", {}, io.BytesIO(TEST_PAGE)), look.NO_ANSWER),
+    (urllib.error.HTTPError("u", 403, "no", {"Content-Encoding": "gzip"}, io.BytesIO(gzip.compress(TEST_PAGE))), look.NO_ANSWER),
+    (urllib.error.HTTPError("u", 429, "slower", {}, None), look.NO_ANSWER),
+    # a plain 403 is what a broken folder of ours gives too
+    (urllib.error.HTTPError("u", 403, "no", {}, io.BytesIO(b"Forbidden")), None)])
 def test_a_refusal_is_an_answer_and_a_dead_line_is_none(monkeypatch, fault, body):
     def open_(request, timeout):
         raise fault
     monkeypatch.setattr(look._OPEN, "open", open_)
     monkeypatch.setattr(look.time, "sleep", lambda seconds: None)
     assert look.ask("index.html", "identity") is body
+
+
+@pytest.mark.parametrize("packing, packed", [("identity", TEST_PAGE), ("gzip", gzip.compress(TEST_PAGE))])
+def test_the_host_s_test_of_its_visitors_is_no_answer_when_it_comes_as_a_page(monkeypatch, packing, packed):
+    reply = Answer(packed)
+    reply.status, reply.headers = 200, {"Content-Encoding": packing}
+    monkeypatch.setattr(look._OPEN, "open", lambda request, timeout: reply)
+    monkeypatch.setattr(look.time, "sleep", lambda seconds: None)
+    assert look.ask("index.html", packing) is look.NO_ANSWER
 
 
 def test_silence_is_three_paths_asked_three_times():
@@ -193,7 +236,7 @@ def test_silence_is_three_paths_asked_three_times():
 
 
 @pytest.mark.parametrize("place, blind_here, exits, says", [
-    (True, True, [3], None), (True, False, [3, 3, 3], False), (False, True, [3, 3, 3], False), (True, True, [1], False), (True, True, [0], True), (True, False, [3, 0], True)])
+    (True, True, [3], None), (True, False, [3, 3, 3], False), (False, True, [3, 3, 3], None), (True, True, [1], False), (True, True, [0], True), (True, False, [3, 0], True)])
 def test_the_fronts_own_check_is_left_out_only_when_this_machine_is_blind(tmp_path, monkeypatch, place, blind_here, exits, says):
     left = list(exits)
     monkeypatch.setattr(runner, "run", lambda *words, **more: subprocess.CompletedProcess(words, left.pop(0), "", ""))
@@ -202,6 +245,15 @@ def test_the_fronts_own_check_is_left_out_only_when_this_machine_is_blind(tmp_pa
     world = object.__new__(runner.RunnerWorld)
     monkeypatch.setattr(world, "elsewhere", lambda: object() if place else None, raising=False)
     assert world.check_front(runner.Built(tmp_path / "out/PAGE", "PAGE", "s"), tmp_path / "front") is says and left == []
+
+
+def test_a_check_that_met_the_host_s_test_says_nothing_though_the_host_answers_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "run", lambda *words, **more: subprocess.CompletedProcess(words, 3, "live=unsure | the host tests its visitors", ""))
+    monkeypatch.setattr(runner.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(look, "silent", lambda asked: False)
+    world = object.__new__(runner.RunnerWorld)
+    monkeypatch.setattr(world, "elsewhere", lambda: None, raising=False)
+    assert world.check_front(runner.Built(tmp_path / "out/PAGE", "PAGE", "s"), tmp_path / "front") is None
 
 
 def test_the_night_says_which_place_saw_the_site(tmp_path, monkeypatch):

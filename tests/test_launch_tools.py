@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 
 import numpy as np
 from PIL import Image
@@ -1268,6 +1269,33 @@ def test_licence_by_the_interface(made, host):
     says([right], 0, "licence=ok")
     says([{**right, "license_ccurl": "http://creativecommons.org/licenses/by-nd/3.0/"}], 1, "licence=changed")
     says([], 1, "licence=track_gone")
+
+
+@pytest.mark.parametrize("first", ["/", "/privacy/?check=", "/2000-01-01/"])
+def test_a_host_that_tests_its_visitors_proves_nothing_against_the_page(made, monkeypatch, first):
+    """From the first page on, from the files on, or from the rules on: the test breaks each rule that the check knows. Nothing is asked after that part."""
+    import check_live
+    found, facts = check_live.checked(made, "QUIET")
+    real, asked = {f"{check_live.SITE}/{path.removesuffix('index.html')}": body for path, body in found.items()}, []
+
+    class Asker(check_live.Asker):
+        def _ask(self, address, headers, most):
+            asked.append(address.removeprefix(check_live.SITE))
+            if any(path.startswith(first) if len(first) > 1 else path == first for path in asked):
+                return check_live.Answer(403, {}, b"<title>Checking your browser before accessing</title>")
+            return check_live.Answer(200, {}, real[address.split("?")[0]])
+    monkeypatch.setattr(check_live.time, "sleep", lambda seconds: None)
+    code, line = check_live.Check(found, facts, "QUIET", Asker(None, None, 0), ask_music=False).run()
+    assert code == 3 and "live=unsure" in line and "| the host tests its visitors" in line, line
+    assert f"/{facts['hidden']}/" not in asked
+
+
+def test_the_text_of_a_refusal_is_read(monkeypatch):
+    import check_live
+    refusal = urllib.error.HTTPError("u", 403, "no", {}, io.BytesIO(b"<title>Checking your browser before accessing</title>"))
+    asker = check_live.Asker(None, None, 0)
+    asker.open = lambda request, timeout: (_ for _ in ()).throw(refusal)
+    assert asker.get(check_live.SITE + "/").status == 403 and asker.tested
 
 
 def test_removal(made, host):

@@ -1350,7 +1350,7 @@ def test_a_rollback_looks_first_at_an_upload_that_nobody_could_check(tmp_path, k
     assert (row["result"], row["up"]) == ("rolled_back", "2026-12-19") and "recovered" in [r["result"] for r in nightly.Log(kept).rows()]
 
 
-@pytest.mark.parametrize("sees_again, walked, result", [("GitHub", True, "green"), ("GitHub", False, "red"), ("GitHub", None, "red"), ("Google Cloud", None, "green")])
+@pytest.mark.parametrize("sees_again, walked, result", [("GitHub", True, "green"), ("GitHub", False, "red"), ("GitHub", None, "unseen"), ("Google Cloud", None, "green")])
 def test_the_front_needs_its_own_check_unless_only_the_second_place_sees_it(tmp_path, kept, sees_again, walked, result):
     w = World(tmp_path); up_now(w, kept); real = w.upload
     answers = iter([None, walked])
@@ -1362,7 +1362,7 @@ def test_the_front_needs_its_own_check_unless_only_the_second_place_sees_it(tmp_
     w.upload = upload
     row = go(w, kept, tmp_path)
     assert row["result"] == result and (row.get("rules") == "not checked") is (sees_again == "Google Cloud")
-    assert result == "red" or row["checked_from"] == sees_again
+    assert result in ("red", "unseen") or row["checked_from"] == sees_again
 
 
 def test_a_way_back_that_nobody_can_check_is_not_called_broken(tmp_path, kept):
