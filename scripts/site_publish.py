@@ -26,9 +26,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.site_publish import nightly  # noqa: E402
+from src.site_publish.shared_lock import Held  # noqa: E402
 
 nightly_night, nightly_rollback, nightly_recover, nightly_first = nightly.night, nightly.rollback, nightly.recover, nightly.first
 WORK = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "site-publish"
+LOCKED = 185 * 60   # seconds: longer than the job may live (site_publish.yml), so a run that hangs has ended before its lock has
 GOOD = ("green", "recovered", "waiting", "already_done", "walked", "rolled_back", "nothing_to_recover", "held")
 
 
@@ -48,6 +50,14 @@ def make_bucket():
     if not where.startswith("gs://"):
         raise nightly.Red("SITE_KEPT_BUCKET is not set")
     return Bucket(where)
+
+
+def make_lock():
+    """The one lock of all runs, on GitHub or elsewhere, under a name that every step of this run has."""
+    from src.site_publish.runner import access_token
+    from src.site_publish.shared_lock import SharedLock
+    holder = f"github {os.environ.get('GITHUB_RUN_ID', os.getpid())} {os.environ.get('GITHUB_RUN_ATTEMPT', 1)}"
+    return SharedLock(make_bucket().name, holder, LOCKED, access_token)
 
 
 def _store_write(key: str, record: dict) -> None:
@@ -111,13 +121,15 @@ def main(argv: list[str]) -> int:
     day = words[0] if words else None
     by_hand = os.environ.get("WANT_ACTION", "").strip() == "tonight"   # chosen in the workflow's form; the edition's start leaves it empty
     kept, alerts = WORK / "kept", WORK / "kept" / "alerts"
-    world = bucket = None
-    pulled = False
+    world = bucket = lock = None
+    pulled = refused = False
     row: dict = {"result": "red", "why": "unexpected", "steps": []}
     try:
         world = make_world()
         bucket = None if rehearse else make_bucket()
         if bucket is not None:
+            lock = make_lock()
+            lock.take()   # before the first read: at its end a run deletes in the bucket what it did not have
             for old in kept.iterdir() if kept.exists() else ():   # the bucket is the truth; the work of a killed run (dot names) says what it put up
                 if not old.name.startswith("."):
                     shutil.rmtree(old) if old.is_dir() else old.unlink()
@@ -134,6 +146,7 @@ def main(argv: list[str]) -> int:
             # waiting until 07:13 if the edition is not on main yet: a later catch-up edition starts this again
             row = nightly_night(world, kept, day or (newest_edition() if rehearse else today()), alerts, upload=not rehearse, **({"again": True} if again else {"by_hand": True} if by_hand else {}))
     except Exception as stop:
+        refused = isinstance(stop, Held)
         row = {"result": "red", "why": str(stop) if isinstance(stop, nightly.Red) else f"unexpected {type(stop).__name__}", "steps": []}
     finally:
         nightly.ON_WRITE = None
@@ -144,9 +157,11 @@ def main(argv: list[str]) -> int:
                 bucket.push(kept)
             except Exception as lost:
                 row = {**row, "result": "red", "kept": f"not saved: {type(lost).__name__}"}
+        if lock is not None:
+            lock.release()
     print(masked(row))
     night = day or today()
-    if not (rehearse or copy) and row.get("result") not in ("already_done", "nothing_to_recover"):
+    if not (rehearse or copy or refused) and row.get("result") not in ("already_done", "nothing_to_recover"):
         try:   # one record a night; a rollback, a recovery or a night made again gets its own record and never replaces the night's
             save_night(night if not (back or after or again) else f"{night}:{'rollback' if back else 'recover' if after else 'again'}:{dt.datetime.now(dt.timezone.utc):%H%M%S}", row)
         except Exception:

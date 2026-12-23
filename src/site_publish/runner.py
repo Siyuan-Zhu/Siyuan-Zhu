@@ -189,7 +189,7 @@ class Bucket:
 
     def __init__(self, where: str, run=lambda words: run(*words).returncode, ask=None):
         bucket, _, folder = where.removeprefix("gs://").strip("/").partition("/")
-        folder = folder or "kept"
+        self.name, folder = bucket, folder or "kept"
         self.where, self.run, self.ask = f"gs://{bucket}/{folder}", run, ask or look.Notes(bucket, access_token)._call
         self.listing = f"/storage/v1/b/{bucket}/o?prefix={folder}/&maxResults=1&fields=nextPageToken,items(name)"
 
