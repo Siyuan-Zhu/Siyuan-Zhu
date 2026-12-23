@@ -2029,6 +2029,23 @@ def test_guard_with_the_switch_off_the_private_run_reads_no_earlier_nights_and_h
     assert "returning_live" not in record["tests"] and result.exit_code == 0
 
 
+def _scene_of(day, scene):
+    return {"kind": "daily_run", "date": day, "written_at": f"{day}T09:00:00+00:00", "visual_anchor": scene}
+
+
+def test_the_private_run_tells_the_last_scenes_as_the_edition_does(monkeypatch):
+    monkeypatch.setenv("ZEITGEIST_LAST_SCENES", "1")
+    result, client = _private(monkeypatch, _History(history=[_scene_of("2026-11-20", "Zqsecret ferry rail")]), live=False)
+    assert client.prompts[0].count('- "Zqsecret ferry rail"') == 1
+    assert "last_scenes told=1" in result.lines and not any("Zqsecret" in line for line in result.lines)
+
+
+def test_guard_without_the_switch_the_private_run_tells_no_scene(monkeypatch):
+    monkeypatch.delenv("ZEITGEIST_LAST_SCENES", raising=False)
+    result, client = _private(monkeypatch, _History(read_error=AssertionError("must not read")), live=False)
+    assert "asked for on the last nights" not in client.prompts[0] and result.exit_code == 0
+
+
 def test_the_private_run_builds_links_from_every_theme_and_then_keeps_those_whose_themes_are_shown(monkeypatch):
     off = _History(rows=_long_rows())
     _private(monkeypatch, off, live=False)

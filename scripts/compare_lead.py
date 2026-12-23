@@ -40,7 +40,7 @@ from scripts.compare_notice import (
     RETRY_MARK, Budget, CapReached, _client_and_guard, _history, _money, _store, nights,
 )
 from src.zeitgeist import adk_pipeline as pipeline
-from src.zeitgeist import evidence_archive, methodology, notice, run_record, why
+from src.zeitgeist import evidence_archive, last_scenes, methodology, notice, run_record, why
 from src.zeitgeist import visual_router as vr
 from src.zeitgeist.model_choice import GEMINI_4, activate, resolve_run_models
 from src.zeitgeist.spend_guard import SpendBlocked, guard_genai_client, refused_before_dispatch
@@ -134,6 +134,11 @@ class Night:
     # returning-story rule took some out.
     shown: Tuple[int, ...] = tuple(range(1, SHOWN + 1))
 
+    @property
+    def scenes(self) -> List[str]:
+        """The scenes of the nights before that the request named, if it named any."""
+        return last_scenes.told(self.request)
+
 
 def load_night(store: Any, day: str, meta_id: str) -> Optional[Night]:
     """The night's groups, posts and first Director request from its archive; None if any of them is missing."""
@@ -193,7 +198,8 @@ def faithful(night: Night) -> bool:
         shown = themes(night, night.shown)
     except Exception:
         return False
-    return pipeline._build_packet_director_prompt(shown, night.history, None, night.now, slate=True) == night.request
+    request = pipeline._build_packet_director_prompt(shown, night.history, None, night.now, slate=True)
+    return last_scenes.tell(request, night.scenes) == night.request
 
 
 class Capped:
@@ -405,7 +411,8 @@ def ask(store: Any, client: Any, capped: Capped, budget: Budget, night: Night, o
                 shown = themes(night, order, scores)
                 commission = pipeline.commission_daily_zeitgeist(
                     shown, history_words_30d=night.history, genai_client=client, owner_override={},
-                    model_name=models["director"], run_models=run_models, evidence_packet=True, now_utc=night.now)
+                    model_name=models["director"], run_models=run_models, evidence_packet=True, now_utc=night.now,
+                    scenes=night.scenes)
                 ids = [theme.cluster_id for theme in shown]
                 chosen, mapped = commission.selected_cluster_id, pipeline.chosen_id_mapped(commission)
                 answer = {"word": commission.word, "gloss": commission.gloss, "thesis": commission.commissioned_thesis,

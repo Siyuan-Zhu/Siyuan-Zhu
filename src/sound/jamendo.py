@@ -6,6 +6,7 @@ stored, logged or put in an error text.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -29,6 +30,7 @@ PAGE_BYTES = 4_000_000
 TRACK_BYTES = 1_000_000
 PROBE_BYTES = 2001
 PROBE_SECONDS = 10
+PRINT_BYTES = 65_536   # of the start, the middle and the end of a recording
 # The terms allow one request a second at most; a little more for safety.
 GAP_SECONDS = 1.1
 PEAKS = 960
@@ -232,6 +234,25 @@ def stream_answers(address: str, *, transport: Callable = urllib_transport) -> b
         return _plays(status, headers)
     except Exception:
         return False
+
+
+def recording_print(address: str, *, transport: Callable = urllib_transport, sleep: Callable[[float], None] = time.sleep) -> dict | None:
+    """What a recording is known by: its length in bytes and one checksum over a short piece of its start, its middle and its end. The recording is never
+    fetched whole, and nothing of it is kept. None when the source doesn't answer in ranges. It needs no client id and never raises."""
+    whole, known = None, hashlib.sha256()
+    try:
+        for part in range(3):
+            first = 0 if whole is None else (whole - PRINT_BYTES) * part // 2
+            sleep(GAP_SECONDS)
+            status, headers, body = transport(address, {"User-Agent": USER_AGENT, "Range": f"bytes={first}-{first + PRINT_BYTES - 1}"}, PROBE_SECONDS, PRINT_BYTES)
+            given = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", headers.get("content-range", "").strip())
+            if not _plays(status, headers) or not given or len(body) != PRINT_BYTES or int(given[1]) != first or whole not in (None, int(given[3])):
+                return None
+            whole = int(given[3])
+            known.update(body)
+    except Exception:
+        return None
+    return {"bytes": whole, "sha256": known.hexdigest()}
 
 
 def _words(value: object) -> list[str]:

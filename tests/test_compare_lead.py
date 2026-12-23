@@ -12,7 +12,7 @@ import pytest
 from scripts import compare_lead as cl
 from src.state_store import InMemoryStateStore
 from src.zeitgeist import adk_pipeline as pipeline
-from src.zeitgeist import evidence_archive, spend_guard
+from src.zeitgeist import evidence_archive, last_scenes, spend_guard
 from src.zeitgeist import visual_router as vr
 from src.zeitgeist.spend_guard import SpendBlocked
 
@@ -86,6 +86,13 @@ def test_a_night_without_shown_ranks_is_as_before():
 def test_a_request_that_does_not_match_the_shown_themes_is_not_faithful():
     night = _loaded(_store(shown=(2, 3, 4, 5, 6)))
     assert not cl.faithful(cl.dataclasses.replace(night, shown=AS_IT_WAS))
+
+
+def test_a_night_that_heard_the_last_scenes_is_faithful():
+    plain = _loaded(_store()).request
+    night = _loaded(_store(request=last_scenes.tell(plain, ["a ferry rail at noon"])))
+    assert night.scenes == ["a ferry rail at noon"] and cl.faithful(night)
+    assert _loaded(_store()).scenes == []
 
 
 def _reply(prompt, _n=0):
@@ -210,6 +217,13 @@ def test_each_order_shows_the_director_its_first_theme_first_and_is_stored():
     assert set(record["photo"]) == {*cl.PHOTO_KEPT, "archetype", "text_quadrant", "palette_hex", "composite_score",
                                     "semantic_alignment"}
     assert "thumbnail" not in record["photos"][0] and Decimal(record["cost_usd"]) == Decimal("0.30")
+
+
+def test_a_night_that_heard_the_last_scenes_is_asked_with_the_request_it_had():
+    told = last_scenes.tell(_loaded(_store()).request, ["a ferry rail at noon"])
+    client = FakeClient()
+    _run(_store(request=told), plan=[(DAY, AS_IT_WAS)], client=client)
+    assert client.models.calls[0]["contents"] == told
 
 
 def test_the_night_as_it_was_sends_the_archived_request():

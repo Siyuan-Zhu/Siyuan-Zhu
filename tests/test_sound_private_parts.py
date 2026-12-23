@@ -230,3 +230,9 @@ def test_the_way_in_of_its_own_cleans_the_real_collection(tmp_path, monkeypatch,
     monkeypatch.setattr(entry, "ROOT", tmp_path)  # no checkout: the private records do not wait for the branch
     entry.main([])
     assert " cleaned=2" in capsys.readouterr().out and tracks(held) == ["2", "5"]
+
+
+def test_what_a_recording_is_known_by_goes_with_its_track_also_when_the_panel_picked_it():
+    record = {"track_id": "7", "title": "First", "recording_print": {"track_id": "9", "bytes": 8, "sha256": "a"}}
+    assert "recording_print" not in parts.without(record, [], {"9"}.__contains__)[0]
+    assert "recording_print" in parts.without(record, [], {"7"}.__contains__)[0]

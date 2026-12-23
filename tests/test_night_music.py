@@ -134,6 +134,62 @@ def test_a_choice_that_stopped_makes_the_step_fail():
     choose(Store(), code=1)
 
 
+PRINT = {"bytes": 8_000_000, "sha256": "a" * 64}
+
+
+class Keeps(Store):
+    def save_run_record(self, key, record):
+        self.records[key] = record
+
+
+def known(store, prints, live={"stream_url": "address"}):
+    prints, asked = iter(prints), []
+
+    class Client:
+        def live_track(self, track):
+            asked.append(track)
+            return live
+    return night_music.know_again(store, DAY, Client, lambda address: next(prints)), asked
+
+
+def test_what_the_recording_is_known_by_stands_in_the_nights_record_for_the_piece_that_was_picked():
+    store = Keeps(night(track_id="7", picked_track_id="9", title="A Title"))
+    assert known(store, [PRINT, PRINT]) == ("stored", ["9"])
+    record = store.load_run_record(replay_by_measure.replay_id(DAY))
+    assert record["recording_print"] == {"track_id": "9", **PRINT} and (record["title"], record["seconds"], record["reason"]) == ("A Title", 200.0, "chosen")
+    assert known(store, []) == ("known already", [])
+
+
+@pytest.mark.parametrize("prints, live, said", [
+    ([PRINT, {**PRINT, "bytes": 1}], {"stream_url": "address"}, "differs from one reading to the next"), ([PRINT, None], {"stream_url": "address"}, "not readable"),
+    ([], None, "not readable"), ([], {"stream_url": None}, "not readable")])
+def test_a_recording_that_nobody_can_hold_the_source_to_is_not_stored(prints, live, said):
+    store = Keeps(night(track_id="7"))
+    assert known(store, prints, live)[0] == said and "recording_print" not in store.load_run_record(replay_by_measure.replay_id(DAY))
+
+
+def test_a_take_down_that_comes_while_the_recording_is_read_stays():
+    store, key = Keeps(night(track_id="7", title="A Title")), replay_by_measure.replay_id(DAY)
+
+    def prints():
+        yield PRINT
+        store.records[key] = night(reason="source_withdrawn")
+        yield PRINT
+    assert known(store, prints())[0] == "the night changed meanwhile" and store.records[key]["reason"] == "source_withdrawn"
+
+
+def test_a_night_without_a_piece_asks_for_no_recording():
+    assert known(Keeps(night(reason="none_fits")), []) == known(Keeps(), []) == ("no piece", [])
+
+
+def test_a_choice_stands_when_its_recording_cannot_be_read(monkeypatch, capsys):
+    def broken(*_):
+        raise RuntimeError("an address that must not be in a public log")
+    monkeypatch.setattr(night_music, "know_again", broken)
+    choose(Store())
+    assert "the recording's print: RuntimeError\n" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("hours, stays", [(24, False), (1, True)])
 def test_the_lock_of_a_killed_run_goes_and_a_living_one_stays(hours, stays):
     lock = {"run_id": replay_by_measure.LOCK_ID, "written_at": (MORNING - datetime.timedelta(hours=hours)).isoformat()}

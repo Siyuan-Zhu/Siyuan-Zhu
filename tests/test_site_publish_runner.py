@@ -1049,6 +1049,15 @@ def test_a_piece_gives_the_build_its_two_files_and_the_page_with_the_player(tmp_
 
 
 @pytest.mark.parametrize("said, told", [
+    ("music: 1000001, the same recording", "yes, licence not read, the same recording"), ("music: 1000001, another recording", "yes, licence not read, another recording"),
+    ("music: 1000001, Somebody is still awake", "yes, licence not read")])
+def test_the_log_says_whether_the_recording_is_still_the_chosen_one(tmp_path, monkeypatch, said, told):
+    tools(monkeypatch, said)
+    world = runner.RunnerWorld()
+    assert len(world.piece("2026-12-19", tmp_path / "music")) == 4 and world.music == told
+
+
+@pytest.mark.parametrize("said, told", [
     ("quiet: none_fits", "quiet: none_fits"), ("quiet: panel all_barred", "quiet: panel all_barred"), ("waiting: no music record", "waiting: no music record"),
     ("error: Unsure", "error: Unsure"), ("timeout", "error: timeout"), ("Somebody is still awake", "error: unknown"), ("", "error: unknown"),
 ])

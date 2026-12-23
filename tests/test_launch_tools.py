@@ -1,4 +1,5 @@
 """Tests of the launch tools. Invented data only; a guard stops every connection that is not to this Mac."""
+import functools
 import hashlib
 import importlib.util
 import io
@@ -2075,6 +2076,24 @@ def test_listen_waits_while_the_music_record_is_not_final(world, tmp_path, monke
     assert (code, lines[-1]) == (3, "waiting: music not final") and not out.exists() and not asked, lines
 
 
+KNOWN = {"bytes": 8_000_000, "sha256": "a" * 64}
+
+
+@pytest.mark.parametrize("known, now, said", [
+    ({"track_id": "1000001", **KNOWN}, KNOWN, "the same recording"),
+    ({"track_id": "1000001", **KNOWN}, {**KNOWN, "sha256": "b" * 64}, "another recording"),
+    ({"track_id": "1000001", **KNOWN}, {**KNOWN, "bytes": 7_999_999}, "another recording"),
+    ({"track_id": "1000001", **KNOWN}, None, "recording not compared"),
+    ({"track_id": "2000002", **KNOWN}, {**KNOWN, "bytes": 1}, "recording not compared"),
+    (None, {**KNOWN, "bytes": 1}, "recording not compared"),
+], ids=["the same", "another sound", "another length", "not readable now", "known for another piece", "a night from before"])
+def test_listen_says_whether_the_recording_is_the_one_that_was_chosen_and_keeps_the_music(world, tmp_path, monkeypatch, capsys, known, now, said):
+    import make_first
+    monkeypatch.setattr(make_first, "recording_now", functools.partial(make_first.recording_now, print_of=lambda address: now))
+    code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: {**CHOSEN, "recording_print": known}})
+    assert (code, lines[-1]) == (0, f"music: 1000001, {said}") and (out / "TRIAL.json").exists(), lines
+
+
 def test_listen_waits_for_the_panel(world, tmp_path, monkeypatch, capsys):
     """A final record from before its panel ran is not a pick yet."""
     record = {key: value for key, value in CHOSEN.items() if key not in ("picked_by", "picked_track_id", "checked_ok")}
@@ -2102,12 +2121,12 @@ def test_listen_without_a_checked_pick_is_quiet(world, tmp_path, monkeypatch, ca
 def test_where_the_panel_could_not_decide_the_measured_pick_that_passed_its_checks_stands(world, tmp_path, monkeypatch, capsys, by):
     record = {**CHOSEN, "picked_by": by, "picked_track_id": None}
     code, lines, _, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: record})
-    assert (code, lines[-1]) == (0, "music: 1000001") and asked[0][0]["track_id"] == "1000001", lines
+    assert (code, lines[-1]) == (0, "music: 1000001, recording not compared") and asked[0][0]["track_id"] == "1000001", lines
 
 
 def test_the_panels_pick_wins_over_the_measured_one_with_the_title_that_the_choice_saw(world, tmp_path, monkeypatch, capsys):
     code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: OTHER_FIRST}, parts={CHOSEN["run_id"]: PART})
-    assert (code, lines[-1]) == (0, "music: 1000001"), lines
+    assert (code, lines[-1]) == (0, "music: 1000001, recording not compared"), lines
     assert json.loads((out / "TRIAL.json").read_text()) == [{"date": DAY, "reason": "chosen", "track_id": "1000001", "title": "The Door Left Open", "maker_id": "77"}]
 
 
@@ -2121,7 +2140,7 @@ def test_a_final_rerun_stands_for_a_night_that_was_killed(world, tmp_path, monke
     killed = {"run_id": CHOSEN["run_id"], "date": DAY, "reason": "started", "held_usd": []}
     key = f"soundtrack_measured_replay:rerun1:{DAY}"
     code, lines, _, _ = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: killed, key: {**OTHER_FIRST, "run_id": key, "rerun": 1}}, parts={key: PART})
-    assert (code, lines[-1]) == (0, "music: 1000001"), lines
+    assert (code, lines[-1]) == (0, "music: 1000001, recording not compared"), lines
 
 
 def test_a_piece_that_was_taken_down_never_goes_out(world, tmp_path, monkeypatch, capsys):
@@ -2140,7 +2159,7 @@ def test_listen_writes_the_two_files_that_build_takes(world, tmp_path, monkeypat
     """With the panel's pick: TRIAL.json and FACTS.json, which build's own readers accept, from build's own Jamendo ask; never an again-row."""
     import make_first
     code, lines, out, asked = run_listen(world, tmp_path, monkeypatch, capsys, {CHOSEN["run_id"]: CHOSEN, AGAIN_ROW["run_id"]: AGAIN_ROW})
-    assert (code, lines[-1]) == (0, "music: 1000001"), lines
+    assert (code, lines[-1]) == (0, "music: 1000001, recording not compared"), lines
     word = json.loads(git(world["root"], "show", "main:data/pulse_feed.json"))["entries"][1]["artwork_title"]
     assert len(asked) == 1 and asked[0][1:3] == (DAY, word) and asked[0][0]["track_id"] == "1000001"
     trial, facts = json.loads((out / "TRIAL.json").read_text()), json.loads((out / "FACTS.json").read_text())

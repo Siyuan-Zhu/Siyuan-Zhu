@@ -152,6 +152,8 @@ PAGE_NAME = re.compile(r"(drawn: (in the sky|left free|inside|under)|space: (acr
 REFUSED = re.compile(r"^\[make_first\] (?:refused=\d+ code|failed=\d+ error)=([\w-]{1,40})\n", re.M)
 # the licences that a piece may have, as the public log names them
 LICENCE = re.compile(r"(CC BY [0-9.]{3}( [A-Z]{2,8})?|CC0 1\.0|Public Domain Mark 1\.0)\Z")
+# what make_first.py listen says of the piece's recording
+RECORDINGS = ("the same recording", "another recording", "recording not compared")
 # the last line of make_first listen when it gives no piece
 NO_MUSIC = re.compile(r"(quiet: [a-z0-9_ ]{1,80}|waiting: [a-z0-9_ ]{1,40}|error: \w{1,60})\Z")
 HOST_TEST = "the host tests its visitors"   # check_live.py says so when the host gave its test in place of a page
@@ -386,7 +388,8 @@ class RunnerWorld:
         except subprocess.TimeoutExpired:
             said = "error: timeout"
         if said.startswith("music: "):
-            self.music = f"yes, {self.licence(folder / 'FACTS.json')}"
+            known = said.partition(", ")[2]
+            self.music = f"yes, {self.licence(folder / 'FACTS.json')}{f', {known}' if known in RECORDINGS else ''}"
             return ["--track", folder / "TRIAL.json", "--facts", folder / "FACTS.json"]
         self.music = said if NO_MUSIC.match(said) else "error: unknown"
         return []
