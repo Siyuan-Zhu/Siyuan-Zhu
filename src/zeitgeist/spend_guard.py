@@ -64,6 +64,13 @@ ADTS_SAMPLE_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 160
 ADTS_REASON = "Inline audio must be one measured ADTS AAC stream"
 
 
+# A picture is priced for a longest side of IMAGE_SIDE pixels. A client wrapped with max_input_image_side may send Gemini 4 Hydrogen larger ones: it is
+# meant for the listening page's art director, who has to judge finished pages. Google gives one number of tokens for each media resolution and no
+# size for it (https://ai.google.dev/gemini-api/docs/media-resolution), so until receipts show the cost, a large picture is reserved as
+# LARGE_IMAGE_FACTOR pictures.
+IMAGE_SIDE, MAX_IMAGE_SIDE, LARGE_IMAGE_FACTOR = 384, 1600, 2
+
+
 class Gemini4Terms(NamedTuple):
     """One Gemini 4 model's approved tariff and request shape, and the reasons that name it."""
     name: str
@@ -1147,7 +1154,7 @@ class BudgetGuard:
         maximum = counted['maximum']
         return (None if maximum is None else money(maximum)), counted['reference']
 
-    def counted_genai_admission(self, operation, bounded, count_tokens, *, max_input_audio_seconds=None):
+    def counted_genai_admission(self, operation, bounded, count_tokens, *, max_input_audio_seconds=None, max_input_image_side=None):
         """Count the immutable admitted input, then price it at the charged rates.
 
         countTokens is an unbilled metadata endpoint. Inline vision uses the
@@ -1157,7 +1164,12 @@ class BudgetGuard:
         money values are strings. Inline audio is refused unless the caller
         passed max_input_audio_seconds; then Neon may take up to two measured
         ADTS AAC parts, with 32 tokens per started second of each as a floor.
+        max_input_image_side admits larger pictures for Hydrogen, each reserved
+        as LARGE_IMAGE_FACTOR pictures.
         """
+        if max_input_image_side is not None and (type(max_input_image_side) is not int
+                or not IMAGE_SIDE < max_input_image_side <= MAX_IMAGE_SIDE or operation != HYDROGEN_OPERATION):
+            raise SpendBlocked(f'Larger pictures are for Gemini 4 Hydrogen only, up to {MAX_IMAGE_SIDE}px')
         if max_input_audio_seconds is not None and (type(max_input_audio_seconds) is not int
                 or not 1 <= max_input_audio_seconds <= MAX_AUDIO_ALLOWANCE_SECONDS):
             raise SpendBlocked('Audio allowance must be whole seconds from 1 to 90')
@@ -1233,10 +1245,10 @@ class BudgetGuard:
         else:
             from io import BytesIO
             from PIL import Image
-            image_count = 0
+            image_count = large_images = 0
             audio_seconds = []
             def inspect(value):
-                nonlocal image_count
+                nonlocal image_count, large_images
                 if hasattr(value, 'model_dump'):
                     value = value.model_dump(exclude_none=True)
                 if isinstance(value, str):
@@ -1258,14 +1270,16 @@ class BudgetGuard:
                             raise SpendBlocked('Only bounded inline raster images are priced')
                         try:
                             with Image.open(BytesIO(blob['data'])) as img:
-                                if max(img.size) > 384 or min(img.size) <= 0 or getattr(img, 'n_frames', 1) != 1:
-                                    raise SpendBlocked('Inline vision input must be a single raster <=384px')
+                                side = max(img.size)
+                                if side > (max_input_image_side or IMAGE_SIDE) or min(img.size) <= 0 or getattr(img, 'n_frames', 1) != 1:
+                                    raise SpendBlocked(f'Inline vision input must be a single raster <={max_input_image_side or IMAGE_SIDE}px')
                                 img.verify()
                         except SpendBlocked:
                             raise
                         except Exception:
                             raise SpendBlocked('Invalid inline raster') from None
                         image_count += 1
+                        large_images += side > IMAGE_SIDE
                         return {"text": ""}
                     else:
                         raise SpendBlocked('Unpriced SDK input part')
@@ -1289,7 +1303,7 @@ class BudgetGuard:
             if image_count or audio_seconds:
                 # Additional text-only count avoids deriving text usage by
                 # subtracting an estimated image or audio component from the total.
-                total = max(total, count(text_contents) + image_count * (int(limits['image_tokens_per_image']) if model in GEMINI_4 else 1120 if model == 'gemini-3.8-flash' else 258)
+                total = max(total, count(text_contents) + (image_count + large_images * (LARGE_IMAGE_FACTOR - 1)) * (int(limits['image_tokens_per_image']) if model in GEMINI_4 else 1120 if model == 'gemini-3.8-flash' else 258)
                             + sum(math.ceil(seconds) * AUDIO_TOKENS_PER_SECOND for seconds in audio_seconds))
             output = int(bounded['config']['max_output_tokens'])
             if output > int(limits.get('max_output_tokens', 0)):
@@ -1343,13 +1357,15 @@ def refused_before_dispatch(error):
 
 
 def guard_genai_client(client, guard=None, *, credential_key=None, request_timeout_seconds=None,
-                       max_input_audio_seconds=None):
+                       max_input_audio_seconds=None, max_input_image_side=None):
     """Wrap every SDK request in a shared reservation; unknown tariffs block.
 
     Bounds are operator-verified maxima, not claims of measured usage. The caller
     must configure provider quota/token caps consistent with those maxima.
     max_input_audio_seconds lets this client's Neon calls carry that much measured
     ADTS AAC audio in total per call; without it audio is refused.
+    max_input_image_side lets this client's Hydrogen calls carry pictures of that
+    longest side, at a higher reservation; without it 384 pixels are the most.
     """
     guard = guard or get_spend_guard(credential_keys={"gemini": credential_key} if credential_key else None)
 
@@ -1376,8 +1392,9 @@ def guard_genai_client(client, guard=None, *, credential_key=None, request_timeo
                     # the paid request after its admission count.
                     narrowing = {} if request_timeout_seconds is None else {"max_request_seconds": request_timeout_seconds}
                     bounded = guard.bounded_genai_request(operation, copy.deepcopy(kwargs), **narrowing)
-                    audio = {} if max_input_audio_seconds is None else {"max_input_audio_seconds": max_input_audio_seconds}
-                    counted = guard.counted_genai_admission(operation, bounded, client.models.count_tokens, **audio)
+                    allowed = {name: value for name, value in (("max_input_audio_seconds", max_input_audio_seconds),
+                                                               ("max_input_image_side", max_input_image_side)) if value is not None}
+                    counted = guard.counted_genai_admission(operation, bounded, client.models.count_tokens, **allowed)
                     automatic_invoke = getattr(guard, 'invoke_prepared_genai', None)
                     if getattr(guard, 'automatic_accounting_enabled', False) is True and callable(automatic_invoke):
                         return automatic_invoke(operation, counted, bounded, dispatch)

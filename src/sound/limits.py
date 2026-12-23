@@ -100,12 +100,12 @@ class NightGuard:
         # Without that list a receipt of an earlier run could be taken for one of this run, so nothing is lowered.
         self._settles = settles and listed is not None
 
-    def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **audio: Any) -> Dict[str, Any]:
+    def counted_genai_admission(self, operation: str, bounded: Any, count_tokens: Any, **allowed: Any) -> Dict[str, Any]:
         with self._one:
-            return self._admit(operation, bounded, count_tokens, audio)
+            return self._admit(operation, bounded, count_tokens, allowed)
 
-    def _admit(self, operation: str, bounded: Any, count_tokens: Any, audio: Dict[str, Any]) -> Dict[str, Any]:
-        counted = self._guard.counted_genai_admission(operation, bounded, count_tokens, **audio)
+    def _admit(self, operation: str, bounded: Any, count_tokens: Any, allowed: Dict[str, Any]) -> Dict[str, Any]:
+        counted = self._guard.counted_genai_admission(operation, bounded, count_tokens, **allowed)
         # Before the hold is kept: a hold without its identity would shift the receipts of all later calls.
         digest = request_digest({"operation": operation, "request": bounded})
         spent = sum(self.costs(), Decimal("0"))
