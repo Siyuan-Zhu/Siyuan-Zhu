@@ -44,6 +44,7 @@ SWITCH_NAMES = (
     "ZEITGEIST_STAND_INS",
     "ZEITGEIST_NOTICE",
     "ZEITGEIST_NOTICE_PHOTOS",
+    "ZEITGEIST_LAST_SCENES",
     "ZEITGEIST_WHY",
     "ZEITGEIST_SPEND_SHADOW",
     "ZEITGEIST_LISTEN_PAGE",
@@ -64,7 +65,7 @@ ENVIRON = {
 EXPECTED_KEYS = {
     "record_schema", "kind", "date", "written_at", "commit", "switches", "models", "prompt_path",
     "attempts_used", "groups", "evidence_text", "chosen_cluster_id", "chosen_rank", "candidate_words",
-    "word", "gloss", "thesis", "commission_sha256", "prompt_sha256", "revised_by_photo_recovery",
+    "word", "gloss", "thesis", "visual_anchor", "commission_sha256", "prompt_sha256", "revised_by_photo_recovery",
     "main_pass", "intake_hash", "cutoffs_source", "arm", "repeat", "tests", "links", "realm_counts",
     "chosen_mapped", "reflector_candidate",
 }

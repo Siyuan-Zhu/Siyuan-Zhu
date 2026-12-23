@@ -44,6 +44,7 @@ sys.path.insert(0, str(ROOT))
 from src.zeitgeist import adk_pipeline as pipeline  # noqa: E402
 from src.zeitgeist import embedding_migration as em  # noqa: E402
 from src.zeitgeist import judge_calibration as jc  # noqa: E402
+from src.zeitgeist import last_scenes  # noqa: E402
 from src.zeitgeist import own_group  # noqa: E402
 from src.zeitgeist import reflector  # noqa: E402
 from src.zeitgeist import returning_lead  # noqa: E402
@@ -216,6 +217,10 @@ def run_private(store: Any, *, genai_client: Any, now: datetime, run_models: Run
             candidate = _candidate_for(bool(packet), store, clusters, now)
             if candidate is not None and candidate["group"] is not None:
                 packet["extra_group"] = candidate["group"]
+            # And the same scenes of the last nights.
+            if pipeline.intake.switch_on(last_scenes.SWITCH):
+                packet["scenes"], scenes_line = last_scenes.tonight(store, date_iso)
+                lines.append(scenes_line)
             commission = pipeline.commission_daily_zeitgeist(
                 clusters, history_words_30d=_history_words(entries, date_iso), genai_client=genai_client,
                 owner_override={}, model_name=run_models.current("director"), run_models=run_models, **packet,
