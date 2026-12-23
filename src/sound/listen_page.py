@@ -492,11 +492,12 @@ def _music_credit(raw: Mapping[str, object], narrow: bool = False) -> str:
     return f'{name}{NARROW_DOT if narrow else " · "}<span class="end">{links}</span>'
 
 
-def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False) -> str:
+def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False, icon: str | None = None) -> str:
     music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece, narrow)}</dd></div>' if night.piece else ""
     # On a night with music, by the owner's word (19 Dec 2026, 18:12), for Jamendo's API terms 3.1; the privacy page is always on the site.
-    # The link carries the night, so that the privacy page can lead back to it (privacy.js).
-    privacy = f'<a id="privacy" href="{PRIVACY_PATH}?from={night.date}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
+    # The link carries the night and the mark of its icon, so that the privacy page can lead back to it and show the same icon (privacy.js).
+    mark = f"&amp;icon={icon.split('.')[-2]}" if icon else ""
+    privacy = f'<a id="privacy" href="{PRIVACY_PATH}?from={night.date}{mark}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
     unsplash = f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>'
     photograph = f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a>' + (
         f'{NARROW_DOT}<span class="end">{unsplash}</span>' if narrow else f" · {unsplash}")
@@ -513,8 +514,9 @@ def _privacy_body(lines: Sequence[str]) -> str:
     return f'<ul class="src" role="list">{companies}</ul><p class="say">{said}</p>'
 
 
-def privacy_html(files: Mapping[str, str], music: bool) -> str:
-    """The privacy page: plain, with no photograph and no bar, and the way back: to the front page, or with privacy.js to the night it was opened from."""
+def privacy_html(files: Mapping[str, str], music: bool, icon: str) -> str:
+    """The privacy page: plain, with no photograph and no bar, and the way back: to the front page, or with privacy.js to the night it was opened from.
+    icon is the front page's, and privacy.js shows the one of that night."""
     preload = f'<link rel="preload" href="{files[SMALL_FONT]}" as="font" type="font/woff2" crossorigin>\n'
     return f"""<!doctype html>
 <html lang="en" data-layout="note">
@@ -525,7 +527,7 @@ def privacy_html(files: Mapping[str, str], music: bool) -> str:
 <meta name="color-scheme" content="light dark">
 <title>Privacy</title>
 <link rel="canonical" href="{SITE}{PRIVACY_PATH}">
-<link rel="icon" type="image/svg+xml" href="{files['icon.svg']}">
+{icon}
 {preload}<link rel="stylesheet" href="{files['page.css']}">
 <main><h1>Privacy</h1>{_privacy_body(PRIVACY_LINES[music])}</main>
 <footer><div class="way"><a id="back" href="/">Back to the edition</a></div></footer>
@@ -547,6 +549,15 @@ def _icon_links(folder: str, marks: Mapping[str, str], files: Mapping[str, str])
         return f'<link rel="icon" type="image/svg+xml" href="{files["icon.svg"]}">'
     tab = [f'<link rel="icon" type="image/png" sizes="{size}x{size}" href="{folder}{marks[TAB_ICON.format(size)]}">' for size in (32, 64)]
     return "\n".join([*tab, f'<link rel="apple-touch-icon" href="{folder}{marks[TAB_ICON.format(180)]}">'])
+
+
+ICON_LINKS = re.compile(r'(?:<link rel="(?:apple-touch-)?icon"[^>]*>\n)+')
+
+
+def with_icon_of(page: str, front: str) -> str:
+    """page with the icon that front names. A page that names none stays as it is."""
+    icon = ICON_LINKS.search(front)
+    return ICON_LINKS.sub(lambda _: icon[0], page) if icon else page
 
 
 def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture: Picture = Picture(), space: object = DEFAULT_SPACE,
@@ -610,7 +621,7 @@ def night_html(night: Night, files: Mapping[str, str], dark_plate: bool, picture
 <link rel="stylesheet" href="{files['space.css']}">
 {style}<link rel="stylesheet" href="{folder}{escape(marks.get("night.css", "night.css"))}">
 <main><div class="plate"><div class="plate-in"><h1 class="word"{upper}>{word}</h1>{_figure(night, dark_plate, picture, space, dark, marks, "moves" in state)}<p class="phrase"{italic}>{_phrase_html(night, space == "spine")}</p>{sound}</div></div></main>
-{_credits_html(night, privacy_link, space in SCENES)}
+{_credits_html(night, privacy_link, space in SCENES, marks.get(TAB_ICON.format(TAB_LOADS)))}
 <i id="end" hidden></i>
 {scripts}</html>
 """
@@ -708,6 +719,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
                 privacy_link: bool | None = None, template_bar: bool = False, casts: Mapping[str, bytes] = MappingProxyType({}),
                 dresses: Mapping[str, Dress] = MappingProxyType({}), icons: Mapping[str, Mapping[int, bytes]] = MappingProxyType({})) -> dict[str, dict[str, object]]:
     files, notes = _publish_assets(out, assets, any(picture.layout for picture in pictures.values())), {}
+    icon = _icon_links("", {}, files)
     for night in ordered:
         began, folder, dark = time.perf_counter(), out / str(night.date), plates / f"{night.date}-dark.webp"
         folder.mkdir()
@@ -758,6 +770,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
                 shutil.copyfile(plate, folder / marks[name])
         if newest:
             (out / "index.html").write_text(html, "utf-8")
+            icon = _icon_links(f"/{night.date}/", marks, files)
         sent, on_disk = _weight(html, out, own | {"night.css": css.encode("utf-8")})
         notes[str(night.date)] = {"template": picture.name or "photograph", "space": space, "reason": picture.reason, "bytes": sent, "disk_bytes": on_disk,
                                   "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -765,7 +778,7 @@ def _write_site(ordered: Sequence[Night], plates: Path, out: Path, assets: Path,
     (out / ".htaccess").write_text((assets / "htaccess").read_text("utf-8").replace("{policy}", _policy(ordered)), "utf-8")
     (out / "LICENCES.txt").write_text(_licences(ordered), "utf-8")
     (out / "privacy").mkdir()
-    (out / "privacy" / "index.html").write_text(privacy_html(files, any(night.piece for night in ordered)), "utf-8")
+    (out / "privacy" / "index.html").write_text(privacy_html(files, any(night.piece for night in ordered), icon), "utf-8")
     return notes
 
 

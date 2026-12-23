@@ -194,7 +194,7 @@ def test_a_quarter_of_the_ground_too_bright_is_too_much():
 
 def test_the_photograph_alone_ends_with_the_next_press_or_escape_and_stays_off_paper():
     script = (ASSETS / "picture.js").read_text("utf-8")
-    assert "button.addEventListener('click', () => turn(!root.hasAttribute('data-alone')))" in script and "if (event.key === 'Escape') turn(false)" in script
+    assert "if (!rested) turn(!root.hasAttribute('data-alone'))" in script and "if (event.key === 'Escape') turn(false)" in script
     assert "@media print{.alone{display:none}" in STYLE and re.search(r"\[data-alone\] \.word,[^{]*\{opacity:0\}", STYLE)
     assert re.search(r'@media \(forced-colors:active\)\{[^@]*html\[data-space="spine"\] \.word\{background:none;color:CanvasText\}', STYLE)
 
