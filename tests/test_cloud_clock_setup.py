@@ -81,7 +81,13 @@ if words == "version":
 elif "value(projectNumber)" in words:
     print("1234")
 elif words.startswith("secrets versions describe"):
-    print(os.environ["SECRET_STATE"])
+    print(os.environ["ENGINE_STATE" if "--secret engine-github-token" in words else "SECRET_STATE"])
+elif words.startswith("secrets versions add"):
+    Path(os.environ["KEPT"]).write_text(sys.stdin.read())
+elif words.startswith("run jobs execute"):
+    sys.exit(os.environ["CHECK"] == "failed")
+elif words.startswith("logging read"):
+    print("[engine] stopped at the right to write to the repository")
 elif words.startswith("secrets describe"):
     sys.exit(1)
 elif words.startswith("builds submit"):
@@ -97,8 +103,8 @@ elif words.startswith("show"):
 """
 
 
-def run(answer="yes\n", secret="ENABLED", plan=GOOD, terraform="Terraform v1.9.8", build="made"):
-    """Runs setup.sh with stand-ins for gcloud and terraform; gives its exit code, its words and the calls it made."""
+def run(answer="yes\n", secret="ENABLED", plan=GOOD, terraform="Terraform v1.9.8", build="made", engine=None, check="passed", kept=None, **more):
+    """Runs setup.sh with stand-ins for gcloud and terraform; gives its exit code, its words and the calls it made. `kept` gets what was stored."""
     with tempfile.TemporaryDirectory() as made:
         folder = Path(made)
         for name in ("gcloud", "terraform"):
@@ -107,8 +113,11 @@ def run(answer="yes\n", secret="ENABLED", plan=GOOD, terraform="Terraform v1.9.8
         (folder / "plan.json").write_text(json.dumps(plan))
         done = subprocess.run(["bash", str(FOLDER / "setup.sh")], input=answer, capture_output=True, text=True, cwd=folder,
                               env={"PATH": f"{folder}:{os.environ['PATH']}", "HOME": made, "CALLS": str(folder / "calls"), "SECRET_STATE": secret,
-                                   "TERRAFORM_SAYS": terraform, "BUILD": build,
+                                   "TERRAFORM_SAYS": terraform, "BUILD": build, "CHECK": check, "ENGINE_STATE": secret if engine is None else engine,
+                                   "KEPT": str(folder / "kept"), **more,
                                    "PLAN_JSON": str(folder / "plan.json")})
+        if kept is not None and (folder / "kept").exists():
+            kept.append((folder / "kept").read_text())
         return done.returncode, done.stdout + done.stderr, (folder / "calls").read_text()
 
 
@@ -164,3 +173,42 @@ def test_a_refused_build_names_the_three_rights_and_gives_none_itself():
     assert code != 0 and "terraform plan" not in calls and "add-iam-policy-binding" not in calls
     for right in ("roles/storage.objectViewer", "roles/artifactregistry.writer", "roles/logging.logWriter"):
         assert f"serviceAccount:1234-compute@developer.gserviceaccount.com --role {right}" in words
+
+
+TOKEN = "github_pat_" + "A1b2" * 20
+
+
+def test_the_engines_token_is_asked_for_once_and_goes_only_into_its_secret():
+    kept = []
+    code, words, calls = run(engine="", answer=f"{TOKEN}\nyes\n", kept=kept)
+    assert code == 0 and kept == [TOKEN], words
+    assert TOKEN not in words and TOKEN not in calls
+    assert "secrets versions add engine-github-token --data-file=-" in calls and "secrets versions add github-dispatch-token" not in calls
+    assert run(answer="yes\n", kept=kept)[0] == 0 and kept == [TOKEN], "a token that is there is not asked for again"
+
+
+def test_a_wrong_paste_is_not_kept_or_repeated_and_stops_before_anything_is_built():
+    for paste in ("", "yes\n", "ghp_" + "a" * 36 + "\n", TOKEN + " extra\n", TOKEN[:20] + "\n"):
+        kept = []
+        code, words, calls = run(engine="", answer=paste, kept=kept)
+        assert code != 0 and kept == [] and "Nothing was kept" in words and "secrets create" not in calls and "builds submit" not in calls
+        assert not paste.strip() or paste.strip() not in words
+
+
+def test_a_newer_token_can_take_the_place_of_the_old_one():
+    kept = []
+    assert run(answer=f"{TOKEN}\nyes\n", kept=kept, NEW_ENGINE_TOKEN="yes")[0] == 0 and kept == [TOKEN]
+
+
+def test_the_free_check_runs_after_the_keys_and_only_on_enter():
+    code, words, calls = run(answer="yes\n\n")
+    assert code == 0 and "Ready:" in words and calls.index("terraform apply") < calls.index("run jobs execute zeitgeist-engine")
+    assert "--args check --wait" in calls and "--args rehearse" not in calls and "gcloud scheduler" not in calls
+    for answer in ("yes\nlater\n", "yes\n"):
+        code, words, calls = run(answer=answer)
+        assert code == 0 and "run jobs execute" not in calls and "not done yet" in words and "Ready:" not in words
+
+
+def test_a_failed_check_says_where_it_stopped():
+    code, words, _ = run(answer="yes\n\n", check="failed")
+    assert code != 0 and "stopped at the right to write" in words and "NEW_ENGINE_TOKEN=yes" in words and "Ready:" not in words

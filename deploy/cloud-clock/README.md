@@ -14,21 +14,21 @@ The engine's own job, `zeitgeist-engine`, is here too. It makes the whole editio
 
 ## Set it up (David, once)
 
-1. **Make the GitHub token.** On GitHub: Settings, Developer settings, Fine-grained tokens. Only this repository, with one permission: Actions, read and write. Put it in Secret Manager's web form as a new secret named `github-dispatch-token`. Never type it into a command or a chat. Note the day it ends: on that day the clock stops starting the edition.
-   Make a second token the same way for the engine, only for this repository, with two permissions: Contents, read and write, and Variables, read. Its secret is named `engine-github-token`. The day it ends, the engine stops and GitHub makes the edition.
+1. **Make the GitHub token.** On GitHub: Settings, Developer settings, Fine-grained tokens. Only this repository, with one permission: Actions, read and write. Put it in Secret Manager's web form as a new secret named `github-dispatch-token`. Never type a token into a command or a chat. Note the day it ends: on that day the clock stops starting the edition.
+   Make a second token the same way for the engine, only for this repository, with two permissions: Contents, read and write, and Variables, read. Keep its page open: step 2 asks for it once, without showing it, and puts it into Secret Manager as `engine-github-token`. To put a newer one there, run step 2 with `NEW_ENGINE_TOKEN=yes` in front. The day it ends, the engine stops and GitHub makes the edition.
 2. **Open Google Cloud Shell** and run:
 
 ```
 git clone --depth 1 https://github.com/Siyuan-Zhu/Siyuan-Zhu && Siyuan-Zhu/deploy/cloud-clock/setup.sh
 ```
 
-   Cloud Shell no longer brings Terraform. When the script says that it is missing, install it from [HashiCorp's page](https://developer.hashicorp.com/terraform/install) into `~/bin`, check its SHA-256 and run the script with `PATH="$HOME/bin:$PATH"` in front. Version 1.9.8 worked on Dec 22, 2026. When the images are refused, the script prints the three rights that the build account needs.
+   Cloud Shell no longer brings Terraform. When the script says that it is missing, install it from [HashiCorp's page](https://developer.hashicorp.com/terraform/install) into `~/bin`, where the script looks for it, check its SHA-256 and run the script again. Version 1.9.8 worked on Dec 22, 2026. When the images are refused, the script prints the three rights that the build account needs.
 
 3. **Read the plan and type yes.** The script stops by itself when the plan would delete something or change more of the existing GitHub provider than the one added attribute. Nobody else runs it.
 
 4. **For the second place to look,** set three repository variables on GitHub: `SITE_LOOK_BUCKET` and `SITE_LOOK_JOB` with the values that the script prints at its end, and `SITE_SECOND_LOOK` with the word `on`.
 
-5. **For the engine, give it its keys.** On GitHub: Settings, Environments, New environment, named `engine-keys`. Limit it to the branch `main` and name yourself as the reviewer before anything else, because this environment is what lets a run add a key. Then start the workflow "Engine keys" once. It copies the four service keys into Secret Manager and shows none.
+5. **For the engine, give it its keys.** On GitHub: Settings, Environments, New environment, named `engine-keys`. Limit it to the branch `main` and name yourself as the reviewer before anything else, because this environment is what lets a run add a key. Do this before step 2. At its end the script asks for the workflow "Engine keys": start it once and approve it. It copies the four service keys into Secret Manager and shows none. Then the script runs the free check and prints `Ready` or the reason.
 
 Running it again is safe. Terraform's state is kept in the private bucket `git-readme-features-terraform-state`.
 
