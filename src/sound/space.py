@@ -23,7 +23,7 @@ from typing import Mapping
 import unicodedata
 
 from src.sound.edition import TEXT_CONTRAST, Night, contrast
-from src.sound.scene import SCENES, takes_scene, word_width
+from src.sound.scene import LONGEST_PHRASE, SCENES, takes_scene, word_width
 
 SPACES = ("whole", "edge", "window")
 DEFAULT_SPACE = "whole"
@@ -42,6 +42,14 @@ SEEN_LEAST = 0.33
 LIGHT_RATIO = 1.2
 # The word shrinks to the photograph's width there. One of this length, in its own type size, still has 25 px on the smallest phone.
 LIGHT_WORD = 12
+# The words in a column beside the whole photograph, the same the other way round, and the word over the whole width with the photograph under it at
+# the right. Nothing of the photograph is cut or covered, so nobody has to have looked at it.
+BESIDE = ("aside", "facing")
+ACROSS = "across"
+APART = (*BESIDE, ACROSS)
+# What must be one line there (longest_part) may be this wide: a small phone still shows it large enough.
+APART_WORD = 13
+OFF_MIDDLE = (*SCENES, *APART)
 # The sheet that a photograph is drawn on: engrave.py cuts the photograph to this shape in its middle.
 SHEET_W, SHEET_H = 1350, 900
 # The longest word, in its own type size, that stays large on a phone's whole window, and the longest phrase under it.
@@ -68,6 +76,7 @@ class PhotoFacts:
     tones: tuple[float, float, float] = (0.0, 0.5, 1.0)
     heart: tuple[Box, ...] = ()
     home: tuple[float, float] | None = None
+    dark: bool = False   # mostly dark, as cast.is_night measures it; compose says it for the pages of APART
 
     def __post_init__(self) -> None:
         boxes = all(len(box) == 4 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1 for box in (*self.keep, *self.heart))
@@ -112,15 +121,20 @@ def place_and_side(night: Night, space: object) -> tuple[str, str]:
     scene is an arrangement of its own."""
     if space in SCENES:
         return str(space), "left"
+    if space in APART:
+        return {"aside": ("beside", "left"), "facing": ("beside", "right"), ACROSS: (ACROSS, "left")}[space]
     return ("under", "centre") if space == LIGHT else (page_place(night), page_side(night))
 
 
 def arrangement(marks: Mapping[str, str]) -> str | None:
     """Where a reader finds the words of a page, from the page's own marks (drawing, place, side); None when it has none. A drawing with the word
-    under it and a photograph with the word on its middle line are the same: how the picture is made does not count, nor its frame."""
+    under it and a photograph with the word on its middle line are the same: how the picture is made does not count, nor its frame.
+    The words beside the photograph are the same at its left and at its right."""
     drawing = marks.get("drawing")
     if drawing:
         return "under, centre" if drawing == "under" else f"in the drawing, {drawing}"
+    if marks.get("place") == "beside":
+        return "beside"
     return f"{marks['place']}, {marks['side']}" if "place" in marks and "side" in marks else None
 
 
@@ -207,6 +221,13 @@ def takes_light(night: Night) -> bool:
     return _short_words(night, LIGHT_WORD) and night.photo_width / night.photo_height >= LIGHT_RATIO
 
 
+def apart(night: Night) -> tuple[str, ...]:
+    """The pages with the words apart from the photograph that this night can have."""
+    if len(night.phrase) > LONGEST_PHRASE:
+        return ()
+    return tuple(space for space in APART if longest_part(night, space) <= APART_WORD)
+
+
 def allowed(night: Night, facts: PhotoFacts | None) -> tuple[str, ...]:
     """The layouts in which nothing of this night is lost, always with the whole photograph. The order says nothing."""
     fits = {"edge": True, "window": _short_words(night, WINDOW_WORD)}
@@ -217,6 +238,8 @@ def pick_space(night: Night, asked: object, facts: PhotoFacts | None) -> str:
     """The layout that was asked for when it is allowed. Else the whole photograph."""
     if asked == LIGHT and takes_light(night):
         return LIGHT
+    if asked in apart(night):
+        return str(asked)
     if asked in SCENES and takes_scene(night, asked, facts.heart if facts else None):
         return asked
     return asked if isinstance(asked, str) and asked in allowed(night, facts) else DEFAULT_SPACE
@@ -226,6 +249,8 @@ def is_dark(night: Night, space: str, facts: PhotoFacts | None) -> bool:
     """Whether the page takes its dark colours for every reader, because its letters or its ground grow out of a dark photograph."""
     if space == LIGHT or space in SCENES:
         return True
+    if space in APART:
+        return facts is not None and facts.dark
     if page_place(night) == "on":
         # The edition measured the photograph under its letters: light ink stands on a dark place.
         return contrast(night.ink[1], "#000000") > contrast(night.ink[1], "#ffffff")
@@ -259,10 +284,12 @@ def veils(colours: dict, space: str, facts: PhotoFacts) -> tuple[float, float]:
 
 
 def longest_part(night: Night, space: str) -> float:
-    """The width that must fit on one line: the whole word of the whole window and in the light, elsewhere the longest of its parts. A scene sets the
-    word by its true width."""
-    if space in SCENES:
-        return word_width(night)
+    """The width that must fit on one line: the whole word of the whole window, in the light, in a scene and across, elsewhere the longest of its parts. Off the
+    middle it is the true width of the letters."""
     word = night.word_line
+    if space in SCENES or space == ACROSS:
+        return word_width(night)
+    if space in BESIDE:
+        return max(word_width(replace(night, word=part, word_line=replace(word, text=part))) for part in word.text.split())
     parts = [word.text] if space in ("window", LIGHT) else word.text.split()
     return math.ceil(max(ems(part, word.upper, word.tracking) for part in parts) * 100) / 100

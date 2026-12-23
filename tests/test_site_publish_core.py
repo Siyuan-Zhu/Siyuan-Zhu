@@ -44,6 +44,7 @@ def music_site(root: Path, day: str, music: bool, word="tonight") -> Path:
 class World:
     """The host is a dict: each upload replaces all of it, as hostinger up does. live_equals looks only at what a visitor can ask for, as the real one."""
     checked_from = "GitHub"
+    choice = asked = "taken"   # somebody chose the night's page
 
     def __init__(self, tmp, clock=MORNING, edition=True, front=True):
         self.tmp, self.clock, self.edition, self.front = tmp, clock, edition, front
@@ -61,11 +62,11 @@ class World:
     def verify(self, built): pass
 
     def drop_choice(self):
-        had, self.choice = getattr(self, "choice", None) == "taken", getattr(self, "choice", None) and "not taken: the walk"
+        had, self.choice = self.choice == "taken", self.choice and "not taken: the walk"
         return had
 
     def keep_choice(self):
-        self.choice = getattr(self, "asked", None)
+        self.choice = self.asked
 
     def seal(self, day):
         self.sealed_at = len(self.uploads), getattr(self, "halved", False)
@@ -102,7 +103,7 @@ class World:
         return Built(site(out / name, day, "tonight"), name, "seal")
 
     def walk(self, built):
-        if self.walk_red or getattr(self, "choice", None) == "taken" and getattr(self, "choice_breaks_the_walk", False) or built.name == "PAGE" and self.spoils == "walk":
+        if self.walk_red or self.choice == "taken" and getattr(self, "choice_breaks_the_walk", False) or built.name == "PAGE" and self.spoils == "walk":
             raise Red("walk: a host outside the two named")
 
     def upload(self, folder):
@@ -169,12 +170,12 @@ def test_the_night_is_built_with_the_last_arrangement_in_hand(tmp_path, kept):
     assert seen == ["in the drawing, free"]
 
 
-def test_a_chosen_page_that_fails_its_walk_makes_way_and_the_piece_stays(tmp_path):
+def test_a_chosen_page_that_always_fails_its_walk_ends_as_the_usual_one_without_the_piece(tmp_path):
     world = World(tmp_path)
     world.tonight_plays, world.choice, walks = True, "taken", []
     world.walk = lambda built: walks.append(built.name) or world.choice == "taken" and (_ for _ in ()).throw(Red("walk"))
     built = nightly.made(world, "2026-12-20", None, tmp_path / "work")
-    assert walks == ["PAGE", "PAGE"] and built.name == "PAGE" and world.builds == [True, True] and world.music == "yes"
+    assert walks == ["PAGE", "PAGE", "QUIET", "QUIET"] and built.name == "QUIET" and world.choice == "not taken: the walk"
 
 
 def test_a_fault_of_the_piece_does_not_cost_the_night_its_chosen_page(tmp_path):
@@ -451,17 +452,87 @@ def test_a_broken_log_line_is_skipped_and_alerted(tmp_path, kept):
     assert row["result"] == "green" and row["log_broken"] == 1
 
 
-def test_a_chosen_page_that_fails_its_walk_makes_way_for_the_usual_one(tmp_path, kept):
+def test_a_chosen_page_that_fails_its_walk_makes_way_for_the_usual_one_which_stays_off_the_site(tmp_path, kept):
     world = World(tmp_path)
     up_now(world, kept)
     world.choice, world.choice_breaks_the_walk = "taken", True
     row = go(world, kept, tmp_path)
-    assert row["result"] == "green" and row["choice"] == "not taken: the walk" and len(world.builds) == 2
+    assert row["result"] == "held" and row["choice"] == "not taken: the walk" and len(world.builds) == 2 and not world.uploads
     world = World(tmp_path)
     world.walk_red, world.choice = True, None
     with pytest.raises(Red, match="walk"):
         nightly.made(world, "2026-12-20", None, tmp_path / "once")
     assert len(world.builds) == 1   # without a choice a failed walk is not tried again
+
+
+@pytest.mark.parametrize("choice, why", [(None, "nobody chose this night's page"), ("not taken: no_room", "the chosen page was not taken: no_room")])
+def test_a_page_that_nobody_chose_is_not_uploaded_and_a_choice_the_same_morning_puts_it_up(tmp_path, kept, choice, why):
+    world = World(tmp_path)
+    up_now(world, kept)
+    world.choice, before = choice, dict(world.host)
+    row = go(world, kept, tmp_path)
+    assert (row["result"], row["why"]) == ("held", why) and "taken_down" not in row and nightly.Log(kept).of("2026-12-20")[-1]["result"] == "held"
+    assert world.uploads == [] and world.host == before and not (kept / "2026-12-20").exists() and not list((tmp_path / "alerts").glob("*"))
+    assert go(world, kept, tmp_path, upload=False)["result"] == "walked"   # a rehearsal still shows the usual page
+    world.choice = "taken"
+    assert go(world, kept, tmp_path)["result"] == "green" and nightly.Log(kept).up() == "2026-12-20"
+
+
+def test_a_held_night_says_what_was_taken_down_and_is_still_on_the_site(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE)
+    world.clock, world.choice, world.withdrawn, world.taken = MORNING, None, ["2026-12-18"], ["2026-12-01", "2026-12-17"]   # the 1st left the site long ago
+    assert go(world, kept, tmp_path)["taken_down"] == ["2026-12-17", "2026-12-18"]
+    world.taken_down = unreadable
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "held" and "nobody can read" in row["taken_down"]
+
+
+def test_a_night_built_again_without_its_piece_is_held_when_it_loses_the_chosen_page(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    world.clock, world.tonight_plays, build = MORNING, True, world.build
+
+    def later(day, half, out, piece):
+        world.withdrawn = ["2026-12-18", "2026-12-20"]   # the take-down arrives while the page with the piece is being built
+        if not piece:
+            world.choice = "not taken: too slow"
+        return build(day, half, out, piece)
+
+    world.build, uploads = later, len(world.uploads)
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "held" and world.builds[-2:] == [True, False] and len(world.uploads) == uploads
+    assert row["cleared"] == row["taken_down"] == ["2026-12-18"]   # out of the kept copy, still on the host
+
+
+def test_a_held_night_says_so_too_when_an_earlier_run_only_cleared_the_kept_copy(tmp_path):
+    world, kept, _ = mixed(tmp_path, *THREE, makes_quiet=True)
+    world.clock, world.withdrawn, seen = MORNING, ["2026-12-18"], world.live_equals
+    world.live_equals = lambda *words, **more: False   # the site is not as it was kept: red before any upload
+    assert go(world, kept, tmp_path)["result"] == "red"
+    world.live_equals, world.choice = seen, None
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "held" and "cleared" not in row and row["taken_down"] == ["2026-12-18"]
+
+
+def test_a_held_night_is_red_when_the_site_is_not_the_kept_one(tmp_path, kept):
+    world = World(tmp_path)
+    up_now(world, kept)
+    world.choice, world.host = None, {}
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "red" and "what is up is not the kept night" in row["why"] and world.uploads == []
+
+
+def test_a_chosen_page_that_fails_only_with_its_piece_goes_up_without_it(tmp_path, kept):
+    world, build = World(tmp_path), World.build
+    up_now(world, kept)
+    world.tonight_plays = True
+
+    def choosy(day, half, out, piece):
+        world.choice = "not taken: compose" if piece else "taken"
+        return build(world, day, half, out, piece)
+
+    world.build = choosy
+    row = go(world, kept, tmp_path)
+    assert row["result"] == "green" and world.builds == [True, False] and row["music"] == "left out: the chosen page with it was not taken: compose"
 
 
 def test_a_rehearsal_is_red_when_the_host_tool_is_not_signed_in_and_says_that_the_page_is_right(tmp_path, kept):
@@ -816,12 +887,14 @@ def test_a_kept_site_whose_own_files_forbid_its_music_is_mended_by_a_quiet_night
     assert MUSIC_RULE in world.host[".htaccess"].decode() and "Music · Jamendo" in world.host["privacy/index.html"].decode()
 
 
-@pytest.mark.parametrize("step, why", [("build", "refused: the page is over the contract"), ("hang", "TimeoutError"), ("walk", "walk: a host outside the two named")])
-def test_a_piece_that_spoils_any_step_before_the_upload_is_left_out(tmp_path, step, why):
+@pytest.mark.parametrize("step, why, builds", [   # a chosen page that fails its walk with the piece is first tried as the usual page, which keeps the piece
+    ("build", "refused: the page is over the contract", [True, False]), ("hang", "TimeoutError", [True, False]),
+    ("walk", "walk: a host outside the two named", [True, True, False])])
+def test_a_piece_that_spoils_any_step_before_the_upload_is_left_out(tmp_path, step, why, builds):
     world, kept, _ = mixed(tmp_path, ("2026-12-19", False))
     world.clock, world.tonight_plays, world.spoils = MORNING, True, step
     row = nightly.night(world, kept, "2026-12-20", tmp_path / "alerts")
-    assert row["result"] == "green" and row["music"] == f"left out: {why}" and world.builds == [True, False]
+    assert row["result"] == "green" and row["music"] == f"left out: {why}" and world.builds == builds
     assert nightly.playing(kept / "2026-12-20/site") == set()
 
 

@@ -7,7 +7,7 @@ fixed_choice() picks one by a rule that does not look at the picture; record() s
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
 from pathlib import Path
@@ -24,12 +24,14 @@ from src.sound.edition import JAMENDO_HOST, Night
 from src.sound.engrave import MAX_BYTES
 from src.sound.listen_page import DRAWN_LAYOUTS, SealedFiles, SiteReport, accepted_nights, fits_a_phone, read_drawn
 from src.sound.scene import SCENES, Dress, read_dress, reads_on, takes_scene, worn
-from src.sound.space import LIGHT, UNSEEN, PhotoFacts, allowed, arrangement, place_and_side, takes_light
+from src.sound.space import ACROSS, APART, LIGHT, OFF_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, place_and_side, takes_light
 
 # The drawn layouts as drawn.py names them, in the order that they are made in, with the folder that each one is made in.
 DRAWN = {"in the sky": "sky", "left free": "free", "inside": "inside", "under": "under"}
 # The ones that put the word in the picture: the fixed rule takes the first of these that was made, else the drawing under it.
 IN_THE_PICTURE = ("drawn: in the sky", "drawn: left free", "drawn: inside")
+# The pages that no rule ever takes: somebody looked at the night and chose one of them.
+BY_NAME_ONLY = tuple(f"space: {space}" for space in (LIGHT, *OFF_MIDDLE))
 NOT_POSSIBLE = "is not possible here"
 # What the picture itself says against a drawing (engrave.NoDrawing and breaks_marks): the night is whole and keeps its photograph spaces.
 # Any other reason is a fault of the file or the machine, and stops the build.
@@ -38,6 +40,9 @@ SPACE_REASONS = {
     "whole": "the whole photograph, the way back that every night has",
     "edge": "the photograph from edge to edge: nothing of the night is lost",
     "window": "the photograph in the whole window: nothing of the night is lost",
+    "aside": "the words in a column at the left of the whole photograph",
+    "facing": "the words in a column at the right of the whole photograph",
+    ACROSS: "the word over the whole width, the whole photograph under it at the right",
     LIGHT: "the whole photograph, with its own light on the page under it",
     "spine": "the whole photograph at the left edge, the word upright in its dark side",
     "corner": "the whole photograph at the top right, the word from the ground into it",
@@ -56,7 +61,7 @@ class Candidate:
 def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder: Path, with_light: bool = False,
                dress: Dress | None = None) -> list[Candidate]:
     """Every layout that this night allows. Each drawn layout is made in its own folder inside folder; a space needs no file. With with_light
-    the pages are there too that no rule ever takes: the page in the photograph's light, for a photograph that is mostly dark, and the scenes, in dress."""
+    the pages of BY_NAME_ONLY are there too, as far as they suit the night: the photograph's light needs a mostly dark photograph, a scene its dress."""
     if not drawn.can_shape():
         raise ValueError("the letters cannot be measured on this machine (raqm is missing), so the drawn layouts cannot be asked")
     found = []
@@ -73,6 +78,7 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
     if with_light and takes_light(night) and is_night(photograph):
         spaces.append(LIGHT)
     if with_light:
+        spaces += apart(night)
         dressed, hearts = worn(night, dress), facts.heart if facts else None
         word = dressed.colours["dark"]["word"] or dressed.colours["dark"]["ink"]
         spaces += [scene for scene in SCENES if takes_scene(dressed, scene, hearts) and reads_on(photograph, scene, word)]
@@ -81,9 +87,9 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
 
 def fixed_choice(found: list[Candidate], window_first: bool = False) -> Candidate:
     """The rule for a night with music and a night without: the drawing that puts the word in the picture (in the sky, then left free, then
-    inside), else the drawing under the picture, else the photograph from edge to edge when it is allowed, else the whole photograph.
+    inside), else the drawing with the word under it, else the photograph from edge to edge when it is allowed, else the whole photograph.
     With window_first the photograph in the whole window comes before all of them when it is allowed; without it that page is never taken.
-    The page in the photograph's light and the scenes are taken only by name."""
+    The pages of BY_NAME_ONLY are taken by a choice that names them, never by this rule."""
     by_name = {each.name: each for each in found}
     for name in (*(["space: window"] if window_first else []), *IN_THE_PICTURE, "drawn: under", "space: edge", "space: whole"):
         if name in by_name:
@@ -101,8 +107,7 @@ def unlike(night: Night, found: list[Candidate], before: str | None) -> list[Can
     """The pages that the fixed rule may take after a page with the arrangement before: the ones with another arrangement, or all of them when the
     rule has no other to take."""
     others = [each for each in found if arrangement_of(night, each) != before]
-    by_name_only = {f"space: {space}" for space in ("window", LIGHT, *SCENES)}
-    return others if any(each.name not in by_name_only for each in others) else found
+    return others if any(each.name not in ("space: window", *BY_NAME_ONLY) for each in others) else found
 
 
 def fixed_reason(pick: Candidate, music: bool) -> str:
@@ -256,7 +261,9 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
         else:
             pick = next((each for each in found if each.name == name), None)
             if pick is None:
-                raise ValueError(f"{date} has no candidate named {name!r}; it has: {', '.join(each.name for each in found)}")
+                raise refused("not_possible", f"{date} has no candidate named {name!r}; it has: {', '.join(each.name for each in found)}")
+            if dress and name.removeprefix("space: ") not in SCENES:
+                raise refused("dress_without_scene", f"{date}: only a scene wears a dress, and {name!r} is none")
             why = f"named by --pick: {pick.reason}"
         if pick.files:
             if (given := read_drawn(date, pick.files)) is None:
@@ -272,6 +279,8 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
                     print(f"no light for {date}: {fault}", file=sys.stderr)
             if facts:
                 composed.facts[date] = facts
+            if composed.spaces[date] in APART:
+                composed.facts[date] = replace(facts or UNSEEN, dark=is_night(photograph))
             if dress:
                 composed.dresses[date] = dress
         composed.choices[date] = record_of(found, pick, why)
@@ -282,16 +291,23 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
     return composed
 
 
+def refused(code: str, why: str) -> ValueError:
+    """An error with a short code, which the page job may print in its public log."""
+    error = ValueError(why)
+    error.code = code
+    return error
+
+
 def _fell_back(pick: str, page: Mapping[str, object]) -> bool:
-    """Whether the built page is the whole photograph in place of the drawing, the light or the scene that was picked."""
-    if (space := pick.removeprefix("space: ")) in (LIGHT, *SCENES):
+    """Whether the built page is the whole photograph in place of the drawing or the layout that was picked."""
+    if (space := pick.removeprefix("space: ")) in (LIGHT, *OFF_MIDDLE):
         return page.get("space") != space
     return pick.startswith("drawn") and page.get("template") == "photograph"
 
 
 def write_choices(folder: Path, choices: dict[str, dict[str, object]], report: SiteReport) -> None:
     """The choices of the nights that build_site built, in folder (private, beside the drawings): never in the site. A night whose
-    drawing, light or scene was picked but whose page took the whole photograph is marked "fell back". Written whole, also when it is empty (so that
+    drawing or layout was picked but whose page took the whole photograph is marked "fell back". Written whole, also when it is empty (so that
     an old file never stays): a temporary name in the same folder, flushed to disk, then a rename."""
     kept = {}
     for date in report.nights:

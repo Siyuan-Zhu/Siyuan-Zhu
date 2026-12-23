@@ -216,7 +216,7 @@ def test_a_night_without_music_takes_no_trial_and_a_night_with_music_needs_one(w
 
 
 # What the cloud runner keeps of the two lines: nothing else is read.
-COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:corner|edge|light|spine|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
+COMPOSED = re.compile(r"composed: (PAGE|QUIET) (drawn: (?:in the sky|left free|inside|under)|space: (?:across|aside|corner|edge|facing|light|spine|whole|window))(?: \(([a-z0-9 ,:_-]{0,80})\))?")
 FELL_BACK = re.compile(r"fallback: (PAGE|QUIET) drawing fell back to photograph, reason: ([a-z0-9_-]{1,40})")
 
 
@@ -277,7 +277,7 @@ def test_a_scene_is_built_in_the_dress_of_its_choice_file(world, tmp_path):
     assert "--bg:#101112" in style and "--hx:40%" in style
 
 
-@pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "compose"), (["--pick", "space: light"], "other")])
+@pytest.mark.parametrize("words, code", [(["--compose", "PHOTO", "--pick", "space: window"], "not_possible"), (["--pick", "space: light"], "other")])
 def test_a_page_that_the_night_does_not_allow_is_refused(world, tmp_path, words, code):
     photo = str(a_night_photograph(tmp_path / "photo.webp"))
     done, out = build_quiet(world, tmp_path / "q", [photo if word == "PHOTO" else word for word in words])
