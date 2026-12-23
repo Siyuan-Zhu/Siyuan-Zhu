@@ -280,6 +280,8 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%", **({"px": _short(place[0]), "py": _short(place[1])} if facts and facts.moves else {})}
     if space in SCENES:
         values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
+        if space == "room" and facts.keep:   # a phone shows the middle of what must be seen, and the word stands under it
+            values |= {"kx": _short((min(box[0] for box in facts.keep) + max(box[2] for box in facts.keep)) / 2), "ky": _short(max(box[3] for box in facts.keep))}
         if facts.home:
             values |= {"hx": _short(facts.home[0] * 100) + "%", "hy": _short(facts.home[1] * 100) + "%", "far": 1}
     if facts and facts.moves:

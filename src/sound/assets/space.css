@@ -155,28 +155,28 @@
 /* The scenes of scene.py: one ground for every reader, letters at the left. night.css gives the word's true width (--wl) and where the light of the
    photograph is (--lx, --ly). */
 @media screen{
-  html:is([data-space="corner"],[data-space="spine"]) body{--edge:clamp(20px,4.2vw,88px);--say:clamp(21px,3.3svh,34px);position:relative;display:block;min-height:100svh;overflow:clip}
-  html:is([data-space="corner"],[data-space="spine"]) .plate-in{display:block;width:auto;min-height:0;margin:0;padding:0;text-align:left}
-  html:is([data-space="corner"],[data-space="spine"]) .word{margin:0;line-height:1;white-space:nowrap;max-width:none}
-  html:is([data-space="corner"],[data-space="spine"]) .phrase{margin:0;padding:0;font-size:var(--say);line-height:1.24}
-  html:is([data-space="corner"],[data-space="spine"]) :is(.word,.phrase,.sound,footer){z-index:1}
-  html:is([data-space="corner"],[data-space="spine"]) .sound{margin:0;width:100%;min-width:0;max-width:none}
-  html:is([data-space="corner"],[data-space="spine"]) .bar{display:grid;align-items:center;width:100%;min-width:0;font-size:max(17px,calc(var(--say)*.64))}
-  html:is([data-space="corner"],[data-space="spine"]) .bar>:is(.mark,.title,.track,.time){position:relative;inset:auto;margin:0;align-self:center;transform:none}
-  html:is([data-space="corner"],[data-space="spine"]) .bar .mark{color:var(--ink);margin-inline-start:-15px}
-  html:is([data-space="corner"],[data-space="spine"]) .bar .mark svg{top:0}
-  html:is([data-space="corner"],[data-space="spine"]) .bar .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;font-size:1.06em;color:var(--ink);text-align:left}
-  html:is([data-space="corner"],[data-space="spine"]) .bar .time{font-size:.86em;color:var(--quiet)}
-  html:is([data-space="corner"],[data-space="spine"]) .track .line{background:color-mix(in srgb,var(--accent) 58%,var(--bg))}
-  html:is([data-space="corner"],[data-space="spine"]) .track .line::before{--side:50%}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) body{--edge:clamp(20px,4.2vw,88px);--say:clamp(21px,3.3svh,34px);position:relative;display:block;min-height:100svh;overflow:clip}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .plate-in{display:block;width:auto;min-height:0;margin:0;padding:0;text-align:left}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word{margin:0;line-height:1;white-space:nowrap;max-width:none}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .phrase{margin:0;padding:0;font-size:var(--say);line-height:1.24}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) :is(.word,.phrase,.sound,footer){z-index:1}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .sound{margin:0;width:100%;min-width:0;max-width:none}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar{display:grid;align-items:center;width:100%;min-width:0;font-size:max(17px,calc(var(--say)*.64))}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar>:is(.mark,.title,.track,.time){position:relative;inset:auto;margin:0;align-self:center;transform:none}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .mark{color:var(--ink);margin-inline-start:-15px}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .mark svg{top:0}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;font-size:1.06em;color:var(--ink);text-align:left}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .time{font-size:.86em;color:var(--quiet)}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .track .line{background:color-mix(in srgb,var(--accent) 58%,var(--bg))}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .track .line::before{--side:50%}
   /* the credits: one plain line for each */
-  html:is([data-space="corner"],[data-space="spine"]) footer{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:2px;margin:0;padding:0;text-align:left;text-transform:none;letter-spacing:.02em;font-size:14px}
-  html:is([data-space="corner"],[data-space="spine"]) footer :is(dt,.caps){text-transform:none;letter-spacing:inherit}
-  html:is([data-space="corner"],[data-space="spine"]) footer :is(.cred,dl){display:contents}
-  html:is([data-space="corner"],[data-space="spine"]) footer dl>div{display:block;max-width:100%}
-  html:is([data-space="corner"],[data-space="spine"]) footer dt{margin:0 .4em 0 0}
-  html:is([data-space="corner"],[data-space="spine"]) footer a{min-height:24px;min-width:0;white-space:nowrap}
-  html:is([data-space="corner"],[data-space="spine"]) footer .way{display:flex;flex-wrap:wrap;gap:0 1.4em;margin:0}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:2px;margin:0;padding:0;text-align:left;text-transform:none;letter-spacing:.02em;font-size:14px}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer :is(dt,.caps){text-transform:none;letter-spacing:inherit}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer :is(.cred,dl){display:contents}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer dl>div{display:block;max-width:100%}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer dt{margin:0 .4em 0 0}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a{min-height:24px;min-width:0;white-space:nowrap}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer .way{display:flex;flex-wrap:wrap;gap:0 1.4em;margin:0}
 
   /* corner: the photograph runs off the top right corner. The word starts in the ground and runs over its lower left part; under it the sentence at the
      left and the bar at the right, and the credits at the top left. --foot is what the first window keeps under the photograph. */
@@ -189,7 +189,7 @@
   html[data-space="corner"] :is(.phrase,.sound){bottom:clamp(20px,4.4svh,50px)}
   html[data-space="corner"] .phrase{left:calc(var(--edge) + 3px);max-width:calc(100vw - 2*var(--edge) - min(41vw,600px) - 27px)}
   html[data-space="corner"] .sound{right:var(--edge);width:min(41vw,600px)}
-  html:is([data-space="corner"],[data-space="spine"]) .bar{grid-template:"mark title track time" 44px/auto minmax(0,auto) minmax(72px,1fr) auto;column-gap:14px}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar{grid-template:"mark title track time" 44px/auto minmax(0,auto) minmax(72px,1fr) auto;column-gap:14px}
   html[data-space="corner"] footer{left:var(--edge);top:clamp(14px,3.8svh,40px);width:calc(100vw - var(--W) - var(--edge)*1.5)}
 
   /* spine: the photograph stands at the left edge, and the word stands upright in its dark side, from the foot up. The sentence, the bar and the credits
@@ -208,12 +208,41 @@
   /* in a low window the credits stand under the photograph */
   @media (max-height:560px) and (min-width:561px){html[data-space="spine"] body{--say:clamp(14px,2.5vw,20px);--top:0px;grid-template:minmax(calc(100svh - 14px),auto) auto/minmax(0,1fr);padding-bottom:14px}
     html[data-space="spine"] .plate-in{padding-top:14px}html[data-space="spine"] footer{display:flex;flex-wrap:wrap;gap:0 24px;margin:22px 0 0 calc(20px - var(--W))}}
+
+  /* room: the photograph is as high as the window and a little more, so it has no edge above or below, and its light runs out before its right side.
+     --from is where the column of the words begins: 79.5% of the photograph's width, or further left where the window is not wide enough for them. */
+  html[data-space="room"] body{--edge:clamp(20px,3.5vw,72px);--say:clamp(19px,3.1svh,36px);--W:max(107svh*var(--ar),min(72vw,135svh*var(--ar)));--H:calc(var(--W)/var(--ar));
+    --from:min(var(--W)*.68,73vw - var(--edge));--column:min(100vw - var(--edge) - var(--from),max(62svh,300px));--type:min(var(--column)/var(--wl),17svh);--foot:clamp(12px,5svh,54px);
+    display:grid;grid-template:minmax(0,1fr)/minmax(0,var(--column));min-height:max(100svh,372px);padding:0 0 var(--foot) var(--from)}
+  /* the root scrolls, so that the body itself cuts off what the photograph has below it */
+  html[data-space="room"]{overflow:hidden auto}
+  html[data-space="room"] :is(main,.plate){display:contents}
+  html[data-space="room"] .plate-in{align-self:end}
+  html[data-space="room"] figure{position:absolute;left:calc(var(--from) - var(--W)*.795);top:calc(var(--H)*-.028);width:var(--W);--fade:calc(47% - 13%*var(--in));
+    --dusk:rgb(0 0 0/1) calc(100% - var(--fade)*1),rgb(0 0 0/0.97) calc(100% - var(--fade)*0.9),rgb(0 0 0/0.9) calc(100% - var(--fade)*0.8),rgb(0 0 0/0.78) calc(100% - var(--fade)*0.7),rgb(0 0 0/0.62) calc(100% - var(--fade)*0.6),rgb(0 0 0/0.45) calc(100% - var(--fade)*0.5),rgb(0 0 0/0.3) calc(100% - var(--fade)*0.41),rgb(0 0 0/0.18) calc(100% - var(--fade)*0.32),rgb(0 0 0/0.09) calc(100% - var(--fade)*0.23),rgb(0 0 0/0.04) calc(100% - var(--fade)*0.16),rgb(0 0 0/0.014) calc(100% - var(--fade)*0.09),rgb(0 0 0/0.003) calc(100% - var(--fade)*0.04),rgb(0 0 0/0) calc(100% - var(--fade)*0);--room:radial-gradient(58% 150% at 41% 24%,var(--dusk));-webkit-mask-image:var(--room);mask-image:var(--room)}
+  html[data-space="room"] :is(.word,.phrase,.sound){position:relative;justify-self:start;text-align:left}
+  html[data-space="room"] .word{margin:-.3em -.1em -.3em -.155em;padding:.3em .1em;font-size:var(--type);color:color-mix(in oklab,var(--word,var(--ink)),color-mix(in oklab,var(--accent) 50%,#fff) calc(70%*var(--in)))}
+  html[data-space="room"] .phrase{margin-top:calc(var(--type)*.12 + var(--say)*.9);line-height:1.2}
+  html[data-space="room"] .phrase .part{display:block;text-wrap:balance}
+  html[data-space="room"] .sound{margin-top:clamp(8px,3.6svh,40px)}
+  html[data-space="room"] .bar{grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto}
+  html[data-space="room"] .bar .title{white-space:normal;overflow:visible;text-wrap:balance;line-height:1.24}
+  html[data-space="room"][data-state="ready"] .bar .time{font-variant-numeric:lining-nums proportional-nums}
+  html[data-space="room"] footer{--quiet:var(--ink);position:absolute;right:calc(100vw - var(--from) - var(--column));top:clamp(10px,3.4svh,36px);width:auto;max-width:min(calc(var(--column)*.78),330px);font:500 15px/1.5 Corm,Georgia,serif;letter-spacing:.005em;font-variant-numeric:lining-nums;align-items:center;gap:0;justify-items:end;text-align:right}
+  html[data-space="room"] footer .way{justify-content:end}
+  html[data-space="room"] footer span.nb{display:inline}
+  @media (max-height:480px){html[data-space="room"] footer{right:var(--edge);max-width:calc(100vw - var(--from) - var(--edge));font-size:14px}}
+  /* where the dark at the top right is too narrow for the credits, they follow under the first window, and the photograph ends softly above them */
+  @media (max-aspect-ratio:159/100),(max-width:800px){html[data-space="room"] body{grid-template:minmax(max(100svh - var(--foot),360px),auto) auto/minmax(0,var(--column));row-gap:var(--foot);padding-bottom:22px}
+    html[data-space="room"] footer{position:relative;inset:auto;z-index:0;gap:4px;max-width:none;margin-inline:calc(var(--edge) - var(--from)) calc(var(--column) + var(--from) + var(--edge) - 100vw);padding-top:20px;justify-items:start;text-align:left}
+    html[data-space="room"] footer::before{content:"";position:absolute;z-index:-1;inset:0 -100vw -60px;background:var(--bg);box-shadow:0 0 40px 26px var(--bg)}
+    html[data-space="room"] footer .way{justify-content:start}}
 }
 @media screen and (max-width:1100px) and (orientation:portrait){
-  html:is([data-space="corner"],[data-space="spine"]) body{--W:100vw;--H:calc(100vw/var(--ar));--say:clamp(22px,6.4vw,30px);min-height:100svh}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) body{--W:100vw;--H:calc(100vw/var(--ar));--say:clamp(22px,6.4vw,30px);min-height:100svh}
   html[data-space="corner"] :is(figure,.word,.phrase,.sound,footer){position:relative;inset:auto}
-  html:is([data-space="corner"],[data-space="spine"]) .bar{grid-template:"title title title" auto "mark track time" 44px/auto minmax(0,1fr) auto;font-size:19px}
-  html:is([data-space="corner"],[data-space="spine"]) footer{font-size:15px;gap:4px}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar{grid-template:"title title title" auto "mark track time" 44px/auto minmax(0,1fr) auto;font-size:19px}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer{font-size:15px;gap:4px}
   html[data-space="corner"] body{--type:calc((100vw - 2*var(--edge))/var(--wl));display:flex;flex-direction:column}
   html[data-space="corner"][data-side] .plate-in{display:grid;gap:0;grid-template:"photo" auto "word" auto "phrase" auto "sound" auto/minmax(0,1fr)}
   html[data-space="corner"] figure::after{inset:58% 0 0;background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 50%,transparent))}
@@ -221,6 +250,19 @@
   html[data-space="corner"] .phrase{bottom:auto;max-width:none;margin:calc(var(--say)*1.2) var(--edge) 0}
   html[data-space="corner"][data-side] .sound{bottom:auto;width:auto;justify-self:stretch;margin:clamp(24px,5svh,44px) var(--edge) 0}
   html[data-space="corner"] footer{width:auto;margin:auto var(--edge) 0;padding:32px 0 22px}
+  /* the room: its light runs out downwards, and the word stands at its foot */
+  html[data-space="room"] body{--H:max(72svh,112vw/var(--ar));--W:calc(var(--H)*var(--ar));--type:min((100vw - 2*var(--edge))/var(--wl),15svh);--say:clamp(22px,min(6.4vw,3.4svh),40px);display:flex;flex-direction:column;
+    /* the word stands at the foot of the photograph, and in any case under all that must be seen (--ky) */
+    padding:calc(max(var(--H)*1.03,var(--H)*var(--ky,.8) + var(--type)*.72 + 2.2svh) - var(--type)*.8) var(--edge) 20px}
+  html[data-space="room"] .plate-in{align-self:stretch}
+  html[data-space="room"] body{--left:clamp(100vw - var(--W),50vw - var(--W)*var(--kx,.5),0px)}
+  html[data-space="room"] figure{top:0;left:var(--left);--fade:calc(32% - 8%*var(--in));--room:linear-gradient(var(--dusk))}
+  html[data-space="room"] .sound{margin-top:clamp(18px,4svh,40px)}
+  html[data-space="room"] footer{position:static;max-width:none;gap:4px;justify-items:start;text-align:left;margin:auto 0 0;padding-top:4px;font-size:17px}
+  html[data-space="room"] footer::before{content:none}
+  html[data-space="room"] .bar{font-size:max(19px,calc(var(--say)*.74))}
+  @media (min-width:700px){html[data-space="room"] body{--H:max(64svh,100vw/var(--ar))}html[data-space="room"] footer{grid-template-columns:auto auto;justify-content:space-between;gap:4px 32px}}
+  html[data-space="room"] footer .way{justify-content:start}
   /* the word stands upright on the ground here, under the photograph, with the rest beside it */
   html[data-space="spine"] body{--type:min(30vw,calc((100svh - var(--H) - 60px)/var(--wl)),calc(480px/var(--wl)));display:block;padding:calc(var(--H) + 30px) var(--edge) 22px calc(var(--type)*1.02 + 24px);min-height:max(100svh,calc(var(--H) + var(--type)*var(--wl) + 60px))}
   html[data-space="spine"] figure{position:absolute;top:0;left:0}
@@ -286,15 +328,26 @@
   .alone{position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
   /* white between black, so that it is seen on every photograph */
   .alone:focus-visible{outline:2px solid #fff;outline-offset:-4px;box-shadow:inset 0 0 0 6px #000}
-  html:is([data-space="corner"],[data-space="spine"])[data-alone] .word,html:is([data-space="corner"],[data-space="spine"])[data-alone] figure::after{opacity:0}
-  html:is([data-space="corner"],[data-space="spine"]) .word{pointer-events:none}
-  html:is([data-space="corner"],[data-space="spine"]) footer a{text-decoration-color:color-mix(in srgb,var(--accent) 50%,transparent)}
-  html:is([data-space="corner"],[data-space="spine"]) footer a:is(:hover,:active,:focus-visible){color:var(--ink);text-decoration-color:var(--accent);text-underline-offset:.34em}
-  html:is([data-space="corner"],[data-space="spine"]) .bar:is(:hover,:active,:focus-within) .track .line::before{--side:100%}
-  html:is([data-space="corner"],[data-space="spine"]) .bar .mark:active svg{scale:.86}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-alone] .word,html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-alone] figure::after{opacity:0}
+  html[data-space="room"] .phrase{pointer-events:none}
+  html[data-space="room"][data-alone] .phrase{opacity:0}
+  /* alone, the room has all of its light */
+  html[data-space="room"][data-alone]{--in:1.2!important}
+  /* the credits answer: the photographer's line gives the room its light, and the music's line the title its colour */
+  html[data-space="room"]:has(#credits>:first-child :focus-visible){--in:1}
+  html[data-space="room"]:has(.music-credit :focus-visible) .bar .title{color:var(--accent)}
+  @media (hover:hover){html[data-space="room"]:has(#credits>:first-child:hover){--in:1}html[data-space="room"]:has(.music-credit:hover) .bar .title{color:var(--accent)}}
+  /* the photograph is larger than the window: what answers the press is the lit part of it in the window, so that the ring of the keyboard is seen */
+  html[data-space="room"] .alone{inset:calc(var(--H)*.028) auto auto calc(var(--W)*.795 - var(--from));width:var(--from);height:min(100svh,var(--H)*.95)}
+  html[data-space="room"] .alone::after{content:none}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word{pointer-events:none}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a{text-decoration-color:color-mix(in srgb,var(--accent) 50%,transparent)}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a:is(:hover,:active,:focus-visible){color:var(--ink);text-decoration-color:var(--accent);text-underline-offset:.34em}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar:is(:hover,:active,:focus-within) .track .line::before{--side:100%}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .mark:active svg{scale:.86}
 }
 /* Outside the scenes the letters lie on the photograph only in a wide window; there the sentence and the ground under the letters go with the word. */
-@media screen and (max-width:700px){html:not([data-space="corner"],[data-space="spine"]) .alone{display:none}}
+@media screen and (max-width:700px){html:not([data-space="corner"],[data-space="spine"],[data-space="room"]) .alone{display:none}}
 @media screen and (min-width:701px){
   :is([data-space="window"],[data-place="on"]) :is(.word,.phrase){pointer-events:none}
   :is([data-space="window"],[data-place="on"]) .plate-in::before{pointer-events:none}
@@ -306,6 +359,7 @@
   [data-space="window"][data-alone] .plate-in::after{opacity:1}
   [data-space="whole"][data-place="on"] figure{position:relative}
 }
+@media screen and (max-width:1100px) and (orientation:portrait){html[data-space="room"] .alone{inset:0 auto auto calc(var(--left)*-1);width:100vw;height:calc(var(--H)*.76)}}
 /* spine: the word fills from its foot with the accent as the piece goes on. A browser that cannot count the steps keeps the plain word. */
 @supports (opacity:round(1,1)) and (background:linear-gradient(in oklab,red,red)){@media screen{
   html[data-space="spine"] .word{--fill:round(var(--reach,0),.004);background:linear-gradient(90deg in oklab,var(--accent) calc(var(--fill)*100%),var(--word,var(--ink)) calc(var(--fill)*100% + 3%));background-clip:text;-webkit-background-clip:text;color:transparent}
@@ -333,6 +387,12 @@
 }
 
 /* The arrival, once. The word is there first or with the picture; nothing waits longer than a second and three quarters. */
+/* how far the light of a room has come in while the piece plays: 0 at rest, 1 at the end */
+@property --in{syntax:"<number>";inherits:true;initial-value:0}
+/* how strong a light that is mixed with the photograph shines, and how far it has gone. They glide as numbers and not as opacity and transform, which would lift the light
+   into a layer of its own: Safari's engine on Linux then lays it over the photograph as a gray veil. */
+@property --shine{syntax:"<number>";inherits:false;initial-value:0}
+@property --along{syntax:"<number>";inherits:false;initial-value:0}
 @property --spread{syntax:"<percentage>";inherits:false;initial-value:190%}
 @media screen and (prefers-reduced-motion:no-preference){
   [data-space] .word{animation:rise .75s cubic-bezier(.2,0,.1,1) both}
@@ -345,33 +405,40 @@
   [data-space="light"] figure::before{animation:show 1.6s linear .5s backwards;transition:opacity 3.6s linear}
   [data-space="light"][data-state="plays"] figure::before{opacity:calc(.7 + .3*var(--lv,.5))}
   /* scenes: the light of the photograph comes on first and spreads over it; then the word, the sentence, the bar and the credits */
-  html:is([data-space="corner"],[data-space="spine"]) figure img{-webkit-mask-image:radial-gradient(circle farthest-corner at var(--lx) var(--ly),#000 calc(var(--spread) - 60%),#0002 var(--spread));mask-image:radial-gradient(circle farthest-corner at var(--lx) var(--ly),#000 calc(var(--spread) - 60%),#0002 var(--spread));
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure img{-webkit-mask-image:radial-gradient(circle farthest-corner at var(--lx) var(--ly),#000 calc(var(--spread) - 60%),#0002 var(--spread));mask-image:radial-gradient(circle farthest-corner at var(--lx) var(--ly),#000 calc(var(--spread) - 60%),#0002 var(--spread));
     animation:show .7s ease-out both,scene 3.2s cubic-bezier(.35,.05,.3,1) .1s both}
   html[data-space="corner"] .word{animation:come 1.1s linear 1.1s both,leave 1.7s cubic-bezier(.12,.6,.2,1) 1.1s both}
+  /* the room: the sun is in the window first, then on the table, and the word comes out of the dark from the side of the light */
+  html[data-space="room"] .word{-webkit-mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));animation:come .5s linear .9s both,scene 2.4s cubic-bezier(.3,0,.2,1) .9s both}
   html[data-space="spine"] .word{animation:climb 1.6s cubic-bezier(.3,0,.15,1) .9s both}
-  html:is([data-space="corner"],[data-space="spine"]) .phrase{animation:come 1.3s cubic-bezier(.2,0,.1,1) 1.7s both}
-  html:is([data-space="corner"],[data-space="spine"])[data-sound="here"] .sound{animation:come 1.2s cubic-bezier(.2,0,.1,1) 2.1s both}
-  html:is([data-space="corner"],[data-space="spine"]) footer{animation:come 1.2s linear 2.3s both}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .phrase{animation:come 1.3s cubic-bezier(.2,0,.1,1) 1.7s both}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-sound="here"] .sound{animation:come 1.2s cubic-bezier(.2,0,.1,1) 2.1s both}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer{animation:come 1.2s linear 2.3s both}
   /* What waits for the photograph (picture.js): its arrival starts when it is there. */
-  html:is([data-space="corner"],[data-space="spine"],[data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-wait] figure img{opacity:0;animation:none}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"],[data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-wait] figure img{opacity:0;animation:none}
   /* While the piece plays its loudness brightens the lamps, and over the length of the piece the photograph's other, far light (--hx, --hy) comes up, if it
      has one. Only what is bright in the photograph grows brighter (color-dodge), never the dark round it. The photograph lies under these lights: its mask
      and its arrival would lift it over them otherwise. */
-  html:is([data-space="corner"],[data-space="spine"],[data-space="aside"],[data-space="facing"],[data-space="across"]) figure{isolation:isolate}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"],[data-space="aside"],[data-space="facing"],[data-space="across"]) figure{isolation:isolate}
   html:is([data-space="aside"],[data-space="facing"],[data-space="across"]) figure{position:relative}   /* or its light would cover the whole page */
-  html:is([data-space="corner"],[data-space="spine"],[data-space="aside"],[data-space="facing"],[data-space="across"]) figure img{position:relative;z-index:-1}
-  html:is([data-space="corner"],[data-space="spine"]) figure::before,html:is([data-space="corner"],[data-space="spine"]) .alone::after,html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{content:"";position:absolute;inset:0;pointer-events:none;mix-blend-mode:color-dodge;opacity:0;transition:opacity 1s linear}
-  html:is([data-space="corner"],[data-space="spine"]) figure::before{background:radial-gradient(circle at var(--lx) var(--ly),color-mix(in srgb,var(--accent) 58%,#000),#000 58%)}
-  html:is([data-space="corner"],[data-space="spine"]) .alone::after{background:radial-gradient(ellipse 34% 26% at var(--hx,50%) var(--hy,50%),color-mix(in srgb,var(--accent) 80%,#000),#000)}
-  html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] figure::before{opacity:calc(.25 + .6*var(--lv,.5))}
-  html:is([data-space="corner"],[data-space="spine"]) .word,html:is([data-space="corner"],[data-space="spine"]) figure::after{transition:opacity .5s}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"],[data-space="aside"],[data-space="facing"],[data-space="across"]) figure img{position:relative;z-index:-1}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::before,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .alone::after,html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{content:"";position:absolute;inset:0;pointer-events:none;mix-blend-mode:color-dodge;opacity:var(--shine,0);transition:--shine 1s linear}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::before{background:radial-gradient(circle at var(--lx) var(--ly),color-mix(in srgb,var(--accent) 58%,#000),#000 58%)}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .alone::after{background:radial-gradient(ellipse 34% 26% at var(--hx,50%) var(--hy,50%),color-mix(in srgb,var(--accent) 80%,#000),#000)}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-state="plays"] figure::before{--shine:calc(.25 + .6*var(--lv,.5))}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::after,html[data-space="room"] .phrase{transition:opacity .5s}
   :is([data-space="window"],[data-place="on"]) :is(.word,.phrase),:is([data-space="window"],[data-place="on"]) .plate-in::before,[data-space="window"] .plate-in::after{transition:opacity .5s}
-  html:is([data-space="corner"],[data-space="spine"]) footer a{transition:color .25s,text-decoration-color .25s,text-underline-offset .25s}
-  html:is([data-space="corner"],[data-space="spine"]) .track .line::before{transition:--side .25s}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a{transition:color .25s,text-decoration-color .25s,text-underline-offset .25s}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .track .line::before{transition:--side .25s}
   /* --step is the place in the piece in fiftieths: the light moves on every few seconds and glides between, so nothing is painted again for each frame */
   @supports (opacity:round(1,1)){
-    html:is([data-space="corner"],[data-space="spine"]){--step:round(var(--reach,0),.02)}
-    html:is([data-space="corner"],[data-space="spine"])[data-state="plays"] .alone::after{opacity:calc((.65 + .35*var(--lv,.5))*var(--step)*var(--far,0))}
+    html:is([data-space="corner"],[data-space="spine"],[data-space="room"]){--step:round(var(--reach,0),.02)}
+    html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-state="plays"] .alone::after{--shine:calc((.65 + .35*var(--lv,.5))*var(--step)*var(--far,0))}
+  }
+  @supports (opacity:round(1,1)){
+    html[data-space="room"]{transition:--in 2s linear}
+    html[data-space="room"] .bar .title{transition:color .5s}
+    html[data-space="room"]:is([data-state="plays"],[data-state="paused"]){--in:calc(.25 + .75*var(--step))}
   }
   /* aside and facing: the photograph opens from the side of the words, which come after it */
   html:is([data-space="aside"],[data-space="facing"])[data-side] figure img{-webkit-mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));mask-image:linear-gradient(90deg,#000 calc(var(--spread) - 60%),transparent var(--spread));animation:scene 2.2s cubic-bezier(.3,0,.2,1) both}
@@ -384,27 +451,27 @@
   html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-sound="here"] .sound{animation:come 1.2s linear 1.6s both}
   /* while the piece plays, its loudness brightens what is bright in the photograph already */
   html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after{background:color-mix(in srgb,var(--accent) 50%,#000)}
-  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-state="plays"] figure::after{opacity:calc(.2 + .6*var(--lv,.5))}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-state="plays"] figure::after{--shine:calc(.2 + .6*var(--lv,.5))}
   /* What follows the piece in any photograph (data-moves: moves.py), in place of the layout's own light. The frame of the glow is the photograph's, also
      where a layout shows only a part of it. Everything bright takes part a little (::after); overlay leaves black black and white white. */
   :where([data-moves]) figure{position:relative}:where([data-moves]) figure img{position:relative}
   [data-moves] figure{isolation:isolate;container-type:size}[data-moves] figure img{z-index:-1}
   :is([data-space="edge"],[data-space="window"])[data-moves] figure{overflow:clip}   /* or the part of the glow outside the frame would widen the page */
   [data-space="light"][data-moves] figure::before{z-index:-2}   /* the photograph's own light stays behind the photograph */
-  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-moves] figure::after,html:is([data-space="corner"],[data-space="spine"])[data-moves] figure::before{content:none}
+  html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side][data-moves] figure::after,html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-moves] figure::before{content:none}
   .glow{--part:1;--w:max(100cqw,100cqh*var(--ar));position:absolute;width:var(--w);height:calc(var(--w)/var(--ar));left:calc((100cqw - var(--w))*var(--px,.5));top:calc((100cqh - var(--w)/var(--ar))*var(--py,.5));overflow:clip;pointer-events:none}
-  .glow::before,.glow::after{content:"";position:absolute;opacity:0;transition:opacity 1s linear}
+  .glow::before,.glow::after{content:"";position:absolute;opacity:var(--shine,0);transition:--shine 1s linear}
   .glow::after{--all:1;inset:0;background:color-mix(in srgb,var(--accent) 12%,#fff);mix-blend-mode:overlay}
   [data-moves="light"] .glow::after{--all:.5}[data-moves="field"] .glow::after{--all:.85}
-  [data-state="plays"] .glow::after{opacity:calc(var(--all)*var(--part)*var(--lift,.5)*(.44 + .56*var(--lv,.5)))}
+  [data-state="plays"] .glow::after{--shine:calc(var(--all)*var(--part)*var(--lift,.5)*(.44 + .56*var(--lv,.5)))}
   /* Letters on the photograph stay as clear as they were measured. On a phone they stand under it. */
   @media (min-width:701px){:is([data-space="window"],[data-place="on"]) .glow{--part:.5}}
   /* A light grows with the loudness: the box that was named, with soft sides. */
   [data-moves="light"] .glow::before{left:var(--gx);top:var(--gy);width:var(--gw);height:var(--gh);mix-blend-mode:color-dodge;background:linear-gradient(90deg,#000,#fff 32%,#fff 68%,#000),linear-gradient(#000,#fff 32%,#fff 68%,#000),color-mix(in srgb,var(--accent) 30%,#8a7a5c);background-blend-mode:multiply}
-  [data-moves="light"][data-state="plays"] .glow::before{opacity:calc(.1 + .5*var(--lv,.5))}
+  [data-moves="light"][data-state="plays"] .glow::before{--shine:calc(.1 + .5*var(--lv,.5))}
   /* over a field a broad light goes from side to side with the piece */
-  [data-moves="field"] .glow::before{left:-55%;top:var(--gy);width:110%;height:var(--gh);mix-blend-mode:overlay;background:radial-gradient(closest-side,#fff,#fffb 32%,#fff5 62%,#fff1 84%,#fff0);transform:translateX(calc(90.909%*var(--reach,0)));transition:opacity 1s linear,transform 1s linear}
-  [data-moves="field"][data-state="plays"] .glow::before{opacity:calc(var(--lift,.5)*(.64 + .48*var(--lv,.5)))}
+  [data-moves="field"] .glow::before{left:-55%;top:var(--gy);width:110%;height:var(--gh);mix-blend-mode:overlay;background:radial-gradient(closest-side,#fff,#fffb 32%,#fff5 62%,#fff1 84%,#fff0);--along:var(--reach,0);transform:translateX(calc(90.909%*var(--along,0)));transition:--shine 1s linear,--along 1s linear}
+  [data-moves="field"][data-state="plays"] .glow::before{--shine:calc(var(--lift,.5)*(.64 + .48*var(--lv,.5)))}
   /* above: the photograph spreads from one point, as colour on wet paper */
   [data-space][data-place="above"] figure img{-webkit-mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));mask-image:radial-gradient(circle farthest-side at 24% 44%,#000 calc(var(--spread) - 62%),transparent var(--spread));animation:spread 2.25s cubic-bezier(.25,.1,.3,1) both}
   /* on: one voice first; the photograph answers, then the phrase */
@@ -426,6 +493,6 @@
 /* The plain colours of forced colours would replace the glow over the photograph by a white sheet. */
 [data-photo] .glow{display:none}
 @media (forced-colors:active){.glow{display:none}}
-@media (forced-colors:active){html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after,html:is([data-space="corner"],[data-space="spine"]) figure::before,html:is([data-space="corner"],[data-space="spine"]) .alone::after{content:none}}
+@media (forced-colors:active){html:is([data-space="aside"],[data-space="facing"],[data-space="across"])[data-side] figure::after,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::before,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .alone::after{content:none}}
 /* Without text-box the page trims a line of 1.04 (page.css). */
 @supports not (text-box:trim-both cap alphabetic){html:is([data-space="aside"],[data-space="facing"])[data-side] .word{line-height:1.04}}

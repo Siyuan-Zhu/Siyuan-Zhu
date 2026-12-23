@@ -126,4 +126,4 @@ def test_what_moves_is_a_move_or_whatever_is_bright():
 
 
 def test_the_press_is_on_every_page_whose_letters_lie_on_the_photograph():
-    assert "['corner', 'spine', 'window'].includes(space) || place === 'on'" in SCRIPT and "layout !== 'drawn'" in SCRIPT
+    assert "['corner', 'spine', 'room', 'window'].includes(space) || place === 'on'" in SCRIPT and "layout !== 'drawn'" in SCRIPT

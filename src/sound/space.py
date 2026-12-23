@@ -248,7 +248,7 @@ def pick_space(night: Night, asked: object, facts: PhotoFacts | None) -> str:
         return LIGHT
     if asked in apart(night):
         return str(asked)
-    if asked in SCENES and takes_scene(night, asked, facts.heart if facts else None):
+    if asked in SCENES and takes_scene(night, asked, facts.heart if facts else None, facts.keep if facts else None):
         return asked
     return asked if isinstance(asked, str) and asked in allowed(night, facts) else DEFAULT_SPACE
 

@@ -7,7 +7,11 @@ corner  the whole photograph runs off the top right corner of the window. The wo
 spine   the whole photograph stands at the left edge of the window, and the word stands upright in its dark side, from the foot up. The sentence,
         the bar and the credits are a narrow column at the right. On a phone the upright word stands under the photograph, beside them.
 
-A scene has one ground for every reader. Nothing of the photograph is cut. The word lies on a part of it, so somebody must have looked: no heart
+room    the photograph is the room: it fills the window from the top left and has no edge. Its light runs out to the right, and where it has run out the
+        words stand in a column. While the piece plays the light comes further in, and at the end it reaches them. On a phone the light runs out
+        downwards, and the word stands at the foot of the photograph.
+
+A scene has one ground for every reader. Only the room cuts the photograph, never a named part of it. The word lies on a part of it, so somebody must have looked: no heart
 of the photograph (space.PhotoFacts) may lie under the letters. The focus of the facts is the light in the photograph: the page
 comes up from there. A scene is taken only by name.
 """
@@ -21,13 +25,16 @@ from typing import Mapping
 
 from src.sound.edition import FONTS, TEXT_CONTRAST, Night, contrast
 
-SCENES = ("corner", "spine")
+SCENES = ("corner", "spine", "room")
 # The photograph must be wide, or it leaves no room for the sentence under it in a low window.
 LEAST_RATIO = 1.3
 # The widest word, in its own type size, that is still 32 px high on the smallest phone, and the longest sentence.
 LONGEST_WORD, LONGEST_PHRASE = 9.0, 90
 # Where the letters of each scene lie on the photograph, as shares of it: left, top, right, bottom, first on a wide window, then on a phone.
-LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": ((0.0, 0.05, 0.14, 1.0),)}
+LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": ((0.0, 0.05, 0.14, 1.0),),
+           "room": ((0.795, 0.5, 1.0, 1.0), (0.0, 0.86, 1.0, 1.0))}
+# What a wide window and a phone show of the photograph of a room, in shares of its width, so far as every window of their kind shows it.
+ROOM, ROOM_PHONE = (0.12, 0.82), 0.42
 # The share of that part on which the word must stand out, measured on the photograph without the shade that the page lays under the letters.
 READ_ON = 0.9
 LARGE_CONTRAST = 3.0  # what the rule asks of large letters and of the line of the bar
@@ -94,10 +101,15 @@ def reads_on(photograph: bytes, scene: str, word: str) -> bool:
     return sum(clear) >= READ_ON * len(clear)
 
 
-def takes_scene(night: Night, scene: str, hearts: tuple | None) -> bool:
-    """Whether nothing of this night is lost in the scene. hearts are the boxes that no letter may cover; None when nobody has looked."""
+def takes_scene(night: Night, scene: str, hearts: tuple | None, keep: tuple | None = None) -> bool:
+    """Whether nothing of this night is lost in the scene. hearts are the boxes that no letter may cover; None when nobody has looked. keep are the
+    boxes that must be seen whole: only the room can lose one."""
     if hearts is None or night.photo_width / night.photo_height < LEAST_RATIO or len(night.phrase) > LONGEST_PHRASE:
         return False
+    if scene == "room":
+        left, right = min((box[0] for box in hearts), default=0.5), max((box[2] for box in hearts), default=0.5)
+        if right - left > ROOM_PHONE or any(box[0] < ROOM[0] or box[2] > ROOM[1] for box in keep or hearts):
+            return False
     covered = any(box[0] < right and box[2] > left and box[1] < bottom and box[3] > top
                   for left, top, right, bottom in LETTERS[scene] for box in hearts)
     # The upright word fills with the accent while the piece plays, and nothing on the page may get darker then.

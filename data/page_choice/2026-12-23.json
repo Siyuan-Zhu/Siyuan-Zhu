@@ -1,1 +1,11 @@
-{"music": true}
+{
+  "pick": "space: room",
+  "music": true,
+  "focus": [0.72, 0.09],
+  "keep": [[0.36, 0.36, 0.64, 0.86], [0.62, 0, 0.8, 0.3]],
+  "heart": [[0.39, 0.36, 0.585, 0.75], [0.66, 0.02, 0.8, 0.2]],
+  "tones": [0.051, 0.182, 0.82],
+  "moves": {"kind": "light", "box": [0.34, 0.075, 0.855, 0.36]},
+  "icon": {"finish": "color", "of": [0.345, 0.15, 0.68, 0.7]},
+  "dress": {"bg": "#100a06", "ink": "#f0e5d6", "quiet": "#a89a89", "accent": "#e6ab5a", "word": "#f0e5d6", "font": "caslond", "tracking": -0.005}
+}
