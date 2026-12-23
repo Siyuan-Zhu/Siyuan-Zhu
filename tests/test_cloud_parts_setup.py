@@ -112,6 +112,12 @@ def test_a_later_setup_leaves_every_timer_paused_or_running_as_the_owner_set_it(
     assert "    ignore_changes = [paused]\n" in block("google_cloud_scheduler_job", timer)
 
 
+def test_no_timer_has_a_retry_setting():
+    """With retry_count = 0 written down, each later plan wants to change the timers, and the plan's reader stops the setup (Dec 23, 2026).
+    With more, a start that failed would be tried again."""
+    assert "retry_config" not in SETUP
+
+
 @pytest.mark.parametrize("name", HERE)
 def test_a_job_lives_longer_than_its_program_and_a_quarter_of_an_hour_to_get_ready(name):
     part = cloud_parts.PARTS[name]

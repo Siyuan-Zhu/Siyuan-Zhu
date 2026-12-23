@@ -85,15 +85,13 @@ locals {
   run_url = "https://run.googleapis.com/v2/projects/${var.project}/locations/${var.region}/jobs/${google_cloud_run_v2_job.clock.name}:run"
 }
 
+# A start that fails is not tried again: that is Google's default. No timer here says so itself, because the provider never sends a 0, and every later plan
+# would want to add it again.
 resource "google_cloud_scheduler_job" "clock_main" {
   name      = "zeitgeist-clock-first"
   region    = var.region
   schedule  = "47 3 * * *"
   time_zone = "America/New_York"
-
-  retry_config {
-    retry_count = 0
-  }
 
   http_target {
     http_method = "POST"
@@ -116,10 +114,6 @@ resource "google_cloud_scheduler_job" "clock_backup" {
   region    = var.region
   schedule  = "20 4 * * *"
   time_zone = "America/New_York"
-
-  retry_config {
-    retry_count = 0
-  }
 
   http_target {
     http_method = "POST"
