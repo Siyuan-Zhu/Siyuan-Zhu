@@ -1,5 +1,6 @@
 """Jamendo helpers and client, with a fake transport: no network."""
 import json
+import re
 from pathlib import Path
 import urllib.parse
 
@@ -230,6 +231,42 @@ def test_an_address_of_the_list_is_probed_with_one_short_request_and_trouble_is_
     assert [jamendo.stream_answers(ADDRESS, transport=transport) for _ in range(4)] == [True, False, False, False]
     url, headers, timeout, limit = transport.asked[0]
     assert url == ADDRESS and headers["Range"] == "bytes=0-2000" and timeout <= 10 and limit <= 4096
+
+
+def ranges(recording, kind="audio/mpeg"):
+    """A source that gives a recording in ranges, as a music host does."""
+    def answer(url, headers, timeout, limit):
+        answer.asked.append(headers["Range"])
+        first, last = map(int, headers["Range"].removeprefix("bytes=").split("-"))
+        return 206, {"content-type": kind, "content-range": f"bytes {first}-{min(last, len(recording) - 1)}/{len(recording)}"}, recording[first:last + 1]
+    answer.asked = []
+    return answer
+
+
+RECORDING = bytes(range(256)) * 4096   # a megabyte
+
+
+def test_a_recording_is_known_by_its_length_and_three_short_pieces_and_never_fetched_whole():
+    source, waits = ranges(RECORDING), []
+    known = jamendo.recording_print(ADDRESS, transport=source, sleep=waits.append)
+    assert known["bytes"] == len(RECORDING) and re.fullmatch("[0-9a-f]{64}", known["sha256"])
+    assert source.asked == ["bytes=0-65535", "bytes=491520-557055", "bytes=983040-1048575"] and waits == [jamendo.GAP_SECONDS] * 3
+    assert jamendo.recording_print(ADDRESS, transport=ranges(RECORDING), sleep=waits.append) == known
+
+
+@pytest.mark.parametrize("other", [RECORDING[:-256], RECORDING + b"x", b"\1" + RECORDING[1:], RECORDING[:524288] + b"?" + RECORDING[524289:], RECORDING[:-1] + b"\0"],
+                         ids=["shorter", "longer", "another start", "another middle", "another end"])
+def test_another_recording_has_another_print(other):
+    first, second = (jamendo.recording_print(ADDRESS, transport=ranges(each), sleep=lambda seconds: None) for each in (RECORDING, other))
+    assert first != second and None not in (first, second)
+
+
+@pytest.mark.parametrize("source", [
+    lambda *_: (200, {"content-type": "audio/mpeg"}, RECORDING[:65536]), lambda *_: (206, {"content-type": "audio/mpeg"}, RECORDING[:65536]), ranges(RECORDING, "text/html"),
+    ranges(RECORDING[:9000]), lambda *_: (206, {"content-type": "audio/mpeg", "content-range": "bytes 0-65535/1048576"}, RECORDING[:65536]), lambda *_: 1 / 0],
+    ids=["whole", "no length", "no music", "too short", "always the start", "down"])
+def test_a_source_that_does_not_answer_in_ranges_gives_no_print(source):
+    assert jamendo.recording_print(ADDRESS, transport=source, sleep=lambda seconds: None) is None
 
 
 def test_a_stream_nobody_gave_an_address_for_is_not_probed():

@@ -29,7 +29,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import replay_by_measure  # noqa: E402
-from src.sound import limits, roles  # noqa: E402
+from src.sound import jamendo, limits, roles  # noqa: E402
+from src.zeitgeist import run_record  # noqa: E402
 
 NEW_YORK = ZoneInfo("America/New_York")
 LAST_HOUR = 22          # as music_run.yml: it shares the edition's queue and must be done before the next one
@@ -94,6 +95,26 @@ def month_warning(costs: list[Decimal], month: Decimal, day: str) -> str | None:
     return f"the month's money for music lasts for about {lasts} more nights, and {still} are still to come" if lasts < still else None
 
 
+def know_again(store, day: str, client_of=jamendo.client_from_environment, print_of=jamendo.recording_print) -> str:
+    """Write into the night's record what its recording is known by, so that the page can be stopped from playing another one (make_first.py listen).
+    It is read twice: only a source that gives the same recording twice can be held to it later."""
+    record = replay_by_measure.night_record(store, day)
+    if not record or record.get("reason") != "chosen" or not record.get("track_id"):
+        return "no piece"
+    if record.get("recording_print"):
+        return "known already"
+    track = str(record.get("picked_track_id") or record["track_id"])
+    address = (client_of().live_track(track) or {}).get("stream_url")
+    known, again = (print_of(address) if address else None for _ in range(2))
+    if known is None or again is None:
+        return "not readable"
+    if known != again:
+        return "differs from one reading to the next"
+    if replay_by_measure.night_record(store, day) != record:   # a take-down may have come in these seconds, and it must stay
+        return "the night changed meanwhile"
+    return "stored" if run_record.write_run_record(store, record["run_id"], {**record, "recording_print": {"track_id": track, **known}}) else "not stored"
+
+
 def choose(day: str, cap_text: str, now: datetime.datetime, store_of=replay_by_measure._firestore, run=replay_by_measure.main, vote: bool = False) -> int:
     try:
         month = replay_by_measure._cap(cap_text, limits.MONTH_USD)
@@ -105,6 +126,10 @@ def choose(day: str, cap_text: str, now: datetime.datetime, store_of=replay_by_m
         store.delete_run_record(replay_by_measure.LOCK_ID)
         print(LINE + "took away the lock of a run that was killed")
     code = run(["run", "--month-usd", str(month), *(["--vote"] if vote else []), day])
+    try:   # like the count of the money: the choice is made and stored, and this must not fail the job
+        print(LINE + f"the recording's print: {know_again(store, day)}")
+    except Exception as fault:
+        print(LINE + f"the recording's print: {type(fault).__name__}")
     try:
         if warning := month_warning(replay_by_measure.month_costs(store, day), month, day):
             print("::warning::" + warning)

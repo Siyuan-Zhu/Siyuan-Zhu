@@ -88,6 +88,8 @@ def without(record: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], goes: 
     offered = [*rows, *({"title": one["title"], "track": one["track_id"]} for one in record.get("candidates") or ())]
     lost = {title_key(row["title"]) for row in offered if goes(row["track"])} - {title_key(row["title"]) for row in stays}
     new = {name: value for name, value in record.items() if name not in CHOSEN_FIELDS or not goes(str(record.get("track_id")))}
+    if isinstance(new.get("recording_print"), dict) and goes(str(new["recording_print"].get("track_id"))):   # it may belong to the panel's pick
+        del new["recording_print"]
     if record.get("candidates"):
         new["candidates"] = [one for one in record["candidates"] if not goes(one["track_id"])]
     if record.get("titles_named"):

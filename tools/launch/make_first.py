@@ -10,7 +10,8 @@
   make_first.py listen DATE --out DIR [--main REF] [--repo PATH]
                 the night's music record with its panel's pick (soundtrack_measured_replay:DATE, or the rerun that stands for it) to
                 DIR/TRIAL.json and DIR/FACTS.json for build without --live. The take-downs are read first. One line, its last:
-                exit 3 "waiting: no music record", "waiting: music not final" or "waiting: no panel"; exit 0 "quiet: ..." or "music: TRACK";
+                exit 3 "waiting: no music record", "waiting: music not final" or "waiting: no panel"; exit 0 "quiet: ..." or "music: TRACK, ...",
+                with what is known of its recording (recording_now);
                 exit 4 "error: CODE"
 
 PAGE is the night with its music, QUIET the same night without it. HIDDEN and HIDDEN-QUIET are the same pair for a drawn page with
@@ -832,6 +833,18 @@ def write_private(path: Path, text: str) -> None:
         stream.write(text)
 
 
+def recording_now(known: object, track: str, address: str, print_of=None) -> str:
+    """Whether the address gives the recording that was chosen (scripts/night_music.py know_again): the same, another, or not compared, when that night kept
+    no print or the source can't be read now. It is only said, and the music stays: whether a source gives the same bytes hours later has to show first."""
+    if not isinstance(known, dict) or known.get("track_id") != track:
+        return "recording not compared"
+    from src.sound import jamendo
+    now = (print_of or jamendo.recording_print)(address)
+    if now is None:
+        return "recording not compared"
+    return "the same recording" if now == {name: known.get(name) for name in ("bytes", "sha256")} else "another recording"
+
+
 def listen(day: str, out: Path, store: object, parts: object, repo: Path, main: str) -> tuple[str, int]:
     """The last line and the exit code: 3 waiting, 0 quiet or music. With music, out holds TRIAL.json and FACTS.json."""
     from scripts import replay_by_measure
@@ -870,7 +883,7 @@ def listen(day: str, out: Path, store: object, parts: object, repo: Path, main: 
     out.mkdir(parents=True, exist_ok=True)
     write_private(out / "TRIAL.json", json.dumps([row], ensure_ascii=False, indent=1))
     write_private(out / "FACTS.json", json.dumps(facts, ensure_ascii=False, indent=1))  # last: build without --live needs it
-    return f"music: {row['track_id']}", 0
+    return f"music: {row['track_id']}, {recording_now(record.get('recording_print'), track, facts['recording']['stream_url'])}", 0
 
 
 def replay_store() -> tuple[object, object]:
