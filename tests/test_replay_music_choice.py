@@ -575,13 +575,13 @@ def new_york(day, clock="12:00", month=12, year=2026):
     return datetime.datetime.fromisoformat(f"{year}-{month:02d}-{day:02d}T{clock}:00").replace(tzinfo=cm.NEW_YORK)
 
 
-def old_ceiling(now):
-    """The ladder as it stood while the policy's figure was copied by hand: 30.00 written into the code."""
+def ladder(now):
+    """The ladder written out by hand for an installed figure of 30.00: 1.50 stays untouched, or 0.50 for each edition to come when that is more."""
     here = now.astimezone(cm.NEW_YORK)
     if (here.year, here.month) != (2026, 12):
         return None
     still_to_come = 31 - here.day + (here.hour < 5)
-    return min(Decimal("27.00"), Decimal("30.00") - Decimal("0.50") * still_to_come)
+    return min(Decimal("28.50"), Decimal("30.00") - Decimal("0.50") * still_to_come)
 
 
 EVERY_MOMENT = [new_york(day, clock) for day in range(1, 32) for clock in ("00:00", "04:59", "05:00", "23:59")]
@@ -589,13 +589,13 @@ POLICY = Decimal("30.00")
 
 
 @pytest.mark.parametrize("now", EVERY_MOMENT)
-def test_with_the_installed_figure_at_30_the_ladder_is_what_it_was_on_every_day(now):
-    assert rp.month_ceiling(now, POLICY) == old_ceiling(now)
+def test_with_the_installed_figure_at_30_the_ladder_is_the_one_written_by_hand_on_every_day(now):
+    assert rp.month_ceiling(now, POLICY) == ladder(now)
 
 
 @pytest.mark.parametrize("now", EVERY_MOMENT)
 def test_with_the_installed_figure_at_40_the_ladder_is_exactly_10_higher_on_every_day(now):
-    assert rp.month_ceiling(now, Decimal("40.00")) == old_ceiling(now) + 10
+    assert rp.month_ceiling(now, Decimal("40.00")) == ladder(now) + 10
 
 
 @pytest.mark.parametrize("cap", ["0", "2.50", "30", "40"])
@@ -613,7 +613,7 @@ def test_the_ladder_never_passes_the_installed_figure_less_the_edition_reserve(c
 @pytest.mark.parametrize("cap", ["30", "40"])
 def test_every_month_the_policy_allows_counts_its_own_days_still_to_come(now, to_come, cap):
     cap = Decimal(cap)
-    assert rp.month_ceiling(now, cap) == min(cap - Decimal("3.00"), cap - Decimal("0.50") * to_come)
+    assert rp.month_ceiling(now, cap) == min(cap - Decimal("1.50"), cap - Decimal("0.50") * to_come)
 
 
 def test_a_figure_that_was_not_read_gives_no_ceiling_and_so_a_stop():
@@ -656,8 +656,8 @@ def test_a_run_whose_installed_cap_is_missing_stops_for_the_month_through_the_co
     (new_york(19, "03:46"), "23.50"), (new_york(19, "03:47"), "23.50"), (new_york(19, "04:59"), "23.50"),
     (new_york(19, "05:00"), "24.00"), (new_york(19, "23:59"), "24.00"),
     (new_york(20, "04:59"), "24.00"), (new_york(20, "05:00"), "24.50"),
-    (new_york(25, "04:59"), "26.50"), (new_york(25, "05:00"), "27.00"), (new_york(26), "27.00"),
-    (new_york(31, "04:59"), "27.00"), (new_york(31, "23:59"), "27.00"),
+    (new_york(25, "04:59"), "26.50"), (new_york(25, "05:00"), "27.00"), (new_york(26), "27.50"), (new_york(28, "04:59"), "28.00"),
+    (new_york(28, "05:00"), "28.50"), (new_york(29), "28.50"), (new_york(31, "04:59"), "28.50"), (new_york(31, "23:59"), "28.50"),
     (new_york(1, "04:59"), "14.50"),
 ])
 def test_the_month_s_ceiling_keeps_half_a_unit_for_every_edition_of_december_still_to_come(now, most):

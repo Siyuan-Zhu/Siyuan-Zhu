@@ -68,10 +68,10 @@ STOP_CAP, STOP_UNSTORED, STOP_HOLD, STOP_LOCKED, STOP_REFUSED, STOP_CUT, STOP_FA
 DEFAULT_MINUTES, MAX_MINUTES = Decimal("75"), Decimal("85")
 # The month's figure in the shared ledger (settled plus held) plus what the replay may still hold may not pass
 # month_ceiling: the installed cap less CEILING_HEADROOM, and less EDITION_KEEPS for each of the month's editions still to
-# come, whichever is lower. The headroom is set by the owner's spending decision, 20 Dec.
+# come, whichever is lower. The headroom is set by the owner's spending decision, 24 Dec.
 # Only the months the installed policy is valid for have a ceiling.
 CEILING_FIRST_MONTH, CEILING_LAST_MONTH = (2026, 12), (2027, 12)
-CEILING_HEADROOM, EDITION_KEEPS = Decimal("3.00"), Decimal("0.50")
+CEILING_HEADROOM, EDITION_KEEPS = Decimal("1.50"), Decimal("0.50")
 # A night's edition comes out between 03:47 and 05:00 in New York: until this hour its share is still kept.
 EDITION_OUT_HOUR = 5
 # Nights in a row that ended in a failed call before the replay stops.
