@@ -199,6 +199,11 @@ def test_the_photograph_alone_ends_with_the_next_press_or_escape_and_stays_off_p
     assert re.search(r'@media \(forced-colors:active\)\{[^@]*html\[data-space="spine"\] \.word\{background:none;color:CanvasText\}', STYLE)
 
 
+def test_the_upright_word_is_colored_to_its_last_letter_on_a_phone():
+    """The color is painted inside the word's box only, and the rule for capitals keeps that box as narrow as the screen: a least width wins over it."""
+    assert re.search(r'html\[data-space="spine"\] \.word\{[^}]*min-width:max-content', STYLE)
+
+
 def test_a_browser_that_cannot_count_the_steps_keeps_a_plain_word_and_no_glow():
     for used in re.finditer(r"round\(var", STYLE):
         assert "@supports (opacity:round(1,1))" in STYLE[STYLE.rindex("@supports", 0, used.start()):used.start()]

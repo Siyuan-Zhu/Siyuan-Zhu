@@ -199,7 +199,7 @@
   html[data-space="spine"] :is(main,.plate){display:contents}
   html[data-space="spine"] .plate-in{align-self:end}
   html[data-space="spine"] figure{position:absolute;left:0;top:var(--top);width:var(--W)}
-  html[data-space="spine"] .word{position:absolute;left:calc(var(--W)*.012 - var(--type)*.2);top:calc(var(--top) + var(--H)*.965);padding-block:.2em .1em;font-size:var(--type);line-height:1;transform-origin:0 0;transform:rotate(-90deg)}
+  html[data-space="spine"] .word{position:absolute;min-width:max-content;left:calc(var(--W)*.012 - var(--type)*.2);top:calc(var(--top) + var(--H)*.965);padding-block:.2em .1em;font-size:var(--type);line-height:1;transform-origin:0 0;transform:rotate(-90deg)}
   html[data-space="spine"] .phrase{line-height:1.16}
   html[data-space="spine"] .phrase .part{display:block;text-wrap:balance}
   html[data-space="spine"] .sound{margin-top:clamp(20px,4svh,44px)}
