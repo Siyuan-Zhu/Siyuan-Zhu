@@ -237,6 +237,10 @@ const beside = async (date, width, height, stays = [0, 1]) => {
   check(name + 'what must be seen stays in the window', figure.top + stays[0] * high >= -.5 && figure.top + stays[1] * high <= height + .5, [figure, stays]);
   check(name + 'the word stands whole at the left edge', word.left >= -word.right * .25 && word.left < width * .03 && word.top >= 0 && word.bottom <= height, word);
   check(name + 'sentence, bar and credits begin on one line, inside the window', texts.every((one) => Math.abs(one.left - texts[0].left) <= .5 && one.right <= width), texts);
+  // Whatever lies uppermost in the middle of the word is pressed, as a finger would.
+  const pressed = async () => { await page.ask(`(() => { const box = document.querySelector('.word').getBoundingClientRect(); document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2).dispatchEvent(new MouseEvent('click', {bubbles: true})); })()`); return page.ask("document.documentElement.hasAttribute('data-alone')"); };
+  const alone = [await pressed(), await pressed()];
+  check(name + 'a press on the word takes it away and the next brings it back', alone.join() === 'true,false', alone);
   check(name + 'sentence, bar and credits are painted over the photograph', painted.every((most) => most > 60), painted);
   await page.close();
 };

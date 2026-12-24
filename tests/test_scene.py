@@ -302,9 +302,15 @@ def test_a_quarter_of_the_ground_too_bright_is_too_much():
 
 def test_the_photograph_alone_ends_with_the_next_press_or_escape_and_stays_off_paper():
     script = (ASSETS / "picture.js").read_text("utf-8")
-    assert "if (!rested) turn(!root.hasAttribute('data-alone'))" in script and "if (event.key === 'Escape') turn(false)" in script
+    assert "if (!rested && root.dataset.space === space) turn(!root.hasAttribute('data-alone'))" in script and "if (event.key === 'Escape') turn(false)" in script
     assert "@media print{.alone{display:none}" in STYLE and re.search(r"\[data-alone\] \.word,[^{]*\{opacity:0\}", STYLE)
     assert re.search(r'@media \(forced-colors:active\)\{[^@]*html\[data-space="spine"\] \.word\{background:none;color:CanvasText\}', STYLE)
+
+
+def test_the_upright_word_can_be_pressed_itself():
+    """In a very wide window it stands beside the photograph, where the photograph's press isn't heard. test_press.mjs holds what the press does."""
+    assert 'html:is([data-space="corner"],[data-space="room"]) .word{pointer-events:none}' in STYLE
+    assert not re.search(r'data-space="spine"[^{}]*\.word[^{}]*\{[^}]*pointer-events:none', STYLE)
 
 
 def test_the_upright_word_is_colored_to_its_last_letter_on_a_phone():

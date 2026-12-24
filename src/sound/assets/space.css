@@ -359,7 +359,9 @@
   /* the photograph is larger than the window: what answers the press is the lit part of it in the window, so that the ring of the keyboard is seen */
   html[data-space="room"] .alone{inset:calc(var(--H)*.028) auto auto calc(var(--W)*.795 - var(--from));width:var(--from);height:min(100svh,var(--H)*.95)}
   html[data-space="room"] .alone::after{content:none}
-  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word{pointer-events:none}
+  html:is([data-space="corner"],[data-space="room"]) .word{pointer-events:none}
+  /* the upright word may stand beside the photograph, and answers the press itself */
+  html[data-space="spine"] .word{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a{text-decoration-color:color-mix(in srgb,var(--accent) 50%,transparent)}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a:is(:hover,:active,:focus-visible){color:var(--ink);text-decoration-color:var(--accent);text-underline-offset:.34em}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar:is(:hover,:active,:focus-within) .track .line::before{--side:100%}

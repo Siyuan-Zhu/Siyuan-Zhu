@@ -6,17 +6,18 @@ import test from 'node:test';
 
 const PICTURE = fs.readFileSync(new URL('../src/sound/assets/picture.js', import.meta.url), 'utf8');
 
-const page = () => {
+const page = (space = 'room') => {
   let button, now = 0;
-  const heard = {}, root = {dataset: {space: 'room', layout: 'scene'}, attributes: new Set(), hasAttribute(name) { return this.attributes.has(name); }, removeAttribute(name) { this.attributes.delete(name); },
+  const heard = {}, root = {dataset: {space, layout: 'scene'}, attributes: new Set(), hasAttribute(name) { return this.attributes.has(name); }, removeAttribute(name) { this.attributes.delete(name); },
     toggleAttribute(name, on) { if (on) this.attributes.add(name); else this.attributes.delete(name); }};
   const photograph = {complete: true, naturalWidth: 1200, addEventListener() {}}, figure = {append(one) { button = one; }};
   const element = () => ({heard: {}, addEventListener(name, run) { this.heard[name] = run; }, setAttribute() {}});
-  const document = {documentElement: root, querySelector: (name) => name === 'figure' ? figure : photograph, createElement: element, addEventListener(name, run) { heard[name] = run; }};
+  const word = element(), found = {figure, '.word': word};
+  const document = {documentElement: root, querySelector: (name) => found[name] ?? photograph, createElement: element, addEventListener(name, run) { heard[name] = run; }};
   new Function('document', 'setTimeout', PICTURE)(document, () => {});
-  const say = (name, x, y, detail) => button.heard[name]({clientX: x, clientY: y, timeStamp: now, detail});
+  const say = (name, x, y, detail, on = button) => on.heard[name]?.({clientX: x, clientY: y, timeStamp: now, detail});
   return {alone: () => root.attributes.has('data-alone'), wait: (ms) => { now += ms; }, down: (x = 500, y = 300) => say('pointerdown', x, y, 0), up: (x = 500, y = 300) => say('click', x, y, 1), enter: () => say('click', 0, 0, 0),
-    escape: () => heard.keydown({key: 'Escape'})};
+    escape: () => heard.keydown({key: 'Escape'}), onWord: (held = 0) => { say('pointerdown', 40, 600, 0, word); now += held; say('click', 40, 600, 1, word); }, fails: () => { root.dataset.space = 'whole'; }};
 };
 
 test('a short press takes the word away, and the next one brings it back', () => {
@@ -36,4 +37,17 @@ test('the keyboard always counts, also after a hand let go outside the photograp
   const {alone, wait, down, enter, escape} = page();
   down(); wait(5000); enter(); assert.equal(alone(), true);
   escape(); assert.equal(alone(), false);
+});
+
+test('the upright word answers as the photograph does, because it may stand beside it', () => {
+  const {alone, onWord, down, up, fails} = page('spine');
+  onWord(); assert.equal(alone(), true);
+  onWord(3000); assert.equal(alone(), true);   // a hand that rests on it asks for nothing
+  down(); up(); assert.equal(alone(), false);
+  fails(); onWord(); assert.equal(alone(), false);   // without the photograph there is nothing to show alone
+});
+
+test('where the word always lies on the photograph, only the photograph is asked', () => {
+  const {alone, onWord} = page('corner');
+  onWord(); assert.equal(alone(), false);
 });
