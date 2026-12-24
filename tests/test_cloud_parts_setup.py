@@ -3,9 +3,11 @@ import base64
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -259,6 +261,23 @@ def test_page_keys_copies_the_pages_five_and_shows_none(capsys):
     assert [each.full_url.split("/secrets/")[1].split(":")[0] for each in sent] == list(PAGE_KEYS.values()) and len(sent) == 5
     assert [base64.b64decode(json.loads(each.data)["payload"]["data"]).decode() for each in sent] == list(values.values())
     assert "value-of" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("which", ["engine", "page"])
+def test_a_key_copy_starts_on_a_machine_that_has_python_alone(which):
+    """GitHub's machine for the copy installs no package. -S leaves out those of this one."""
+    text = (ROOT / f".github/workflows/{which}_keys.yml").read_text("utf-8")
+    program, *words = re.findall(r"        run: python (.+)\n", text)[0].split()
+    assert "pip " not in text and text.count("run: ") == 1
+    system = {name: value for name, value in os.environ.items() if name in ("PATH", "LD_LIBRARY_PATH")}
+    ran = subprocess.run([sys.executable, "-S", ROOT / program, *words], env=system, cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert (ran.returncode, ran.stderr) == (1, "")
+    assert ran.stdout == "[copy_keys] nothing copied, missing here: " + ", ".join(copy_engine_keys.WHICH[which].values()) + "\n"
+
+
+def test_the_copy_knows_the_same_keys_as_the_jobs_that_read_them():
+    assert copy_engine_keys.WHICH == {"engine": cloud_night.KEYS, "page": PAGE_KEYS} and copy_engine_keys.PROJECT == cloud_night.PROJECT
+    assert set(copy_engine_keys.WHICH["engine"]) | set(copy_engine_keys.WHICH["page"]) == set(cloud_parts.KEYS)
 
 
 def test_one_missing_key_of_the_page_means_that_none_is_copied():
