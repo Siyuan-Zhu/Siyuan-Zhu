@@ -264,7 +264,7 @@ def test_every_window_of_every_kind_counts(monkeypatch):
     assert word_among(monkeypatch, [THIN] * 3, [THIN] * 2) == PALE
     assert word_among(monkeypatch, [DENSE] * 3, [DENSE] * 2) == DARK
     for wide, upright, where in (([THIN, THIN, DENSE], [THIN] * 2, "a computer"), ([THIN] * 3, [THIN, DENSE], "a phone")):
-        with pytest.raises(Impossible, match=f"^on {where}, the word can't be read among the lines.*a place with fewer lines is needed$"):
+        with pytest.raises(Impossible, match=rf"^on {where}, the word can't be read among the lines.*a place with fewer lines is needed\Z"):
             word_among(monkeypatch, wide, upright)
 
 
