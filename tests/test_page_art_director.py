@@ -584,6 +584,14 @@ class APageThatLostItsIdea(unittest.TestCase):
         end, _ = self.night(more=(LEAN,))
         self.assertEqual((end.file["act"]["verb"], end.record["chosen"]["by"]), ("lean in", "only"))
 
+    def test_it_gets_no_turn_when_a_finished_page_was_no_better_than_the_settled_one(self):
+        def better(self, question, pictures, _):
+            ranks = [("count", "plain", "lean in").index(json.loads(picture)["verb"]) for picture in pictures[::2]]
+            return {"better": "AB"[ranks.index(min(ranks))], "why": "It is seen at once."}
+        with mock.patch.object(self.Pays, "better", better):
+            end, model = self.night(more=(LEAN,))
+        self.assertEqual((end.file, end.why, model.asked.count("choose better")), (None, "no_idea", 2))   # both about the finished page, once in each order
+
 
 def replace_when(reviewer):
     """Every eye looks from the first version on."""

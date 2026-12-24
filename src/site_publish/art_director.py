@@ -643,7 +643,7 @@ class ArtDirector:
             rest = (one.page for one in varied.finished if one.page is not varied.choice.page)
             page = next((page for page in rest if self.better_than_plain(page, unasked=False)), None)   # where one has lost, the next has to win
             varied.choice = replace(varied.choice, page=page, by="plain") if page else None
-        if not varied.choice:
+        if not varied.choice and not varied.finished:
             left = sorted((one.idea_lost for one in varied.dropped if one.idea_lost), key=lambda one: one.weight())[:1]   # one alone: with every other try it would grow likelier that one of them is preferred by chance
             varied.choice = next((Choice(one.page, "idea lost") for one in left if self.clearly_better(one.page)), None)
         return varied, varied.why if varied.choice else varied.why or "no_idea"
