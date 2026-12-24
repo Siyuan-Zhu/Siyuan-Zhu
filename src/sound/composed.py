@@ -153,7 +153,7 @@ def state(night: Night, page: Composition) -> dict[str, str]:
             words["high"] = ""
     if credits_left(page):
         words["credits"] = "left"
-    if page.frame == "paper" and contrast(page.colours["word"], page.colours["ground"]) < LARGE_CONTRAST:
+    if page.frame == "paper" and page.picture == "photograph" and contrast(page.colours["word"], page.colours["ground"]) < LARGE_CONTRAST:
         words["lies"] = "photograph"
     if page.phone is None or page.frame == "side":
         words["phone"] = "head" if page.stands == "head" else "foot"
@@ -243,10 +243,13 @@ def seat(night: Night, page: Composition, window: str) -> Layout:
 
 def sheet(place: Layout, page: Composition, across: float, down: float) -> tuple[float, float, float]:
     """Where the sheet of a drawing lies in a wide window, and its scale: as the file asks, and moved until the word is seen whole. composed.css (--X, --Y) says the same.
-    Not for the frame paper, whose sheet ends above a strip."""
-    under = min(48, max(20, .044 * down)) + 1.7 * min(19, max(15, .0094 * across)) + 3.4 * min(34, max(20, .0195 * across)) + 34   # --under: bar and sentence stand there
+    down is the height of the frame that the sheet fills: in the frame paper without the strip under it."""
     scale, edge = max(across / W, down / H), min(64, max(22, .032 * across))
     x, y = (across - W * scale) * page.focus[0], (down - H * scale) * page.focus[1]
+    say, size = min(34, max(20, .0195 * across)), place.size * scale
+    under = min(48, max(20, .044 * down)) + 1.7 * min(19, max(15, .0094 * across)) + 3.4 * say + 34   # --under: bar and sentence stand there
+    if page.frame == "paper":   # the bar has a strip of its own
+        under = .6 * size if page.sentence == "bar" else 3.4 * say + .1 * size
     begins = place.x + place.size * place.bearing
     x = min(max(x, edge - begins * scale), across - edge - (begins + place.width) * scale)
     y = min(max(y, min(0, 22 - (place.base - place.cap) * scale)), down - under - place.base * scale)

@@ -120,13 +120,13 @@
     $('figure').after(button);
     if (!given.wide) return;
     drawn(true);
-    let wait = 0, seen = [innerWidth, innerHeight];
+    let wait = 0, seen = [innerWidth, innerHeight, upright.matches];
     addEventListener('resize', () => {
       clearTimeout(wait);
       wait = setTimeout(() => {
         // The address bar of a phone comes and goes; the picture does not follow it.
-        if (state.picture === 'photograph' || (innerWidth === seen[0] && Math.abs(innerHeight - seen[1]) < (innerWidth < 700 && upright.matches ? 120 : 1))) return;
-        seen = [innerWidth, innerHeight];
+        if (state.picture === 'photograph' || (innerWidth === seen[0] && upright.matches === seen[2] && Math.abs(innerHeight - seen[1]) < (innerWidth < 700 && upright.matches ? 120 : 1))) return;
+        seen = [innerWidth, innerHeight, upright.matches];
         drawn(false);
       }, 150);
     });

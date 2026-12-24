@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 from src.site_publish.composition import Composition, read
-from src.sound.composed import WINDOWS, ComposedPage, drawing_files, seat
+from src.sound.composed import WINDOWS, ComposedPage, drawing_files, seat, sheet
 from src.sound.drawn import Lettering, _stamp
 from src.sound.edition import Night, read_night
 from src.sound.engrave import H, W
@@ -59,18 +59,24 @@ PAGES = {
     "drawing, head": night(GAUDETE, word={"phone": "head"}),
     "drawing, far right": night(GAUDETE, word={"wide": [.728, .029, .978, .142]}, keep=[]),
     "drawing, low left": night(GAUDETE, word={"wide": [.019, .62, .419, .73]}, frame={"focus": [.5, 0]}, keep=[]),
+    "drawing over a strip": night(GAUDETE, word={"wide": [.728, .829, .978, .912]}, frame={"kind": "paper", "focus": [.5, 0]}, keep=[]),
     "side, high": on_photograph("side", "right", word={"wide": [.019, .079, .419, .271], "phone": "foot"}),
     "far right": on_photograph("window", "left", word={"wide": [.72, .4, .97, .5], "phone": [.36, .4, .64, .5]}),
     "far right, sentence over the bar": on_photograph("window", "left", word={"wide": [.6, .4, .95, .5], "phone": "foot"}, sentence="bar"),
 }
 
-WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil"}   # the first letter begins right of its place, and left of it
+WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil", "drawing over a strip": "Avent"}   # the first letter begins right of its place, and left of it
+
+
+WIDE = (1001, 1000), (1024, 768), (1440, 900), (1920, 500), (2560, 1080)
 
 
 def cut(at: Night, page: Composition) -> dict[str, list[float]]:
-    """Where the lines of a drawing make way for the first letter in each kind of window, and the word's baseline, in units of the sheet."""
+    """Where the lines of a drawing make way for the first letter in each kind of window, and the word's baseline, in units of the sheet; and for each wide
+    window where composed.py says that the sheet lies."""
     places = {window: seat(at, page, window) for window in WINDOWS if window == "wide" or page.phone}
-    return {window: [_stamp(Lettering.of(at), place.size, place.x, place.base, (W, H)).getbbox()[0], place.base] for window, place in places.items()}
+    strip = lambda high: min(190, max(150, .187 * high)) if page.frame == "paper" else 0
+    return {f"{across}x{high}": sheet(places["wide"], page, across, high - strip(high)) for across, high in WIDE} | {window: [_stamp(Lettering.of(at), place.size, place.x, place.base, (W, H)).getbbox()[0], place.base] for window, place in places.items()}
 
 
 def main(folder: Path) -> None:

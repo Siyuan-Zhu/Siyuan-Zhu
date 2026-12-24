@@ -287,6 +287,14 @@ def test_the_style_knows_where_the_letters_are_cut_out_of_the_lines(word):
         assert float(values[prefix + "kx"]) * W == pytest.approx(cut[0], abs=1.5)
 
 
+def test_only_a_photograph_over_a_strip_runs_out_under_its_word():
+    dark = copy.deepcopy(GAUDETE)
+    dark["frame"]["kind"] = "paper"
+    page = replace(read(dark), colours=read(dark).colours | {"word": read(dark).colours["ground"]})
+    assert "lies" not in state(read_night(night()), page)
+    assert state(read_night(night()), replace(page, picture="photograph"))["lies"] == "photograph"
+
+
 @pytest.mark.parametrize("wide, stands_high", [([.019, .079, .419, .271], True), ([.019, .642, .419, .733], False)])
 def test_the_credits_beside_a_photograph_make_way_for_a_word_that_stands_high(wide, stands_high):
     file = copy.deepcopy(SOTTO_VOCE)

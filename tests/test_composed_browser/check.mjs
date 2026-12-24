@@ -56,8 +56,8 @@ const send = (method, params) => raw(method, params, sessionId);
 const ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true}); return r.result.exceptionDetails ? {error: JSON.stringify(r.result.exceptionDetails).slice(0, 300)} : r.result.result.value; };
 await send('Page.enable');
 await send('Runtime.enable');
-// What the page asks of the drawing is kept, so that its lines can be weighed.
-await send('Page.addScriptToEvaluateOnNewDocument', {source: 'let own; Object.defineProperty(window, "engraving", {configurable: true, get: () => own, set: (draw) => { own = Object.assign((canvas, given) => { window.asked = given; return draw(canvas, given); }, draw); }});'});
+// What the page asks of the drawing is kept, so that its lines can be weighed, and where it laid the sheet when it drew.
+await send('Page.addScriptToEvaluateOnNewDocument', {source: 'let own; Object.defineProperty(window, "engraving", {configurable: true, get: () => own, set: (draw) => { own = Object.assign((canvas, given) => { window.asked = given; window.laid = null; return draw(canvas, {...given, place: (w, h) => (window.laid = given.place(w, h))}); }, draw); }});'});
 
 const measure = `(async () => {
   await document.fonts.ready;
@@ -75,7 +75,7 @@ const measure = `(async () => {
   const unlit = getComputedStyle(kid).backgroundImage.match(/(?:oklab|rgb|color)\\([^)]*\\)/)?.[0], ground = level(getComputedStyle(document.documentElement).backgroundColor);
   const pen = document.createElement('canvas').getContext('2d'), type = getComputedStyle(word);
   pen.font = type.fontStyle + ' ' + type.fontWeight + ' ' + type.fontSize + ' ' + type.fontFamily;
-  const first = word.getBoundingClientRect().left - pen.measureText(kid.textContent[0]).actualBoundingBoxLeft, sheet = window.asked?.place && canvas ? window.asked.place(canvas.offsetWidth, canvas.offsetHeight) : null;
+  const first = word.getBoundingClientRect().left - pen.measureText(kid.textContent[0]).actualBoundingBoxLeft, sheet = canvas ? window.laid : null;
   return {credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
     colour: getComputedStyle(word).color, beside, light: getComputedStyle(kid).backgroundImage.match(/^linear-gradient\\(([-0-9.a-z ]+deg|to [a-z]+)/)?.[1] ?? 'to bottom', fallback: root.dataset.fallback, main: document.querySelector('main').getBoundingClientRect().bottom,
     ground: ['content', 'display'].every((name) => getComputedStyle(document.querySelector('.phrase'), '::before')[name] !== 'none'), seen: getComputedStyle(kid).visibility + ' ' + getComputedStyle(word).opacity,
@@ -131,12 +131,22 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
   check('a word that reads on the photograph alone stays off the part that runs out, at ' + width + 'x' + height, m.base <= Math.max(...m.full) + 1, m);
 }
 const apart = (one, other) => one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top;
-for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'side, high', 'far right', 'far right, sentence over the bar']) {
+for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [1920, 500], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'drawing over a strip', 'side, high', 'far right', 'far right, sentence over the bar']) {
   const m = await open(name, width, height), at = ' at ' + width + 'x' + height;
   if (width === height && !name.startsWith('drawing')) check(name + at + ': a square window has the credits of an upright one', Math.abs(m.credits.left - m.bar.left) < 2 && m.credits.top < m.vh * 1.1, [m.credits, m.bar]);
   check(name + at + ': the word is seen whole', m.word.left >= 0 && m.word.right <= m.vw && m.word.top >= -m.word.height * .3 && m.base <= m.vh - 14, m);
-  if (name.startsWith('drawing') && width > height) inTheLines(name + at, m, cuts[name].wide);
+  if (name.startsWith('drawing') && width > height) {
+    const [left, top, scale] = cuts[name][width + 'x' + height];
+    inTheLines(name + at, m, cuts[name].wide);
+    check(name + at + ': the sheet lies where composed.py says', Math.abs(m.sheet.left - left) < 2 && Math.abs(m.sheet.top - top) < 2 && Math.abs(m.sheet.scale - scale) < .001, [m.sheet, left, top, scale]);
+  }
   for (const [one, other] of [['credits', 'word'], ['credits', 'phrase'], ['credits', 'bar'], ['phrase', 'bar'], ['word', 'bar']]) check(name + at + ': ' + one + ' and ' + other + ' stand clear of each other', apart(m[one], m[other]), [m[one], m[other]]);
+}
+for (const [from, to] of [[640, 740], [740, 640]]) {   // a narrow window that turns upright, or back, by a little height
+  await open('drawing, far right', 690, from);
+  await send('Emulation.setDeviceMetricsOverride', {width: 690, height: to, deviceScaleFactor: 1, mobile: false});
+  await wait(1500);
+  inTheLines('drawing, far right: from 690x' + from + ' to 690x' + to, await ask(measure), cuts['drawing, far right'][to > 690 ? 'upright' : 'wide']);
 }
 for (const name of ['on it', 'drawing']) {   // a tablet that is turned, and a window that is drawn smaller
   const phones = await open(name, 390, 844), wide = await open(name, 1180, 820);
