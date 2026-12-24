@@ -204,14 +204,14 @@
   html[data-space="spine"] figure{position:absolute;left:0;top:var(--top);width:var(--W);--out:clamp(0px,(100vw - var(--W))*99,var(--W)*.24);
     --dusk:linear-gradient(90deg,#000 calc(100% - var(--out)),rgb(0 0 0/.94) calc(100% - var(--out)*.84),rgb(0 0 0/.72) calc(100% - var(--out)*.62),rgb(0 0 0/.4) calc(100% - var(--out)*.38),rgb(0 0 0/.13) calc(100% - var(--out)*.16),transparent);-webkit-mask-image:var(--dusk);mask-image:var(--dusk)}
   html[data-space="spine"] .word{position:absolute;min-width:max-content;left:calc(var(--W)*.012 - var(--type)*.2);top:calc(var(--top) + var(--H)*.965);padding-block:.2em .1em;font-size:var(--type);line-height:1;transform-origin:0 0;transform:rotate(-90deg)}
-  html[data-space="spine"] .phrase{line-height:1.16}
+  html[data-space="spine"] .phrase{position:relative;line-height:1.16}
   html[data-space="spine"] .phrase .part{display:block;text-wrap:balance}
   html[data-space="spine"] .sound{max-width:600px;margin-top:clamp(14px,3.4svh,34px)}
   html[data-space="spine"] .bar{grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto}
   html[data-space="spine"] footer{width:auto;margin-top:clamp(10px,2.4svh,26px)}
   /* in a low window the credits stand under the photograph */
   @media (max-height:560px) and (min-width:561px){html[data-space="spine"] body{--say:clamp(15px,4.6svh,22px);--top:0px;grid-template:minmax(calc(100svh - 14px),auto) auto/minmax(0,1fr);padding-bottom:14px}
-    html[data-space="spine"] .plate-in{padding-top:14px}html[data-space="spine"] footer{display:flex;flex-wrap:wrap;gap:0 24px;margin:22px 0 0 calc(20px - var(--W)*.47)}}
+    html[data-space="spine"] .plate-in{padding-top:14px}html[data-space="spine"] footer{display:flex;flex-wrap:wrap;gap:0 24px;margin:22px calc(20px - 100vw + var(--W)*.965) 0 calc(20px - var(--W)*.47)}}
 
   /* room: the photograph is as high as the window and a little more, so it has no edge above or below, and its light runs out before its right side.
      --from is where the column of the words begins: 79.5% of the photograph's width, or further left where the window is not wide enough for them. */
@@ -438,7 +438,7 @@
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::before{background:radial-gradient(circle at var(--lx) var(--ly),color-mix(in srgb,var(--accent) 58%,#000),#000 58%)}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .alone::after{background:radial-gradient(ellipse 34% 26% at var(--hx,50%) var(--hy,50%),color-mix(in srgb,var(--accent) 80%,#000),#000)}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-state="plays"] figure::before{--shine:calc(.25 + .6*var(--lv,.5))}
-  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::after,html[data-space="room"] .phrase{transition:opacity .5s}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::after,html:is([data-space="spine"],[data-space="room"]) .phrase{transition:opacity .5s}
   :is([data-space="window"],[data-place="on"]) :is(.word,.phrase),:is([data-space="window"],[data-place="on"]) .plate-in::before,[data-space="window"] .plate-in::after{transition:opacity .5s}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a{transition:color .25s,text-decoration-color .25s,text-underline-offset .25s}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .track .line::before{transition:--side .25s}

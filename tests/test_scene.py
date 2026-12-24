@@ -63,7 +63,7 @@ def test_a_scene_takes_a_wide_photograph_that_somebody_looked_at(scene):
 
 
 @pytest.mark.parametrize("heart, takes", [
-    ((0.6, 0.1, 0.9, 0.5), ("corner", "spine")), ((0.2, 0.6, 0.4, 0.84), ("spine", "room")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)),
+    ((0.6, 0.1, 0.9, 0.35), ("corner", "spine")), ((0.6, 0.1, 0.9, 0.5), ("corner",)), ((0.2, 0.6, 0.4, 0.84), ("spine", "room")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)),
     ((0.05, 0.5, 0.5, 0.9), ())])
 def test_no_letter_covers_what_the_photograph_is_about(heart, takes):
     assert tuple(scene for scene in SCENES if takes_scene(wide(), scene, (heart,))) == takes
@@ -188,7 +188,7 @@ def test_a_phone_too_keeps_the_letters_off_what_the_photograph_is_about():
 
 
 def test_the_sentence_beside_the_upright_word_keeps_off_what_the_photograph_is_about_and_can_be_read():
-    assert takes_scene(wide(), "spine", ((0.6, 0.1, 0.9, 0.5),)) and not takes_scene(wide(), "spine", ((0.6, 0.3, 0.9, 0.7),))
+    assert takes_scene(wide(), "spine", ((0.6, 0.1, 0.9, 0.38),)) and not takes_scene(wide(), "spine", ((0.6, 0.1, 0.9, 0.42),))
     left, top, right, bottom = LETTERS["spine"][1]
     bright = picture(20, (left, top, right, top + 0.25 * (bottom - top)), 150)
     assert reads_on(picture(20), "spine", "#e9dcc0", ("#eeeeee", "#a0a0a0")) and not reads_on(picture(100), "spine", "#ffffff", ("#eeeeee", "#a0a0a0"))
@@ -196,9 +196,17 @@ def test_the_sentence_beside_the_upright_word_keeps_off_what_the_photograph_is_a
     assert reads_on(bright, "corner", "#e9dcc0", ("#eeeeee", "#a0a0a0"))      # there the small letters stand on the ground
 
 
+def test_the_sentence_that_lies_on_the_photograph_is_painted_over_it_and_goes_and_comes_with_the_word():
+    """Without a place of its own it lies behind the photograph as soon as nothing animates it, for a visitor who asked for less motion."""
+    assert re.search(r'html\[data-space="spine"\] \.phrase\{position:relative;', STYLE)
+    assert 'html[data-space="spine"][data-alone] .phrase{opacity:0}' in STYLE
+    assert 'html:is([data-space="spine"],[data-space="room"]) .phrase{transition:opacity .5s}' in STYLE
+
+
 def test_on_a_phone_the_upright_word_stands_beside_what_the_photograph_is_about():
     """The photograph is wider than the window there and moves until what must be seen stands beside the word: something wider wouldn't fit."""
     assert takes_scene(wide(), "spine", (), ((0.3, 0.2, 0.6, 0.8),)) and not takes_scene(wide(), "spine", (), ((0.3, 0.2, 0.7, 0.8),))
+    assert not takes_scene(replace(wide(), photo_width=wide().photo_height * 16 / 9), "spine", (), ((0.3, 0.2, 0.6, 0.8),))      # a wider photograph is shown larger there
     assert "--left:clamp(100vw - var(--W),62vw - var(--W)*var(--kx,.5),0px)" in STYLE
     assert "--kx:0.36;" in night_css(wide(), "spine", replace(SEEN, keep=((0.3, 0.2, 0.42, 0.8),)))
     assert "min(142vw,62svh)" in STYLE and re.search(r'sizes="\(orientation:portrait\) (\d+)vh, ', html("spine"))[1] == str(round(62 * wide().photo_width / wide().photo_height))

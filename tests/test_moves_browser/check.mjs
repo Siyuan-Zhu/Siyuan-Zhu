@@ -91,10 +91,14 @@ const one = async (date, space, width, height) => {
   // In the scenes the word lies on the photograph, so only the sentence stands on the page's own ground. In the room both stand where the photograph's light
   // runs out: the light may reach them, a little.
   if (space === 'room') check(name + 'the light reaches the words a little and takes none from them', [loud['.word'], loud['.phrase']].every((more) => more >= 0 && more <= 1), [loud['.word'], loud['.phrase']]);
+  // On a wide window the sentence beside the upright word lies on the photograph too.
+  else if (space === 'spine' && width > height) check(name + 'the light that reaches the sentence leaves it readable', loud['.phrase'] >= 0 && loud['.phrase'] <= 4, loud['.phrase']);
   else check(name + 'the page round the photograph stays as it was', loud['.phrase'] === 0 && (space === 'corner' || space === 'spine' || loud['.word'] === 0), [loud['.word'], loud['.phrase']]);
   check(name + 'no part of the photograph goes darker', Math.min(...Object.values(loud)) >= -.2, loud);
   if (space === 'corner' || space === 'spine') {
-    check(name + 'the far window is clearly brighter past the middle', loud.far >= 6, loud.far);
+    // On a phone the photograph of the spine is wider than the window, and a part that lies outside can't be looked at.
+    const far = await page.ask(`(() => { const box = document.querySelector('figure').getBoundingClientRect(); return box.left + ${parts.far[0]} * box.width >= 0; })()`);
+    if (far || space !== 'spine') check(name + 'the far window is clearly brighter past the middle', loud.far >= 6, loud.far);
     const word = () => page.ask("Number(getComputedStyle(document.querySelector('.word')).opacity)"), press = async () => { await page.ask("document.querySelector('.alone').click()"); await wait(800); return word(); };
     const words = [await word(), await press(), await press()], told = await page.ask("document.querySelector('.alone').textContent");
     check(name + 'a press on the photograph takes the word away and the next brings it back, and nothing on the page says so', words.join() === '1,0,1' && told === '', {words, told});

@@ -34,12 +34,12 @@ LEAST_RATIO = 1.3
 LONGEST_WORD, LONGEST_PHRASE = 9.0, 90
 # Where the letters of each scene lie on the photograph, as shares of it: left, top, right, bottom, first on a wide window, then on a phone;
 # of the spine first the word, then the sentence and all that is small.
-LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": ((0.0, 0.05, 0.14, 1.0), (0.47, 0.6, 0.965, 1.0)),
+LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": ((0.0, 0.05, 0.14, 1.0), (0.47, 0.4, 0.965, 1.0)),
            "room": ((0.795, 0.5, 1.0, 1.0), (0.0, 0.86, 1.0, 1.0))}
 # What a wide window and a phone show of the photograph of a room, in shares of its width, so far as every window of their kind shows it.
 ROOM, ROOM_PHONE = (0.12, 0.82), 0.42
-# So much of the photograph's width may what it is about take up on a phone, where the upright word stands beside it.
-SPINE_PHONE = 0.32
+# So wide, in heights of the photograph, may what it is about be on a phone, where the upright word stands beside it.
+SPINE_PHONE = 0.48
 # The share of that part on which the word must stand out, measured on the photograph without the shade that the page lays under the letters.
 READ_ON = 0.9
 LARGE_CONTRAST = 3.0  # what the rule asks of large letters and of the line of the bar
@@ -129,7 +129,7 @@ def takes_scene(night: Night, scene: str, hearts: tuple | None, keep: tuple | No
     boxes that must be seen whole: only the room can lose one, and the spine takes none that a phone would cut."""
     if hearts is None or night.photo_width / night.photo_height < LEAST_RATIO or len(night.phrase) > LONGEST_PHRASE:
         return False
-    if scene == "spine" and (parts := keep or hearts) and max(box[2] for box in parts) - min(box[0] for box in parts) > SPINE_PHONE:
+    if scene == "spine" and (parts := keep or hearts) and (max(box[2] for box in parts) - min(box[0] for box in parts)) * night.photo_width / night.photo_height > SPINE_PHONE:
         return False
     if scene == "room":
         left, right = min((box[0] for box in hearts), default=0.5), max((box[2] for box in hearts), default=0.5)
