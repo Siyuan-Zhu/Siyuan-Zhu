@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Organon",
   "media_provenance": {
-    "source_url": "https://unsplash.com/photos/8XJIx_Vuqw0",
-    "provider": "unsplash",
-    "allowance_exception": false,
-    "basis": "camera_reported",
-    "asset_id": "8XJIx_Vuqw0",
-    "camera_model": "NIKON D600",
-    "version": 1,
     "source_claim": {
       "kind": "none",
-      "process": "unknown",
-      "statement": ""
+      "statement": "",
+      "process": "unknown"
     },
+    "camera_make": "NIKON CORPORATION",
+    "version": 1,
     "classification": "PHOTOGRAPHY",
-    "source_statement_sha256": "",
-    "camera_make": "NIKON CORPORATION"
+    "basis": "camera_reported",
+    "source_url": "https://unsplash.com/photos/8XJIx_Vuqw0",
+    "asset_id": "8XJIx_Vuqw0",
+    "allowance_exception": false,
+    "provider": "unsplash",
+    "camera_model": "NIKON D600",
+    "source_statement_sha256": ""
   },
   "analysis": {
     "arousal": 53.9,
@@ -124,20 +124,24 @@
     "word": "Organon",
     "media_provenance": {
       "provider": "unsplash",
-      "camera_make": "NIKON CORPORATION",
+      "asset_id": "8XJIx_Vuqw0",
+      "classification": "PHOTOGRAPHY",
       "camera_model": "NIKON D600",
       "version": 1,
-      "asset_id": "8XJIx_Vuqw0",
-      "allowance_exception": false,
-      "source_claim": {
-        "kind": "none",
-        "process": "unknown",
-        "statement": ""
-      },
-      "source_statement_sha256": "",
-      "classification": "PHOTOGRAPHY",
       "basis": "camera_reported",
+      "camera_make": "NIKON CORPORATION",
+      "source_claim": {
+        "process": "unknown",
+        "statement": "",
+        "kind": "none"
+      },
+      "allowance_exception": false,
+      "source_statement_sha256": "",
       "source_url": "https://unsplash.com/photos/8XJIx_Vuqw0"
     }
+  },
+  "listening_page": {
+    "date": "2026-12-24",
+    "verified_at": "2026-12-24T13:22:12+00:00"
   }
 }
