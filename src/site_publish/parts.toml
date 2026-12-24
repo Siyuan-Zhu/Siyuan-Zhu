@@ -38,10 +38,10 @@ name = "window"
 says = "it fills the window"
 does = "The picture runs to every edge, and everything stands on it."
 needs = "Quiet at the foot, where the bar and the credits stand, and a focus that a phone can keep in view: an upright window shows about a third of the width."
-fails = "Where nothing can be read on its foot, it runs out into the ground there (foot in the file). A wide window cuts off the top and the foot. When less than 60 in 100 of a marked part is left on a computer, the page is refused."
+fails = "Where nothing can be read on its foot, it runs out into the ground there (foot in the file). A wide window cuts off the top and the foot. When less than 60 in 100 of a marked part is left on a computer, or less than 25 in 100 on a phone or an upright tablet, the page is refused. A place for the word far from that part can't hold both on a phone: there the word stands at the foot or the head."
 costs = "Nothing beyond the picture."
-made_by = ["src/sound/assets/composed.css", "src/site_publish/composed_build.py:kept"]
-proven_by = ["tests/test_composed_build.py:test_what_must_be_seen_is_asked_of_wide_windows_also_in_a_drawing", "tests/test_page_measure.py:test_contrast_counts_the_colour_the_opacity_and_the_size_of_the_letters"]
+made_by = ["src/sound/assets/composed.css", "src/site_publish/in_view.py:cut_away"]
+proven_by = ["tests/test_composed_build.py:test_what_must_be_seen_is_asked_of_every_window_but_a_phone_on_its_side_also_in_a_drawing", "tests/test_page_measure.py:test_contrast_counts_the_colour_the_opacity_and_the_size_of_the_letters"]
 seen = "2026-12-16"
 
 [[part]]
@@ -79,7 +79,7 @@ needs = "A photograph that can lose some of its foot, and a ground that belongs 
 fails = "A flat window leaves the picture very low. The same check as for window says when too much of a marked part is lost."
 costs = "Nothing beyond the picture."
 made_by = ["src/sound/assets/composed.css"]
-proven_by = ["tests/test_composed.py:test_everything_that_is_read_can_be_built", "tests/test_composed_build.py:test_what_must_be_seen_is_asked_of_wide_windows_also_in_a_drawing"]
+proven_by = ["tests/test_composed.py:test_everything_that_is_read_can_be_built", "tests/test_composed_build.py:test_what_must_be_seen_is_asked_of_every_window_but_a_phone_on_its_side_also_in_a_drawing"]
 seen = "2026-12-18"
 
 [[part]]

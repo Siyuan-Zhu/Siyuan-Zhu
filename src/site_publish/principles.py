@@ -18,8 +18,8 @@ from typing import Any
 from src.site_publish import answers
 
 FILE = Path(__file__).with_name("principles.toml")
-LOOKED = ("measure", "untouched", "composition")   # the modules whose checks have to serve a principle
-FAULTS = ("list[str]", "str | None")               # what a check returns: its faults, in words
+LOOKED = ("measure", "untouched", "composition", "in_view")   # the modules whose checks have to serve a principle
+FAULTS = ("list[str]", "list[Reason]", "str | None")   # what a check returns: its faults, in words
 GROUPS = ("never", "first", "then")
 APPLE = {"purpose", "agency", "responsibility", "familiarity", "flexibility", "simplicity", "craft", "delight"}
 FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```\Z", re.DOTALL)   # an answer may stand in a fence

@@ -590,6 +590,75 @@ class WhatCantBeBuilt(unittest.TestCase):
         self.assertEqual([one["act"]["verb"] for one in told["standing"]], ["come back", "wait"])
         self.assertEqual(end.file["act"]["verb"], "count")
 
+    def test_the_refused_page_is_shown_where_it_was_built_and_the_question_says_which_picture_it_is(self):
+        def spoiled(composition):
+            if composition.verb == "count":
+                raise Impossible(made.Reason("the word", "is cut", window="a phone"), pictures=[b"refused"])
+            return build(composition)
+        model = Model(pages=(BACK, COUNT, WAIT), more=(LEAN,))
+        run(model, build=spoiled)
+        [refused] = json.loads(model.questions[1].splitlines()[-1])["refused"]
+        self.assertEqual((refused["why"], refused["picture"]), ("on a phone, the word is cut", model.shown[1]))
+        self.assertEqual(model.shown[1], model.shown[0] + 1)
+
+    def test_a_change_that_failed_is_shown_too(self):
+        failed = []
+
+        def spoiled(composition):   # the first change fails
+            if composition.verb == "count" and composition.sentence == "bar" and not failed:
+                failed.append(composition)
+                raise Impossible(made.Reason("the word", "is cut", window="a phone"), pictures=[b"refused"])
+            return build(composition)
+        model = Model(wrong=near("count", "space", "edge", True))
+        self.assertEqual(run(model, build=spoiled).file["act"]["verb"], "count")
+        first, again = [(tonight_in(question)["your pages"], shown) for step, question, shown in zip(model.asked, model.questions, model.shown) if step == "answer"]
+        [told] = again[0].values()
+        self.assertEqual((told["your last answer could not be used"], told["this is how it came out, picture"]), ("on a phone, the word is cut", again[1]))
+        self.assertEqual(again[1], 2 + 2 + 1)   # the places, the page as it stands, and the change that failed
+
+    def test_a_way_out_is_named_when_code_has_tried_it(self):
+        def fit(file):   # tonight only the foot holds on a phone
+            if file["act"]["verb"] == "count" and file["word"]["phone"] != "foot":
+                raise Impossible(made.Reason("thing 1 that must be seen", "is only 3% in the window", "25%", "a phone"))
+            return file
+        model = Model(pages=(BACK, {**COUNT, "word": {**COUNT["word"], "phone": "a"}}, WAIT), more=(LEAN,))
+        run(model, fit=fit)
+        [refused] = json.loads(model.questions[1].splitlines()[-1])["refused"]
+        self.assertEqual(refused["why"], "on a phone, thing 1 that must be seen is only 3% in the window, and 25% is needed")
+        self.assertEqual(refused["tried, and it holds before the build"], "word.phone foot")
+
+    def test_a_page_that_was_there_the_night_before_on_a_phone_hears_what_would_make_it_another(self):
+        with mock.patch.object(made, "repeats", lambda page, lately, rest: None if page.verb != "count" or page.on_a_phone == "head" else "on a phone it's the page of 1 night ago again"):
+            model = Model(pages=(BACK, {**COUNT, "word": {**COUNT["word"], "phone": "foot"}}, WAIT), more=(LEAN,))
+            run(model)
+        [refused] = json.loads(model.questions[1].splitlines()[-1])["refused"]
+        self.assertEqual((refused["why"], refused["tried, and it holds before the build"]), ("on a phone it's the page of 1 night ago again", "word.phone head"))
+
+    def test_everything_that_code_can_know_is_told_at_once_and_before_a_build(self):
+        def fit(file):
+            if file["act"]["verb"] == "wait":
+                raise Impossible(made.Reason("thing 1 that must be seen", "is only 3% in the window", "25%", "a phone"))
+            return file
+        alike = {**LEAN, "act": {**LEAN["act"], "verb": "wait"}, "serves": {}}
+        built = []
+        model = Model(pages=(LEAN, alike, COUNT), more=(BACK,))
+        run(model, fit=fit, build=lambda page: built.append(page.verb) or build(page))
+        [refused] = json.loads(model.questions[1].splitlines()[-1])["refused"]
+        for part in ("thing 1 that must be seen", "serves", "another of your pages tonight has the same frame"):
+            self.assertIn(part, refused["why"])
+        self.assertNotIn("wait", built)
+
+    def test_no_way_out_is_named_that_is_refused_for_another_reason_then(self):
+        def fit(file):
+            if file["word"]["phone"] != "foot":
+                raise Impossible("no")
+            return file
+        broken = {**COUNT, "word": {**COUNT["word"], "phone": "a"}, "serves": {}}
+        model = Model(pages=(BACK, broken, WAIT), more=(LEAN,))
+        run(model, fit=fit)
+        refused = json.loads(model.questions[1].splitlines()[-1])["refused"]
+        self.assertTrue(refused and not any("tried, and it holds before the build" in one for one in refused if one["page"].get("serves") == {}))
+
     def test_a_fault_of_our_own_leaves_what_is_finished(self):
         director = ArtDirector("2026-12-16", tonight(), (), build, Model(), plain=PLAIN)
         look = director.look

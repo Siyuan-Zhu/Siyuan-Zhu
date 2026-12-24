@@ -123,6 +123,13 @@ def contrast_behind(text: Mapping[str, Any], shown: Image.Image, bare: Image.Ima
     return float(np.percentile((np.maximum(one, other) + 0.05) / (np.minimum(one, other) + 0.05), WORST))
 
 
+def ends(ink: float, around: np.ndarray) -> tuple[float, float]:
+    """The contrast of a word this light where what lies round it is easiest on it and where it is hardest, but for WORST percent beyond either end. A word lighter than some of it and darker than the
+    rest is worst in between. foretold.py asks this too, so the page and what was said beforehand can't differ here."""
+    easiest, hardest = np.percentile((np.maximum(ink, around) + 0.05) / (np.minimum(ink, around) + 0.05), (100 - WORST, WORST))
+    return float(easiest), float(hardest)
+
+
 def contrast_around(text: Mapping[str, Any], bare: Image.Image, black: Image.Image, white: Image.Image) -> tuple[float, float] | None:
     """The contrast of a drawing's word with the lines round it, where they are easiest on it and where they are hardest. Right behind its letters is the ground,
     and what shows them is how light the lines round them are. That is counted over squares of a third of the type's size, those that a letter touches; WORST percent
@@ -141,10 +148,7 @@ def contrast_around(text: Mapping[str, Any], bare: Image.Image, black: Image.Ima
                     found.append(shine[part][lines[part]].mean())
     if not found:
         return None
-    ink = float(_linear(np.array(text["colour"][:3], float)) @ _LUMINANCE)
-    around = np.array(found)
-    easiest, hardest = np.percentile((np.maximum(ink, around) + 0.05) / (np.minimum(ink, around) + 0.05), (100 - WORST, WORST))
-    return float(easiest), float(hardest)
+    return ends(float(_linear(np.array(text["colour"][:3], float)) @ _LUMINANCE), np.array(found))
 
 
 def covered(text: Mapping[str, Any], shown: Image.Image, black: Image.Image, white: Image.Image) -> float:

@@ -118,6 +118,14 @@ def over(page: Composition) -> bool:
     return page.frame == "small" and bool(page.keep) and page.phone is not None and page.phone[3] <= min(top for _, top, _, _ in page.keep)
 
 
+def beside_the_word(page: Composition, tablet: bool) -> str | None:
+    """Whether the photograph of an upright window stands over a word on the ground (foot) or under it (head). None is a word that has a place on it. On a tablet such a word would be hardly larger than its
+    sentence, so it stands at the foot there (composed.js)."""
+    if page.phone is None or page.frame == "side":
+        return "head" if page.stands == "head" else "foot"
+    return "foot" if tablet and page.frame != "small" else None
+
+
 def credits_left(page: Composition) -> bool:
     """Whether the credits stand at the left foot on a wide window, because the word and its bar need the right one."""
     return page.frame == "window" and page.wide[0] > FAR
@@ -156,9 +164,9 @@ def state(night: Night, page: Composition) -> dict[str, str]:
         words["credits"] = "left"
     if page.frame == "paper" and cut_out(page.colours):
         words["lies"] = "photograph"
-    if page.phone is None or page.frame == "side":
-        words["phone"] = "head" if page.stands == "head" else "foot"
-    elif page.frame != "small":   # on a phone the word has a place on the photograph. On an upright tablet it would be hardly larger than its sentence there, so it stands at the foot (composed.js)
+    if stands := beside_the_word(page, tablet=False):
+        words["phone"] = stands
+    elif beside_the_word(page, tablet=True):
         words["tablet"] = light_from(night, replace(page, phone=None, stands="foot")) or ""
     if over(page):
         words["over"] = ""

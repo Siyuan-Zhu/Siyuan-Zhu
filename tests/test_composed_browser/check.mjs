@@ -106,7 +106,7 @@ const measure = `(async () => {
     files: performance.getEntriesByType('resource').map(({name}) => name.match(/\\/(wide|upright|flat)\\.[^/]*bin$/)?.[1]).filter(Boolean)};
 })()`;
 
-const nights = Object.fromEntries(Object.entries(names).map(([day, [name]]) => [name, day])), cuts = Object.fromEntries(Object.values(names)), failures = [];
+const nights = Object.fromEntries(Object.entries(names).map(([day, [name]]) => [name, day])), cuts = Object.fromEntries(Object.values(names)), laid = Object.fromEntries(Object.values(names).map(([name, , where]) => [name, where])), failures = [];
 let checks = 0;
 const check = (name, good, data) => { checks++; if (!good) { failures.push(name); console.log('FAIL ' + name + ' ' + JSON.stringify(data)); } };
 const open = async (name, width, height) => {
@@ -132,6 +132,13 @@ const inTheLines = (where, m, [left, base]) => {
 for (const [width, height] of [[390, 844], [360, 640], [820, 1180]]) {
   const at = ' at ' + width + 'x' + height, phone = {};
   for (const name of Object.keys(nights)) phone[name] = await open(name, width, height);
+  // What in_view.py reckons before a page is built is where the page then lies: by that it says how much of a thing a phone shows.
+  for (const [name, m] of Object.entries(phone)) {
+    const [[left, top, right, bottom], [, begins, , ends]] = laid[name][width + 'x' + height], near = (one, other) => Math.abs(one - other) < 1.5;
+    const lies = m.sheet ? near(m.sheet.left, left) && near(m.sheet.top, top) && near(m.sheet.scale * 1350, right - left) && near(m.picture.top, begins) && near(m.picture.bottom, ends)
+      : near(m.picture.left, left) && near(m.picture.top, top) && near(m.picture.right, right) && near(m.picture.bottom, bottom);
+    check(name + ' at ' + width + 'x' + height + ': the picture lies where it was reckoned beforehand', lies, [m.sheet ?? m.picture, m.picture, laid[name]]);
+  }
   const tablet = width >= 700, moved = tablet ? ['on it', 'drawing'] : [];   // there a word that has a place on the photograph on a phone stands at its foot
   for (const name of ['foot', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot', ...moved]) {
     const m = phone[name];

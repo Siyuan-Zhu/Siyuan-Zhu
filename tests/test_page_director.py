@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import unittest
+from unittest import mock
 
 from PIL import Image, ImageDraw
 
@@ -160,6 +161,10 @@ class ShownTests(unittest.TestCase):
         self.assertEqual(plain([WHOLE, SKY], ["whole, words under it"]), SKY)   # rested comes before plain
         self.assertEqual(plain([SKY], []), SKY)
         self.assertIsNone(plain([], []))
+
+    def test_a_night_with_only_resting_layouts_has_no_page_and_says_so(self):
+        choice = choose("2030-02-03", "Lantern", "A light.", b"photograph", "image/jpeg", b"card", [], lambda marks: [Page("space: across", "across", b"")], mock.Mock(side_effect=OSError))
+        self.assertEqual((choice.file, choice.by, choice.why), (None, "nothing", "no_page"))
 
 
 class ChooseTests(unittest.TestCase):

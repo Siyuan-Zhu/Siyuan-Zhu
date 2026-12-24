@@ -18,31 +18,31 @@ from typing import Any, Callable, Iterator, Mapping, Sequence
 import numpy as np
 from PIL import Image
 
-from src.site_publish import lines
+from src.site_publish import in_view, lines
 from src.site_publish.composer import Built, Stop
-from src.site_publish.composition import Box, Composition, Impossible
+from src.site_publish.composition import Box, Composition, Impossible, Reason
 from src.site_publish.director_pages import MOST_BYTES, look, picture
 from src.site_publish.legible import Palette
 from src.site_publish.lit import spots
-from src.site_publish.page_pictures import shown
+from src.site_publish.page_pictures import arrival, shown, still
 from src.site_publish.measure import faults
 from src.site_publish.untouched import altered, glows, veiled, washed
 from src.sound import engrave
-from src.sound.composed import ComposedPage, drawing_files, seat, sheet, unbuilt
-from src.sound.drawn import Layout
+from src.sound.composed import ComposedPage, _deep, drawing_files, seat, unbuilt
+from src.sound.drawn import Lettering
 from src.sound.edition import Night
 from src.sound.listen_page import accepted_nights, build_site
 from src.sound.tab_icon import Icon, icons
 
 WINDOWS = ("phone", "phone-flat", "tablet", "tablet-flat", "wide", "large")
-WIDE = ("tablet-flat", "wide", "large")   # here everything that must be seen is seen; an upright window has no room for all of it
-SEEN = 0.6        # so much of a part that must be seen stands inside a wide window
+KINDS = {"phone": "upright", "tablet": "upright", "tablet-flat": "wide", "wide": "wide", "large": "wide"}   # how each is asked for what must be seen; a phone on its side always has it in the clear
 STILL = 2         # of 255: a photograph whose night names no light stays the same while the piece plays
 TILE = 16         # pixels: in a square of this side a blur loses what a mix with the ground keeps
 ADRIFT = 5        # of 255: how far such a square may lie from every mix of the ground and the finished picture, in the mean
 TILES = 4         # so many of them that hang together are a change
 ARRIVES = "wide"  # the window in which measure.mjs takes the arrival
-NAMED = 3         # faults that one sentence names
+NAMES = {"phone": "a phone", "phone-flat": "a phone on its side", "tablet": "a tablet", "tablet-flat": "a tablet on its side", "wide": "a computer", "large": "a large screen",
+         "phone-dark": "a phone set to dark", "wide-dark": "a computer set to dark"}   # as legible.WINDOWS has them, so that a page hears the same before it is built and after
 
 
 def fingerprint(folder: Path) -> str:
@@ -53,28 +53,20 @@ def fingerprint(folder: Path) -> str:
     return whole.hexdigest()
 
 
-def _picture(page: Composition, saw: Mapping[str, Any], place: Layout | None) -> Sequence[float]:
-    """Where the whole photograph stands. Behind a drawing it is hidden and has no box: there it is the drawing's sheet, which fills the frame (composed.js)."""
-    if not place:
-        return saw["picture"]
-    left, top, right, bottom = saw["figure"]
-    x, y, scale = sheet(place, page, right - left, bottom - top)
-    return left + x, top + y, left + x + engrave.W * scale, top + y + engrave.H * scale
-
-
-def _share(part: Box, picture: Sequence[float], window: Sequence[float]) -> float:
-    """How much of a part of the photograph stands inside the window."""
-    left, top, right, bottom = picture
-    placed = left + part[0] * (right - left), top + part[1] * (bottom - top), left + part[2] * (right - left), top + part[3] * (bottom - top)
-    across, down = (max(0, min(placed[side + 2], window[side + 2]) - max(placed[side], window[side])) for side in (0, 1))
-    return across * down / ((placed[2] - placed[0]) * (placed[3] - placed[1]))
-
-
-def kept(night: Night, page: Composition, sizes: Mapping[str, Any]) -> list[str]:
-    """What must be seen and isn't: a wide window cuts too much of it."""
-    place = seat(night, page, "wide") if page.picture == "drawing" else None
-    return [f"{size}: only {share:.0%} of part {number} that must be seen is in the window" for size in WIDE for number, part in enumerate(page.keep, 1)
-            if (share := _share(part, _picture(page, sizes[size], place), sizes[size]["figure"])) < SEEN]
+def kept(night: Night, page: Composition, sizes: Mapping[str, Any]) -> list[Reason]:
+    """What must be seen and isn't: a window cuts too much of it."""
+    place, found, lettering = seat(night, page, "wide") if page.picture == "drawing" else None, [], Lettering.of(night)
+    _, width, cap = lettering.places(1)
+    for size, kind in KINDS.items():
+        picture, seen = sizes[size]["picture"], sizes[size]["figure"]
+        if kind == "upright":
+            laid, clear = in_view.upright(page, sizes[size]["width"], sizes[size]["height"], night.photo_width / night.photo_height, width, cap, _deep(lettering))
+            seen = max(seen[0], clear[0]), max(seen[1], clear[1]), min(seen[2], clear[2]), min(seen[3], clear[3])
+            picture = laid if place else picture
+        elif place:
+            picture = in_view.drawn(page, place, seen)
+        found += in_view.cut_away(page, picture, seen, kind, NAMES[size])
+    return found
 
 
 def _letters(saw: Mapping[str, Any]) -> list[list[float]]:
@@ -105,11 +97,11 @@ def changed(page: Composition, sizes: Mapping[str, Any], photograph: Image.Image
         placed, rest = inside(saw["picture"]), shot("sheet")
         between = [side - round(saw["figure"][number % 2]) for number, side in enumerate(saw["picture"])]   # a side between two pixels is painted in one of three ways, and a real change shows in all
         what = min((altered(shot("shown"), photograph, place, ground, letters, rest) for place in (placed, between, placed[:2] + between[2:])), key=len) + veiled(rest, placed, ground, letters)
-        found += [f"{size}: {one}" for one in what]
+        found += [Reason("", one, window=NAMES[size]) for one in what]
     return found
 
 
-def played(page: Composition, sizes: Mapping[str, Any], seen: Path) -> list[str]:
+def played(page: Composition, sizes: Mapping[str, Any], seen: Path) -> list[Reason]:
     """What the piece does to the photograph beyond the light that the night's file names."""
     if page.picture == "drawing":
         return []
@@ -124,11 +116,11 @@ def played(page: Composition, sizes: Mapping[str, Any], seen: Path) -> list[str]
         else:
             step = _most(rest, loud, letters)
             what = [f"the photograph changes with the piece, by {step:.0f} of 255, and the night's file names no light"] if step > STILL else []
-        found += [f"{size}: {one}" for one in what]
+        found += [Reason("", one, window=NAMES[size]) for one in what]
     return found
 
 
-def arriving(page: Composition, sizes: Mapping[str, Any], seen: Path) -> list[str]:
+def arriving(page: Composition, sizes: Mapping[str, Any], seen: Path) -> list[Reason]:
     """What happens to the photograph while the page arrives, beyond coming out of the ground: a blur, colours of another kind, a push or a zoom. Each small
     square may be on its way by its own share, so a light may spread. A drawing is left out: its lines are its arrival."""
     if page.picture == "drawing":
@@ -151,7 +143,7 @@ def arriving(page: Composition, sizes: Mapping[str, Any], seen: Path) -> list[st
         share = np.clip((now * last).sum(axis=2) / np.maximum((last * last).sum(axis=2), 1), 0, 1)
         adrift = np.abs(now - share[..., None] * last).mean(axis=2) > ADRIFT
         if max(map(len, spots(adrift)), default=0) >= TILES:
-            found.append(f"{ARRIVES}: after {second:.1f} seconds {adrift.mean():.0%} of the photograph is not on its way out of the ground, but blurred, moved or in other colours")
+            found.append(Reason("the photograph", f"is blurred, moved or in other colours in {adrift.mean():.0%} of it after {second:.1f} seconds", "that it only comes out of the ground", NAMES[ARRIVES]))
     return found
 
 
@@ -205,13 +197,13 @@ class Builder:
         if page.picture != "drawing":
             return ComposedPage(self.night, page)
         if not lines.drawable(*self.image.size):
-            raise Impossible("this photograph can't be drawn: it isn't three wide by two high")
+            raise Impossible(lines.NOT_SHAPED)
         ink = page.colours["ink"]
         if ink not in self.drawings:
             try:
                 self.drawings[ink] = engrave.draw_photograph(self.photograph, own=ink)
             except engrave.NoDrawing:
-                raise Impossible("this photograph can't be drawn: its light and dark make no lines") from None
+                raise Impossible(lines.NO_LINES) from None
         if why := lines.upside_down(self.drawings[ink], page.colours["ground"], ink):
             raise Impossible(why)
         if page.moves == "color" and (why := lines.colourless(self.drawings[ink], page.colours["ground"], ink)):
@@ -238,9 +230,11 @@ class Builder:
         folder = self.site(page, work / "site")
         seen = work / "seen"
         sizes = self._look(work, "rest")
-        self._pass(work, "rest", other_piece((folder / "index.html").read_text("utf-8"), self.night.audio if self.night.piece else None) + kept(self.night, page, sizes) + changed(page, sizes, self.image, seen))
+        other = [Reason("", one) for one in other_piece((folder / "index.html").read_text("utf-8"), self.night.audio if self.night.piece else None)]
+        self._pass(work, "rest", other + kept(self.night, page, sizes) + changed(page, sizes, self.image, seen))
         sizes = self._look(work, "piece")
-        self._pass(work, "piece", played(page, sizes, seen) + arriving(page, sizes, seen))
+        late = arriving(page, sizes, seen)
+        self._pass(work, "piece", played(page, sizes, seen) + late, bool(late))
         return Built({"loud": picture(seen), **shown(seen)}, fingerprint(folder))
 
     def _look(self, work: Path, which: str) -> dict[str, Any]:
@@ -248,9 +242,16 @@ class Builder:
             raise Stop("no_time")
         return look(work, str(self.night.date), self.work / "photograph.jpg", seconds, which)
 
-    def _pass(self, work: Path, which: str, more: Sequence[str]) -> None:
-        """Stops at a page in which this look found a fault."""
-        found = [*map(str, faults(work / "seen", None, self.image.size, work / "site", (which,))), *more]
-        if found:
-            rest = f"; and {len(found) - NAMED} more" if len(found) > NAMED else ""
-            raise Impossible(f"the finished page has faults: {'; '.join(found[:NAMED])}{rest}")
+    def _pass(self, work: Path, which: str, more: Sequence[Reason], comes_wrong: bool = False) -> None:
+        """Stops at a page in which this look found a fault, and shows the page as this look saw it."""
+        seen = work / "seen"
+        found = [*(Reason("", fault.what, window=NAMES.get(fault.size, "")) for fault in faults(seen, None, self.image.size, work / "site", (which,))), *more]
+        if not found:
+            return
+        if comes_wrong:
+            view = arrival(seen, json.loads((seen / "measured.json").read_text("utf-8"))["arrival"])
+        elif which == "piece":
+            view = picture(seen)
+        else:
+            view = still(seen, "phone" if found[0].window in (NAMES["phone"], NAMES["tablet"], NAMES["phone-dark"]) else "wide")
+        raise Impossible(*found, pictures=[view])

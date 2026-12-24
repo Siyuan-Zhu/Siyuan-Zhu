@@ -12,7 +12,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 from src.site_publish.composition import Composition, read
-from src.sound.composed import WINDOWS, ComposedPage, drawing_files, seat, sheet
+from src.site_publish.in_view import upright
+from src.sound.composed import WINDOWS, ComposedPage, _deep, drawing_files, seat, sheet
 from src.sound.drawn import Lettering, _stamp
 from src.sound.edition import Night, read_night
 from src.sound.engrave import H, W
@@ -52,6 +53,8 @@ PAGES = {
     "foot, its own crop": on_photograph("paper", "left", word={"wide": [.3, .4, .7, .5], "phone": "foot"}, frame={"phone": [0, .5]}),
     "side": on_photograph("side", "left", word={"wide": [.6, .4, .9, .5], "phone": [.36, .4, .64, .5]}),
     "small, foot": on_photograph("small", "right", word={"wide": [.2, .66, .6, .72], "phone": "foot"}, colours={"word": {"is": "#9a8f80", "of": "the wall"}}),
+    "small, on it": on_photograph("small", "left", word={"wide": [.6, .66, .9, .72], "phone": [.36, .74, .64, .8]}),
+    "small, over": on_photograph("small", "right", word={"wide": [.2, .66, .6, .72], "phone": [.36, .05, .64, .12]}, keep=[[.4, .2, .6, .6]]),
     "dark on bright": night(on_photograph("paper", "right", word={"wide": [.3, .8, .7, .88], "phone": [.36, .8, .64, .88]}),
                             colours={"word": {"is": "#101010", "of": "the lamp's foot"}}, moves={"kind": "nothing", "light": None}, arrival="photograph", act={"by": "visitor"}),
     "drawing": night(GAUDETE, word={"phone": [.42, .18, .88, .35]}),
@@ -73,6 +76,7 @@ WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil", "drawing 
 NAMED = {"on it": "Valentino Gemelas-Krawczyk", "drawing": "Valentino Gemelas-Krawczyk"}   # too long to stand beside its label and its source
 
 
+UPRIGHT = (390, 844), (360, 640), (820, 1180)
 WIDE = (1001, 1000), (1024, 768), (1440, 900), (1920, 500), (2560, 1080)
 
 
@@ -82,6 +86,13 @@ def cut(at: Night, page: Composition) -> dict[str, list[float]]:
     places = {window: seat(at, page, window) for window in WINDOWS if window == "wide" or page.phone}
     strip = lambda high: min(190, max(150, .187 * high)) if page.frame == "paper" else 0
     return {f"{across}x{high}": sheet(places["wide"], page, across, high - strip(high)) for across, high in WIDE} | {window: [_stamp(Lettering.of(at), place.size, place.x, place.base, (W, H)).getbbox()[0], place.base] for window, place in places.items()}
+
+
+def laid(at: Night, page: Composition) -> dict[str, list[list[float]]]:
+    """For each upright window where in_view.py says that the whole photograph lies, or a drawing's sheet, and in which part of the window it is seen."""
+    lettering = Lettering.of(at)
+    _, width, cap = lettering.places(1)
+    return {f"{across}x{high}": [list(box) for box in upright(page, across, high, at.photo_width / at.photo_height, width, cap, _deep(lettering))] for across, high in UPRIGHT}
 
 
 def main(folder: Path) -> None:
@@ -102,7 +113,7 @@ def main(folder: Path) -> None:
             record["plates"][theme] = hashlib.sha256(plate.read_bytes()).hexdigest()
         at, page = read_night(record), read(file)
         pages[date.isoformat()] = ComposedPage(at, page, drawing_files(at, page, a_drawing()) if page.picture == "drawing" else {})
-        names[date.isoformat()] = [name, cut(at, page) if page.picture == "drawing" else None]
+        names[date.isoformat()] = [name, cut(at, page) if page.picture == "drawing" else None, laid(at, page)]
         records.append(record)
     build_site(records, plates, folder / "site", pages=pages)
     (folder / "nights.json").write_text(json.dumps(names), "utf-8")

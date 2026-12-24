@@ -20,6 +20,10 @@ def drawable(across: int, down: int) -> bool:
     return abs(across / down / (engrave.W / engrave.H) - 1) <= SHAPE
 
 
+NOT_SHAPED = "this photograph can't be drawn: it isn't three wide by two high"
+NO_LINES = "this photograph can't be drawn: its light and dark make no lines"
+
+
 def upside_down(drawing: engrave.Drawing, ground: str, ink: str) -> str | None:
     """Why the lines can't stand on this ground in this ink: light and dark would change places, as in a negative."""
     pale = contrast(ground, "#000000") > contrast(ink, "#000000")
@@ -51,7 +55,7 @@ def colourless(drawing: engrave.Drawing, ground: str, ink: str) -> str | None:
     before, after = _states(drawing, hexrgb(ground), hexrgb(ink))
     if coloured(after - before, np.ones(before.shape[:2], bool)) >= COLOURED[2]:
         return None
-    return "nobody would see the color come: this photograph has hardly any, and its lines look the same with it. Take the photograph itself"
+    return "in tonight's drawing nobody would see the color come: this photograph has hardly any, and its lines look the same with it"
 
 
 def seen(photograph: bytes) -> tuple[str, bytes] | None:

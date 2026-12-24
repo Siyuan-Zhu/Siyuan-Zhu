@@ -8,14 +8,16 @@ import numpy as np
 from PIL import Image
 import pytest
 
-from src.site_publish import night_facts
+from src.site_publish import legible, night_facts
 from src.site_publish.composition import Impossible, read
 from src.site_publish.foretold import Drawn, Foretold, Sheet, outside
 from src.site_publish.legible import _light
+from src.site_publish.measure import AMONG, ends
 from src.sound import engrave
 from src.sound.artwork import Painter
 from src.sound.drawn import Layout
 from src.sound.edition import contrast, read_night
+from src.sound.scene import LARGE_CONTRAST
 from tests import listen_records
 
 PALE, DARK = "#efe8da", "#1a1512"
@@ -80,16 +82,8 @@ def test_a_dark_word_over_an_edge_in_a_pale_drawing_keeps_its_colour():
 
 
 def test_a_drawing_that_has_no_colour_to_give_is_not_offered_as_one():
-    with pytest.raises(Impossible, match="nobody would see the color come.*Take the photograph itself"):
+    with pytest.raises(Impossible, match="nobody would see the color come"):
         Foretold(NIGHT, photograph((30, 30, 30), (150, 150, 150))).settle(drawn(SKY, ink="#969696", word=PALE))
-
-
-def test_what_the_builder_refuses_is_left_to_it(dusk):
-    """A negative, a photograph of another shape and one that makes no lines have a sentence of their own there."""
-    file = drawn(SKY, ground=PALE, ink=DARK, word=DARK)
-    assert dusk.settle(file) == file
-    square = Foretold(NIGHT, photograph((12, 14, 26), (200, 130, 70), (1000, 1000)))
-    assert square.settle(drawn(FIELD)) == drawn(FIELD)
 
 
 def on_a_photograph(file):
@@ -105,9 +99,23 @@ def test_a_thing_that_a_wide_window_cuts_off_is_told(frame, part, told, picture)
     if (frame, picture) == ("side", "drawing"):
         pytest.skip("a drawing never fades to one side")
     file = drawn([.05, .4, .35, .5], keep=[part])
-    file["frame"]["kind"] = frame
-    why = outside(read(on_a_photograph(file) if picture == "photograph" else file), 1.5, 3.2, .63, 45)
-    assert (why is None) if told is None else why.startswith(told) and ("frame side" in why) == (frame == "side")
+    file["frame"] |= {"kind": frame, "phone": [(part[0] + part[2]) / 2, .5]}   # a phone keeps it in view
+    why = outside(read(on_a_photograph(file) if picture == "photograph" else file), 1.5, 3.2, .63, .2, 45)
+    assert told in [f"on {one.window}" for one in why] if told else why == []
+
+
+@pytest.mark.parametrize("focus, stands, told", [(.5, None, None), (.95, None, "on a phone"), (.95, "foot", "on a phone"), (.12, "foot", None), (.12, "head", None)])
+@pytest.mark.parametrize("picture", ["photograph", "drawing"])
+def test_a_phone_may_cut_a_thing_but_leaves_a_quarter_of_it(focus, stands, told, picture):
+    """A phone shows a third of the photograph's width: with the cut at the other side nothing is left of what stands at the left."""
+    file = drawn([.45, .05, .8, .2], keep=[(.05, .3, .25, .6)])
+    file["frame"]["phone"] = [focus, .5]
+    if stands:
+        file["word"]["phone"] = stands
+    elif focus < .9:
+        file["keep"] = [[.35, .3, .6, .6]]
+    why = outside(read(on_a_photograph(file) if picture == "photograph" else file), 1.5, 3.2, .63, .2, 45)
+    assert (told, "25%") in [(f"on {one.window}", one.needed) for one in why] if told else why == []
 
 
 def test_the_page_of_a_photograph_hears_only_of_what_is_cut_off(dusk):
@@ -138,7 +146,10 @@ def test_a_photograph_that_makes_no_lines_is_tried_once(monkeypatch):
         raise engrave.NoDrawing("one_tone")
     monkeypatch.setattr(engrave, "draw_photograph", none)
     night = Foretold(NIGHT, DUSK)
-    assert [night.settle(drawn(SKY)) for _ in range(2)] == [drawn(SKY)] * 2 and len(tried) == 1
+    for _ in range(2):
+        with pytest.raises(Impossible, match="its light and dark make no lines"):
+            night.settle(drawn(SKY))
+    assert len(tried) == 1
 
 
 def test_what_it_cannot_work_out_is_left_to_the_finished_page(monkeypatch, capsys):
@@ -147,18 +158,42 @@ def test_what_it_cannot_work_out_is_left_to_the_finished_page(monkeypatch, capsy
     assert night_facts.fit(NIGHT, DUSK)(file)["word"] == file["word"] and "ZeroDivisionError" in capsys.readouterr().err
 
 
+def test_a_word_that_a_phone_would_move_onto_what_must_be_seen_is_told(dusk):
+    """The phone shows the left side of the sheet, so the word moves there with it, onto a thing that its own place keeps off."""
+    file = drawn(SKY, keep=[(.03, .05, .24, .35)])
+    file["frame"]["phone"] = [.135, .5]
+    with pytest.raises(Impossible, match="on a phone, the word has no room where it was put, and moves onto thing 1 that must be seen"):
+        dusk.settle(file)
+    file["word"]["phone"] = "foot"   # on the ground it is off the picture
+    assert dusk.settle(file)["word"] == file["word"]
+
+
+def test_what_the_builder_would_refuse_without_a_browser_is_told_with_the_rest(dusk):
+    cut = drawn(SKY, keep=[(.03, .3, .16, .5)])
+    pale = drawn(SKY, ground="#f5ebe0", ink="#5a3010", word="#5a3010", keep=[(.03, .3, .16, .5)])
+    for file, more in ((cut | {"arrival": "word"}, "the lines come first"), (pale, "would be a negative of its photograph")):
+        with pytest.raises(Impossible) as refused:
+            dusk.settle(file)
+        assert more in str(refused.value) and "thing 1 that must be seen" in str(refused.value)
+    with pytest.raises(Impossible, match="isn't three wide by two high"):
+        Foretold(NIGHT, photograph((12, 14, 26), (200, 130, 70), (900, 900))).settle(drawn(SKY))
+
+
 def test_only_the_colour_moves_in_a_drawing_that_has_a_piece(dusk):
     still = drawn(SKY)
     still |= {"picture": {"kind": "drawing", "starts": None}, "moves": {"kind": "nothing", "light": None}, "act": {**still["act"], "by": "place"}}
-    with pytest.raises(Impossible, match="let moves be color"):
+    with pytest.raises(Impossible, match="take color for what moves"):
         dusk.settle(still)
     assert Foretold(replace(NIGHT, piece=None), DUSK, dusk.drawings).settle(still) == still
 
 
-def test_a_night_without_a_piece_needs_no_colour():
+def test_a_night_without_a_piece_needs_no_colour_unless_the_page_lets_it_come():
     grey = photograph((30, 30, 30), (150, 150, 150))
-    file = drawn(SKY, ink="#969696", word=PALE)
-    assert Foretold(replace(NIGHT, piece=None), grey).settle(file) == file
+    file, silent = drawn(SKY, ink="#969696", word=PALE), Foretold(replace(NIGHT, piece=None), grey)
+    with pytest.raises(Impossible, match="nobody would see the color come"):
+        silent.settle(file)
+    still = file | {"picture": {"kind": "drawing", "starts": None}, "moves": {"kind": "nothing", "light": None}, "act": {**file["act"], "by": "place"}}
+    assert silent.settle(still) == still
 
 
 # Where the lines lie and how strong they are, worked out by hand from composed.css and composed.js
@@ -217,7 +252,7 @@ def test_a_word_is_looked_at_in_every_window(dusk):
 def word_among(monkeypatch, wide, upright, near=(), own=PALE):
     """The colour for a word among lines of these brightnesses, darkest and brightest, in each window of a kind."""
     page = page_of(word=own)
-    monkeypatch.setattr(page, "_shine", lambda kind, cut: iter([np.array(ends) for ends in (wide if kind == "wide" else upright)]))
+    monkeypatch.setattr(page, "_shine", lambda kind, cut: iter([np.repeat(ends, 20) for ends in (wide if kind == "wide" else upright)]))
     palette = SimpleNamespace(near=lambda colour: iter(near), has=lambda colour: colour != "#ffffff")
     return page.word(palette)
 
@@ -228,14 +263,29 @@ THIN, DENSE = (.01, .02), (.6, .7)
 def test_every_window_of_every_kind_counts(monkeypatch):
     assert word_among(monkeypatch, [THIN] * 3, [THIN] * 2) == PALE
     assert word_among(monkeypatch, [DENSE] * 3, [DENSE] * 2) == DARK
-    for wide, upright, where in (([THIN, THIN, DENSE], [THIN] * 2, "on a computer:"), ([THIN] * 3, [THIN, DENSE], "on a phone:")):
-        with pytest.raises(Impossible, match=f"{where} take a place there with fewer lines"):
+    for wide, upright, where in (([THIN, THIN, DENSE], [THIN] * 2, "a computer"), ([THIN] * 3, [THIN, DENSE], "a phone")):
+        with pytest.raises(Impossible, match=f"^on {where}, the word can't be read among the lines.*a place with fewer lines is needed$"):
             word_among(monkeypatch, wide, upright)
+
+
+@pytest.mark.parametrize("own, lines, takes", [(PALE, (0., .3), PALE), ("#767676", (0., .87), None), ("#767676", (.18, .2), DARK)])
+def test_a_word_of_middling_light_is_lost_where_lines_as_light_as_it_run_past(monkeypatch, own, lines, takes):
+    """The lines round it go from dark to pale, and somewhere between lies the place where they are as light as the word. The finished page finds that place, so it is told before the build."""
+    around, page = np.linspace(*lines, 60), page_of(word=own)
+    monkeypatch.setattr(page, "_shine", lambda kind, cut: iter([around]))
+    easiest, hardest = ends(_light(own), around)   # as the finished page is judged
+    assert (easiest >= LARGE_CONTRAST and hardest >= AMONG) == (takes == own)
+    nothing_else = SimpleNamespace(near=lambda colour: iter(()), has=lambda colour: True)
+    if takes:
+        assert page.word(nothing_else) == takes
+    else:
+        with pytest.raises(Impossible, match="can't be read among the lines"):
+            page.word(nothing_else)
 
 
 def test_a_new_colour_reads_at_both_ends_and_is_in_the_photograph(monkeypatch):
     """Neither gray nor the ground's colour reads here. A pale word is lost at the bright end, white isn't in this photograph, and black reads everywhere."""
-    middling = [(.08, .75)] * 3, [(.08, .75)] * 2
+    middling = [(.12, .75)] * 3, [(.12, .75)] * 2
     assert word_among(monkeypatch, *middling, near=("#f0f0f0", "#ffffff", "#000000"), own="#808080") == "#000000"
     assert word_among(monkeypatch, [(.08, .2)] * 3, [(.08, .2)] * 2, near=("#ffffff", "#f8f8f8"), own="#808080") == "#f8f8f8"
 
@@ -254,7 +304,7 @@ def test_the_lines_are_strong_round_the_word_only_where_it_is_cut_out_of_them(mo
 
 def test_a_word_may_come_nearer_to_the_lines_in_one_place_but_not_be_lost_there(monkeypatch):
     """Light or dark, it needs 3 to 1 where the lines are easiest on it, and 1.9 where they are hardest."""
-    for own, easy, near, lost in ((PALE, .01, .35, .6), (DARK, .7, .044, .01)):
+    for own, easy, near, lost in ((PALE, .01, .35, .6), (DARK, .7, .06, .01)):
         assert word_among(monkeypatch, [(near, easy)] * 3, [(near, easy)] * 2, own=own) == own
         with pytest.raises(Impossible):
             word_among(monkeypatch, [(lost, easy)] * 3, [(lost, easy)] * 2, own=own)

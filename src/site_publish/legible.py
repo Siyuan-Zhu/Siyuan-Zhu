@@ -14,7 +14,7 @@ from typing import Any, Iterator, Mapping, Sequence
 import numpy as np
 from PIL import Image
 
-from src.site_publish.composition import ON_IT, Composition, Impossible, read
+from src.site_publish.composition import ON_IT, Composition, Impossible, Reason, read
 from src.sound import engrave
 from src.sound.cast import _LUMINANCE, _linear
 from src.sound.composed import _least_lit, _mix, credits_left, tall as _tall, toward
@@ -281,16 +281,19 @@ def crowded(page: Composition, shape: float, width: float, cap: float, letters: 
 
 
 def _settle(file: dict[str, Any], page: Composition, photograph: Image.Image, palette: Palette, width: float, cap: float, letters: int) -> dict[str, Any]:
-    lines = written(page, photograph.width / photograph.height, width, cap, letters)
-    if not _leads(lines, page, photograph.width / photograph.height, width):
-        raise Impossible(f"on a phone the word would take less than {LEADS:.0%} of the window's width there, hardly more than its sentence: take a wider place, foot or head")
-    if not on_a_line(lines, page, photograph.width / photograph.height):
-        raise Impossible("on a phone the word would stand between the edge of the text and the middle, on neither: take another place, foot or head")
-    if not comes_first(page, photograph.width / photograph.height, width, cap, letters):
-        raise Impossible("on a computer the word would be hardly larger than its sentence: take a larger place")
-    if window := crowded(page, photograph.width / photograph.height, width, cap, letters):
-        raise Impossible(f"on {window} the bar would lie over the credits: take a place for the word further to the left" + (", or let a light to the left of the word move" if page.frame == "small" else ""))
+    shape = photograph.width / photograph.height
+    lines, wrong = written(page, shape, width, cap, letters), []
+    if not _leads(lines, page, shape, width):
+        wrong.append(Reason("the word", "is hardly larger than its sentence", f"{LEADS:.0%} of the window's width", "a phone"))
+    if not on_a_line(lines, page, shape):
+        wrong.append(Reason("the word", "stands between the edge of the text and the middle, on neither", "one of them", "a phone"))
+    if not comes_first(page, shape, width, cap, letters):
+        wrong.append(Reason("the word", "is hardly larger than its sentence", "a larger place", "a computer"))
+    if window := crowded(page, shape, width, cap, letters):
+        wrong.append(Reason("the bar", "lies over the credits", "a place for the word further to the left" + (" or a moving light to the left of the word" if page.frame == "small" else ""), window))
     if not lines:
+        if wrong:
+            raise Impossible(*wrong)
         return file
     file = copy.deepcopy(file)
     ground = file["colours"]["ground"]["is"]
@@ -308,8 +311,11 @@ def _settle(file: dict[str, Any], page: Composition, photograph: Image.Image, pa
             found = next((colour for colour in palette.near(given["is"]) if stands(colour) and palette.has(colour)), None)
             if not found:
                 dim = name == "word" and page.moves == "light" and any(all(_reads(_light(colour), *each) for each in mine) for colour in palette.near(given["is"]))
-                raise Impossible("until its light has come the word is dim, and dim it can't be read where it stands: take a darker place for it, or let nothing or the bar move" if dim else _why(name, mine, _light(ground)))
+                wrong.append(Reason("the word", "is dim until its light has come, and dim it can't be read where it stands", "a darker place") if dim else Reason(f"the {name}", _why(name, mine, _light(ground))))
+                continue
             given["is"] = found
+    if wrong:
+        raise Impossible(*wrong)
     return file
 
 
@@ -327,4 +333,4 @@ def _why(name: str, mine: list[tuple[Line, float, float]], ground: float) -> str
     if name != "word" and wants and "none" not in [ink for ink, _ in wants.values()]:
         wants["the page's ground"] = ("a light one" if ground < .18 else "a dark one", "every window")
     told = "; ".join(say(what, *how) for what, how in wants.items())
-    return f"the photograph has no {name} color that reads everywhere: {told or 'its colors are too close to the ground'}. Take what is listed for tonight: a place, a frame, a focus and a ground"
+    return f"has no color in the photograph that reads everywhere: {told or 'they are all too close to the ground'}"

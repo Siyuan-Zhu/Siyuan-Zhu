@@ -15,7 +15,7 @@ import re
 import shutil
 import sys
 import tempfile
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, Sequence
 from urllib.parse import urlsplit
 
 from src.sound import drawn
@@ -26,7 +26,7 @@ from src.sound.listen_page import DRAWN_LAYOUTS, SealedFiles, SiteReport, accept
 from src.sound.moves import lift, read_move
 from src.sound.moves import refused as not_there
 from src.sound.scene import SCENES, Dress, phone_letters, read_dress, reads_on, takes_scene, worn
-from src.sound.space import ACROSS, APART, BRIGHT, LIGHT, OFF_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, place_and_side, takes_light
+from src.sound.space import ACROSS, APART, BRIGHT, LIGHT, OFF_MIDDLE, PLAIN_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, composition, place_and_side, takes_light
 from src.sound.tab_icon import icons, read_icon
 
 # The drawn layouts as drawn.py names them, in the order that they are made in, with the folder that each one is made in.
@@ -51,6 +51,18 @@ SPACE_REASONS = {
     "corner": "the whole photograph at the top right, the word from the ground into it",
     "room": "the photograph fills the window and its light runs out where the words stand",
 }
+
+
+# What a night could have and doesn't get as long as something is wrong with it: why it rests, and what brings it back. A line goes when that has happened, in a change of its own.
+_REBUILT = "it's built anew from what the photograph shows, and somebody who didn't build it passes it"
+RESTING = {
+    "space: aside": ("the words only stand beside the photograph, and nothing in the picture asks for it", _REBUILT),
+    "space: facing": ("the words only stand beside the photograph, and nothing in the picture asks for it", _REBUILT),
+    "space: across": ("the word runs over the whole width whatever the photograph shows", _REBUILT),
+    "space: light": ("on most dark nights its ground looks dirty", "its ground is mended, and somebody who didn't mend it passes it on dark nights"),
+}
+# For so many nights a layout that a visitor would call the same page doesn't come back. The plain one, a whole picture with the words under it, can come once a week.
+RESTS, MIDDLE_RESTS = 3, 7
 
 
 @dataclass(frozen=True)
@@ -103,10 +115,28 @@ def fixed_choice(found: list[Candidate], window_first: bool = False) -> Candidat
     raise ValueError("no candidate that the fixed rule can take")
 
 
+def fallback(night: Night, found: Iterable[Candidate], lately: Sequence[str | None]) -> Candidate | None:
+    """The settled layout for a night whose own page didn't come about. found is every candidate, with the light and the scenes, and lately holds what the last pages were to a visitor (space.composition),
+    the newest first; the nightly run doesn't ask it yet. Of what neither rests nor was just seen it's the one that was away longest, and of several the first that puts the word in the picture. None when nothing is left."""
+    def seen(each: Candidate) -> str:
+        return str(composition(_marks_of(night, each)))
+
+    def away(each: Candidate) -> int:
+        return lately.index(seen(each)) if seen(each) in lately else len(lately)
+
+    free = [each for each in found if each.name not in RESTING and seen(each) not in lately[:MIDDLE_RESTS if seen(each) == PLAIN_MIDDLE else RESTS]]
+    return max(free, key=lambda each: (away(each), "under it" not in seen(each)), default=None)
+
+
+def _marks_of(night: Night, each: Candidate) -> dict[str, str]:
+    """The marks by which a visitor would know this page, before it is built."""
+    kind, name = each.name.split(": ")
+    return {"drawing": DRAWN_LAYOUTS[name]} if kind == "drawn" else {"space": name, **dict(zip(("place", "side"), place_and_side(night, name)))}
+
+
 def arrangement_of(night: Night, each: Candidate) -> str:
     """Where a reader would find the words on this page, before it is built."""
-    kind, name = each.name.split(": ")
-    return arrangement({"drawing": DRAWN_LAYOUTS[name]} if kind == "drawn" else dict(zip(("place", "side"), place_and_side(night, name))))
+    return arrangement(_marks_of(night, each))
 
 
 def unlike(night: Night, found: list[Candidate], before: str | None) -> list[Candidate]:

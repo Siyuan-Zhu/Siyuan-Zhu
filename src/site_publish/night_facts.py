@@ -10,7 +10,7 @@ from PIL import Image
 
 from src.site_publish import legible, lines, lit, quiet, standing
 from src.site_publish.composer import Tonight
-from src.site_publish.composition import Impossible
+from src.site_publish.composition import Impossible, Reason
 from src.site_publish.foretold import Foretold
 from src.sound import engrave
 from src.sound.drawn import Lettering
@@ -54,7 +54,7 @@ def tonight(night: Night, photograph: bytes, mime: str) -> Tonight:
     piece: Mapping[str, Any] | None = {name: night.piece[name] for name in ("title", "maker")} if night.piece else None
     drawing = lines.seen(photograph)
     lettered = [dict(zip(quiet.LETTERS, places)) for places in (wide, phone)]
-    return Tonight(night.word, night.phrase, photograph, tuple(drawn), mime, wide, phone, lights, quiet.goes_on(image), piece, drawing,
+    return Tonight(night.word, night.phrase, photograph, tuple(drawn), mime, wide, phone, lights, quiet.goes_on(image), piece, drawing, standing.lights_up(image),
                    standing.can_stand(image, *lettered, lights, drawing and drawing[0], width, cap, len(night.phrase)))
 
 
@@ -66,13 +66,20 @@ def fit(night: Night, photograph: bytes, drawings: dict[str, engrave.Drawing] | 
     foretold = Foretold(night, photograph, drawings)
 
     def settled(file: dict[str, Any]) -> dict[str, Any]:
-        file = legible.settle(file, image, width, cap, len(night.phrase))
+        reasons: list[Reason] = []
         try:
-            return foretold.settle(file)
-        except Impossible:
-            raise
+            file = legible.settle(file, image, width, cap, len(night.phrase))
+        except Impossible as fault:
+            reasons += fault.reasons
+            file = legible._on_the_ground(file, foretold.palette)   # its colors as the page would have them, or a reason is told that isn't one
+        try:
+            file = foretold.settle(file)
+        except Impossible as fault:
+            reasons += fault.reasons
         except Exception as fault:   # it only spares a build: what it can't work out is left to the finished page
             print(f"nothing foretold: {type(fault).__name__}", file=sys.stderr)
-            return file
+        if reasons:   # all of them at once, or each costs the director an answer of its own
+            raise Impossible(*reasons, file=file)
+        return file
 
     return settled

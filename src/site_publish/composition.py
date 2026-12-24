@@ -44,8 +44,35 @@ _FILES = re.compile(r"[0-9a-f]{64}\Z")
 Box = tuple[float, float, float, float]
 
 
+@dataclass(frozen=True)
+class Reason:
+    """Why a page can't be, in one form whoever finds it: which part, in which window, what was found there and what is needed."""
+
+    part: str
+    found: str
+    needed: str = ""
+    window: str = ""   # in words (legible.WINDOWS); none is every window
+
+    @property
+    def what(self) -> str:
+        return " ".join(filter(None, (self.part, self.found))) + (f", and {self.needed} is needed" if self.needed else "")
+
+
 class Impossible(ValueError):
-    """What can't be built, in a sentence for whoever composed it."""
+    """What can't be built, for whoever composed it: every reason that was found, the same one in several windows said once. pictures shows the refused page, where it was built, way_out is a change that code
+    has tried, and file is the page with everything put right that needed no word."""
+
+    def __init__(self, *reasons: Reason | str, pictures: Sequence[bytes] = (), way_out: str = "", file: dict[str, Any] | None = None) -> None:
+        self.reasons = tuple(dict.fromkeys(one if isinstance(one, Reason) else Reason("", one) for one in reasons))
+        self.pictures, self.way_out, self.file = tuple(pictures), way_out, file
+        windows: dict[str, list[str]] = {}
+        for one in self.reasons:
+            windows.setdefault(one.what, []).append(one.window)
+        super().__init__("; ".join(f"{f'on {listed(where)}, ' if (where := list(filter(None, names))) else ''}{what}" for what, names in windows.items()))
+
+
+def listed(names: Sequence[str]) -> str:
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
 @dataclass(frozen=True)

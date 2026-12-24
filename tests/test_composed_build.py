@@ -80,7 +80,7 @@ def browser(spoiled=lambda size, kind, picture: None, lights=lamp, comes=lambda 
                 spoiled(size, kind, shot)
                 shot.save(work / "seen" / f"{size}-{kind}.png")
             sizes[size] = {"figure": [0, 0, wide, high], "picture": box, "texts": [{"part": "credits", "lines": [[20, high - 40, 120, high - 20]]}], "sound": None, "music": True, "light": [100, 100, 200, 200]}
-            sizes[size]["page"] = [wide, high]
+            sizes[size] |= {"page": [wide, high], "width": wide, "height": high}
         if only == "piece":
             photographed(work / "seen", sizes, comes=comes)
         return sizes
@@ -106,10 +106,12 @@ def test_a_page_that_passes_gives_pictures_that_the_guard_admits_and_the_same_fi
     assert built(builder, other).files != first.files
 
 
-def test_faults_come_as_one_sentence_that_names_three(builder):
+def test_every_fault_is_named_once_with_its_windows_and_the_refused_page_is_shown(builder):
     with pytest.raises(Impossible) as caught:
-        built(builder, faults=[Fault("phone", "whole", f"fault {number}") for number in range(5)])
-    assert str(caught.value) == "the finished page has faults: phone: whole: fault 0; phone: whole: fault 1; phone: whole: fault 2; and 2 more"
+        built(builder, faults=[*(Fault("phone", "whole", f"fault {number}") for number in range(5)), Fault("tablet", "whole", "fault 0"), Fault("page", "carried", "a file is missing")])
+    assert str(caught.value) == "on a phone and a tablet, fault 0; on a phone, fault 1; on a phone, fault 2; on a phone, fault 3; on a phone, fault 4; a file is missing"
+    with Image.open(io.BytesIO(*caught.value.pictures)) as shown:
+        assert shown.width < shown.height   # the phone, where the first fault is
 
 
 def test_only_a_page_without_a_fault_at_rest_is_looked_at_with_its_piece(builder):
@@ -144,7 +146,7 @@ def test_a_photograph_that_was_changed_on_one_window_is_found(builder):
     def red(size, kind, picture):
         if size == "tablet" and kind == "shown":
             picture.paste((255, 0, 0), (300, 300, 380, 380))
-    with pytest.raises(Impossible, match="tablet: a part of the photograph is not as it was taken"):
+    with pytest.raises(Impossible, match="on a tablet, a part of the photograph is not as it was taken"):
         built(builder, spoiled=red)
 
 
@@ -166,7 +168,7 @@ def test_a_thing_that_only_the_plain_sheet_shows_is_found(builder):
     def wire(size, kind, picture):
         if kind in ("sheet", "loud-sheet") and size == "wide":
             picture.paste((1, 1, 1), (700, 0, 712, 900))
-    with pytest.raises(Impossible, match="wide: "):
+    with pytest.raises(Impossible, match="on a computer, "):
         built(builder, spoiled=wire)
 
 
@@ -202,7 +204,7 @@ def test_a_photograph_may_come_out_of_the_ground_all_at_once_or_like_a_light_tha
                                    coming(lambda picture: ImageChops.offset(picture, 12, 0))], ids=["blurred", "without its colours", "nearer", "moved"])
 def test_what_is_done_to_a_photograph_while_it_arrives_is_found(tmp_path, comes):
     [fault] = on_its_way(tmp_path, comes)
-    assert "wide: after 1.1 seconds" in fault and "is not on its way out of the ground" in fault
+    assert fault.window == "a computer" and "after 1.1 seconds" in fault.what and "blurred, moved or in other colours" in fault.what
 
 
 def test_letters_and_a_drawing_arrive_in_their_own_way(tmp_path):
@@ -217,7 +219,7 @@ def test_letters_and_a_drawing_arrive_in_their_own_way(tmp_path):
 
 
 def test_the_builder_asks_how_the_photograph_arrives(builder):
-    with pytest.raises(Impossible, match=r"wide: after 1\.1 seconds"):
+    with pytest.raises(Impossible, match=r"on a computer, the photograph is blurred, moved.* after 1\.1 seconds"):
         built(builder, comes=BLURRED)
 
 
@@ -289,13 +291,28 @@ def test_a_photograph_without_lines_is_a_sentence_and_a_machine_that_fails_is_no
         built(builder, GAUDETE)
 
 
-def test_what_must_be_seen_is_asked_of_wide_windows_also_in_a_drawing():
+def windows(**boxes):
+    return {size: {"figure": [0, 0, across, down], "width": across, "height": down, **{name: box(across, down) for name, box in boxes.items()}} for size, (across, down) in SIZES.items()}
+
+
+def test_what_must_be_seen_is_asked_of_every_window_but_a_phone_on_its_side_also_in_a_drawing():
     at, page = read_night(night()), read(SOTTO_VOCE)
-    sizes = {size: {"figure": [0, 0, 1000, 500], "picture": [0, -400, 1000, 267]} for size in SIZES}   # the door's upper part is cut off
-    assert {one.split(":")[0] for one in kept(at, page, sizes)} == {"tablet-flat", "wide", "large"}
+    above = windows(picture=lambda across, down: [0, -1.5 * down, across, .5 * down])   # the door's upper part is cut off
+    assert {one.window for one in kept(at, page, above)} == {made.NAMES[size] for size in SIZES if size != "phone-flat"}
     drawn = read(GAUDETE)
-    assert kept(at, drawn, {size: {"figure": [0, 0, 1350, 900], "picture": [0, 0, 0, 0]} for size in SIZES}) == []
-    assert "of part 1" in kept(at, drawn, {size: {"figure": [0, 0, 2700, 500], "picture": [0, 0, 0, 0]} for size in SIZES})[0]
+    hidden = windows(picture=lambda *_: [0, 0, 0, 0])
+    assert [one.window for one in kept(at, drawn, hidden)] == ["a phone"]   # it shows the word's place there, and not the tree
+    drawn = replace(drawn, phone=None, stands="foot", focus_phone=(.3, .5))
+    assert kept(at, drawn, hidden) == []
+    assert [(one.part, one.window) for one in kept(at, drawn, hidden | {"wide": hidden["wide"] | {"figure": [0, 0, 2700, 500]}})] == [("thing 1 that must be seen", "a computer")]
+
+
+def test_an_upright_window_may_cut_a_thing_but_leaves_a_quarter_of_it():
+    at, page = read_night(night()), replace(read(SOTTO_VOCE), phone=None, stands="foot", keep=((.4, .1, .6, .5),))
+    for share, told in ((.2, True), (.3, False)):
+        left = lambda across: across - (.4 + .2 * share) * 4 * across   # the photograph is four windows wide, and so much of the thing is inside at the right
+        sizes = windows(picture=lambda across, down: [left(across), 0, left(across) + 4 * across, down])
+        assert any(one.window == "a phone" for one in kept(at, page, sizes)) == told, share
 
 
 def test_the_fingerprint_knows_names_and_contents(tmp_path):

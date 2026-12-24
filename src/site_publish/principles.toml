@@ -41,8 +41,8 @@ why = "One mistake is what a visitor remembers, and all the care around it is lo
 here = "Every letter reads, nothing that carries the night is cut, covered or lost in the lines of a drawing, on a computer and on a phone, with the keyboard and with less motion, and no sound without a press. Where a visitor expects something, it is there."
 ask = "What would a stranger take for a mistake?"
 apple = ["familiarity", "flexibility", "responsibility", "craft"]
-carried_by = ["check measure._whole", "check measure._first", "check measure._room", "check measure._readable", "check measure._drawing", "check measure._steady", "check measure._slow", "check measure._plays", "check measure._carried", "reviewer space", "reviewer subject"]
-wanted = "a check that what must be seen is in a phone's cut: so far code looks at wide windows only; the page's weight and the time until its picture stands, on a slow line"
+carried_by = ["check measure._whole", "check measure._first", "check measure._room", "check measure._readable", "check measure._drawing", "check measure._steady", "check measure._slow", "check measure._plays", "check measure._carried", "check in_view.cut_away", "reviewer space", "reviewer subject"]
+wanted = "the page's weight and the time until its picture stands, on a slow line"
 
 [[principle]]
 id = "act"

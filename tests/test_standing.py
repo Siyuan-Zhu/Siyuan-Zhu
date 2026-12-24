@@ -6,7 +6,7 @@ import pytest
 from src.site_publish.composition import Impossible
 from src.site_publish.legible import settle
 from src.site_publish.quiet import Place
-from src.site_publish.standing import Stand, can_stand, ideas, not_told, told
+from src.site_publish.standing import Stand, can_stand, ideas, lights_up, not_told, told
 from tests.test_legible import page, photograph
 
 FACE = 3.2, .63, 20   # how wide and how high the word is at size 1, and the letters of the sentence
@@ -107,9 +107,9 @@ def test_the_ideas_that_a_photograph_leaves():
 def test_a_refused_page_hears_what_it_took_that_is_not_in_the_list():
     stands = {"photograph": {"paper": {"c": {"over the bar": [Stand(("a", "foot"), (), "dark"), Stand(("b", "foot"), (), "light")]}}}}
     page = lambda picture="photograph", frame="paper", wide="c", phone="d", sentence="bar": {"picture": {"kind": picture}, "frame": {"kind": frame}, "word": {"wide": wide, "phone": phone}, "sentence": sentence}
-    assert not_told(stands, page()) == "; with c in the frame paper and the sentence over the bar the list has on a phone only a, foot, b, and you took d"
+    assert not_told(stands, page()) == "with c in the frame paper and the sentence over the bar the list has on a phone only a, foot, b, and you took d"
     assert not_told(stands, page(phone="foot")) == "" and "only a, b, and you took foot" in not_told(stands, page(phone="foot"), "foot")
-    assert not_told(stands, page(sentence="word")) == "; the list has no place c for a photograph in the frame paper with the sentence under the word"
+    assert not_told(stands, page(sentence="word")) == "the list has no place c for a photograph in the frame paper with the sentence under the word"
     assert not_told(stands, page(wide=["c"])) == not_told(stands, page(picture="drawing")) == not_told(stands, {}) == ""
 
 
@@ -118,3 +118,11 @@ def test_a_place_whose_bar_has_no_room_is_not_listed_unless_a_light_makes_room()
     without, with_one = (can_stand(dark, named(**right), {}, lights, None, *FACE)["photograph"].get("small", {}) for lights in ((), (light,)))
     assert all(one.focus and one.focus[0][0] > 500 for ways in without.values() for found in ways.values() for one in found)   # only cuts that move the photograph to the left
     assert any(one.lights == (1,) and one.focus[0][0] <= 500 for ways in with_one.values() for found in ways.values() for one in found)
+
+
+@pytest.mark.parametrize("pale, seen", [(236, True), (150, False)])
+def test_a_word_on_the_ground_of_a_phone_lights_up_only_where_a_color_is_much_stronger_than_the_ground(pale, seen):
+    """At 150 the paler half has about 6 to 1 on the darker one: it can be read, and hardly more."""
+    picture = Image.new("RGB", (600, 400), (24, 26, 30))
+    picture.paste((pale, pale, pale), (0, 0, 600, 200))
+    assert lights_up(picture) == {"dark": seen, "light": seen}
