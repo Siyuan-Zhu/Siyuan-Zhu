@@ -10,7 +10,7 @@ from src.site_publish.composition import Impossible
 from src.site_publish.legible import WINDOWS, Palette, _in_the_window, _margin, crowded, settle, written
 from src.site_publish.standing import _page
 from src.site_publish.composition import read
-from src.sound.composed import _least_lit, _mix
+from src.sound.composed_look import _least_lit, _mix
 from src.sound.edition import contrast
 from tests.test_composition import GAUDETE, SOTTO_VOCE
 
@@ -155,7 +155,7 @@ def test_over_a_strip_a_word_without_a_sentence_keeps_to_its_place():
 
 
 def test_a_word_that_all_but_reaches_the_line_of_the_credits_stands_on_it():
-    """As composed.css sets it: within a twentieth of the window the word moves onto that line, further off it keeps the place that the director gave it."""
+    """As composed-where.css sets it: within a twentieth of the window the word moves onto that line, further off it keeps the place that the director gave it."""
     page = lambda left, right: _page("photograph", "paper", "bar", (left, .6, right, .7), (.1, .6, .5, .7))
     word = lambda left, right: next(box for what, _, _, box in _in_the_window(page(left, right), 1440, 900, 1.5, 4.7, .69, 10) if what == "the word")
     edge = .032 * 1440
@@ -170,7 +170,7 @@ def test_a_word_where_the_photograph_runs_out_into_the_strip_has_to_read_on_the_
 
 
 def test_a_photograph_begins_to_run_out_sooner_on_a_computer_than_on_a_phone():
-    """As composed.css sets it (--run): over its last 28 parts in a hundred on a wide window, over its last sixth on an upright one."""
+    """As composed-where.css sets it (--run): over its last 28 parts in a hundred on a wide window, over its last sixth on an upright one."""
     share = {}
     paper = _page("photograph", "paper", "bar", (.4, .6, .6, .7), (.1, .6, .5, .7))
     for window, (across, down) in WINDOWS.items():
@@ -204,7 +204,7 @@ def test_a_word_on_a_phone_is_wide_enough_or_stands_at_the_foot():
 
 
 def test_beside_the_photograph_on_a_phone_the_words_colour_need_not_read_on_the_ground():
-    """On a computer it lies on a pale wall. On a phone the page takes the ink where that colour can't be read on the ground (composed.css, --beside)."""
+    """On a computer it lies on a pale wall. On a phone the page takes the ink where that colour can't be read on the ground (composed-where.css, --beside)."""
     pale = photograph((205, 200, 192), (205, 200, 192))
     for stands in ("foot", "head"):
         file = page("paper", "bar", word={"place": "wall", "on": "the wall", "wide": [.3, .2, .7, .35], "phone": stands})

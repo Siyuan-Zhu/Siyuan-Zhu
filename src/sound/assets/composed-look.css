@@ -1,0 +1,8 @@
+/* The ground, the colors and how the letters are set. Gives --now, the color that the word has, and --keeps, how much of it a letter keeps that no light has reached yet:
+   on the photograph the word's own. Where the word stands on the ground, composed-where.css takes the color that can be read there (--beside, --foot-lit). */
+html{background:var(--bg);color:var(--ink)}
+.word{font:var(--wt,400) var(--type)/1.3 var(--wf,Corm),Georgia,serif;font-style:var(--ws,normal);letter-spacing:var(--tr,0);color:var(--now)}
+body{--now:var(--word);--keeps:var(--least-lit)}
+.word[data-upper]{text-transform:uppercase}
+.phrase[data-italic]{font-style:italic}
+.title[data-italic]{font-style:italic}

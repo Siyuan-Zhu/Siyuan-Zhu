@@ -196,7 +196,7 @@ def test_a_night_without_a_piece_needs_no_colour_unless_the_page_lets_it_come():
     assert silent.settle(still) == still
 
 
-# Where the lines lie and how strong they are, worked out by hand from composed.css and composed.js
+# Where the lines lie and how strong they are, worked out by hand from composed-where.css and composed.js
 
 
 def page_of(night=NIGHT, frame="window", focus=(.5, .5), phone=None, **more):

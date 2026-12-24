@@ -13,7 +13,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from src.site_publish.composition import Composition, read
 from src.site_publish.in_view import upright
-from src.sound.composed import WINDOWS, ComposedPage, _deep, drawing_files, seat, sheet
+from src.sound.composed import ComposedPage, drawing_files
+from src.sound.composed_look import _deep
+from src.sound.composed_where import WINDOWS, seat, sheet
 from src.sound.drawn import Lettering, _stamp
 from src.sound.edition import Night, read_night
 from src.sound.engrave import H, W

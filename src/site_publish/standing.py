@@ -17,7 +17,8 @@ from src.site_publish import legible
 from src.site_publish.composition import BESIDE_IT, FADED, FOOT, FRAMES, ON_IT, Box, Composition
 from src.site_publish.quiet import Place
 from src.sound.cast import _LUMINANCE, _linear
-from src.sound.composed import SEEN, _least_lit, _mix, toward
+from src.sound.composed_look import _least_lit, _mix
+from src.sound.composed_where import SEEN, toward
 from src.sound.edition import TEXT_CONTRAST
 from src.sound.scene import LARGE_CONTRAST
 

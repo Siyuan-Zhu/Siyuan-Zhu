@@ -41,10 +41,10 @@
   const draw = async (first) => {
     const turn = ++turnOf, figure = $('figure'), style = getComputedStyle(document.body), [base, seen, left, size, bear, ...focus] = ['--wky', '--seen', '--wkx', '--wk', '--bear', '--fx', '--fy'].map((name) => Number(style.getPropertyValue(name)));
     const file = flat.matches ? given.flat : upright.matches ? state.phone ? given.flat : given.upright : given.wide, canvas = document.createElement('canvas'), {fontStyle, fontWeight, fontFamily} = getComputedStyle($('.word')), letters = `${fontStyle} ${fontWeight} 40px ${fontFamily.split(',')[0]}`;
-    canvas.hidden = !first;   // after a change of the window the old drawing stays until the new one is laid out (composed.css keeps the room)
+    canvas.hidden = !first;   // after a change of the window the old drawing stays until the new one is laid out (composed-where.css keeps the room)
     figure.append(canvas);
     // The lines grow thin toward the foot and stay under it as a trace, so that the ground is the picture's own and small letters can be read on it. A sentence under the word has a calm ground of its own
-    // (composed.css), so the drawing goes on below it.
+    // (composed-picture.css), so the drawing goes on below it.
     const low = state.sentence === 'bar' ? '.phrase' : $('.sound') ? '.sound' : 'footer';
     let foot = 0;
     // On a wide window the style has moved the sheet until the word is seen whole, so there the lines go by the word. Its box begins --bear before its first letter.

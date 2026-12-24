@@ -49,6 +49,8 @@ PRIVACY_LINES = {
     False: ("Page · Hostinger", "Photograph · Unsplash", "Each sees your IP address. The site counts nothing."),
 }
 ASSETS = Path(__file__).parent / "assets"
+# The style of a composed page, in the order in which its files stand in the one that a visitor loads (composed.css says what each holds).
+COMPOSED = ("composed.css", "composed-look.css", "composed-where.css", "composed-picture.css", "composed-when.css", "composed-print.css")
 # Candidates for the photograph: a phone at density 2 (390 wide), the plate at density 1, a phone at density 3 (1170), the widest layout at density 1, density 2.
 PHOTO_WIDTHS = (780, 1040, 1170, 1296, 2080)
 FALLBACK_WIDTH = 1296
@@ -681,7 +683,7 @@ def _publish_assets(out: Path, assets: Path, drawn: bool, composed: bool = False
     publish("page.css", css.encode("utf-8"))
     if composed:   # such a page stands alone: the fonts, and its own style (composed.css)
         faces = [line for line in css.splitlines() if line.startswith("@font-face") and "EntryLabel" not in line]
-        publish("composed.css", "\n".join([*faces, (assets / "composed.css").read_text("utf-8")]).encode("utf-8"))
+        publish("composed.css", "\n".join([*faces, *((assets / name).read_text("utf-8") for name in COMPOSED)]).encode("utf-8"))
     kinds = ("drawn.css", "drawn.js") if drawn else (), ("engraving.js",) if drawn or composed else (), ("composed.js", "touch.js", "touch.css") if composed else ()
     for name in ("space.css", "picture.js", "bar.js", "privacy.js", "icon.svg", *(name for kind in kinds for name in kind)):
         data = (assets / name).read_bytes()

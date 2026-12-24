@@ -28,7 +28,9 @@ from src.site_publish.page_pictures import arrival, shown, still
 from src.site_publish.measure import faults
 from src.site_publish.untouched import altered, glows, veiled, washed
 from src.sound import engrave
-from src.sound.composed import ComposedPage, _deep, drawing_files, seat, unbuilt
+from src.sound.composed import ComposedPage, drawing_files, unbuilt
+from src.sound.composed_look import _deep
+from src.sound.composed_where import seat
 from src.sound.drawn import Lettering
 from src.sound.edition import Night
 from src.sound.listen_page import accepted_nights, build_site

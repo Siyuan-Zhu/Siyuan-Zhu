@@ -23,7 +23,9 @@ from src.site_publish.measure import AMONG, LETTER, ends
 from src.sound import engrave
 from src.sound.artwork import Painter, hexrgb
 from src.sound.cast import _LUMINANCE, _linear
-from src.sound.composed import _deep, beside_the_word, cut_out, seat, sheet, unbuilt
+from src.sound.composed import unbuilt
+from src.sound.composed_look import _deep, cut_out
+from src.sound.composed_where import beside_the_word, seat, sheet
 from src.sound.drawn import Layout, Lettering, _stamp, set_round_the_word
 from src.sound.edition import Night
 from src.sound.scene import LARGE_CONTRAST
@@ -83,7 +85,7 @@ class Drawn:
         return min((box[1] for what, _, _, box in legible._in_the_window(self.page, across, down, self.shape, width, cap, len(self.night.phrase)) if what == low), default=math.inf)
 
     def _strip(self, across: float, down: float) -> float:
-        """Where it begins on the strip of ground under a drawing (composed.css, paper)."""
+        """Where it begins on the strip of ground under a drawing (composed-where.css, paper)."""
         margin = legible._margin(self.page, across, down)
         if across <= down:
             return down - margin + 18

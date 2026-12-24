@@ -12,7 +12,7 @@ from typing import Sequence
 from src.site_publish.composition import Box, Composition, Reason
 from src.site_publish.legible import _held, _margin
 from src.sound import engrave
-from src.sound.composed import beside_the_word, over, sheet, tall, toward
+from src.sound.composed_where import beside_the_word, over, sheet, tall, toward
 from src.sound.drawn import Layout
 
 LEAST = {"wide": .6, "upright": .25}     # so much of a part that must be seen stands in the window
@@ -39,7 +39,7 @@ def drawn(page: Composition, place: Layout, frame: Sequence[float]) -> Box:
 
 
 def upright(page: Composition, across: float, down: float, shape: float, width: float, cap: float, deep: float) -> tuple[Box, Box]:
-    """Where the whole photograph, or the sheet of its drawing, lies on an upright window, and the part of the window in which it is seen, as composed.css lays them. width and cap are the word's at size 1,
+    """Where the whole photograph, or the sheet of its drawing, lies on an upright window, and the part of the window in which it is seen, as composed-where.css lays them. width and cap are the word's at size 1,
     and deep is how far its letters hang below the line."""
     stage, stands = max(down, 360), beside_the_word(page, tablet=across >= 700)
     if page.frame == "small" and not stands:
@@ -54,7 +54,7 @@ def upright(page: Composition, across: float, down: float, shape: float, width: 
 
 
 def _beside(page: Composition, stands: str, across: float, stage: float, width: float, cap: float, deep: float) -> tuple[float, float]:
-    """Where the photograph begins that stands over a word on the ground or under it, and how high it is (composed.css, data-phone)."""
+    """Where the photograph begins that stands over a word on the ground or under it, and how high it is (composed-where.css, data-phone)."""
     say, foot, plays = _held(.057 * across, 20, 34), _held(.024 * stage, 14, 28) if page.frame == "paper" else 24, 76 if page.bar != "strokes" else 164 if across < 700 else 100
     size = min((across - 2 * _held(.032 * across, 22, 64)) / width, .24 * across, .15 * stage)
     if stands == "foot":

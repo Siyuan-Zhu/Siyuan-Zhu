@@ -2,7 +2,7 @@
 
 A director chooses a colour by the thing it comes from and can't measure it. So it isn't sent back for a shade: the page takes the nearest colour that is in the
 photograph, stands out from the ground and reads in every window. Only when there is none does the director hear of it, with the place that is in the way. Where a line stands is worked out
-as composed.css lays it; the finished page is still measured (measure.py). A drawing makes its own ground for the word, so it is left to that.
+as composed-where.css lays it; the finished page is still measured (measure.py). A drawing makes its own ground for the word, so it is left to that.
 """
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from PIL import Image
 from src.site_publish.composition import ON_IT, Composition, Impossible, Reason, read
 from src.sound import engrave
 from src.sound.cast import _LUMINANCE, _linear
-from src.sound.composed import _least_lit, _mix, credits_left, tall as _tall, toward
+from src.sound.composed_look import _least_lit, _mix
+from src.sound.composed_where import credits_left, tall as _tall, toward
 from src.sound.edition import TEXT_CONTRAST, contrast
 from src.sound.scene import LARGE_CONTRAST
 

@@ -1,0 +1,29 @@
+/* What stands in the photograph's place. Reads where the page has ground (--at-foot, --at-sentence), and from the press --behind and --drawn: whether the photograph or its drawing is seen, and --goes, how the
+   sentence goes. Gives --runs-out, how soon a drawing runs out over a strip. */
+/* a drawing's lines thin out where the page has something to say: what is small is never read through them */
+[data-picture="drawing"] :is(.phrase,.sound,footer){isolation:isolate}
+[data-picture="drawing"] :is(.sound,footer)::before{content:var(--at-foot,"")}[data-picture="drawing"] .phrase::before{content:var(--at-sentence,"")}   /* where these stand on the ground there are no lines to calm (none) */
+[data-picture="drawing"] :is(.phrase,.sound,footer)::before{position:absolute;inset:-.5em -1em;z-index:-1;background:var(--bg);filter:blur(.8em)}
+[data-picture="drawing"] .phrase{max-width:max-content}   /* no wider than its words, or its calm wipes out what is drawn beside them */
+[data-picture="drawing"] .phrase::before{inset:.6em -.6em -.3em;filter:blur(.4em)}   /* the word stands right over it */
+
+/* without its photograph a word stands on the ground, in a colour that can be read there */
+[data-photo="none"] figure img{visibility:hidden}
+[data-photo="none"]:not([data-picture="drawing"]) body{--now:var(--beside)}
+
+/* a drawing: the lines make way for the word at one place of the sheet, so it keeps this place and size on it (composed.py, seat). The photograph waits behind it and is asked for by the press. The word is set in its own type over the lines, which grow thin round it; a word in the colour of the ground is cut out of them. */
+/* a window that shows less of the sheet moves it until the word is seen whole, over the bar and its sentence. composed.js puts the lines where the word then stands. */
+[data-asked="drawing"]{--runs-out:.15}
+[data-asked="drawing"] body{--X:max(calc(var(--SW) - var(--W)),min(0px,max(calc(var(--edge) - var(--W)*var(--wkx)),min(calc((var(--SW) - var(--W))*var(--fx)),calc(var(--SW) - var(--edge) - var(--W)*(var(--wkx) + var(--wk)*var(--wl)))))));--Y:max(calc(var(--SH) - var(--H)),min(max(calc((var(--SH) - var(--H))*var(--fy)),min(0px,calc(22px + var(--W)*var(--wk)*var(--cap) - var(--H)*var(--wky)))),calc(var(--SH) - var(--under) - var(--H)*var(--wky))));--type:calc(var(--W)*var(--wk));--left:calc(var(--X) + var(--W)*var(--wkx));--base:calc(var(--Y) + var(--H)*var(--wky))}
+@media (max-aspect-ratio:1/1){
+  [data-asked="drawing"] body{--X:calc((var(--SW) - var(--W))*var(--fx));--Y:calc((var(--SH) - var(--H))*var(--fy));--type:calc(var(--W)*var(--pk));--left:calc(var(--X) + var(--W)*var(--pkx));--base:calc(var(--Y) + var(--H)*var(--pky))}
+}
+[data-picture="drawing"] figure img{display:var(--behind,none)}
+[data-picture="drawing"] figure canvas{opacity:var(--drawn,1)}
+[data-picture="photograph"][data-asked="drawing"] body{--now:var(--ink)}
+[data-picture="photograph"][data-asked="drawing"] figure::after{content:"";position:absolute;inset:62% 0 0;background:linear-gradient(transparent,var(--bg) 82%)}
+[data-picture="drawing"][data-in="wait"] .phrase{opacity:0}   /* the word has the colour of the ground: it is seen when the lines come round it */
+@media screen and (prefers-reduced-motion:no-preference){
+  /* the lines first (engraving.js draws them), then the words, where the lines make way */
+  [data-picture="drawing"]:not([data-in="done"]) .phrase{transition:var(--goes,opacity 1s ease-out 1.6s)}
+}
