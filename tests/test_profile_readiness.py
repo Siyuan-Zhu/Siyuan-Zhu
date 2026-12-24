@@ -1,5 +1,7 @@
 """Owner-only readiness reads real factory state without spending or publishing."""
 import copy
+from datetime import datetime
+from decimal import Decimal
 import json
 from pathlib import Path
 import shutil
@@ -7,7 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 from scripts import probe_profile_readiness as probe
+from scripts.prepare_cloud_rehearsal import shortage
 from src.spend import ledger_fold
+from src.zeitgeist.automatic_spend_runtime import MaintenanceResult
 from tests.test_firestore_store import _RecordingFirestoreClient
 from tests.test_automatic_spend_runtime import setup, NOW
 
@@ -177,6 +181,58 @@ def test_the_probe_says_how_full_the_spending_record_is(tmp_path,monkeypatch,fol
     percent=probe.probe(env,root=tmp_path,now=NOW)['spend_record_percent']
     assert percent<5 if folded else 50<percent<75
     assert not wire.posts
+
+
+def month(free,limit='30'):
+    """A month's record with this much of its limit left, everything else paid in cash."""
+    spent=str(Decimal(limit)-Decimal(free))
+    return {'cash_ceiling_usd':limit,'providers':{'gemini':{'credit_baseline_usd':'0'}},
+        'reservations':{'0'*32:{'provider':'gemini','max_gross_usd':spent,'actual_gross_usd':spent,'status':'settled'}}}
+
+
+@pytest.mark.parametrize('when,free,spare',[
+ ('2026-12-24T14:00+00:00','4.79',0),   # seven editions to come take 4.20, and one more night 0.60
+ ('2026-12-24T14:00+00:00','4.80',1),
+ ('2026-12-24T14:00+00:00','5.99',2),
+ ('2026-12-24T14:00+00:00','6.00',3),
+ ('2026-12-24T14:00+00:00','25.00',3),  # never more: the log is public
+ ('2026-12-24T14:00+00:00','0.10',0),
+ ('2026-12-25T01:00+00:00','4.80',1),   # the evening of the 24th in New York: the edition of the 25th is still to come
+ ('2026-12-25T10:00+00:00','4.80',2),
+ ('2026-12-25T05:30-05:00','4.80',2),   # half past ten in UTC, so it is out
+ ('2026-12-31T12:00+00:00','0.60',1),
+])
+def test_the_spare_nights_leave_every_edition_to_come_its_share(when,free,spare):
+    assert probe.spare_nights(month(free),'2026-12',datetime.fromisoformat(when))=={'month_spare_nights':spare}
+
+
+def test_a_spare_night_is_one_that_the_month_would_let_a_rehearsal_have():
+    for free in ('4.79','4.80','5.40'):
+        now=datetime.fromisoformat('2026-12-24T14:00+00:00')
+        assert (probe.spare_nights(month(free),'2026-12',now)=={'month_spare_nights':0})==(shortage(month(free),now) is not None)
+
+
+@pytest.mark.parametrize('ledger,name',[(None,'2026-12'),({},'2026-12'),(month('9')|{'cash_ceiling_usd':'x'},'2026-12'),(month('9'),'2026-11')])
+def test_spare_nights_that_cannot_be_told_are_left_out(ledger,name):
+    assert probe.spare_nights(ledger,name,datetime.fromisoformat('2026-12-24T14:00+00:00'))=={}
+
+
+def test_the_probe_counts_the_spare_nights_of_the_record_it_has_just_checked(tmp_path,monkeypatch):
+    _,wire,env=fixture(tmp_path,monkeypatch)
+    seen=[]
+    monkeypatch.setattr(probe,'spare_nights',lambda *given:seen.append(given) or {'month_spare_nights':2})
+    assert probe.probe(env,root=tmp_path,now=NOW)['month_spare_nights']==2
+    (ledger,name,now),=seen
+    assert name==NOW.strftime('%Y-%m') and now==NOW
+    assert ledger['cash_ceiling_usd']==wire.docs[name]['cash_ceiling_usd'] and ledger['providers']
+    assert not wire.posts
+
+
+def test_the_probe_counts_in_the_new_month_when_the_old_one_is_handed_over(tmp_path,monkeypatch):
+    _,_,env=fixture(tmp_path,monkeypatch)
+    now=datetime.fromisoformat('2027-01-01T01:00+00:00')
+    monkeypatch.setattr(probe,'maintain_spend_control',lambda *_,**__:MaintenanceResult('planned','handoff','2027-01',{'destination_after':month('30')}))
+    assert probe.probe(env,root=tmp_path,now=now)['month_spare_nights']==3
 
 
 def test_a_spending_record_that_cannot_be_measured_changes_nothing():
