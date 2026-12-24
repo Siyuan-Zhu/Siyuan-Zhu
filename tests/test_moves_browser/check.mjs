@@ -91,10 +91,14 @@ const one = async (date, space, width, height) => {
   // In the scenes the word lies on the photograph, so only the sentence stands on the page's own ground. In the room both stand where the photograph's light
   // runs out: the light may reach them, a little.
   if (space === 'room') check(name + 'the light reaches the words a little and takes none from them', [loud['.word'], loud['.phrase']].every((more) => more >= 0 && more <= 1), [loud['.word'], loud['.phrase']]);
+  // On a wide window the sentence beside the upright word lies on the photograph too.
+  else if (space === 'spine' && width > height) check(name + 'the light that reaches the sentence leaves it readable', loud['.phrase'] >= 0 && loud['.phrase'] <= 1, loud['.phrase']);
   else check(name + 'the page round the photograph stays as it was', loud['.phrase'] === 0 && (space === 'corner' || space === 'spine' || loud['.word'] === 0), [loud['.word'], loud['.phrase']]);
   check(name + 'no part of the photograph goes darker', Math.min(...Object.values(loud)) >= -.2, loud);
   if (space === 'corner' || space === 'spine') {
-    check(name + 'the far window is clearly brighter past the middle', loud.far >= 6, loud.far);
+    // On a phone the photograph of the spine is wider than the window, and a part that lies outside can't be looked at.
+    const far = await page.ask(`(() => { const box = document.querySelector('figure').getBoundingClientRect(); return box.left + ${parts.far[0]} * box.width >= 0; })()`);
+    if (far || space !== 'spine') check(name + 'the far window is clearly brighter past the middle', loud.far >= 6, loud.far);
     const word = () => page.ask("Number(getComputedStyle(document.querySelector('.word')).opacity)"), press = async () => { await page.ask("document.querySelector('.alone').click()"); await wait(800); return word(); };
     const words = [await word(), await press(), await press()], told = await page.ask("document.querySelector('.alone').textContent");
     check(name + 'a press on the photograph takes the word away and the next brings it back, and nothing on the page says so', words.join() === '1,0,1' && told === '', {words, told});
@@ -212,12 +216,31 @@ const joined = async (date, look) => {
   check(look + ', a phone held sideways: the ground of the credits joins the words and is as wide as the window', credits.left <= .5 && credits.right >= 843.5 && credits.top - words.bottom <= .5, {words, credits});
   await page.close();
 };
+// Beside the upright word: the photograph is as high as the window, sentence, bar and credits begin on one line, and all of them are painted over the
+// photograph, also when nothing moves: a sentence without a place of its own lies behind it there.
+const beside = async (date, width, height) => {
+  const page = await tab(width, height, [{name: 'prefers-reduced-motion', value: 'reduce'}]), name = `spine ${width}x${height}: `;
+  await page.go(`/${date}/`); await page.until(ready); await page.until(still);
+  const figure = await box(page, 'figure'), texts = [], painted = [];
+  for (const part of ['.phrase', '.sound', 'footer']) {
+    const at = await box(page, part), shown = await compared(page);
+    await page.ask(`(() => { document.querySelector('${part}').style.visibility = 'hidden'; })()`); await wait(100);
+    painted.push((await compared(page, shown, [at.left, at.top, at.right - at.left, Math.min(height, at.bottom) - at.top])).most);
+    await page.ask(`(() => { document.querySelector('${part}').style.visibility = ''; })()`); await wait(100);
+    texts.push(at);
+  }
+  check(name + 'the photograph is as high as the window', figure.top <= .5 && figure.bottom >= height - .5, figure);
+  check(name + 'sentence, bar and credits begin on one line, inside the window', texts.every((one) => Math.abs(one.left - texts[0].left) <= .5 && one.right <= width), texts);
+  check(name + 'sentence, bar and credits are painted over the photograph', painted.every((most) => most > 60), painted);
+  await page.close();
+};
 if (!process.env.PART || process.env.PART === 'song') for (const [date, one] of Object.entries(songs)) await Promise.all([song(date, one, 390, 844), song(date, one, 1440, 900)]);
 if (!process.env.PART || process.env.PART === 'line') for (const [date, look] of Object.entries({...nights, ...lines})) for (const [width, height] of [[390, 844], [1440, 900]]) await Promise.all([1, 2, 3].map((density) => centred(date, look, density, width, height)));
 if (!process.env.PART || process.env.PART === 'light') for (const [date, space] of Object.entries(nights)) {
   await Promise.all([one(date, space, 390, 844), one(date, space, 1440, 900)]);
   await slow(date, space); await reach(date, space);
   await Promise.all([back(date, space), calm(date, space)]);
+  if (space === 'spine') await Promise.all([[1440, 900], [1920, 950], [1024, 768]].map(([width, height]) => beside(date, width, height)));
 }
 if (!process.env.PART || process.env.PART === 'fill') {
   const windows = Object.keys(songs).filter((date) => songs[date].space === 'window' && songs[date].light === 'dark');

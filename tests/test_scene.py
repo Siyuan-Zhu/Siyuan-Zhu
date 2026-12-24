@@ -11,7 +11,7 @@ from src.site_publish.runner import CREDIT
 from src.sound import compose
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
-from src.sound.scene import LETTERS, SCENES, read_dress, reads_on, takes_scene, warmed, worn
+from src.sound.scene import LETTERS, SCENES, phone_letters, read_dress, reads_on, takes_scene, warmed, worn
 from src.sound.space import ACROSS, APART, BESIDE, PhotoFacts, apart, arrangement_of, longest_part, pick_space
 from tests.test_engrave import encoded
 from tests.test_listen_page import Files, Page, night, plates  # noqa: F401
@@ -63,7 +63,7 @@ def test_a_scene_takes_a_wide_photograph_that_somebody_looked_at(scene):
 
 
 @pytest.mark.parametrize("heart, takes", [
-    ((0.6, 0.1, 0.9, 0.5), ("corner", "spine")), ((0.2, 0.6, 0.4, 0.84), ("spine", "room")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)),
+    ((0.6, 0.1, 0.8, 0.35), ("corner", "spine", "room")), ((0.6, 0.1, 0.9, 0.35), ("corner",)), ((0.6, 0.1, 0.8, 0.5), ("corner", "room")), ((0.2, 0.6, 0.4, 0.84), ("spine", "room")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)),
     ((0.05, 0.5, 0.5, 0.9), ())])
 def test_no_letter_covers_what_the_photograph_is_about(heart, takes):
     assert tuple(scene for scene in SCENES if takes_scene(wide(), scene, (heart,))) == takes
@@ -184,7 +184,54 @@ def test_no_light_that_is_mixed_with_the_photograph_gets_a_layer_of_its_own():
 
 
 def test_a_phone_too_keeps_the_letters_off_what_the_photograph_is_about():
-    assert takes_scene(wide(), "spine", ((0.7, 0.88, 0.9, 0.97),)) and not takes_scene(wide(), "corner", ((0.7, 0.88, 0.9, 0.97),))
+    assert takes_scene(wide(), "corner", ((0.7, 0.7, 0.9, 0.84),)) and not takes_scene(wide(), "corner", ((0.7, 0.88, 0.9, 0.97),))
+
+
+def test_the_sentence_beside_the_upright_word_keeps_off_what_the_photograph_is_about_and_can_be_read():
+    assert takes_scene(wide(), "spine", ((0.6, 0.1, 0.8, 0.38),)) and not takes_scene(wide(), "spine", ((0.6, 0.1, 0.8, 0.42),))
+    left, top, right, bottom = LETTERS["spine"][1]
+    bright = picture(20, (left, top, right, top + 0.25 * (bottom - top)), 150)
+    assert reads_on(picture(20), "spine", "#e9dcc0", ("#eeeeee", "#a0a0a0")) and not reads_on(picture(100), "spine", "#ffffff", ("#eeeeee", "#a0a0a0"))
+    assert reads_on(bright, "spine", "#e9dcc0") and not reads_on(bright, "spine", "#e9dcc0", ("#eeeeee", "#a0a0a0"))
+    assert reads_on(bright, "corner", "#e9dcc0", ("#eeeeee", "#a0a0a0"))      # there the small letters stand on the ground
+
+
+def test_the_sentence_that_lies_on_the_photograph_is_painted_over_it_and_goes_and_comes_with_the_word():
+    """Without a place of its own it lies behind the photograph as soon as nothing animates it, for a visitor who asked for less motion."""
+    assert re.search(r'html\[data-space="spine"\] \.phrase\{position:relative;', STYLE)
+    assert 'html[data-space="spine"][data-alone] .phrase{opacity:0}' in STYLE
+    assert 'html:is([data-space="spine"],[data-space="room"]) .phrase{transition:opacity .5s}' in STYLE
+
+
+@pytest.mark.parametrize("keep, takes", [((0.6, 0.1, 0.82, 0.35), True), ((0.6, 0.1, 0.84, 0.35), False), ((0.3, 0.6, 0.45, 0.9), True), ((0.3, 0.6, 0.45, 0.92), False)])
+def test_what_must_be_seen_stands_where_the_photograph_does_not_run_out(keep, takes):
+    """Beside the upright word its right side runs out into the ground on a wide window, and its foot on a phone."""
+    assert takes_scene(wide(), "spine", (), (keep,)) is takes
+
+
+def test_the_upright_word_is_read_where_a_phone_has_it_too():
+    """The photograph moves to what must be seen there, so other parts of it lie under the letters than on a computer."""
+    keep = ((0.5, 0.2, 0.7, 0.8),)
+    places = phone_letters(wide(), keep)
+    assert all(left > 0.1 for left, _, _, _ in places) and phone_letters(wide(), ((0.3, 0.2, 0.4, 0.8),))[0][0] < 0.07
+    bright = picture(20, (0.22, 0.0, 0.42, 1.0))
+    assert reads_on(bright, "spine", "#e9dcc0") and not reads_on(bright, "spine", "#e9dcc0", phone=places)
+    assert not takes_scene(wide(), "spine", ((0.15, 0.2, 0.17, 0.8),), ((0.15, 0.2, 0.17, 0.8),))   # a phone can't move the photograph past its own edge
+
+
+def test_the_far_light_beside_the_upright_word_is_placed_on_the_photograph():
+    """What answers the press covers a part of the photograph only, and the light is given in shares of all of it."""
+    assert 'html[data-space="spine"][data-side] .alone::after{inset:0 auto auto 0;width:var(--W);height:var(--H)}' in STYLE
+    assert 'html[data-space="spine"][data-side] .alone::after{left:var(--left)}' in STYLE
+
+
+def test_on_a_phone_the_upright_word_stands_beside_what_the_photograph_is_about():
+    """The photograph is wider than the window there and moves until what must be seen stands beside the word: something wider wouldn't fit."""
+    assert takes_scene(wide(), "spine", (), ((0.3, 0.2, 0.6, 0.8),)) and not takes_scene(wide(), "spine", (), ((0.3, 0.2, 0.7, 0.8),))
+    assert not takes_scene(replace(wide(), photo_width=wide().photo_height * 16 / 9), "spine", (), ((0.3, 0.2, 0.6, 0.8),))      # a wider photograph is shown larger there
+    assert "--left:clamp(100vw - var(--W),62vw - var(--W)*var(--kx,.5),0px)" in STYLE
+    assert "--kx:0.36;" in night_css(wide(), "spine", replace(SEEN, keep=((0.3, 0.2, 0.42, 0.8),)))
+    assert "min(142vw,62svh)" in STYLE and re.search(r'sizes="\(orientation:portrait\) (\d+)vh, ', html("spine"))[1] == str(round(62 * wide().photo_width / wide().photo_height))
 
 
 def test_a_quarter_of_the_ground_too_bright_is_too_much():
@@ -197,6 +244,16 @@ def test_the_photograph_alone_ends_with_the_next_press_or_escape_and_stays_off_p
     assert "if (!rested) turn(!root.hasAttribute('data-alone'))" in script and "if (event.key === 'Escape') turn(false)" in script
     assert "@media print{.alone{display:none}" in STYLE and re.search(r"\[data-alone\] \.word,[^{]*\{opacity:0\}", STYLE)
     assert re.search(r'@media \(forced-colors:active\)\{[^@]*html\[data-space="spine"\] \.word\{background:none;color:CanvasText\}', STYLE)
+
+
+def test_the_upright_word_is_colored_to_its_last_letter_on_a_phone():
+    """The color is painted inside the word's box only, and the rule for capitals keeps that box as narrow as the screen: a least width wins over it."""
+    assert re.search(r'html\[data-space="spine"\] \.word\{[^}]*min-width:max-content', STYLE)
+
+
+def test_the_credits_beside_the_upright_word_leave_no_dot_at_the_end_of_a_line():
+    """The column is narrow on a computer: names that don't fit beside their label go to the next line together."""
+    assert re.search(r'\[data-space="spine"\] footer dl dd\{[^}]*display:inline-block', STYLE)
 
 
 def test_a_browser_that_cannot_count_the_steps_keeps_a_plain_word_and_no_glow():

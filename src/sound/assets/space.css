@@ -37,6 +37,8 @@
 /* The credits: the common words, in one quiet line on the page's own edges. */
 [data-space] footer{grid-area:auto;justify-self:auto;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 32px;width:max(var(--block),min(var(--col),1080px));margin:calc(var(--m)*1.2) auto 0;padding-bottom:calc(var(--m)*.5);text-align:left}
 [data-space] .cred,[data-space] dl{display:contents}
+/* names that don't fit beside their label stand together on the next line, and no dot is left behind */
+[data-space="spine"] footer dl dd{display:inline-block;max-width:100%}
 [data-space] :is(.fdate,#back,.way){margin:0}
 /* Without the script the page cannot know if the music is ready: no bar, and no room for one. */
 @media (scripting:none){.sound,.music-credit{display:none!important}}
@@ -192,22 +194,24 @@
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar{grid-template:"mark title track time" 44px/auto minmax(0,auto) minmax(72px,1fr) auto;column-gap:14px}
   html[data-space="corner"] footer{left:var(--edge);top:clamp(14px,3.8svh,40px);width:calc(100vw - var(--W) - var(--edge)*1.5)}
 
-  /* spine: the photograph stands at the left edge, and the word stands upright in its dark side, from the foot up. The sentence, the bar and the credits
-     are a column at the right that ends on the photograph's foot. */
-  html[data-space="spine"] body{--W:min(79vw,100svh*var(--ar));--H:calc(var(--W)/var(--ar));--type:min(calc(var(--W)*.124),calc(var(--H)*.93/var(--wl)));--top:calc((100svh - var(--H))/2);display:grid;grid-template:1fr auto/minmax(0,1fr);
-    min-height:max(100svh,calc(var(--say)*5 + 240px));padding:0 clamp(20px,2.4vw,48px) calc(var(--top) + 2px) calc(var(--W) + clamp(20px,2.6vw,52px));--say:clamp(22px,2.35vw,38px)}
+  /* spine: the photograph is as high as the window and stands at its left edge, and the word stands upright in its dark side, from the foot up. The
+     sentence, the bar and the credits lie on the photograph's lower right part. Where the window is wider, the photograph runs out into the ground:
+     --out is the part of its width in which it does. Where the window is narrower, as on a tablet, it cuts the empty right side. */
+  html[data-space="spine"] body{--W:min(122vw,100svh*var(--ar));--H:calc(var(--W)/var(--ar));--type:min(calc(var(--W)*.124),calc(var(--H)*.93/var(--wl)));--top:calc((100svh - var(--H))/2);--say:clamp(20px,min(var(--W)*.028,4.7svh),42px);
+    display:grid;grid-template:1fr auto/minmax(0,1fr);min-height:max(100svh,calc(var(--say)*5 + 240px));padding:0 max(100vw - var(--W)*.965,var(--edge)) calc(var(--top) + var(--H)*.04) calc(var(--W)*.47)}
   html[data-space="spine"] :is(main,.plate){display:contents}
   html[data-space="spine"] .plate-in{align-self:end}
-  html[data-space="spine"] figure{position:absolute;left:0;top:var(--top);width:var(--W)}
-  html[data-space="spine"] .word{position:absolute;left:calc(var(--W)*.012 - var(--type)*.2);top:calc(var(--top) + var(--H)*.965);padding-block:.2em .1em;font-size:var(--type);line-height:1;transform-origin:0 0;transform:rotate(-90deg)}
-  html[data-space="spine"] .phrase{line-height:1.16}
+  html[data-space="spine"] figure{position:absolute;left:0;top:var(--top);width:var(--W);--out:clamp(0px,(100vw - var(--W))*99,var(--W)*.24);
+    --dusk:linear-gradient(90deg,#000 calc(100% - var(--out)),rgb(0 0 0/.94) calc(100% - var(--out)*.84),rgb(0 0 0/.72) calc(100% - var(--out)*.62),rgb(0 0 0/.4) calc(100% - var(--out)*.38),rgb(0 0 0/.13) calc(100% - var(--out)*.16),transparent);-webkit-mask-image:var(--dusk);mask-image:var(--dusk)}
+  html[data-space="spine"] .word{position:absolute;min-width:max-content;left:calc(var(--W)*.012 - var(--type)*.2);top:calc(var(--top) + var(--H)*.965);padding-block:.2em .1em;font-size:var(--type);line-height:1;transform-origin:0 0;transform:rotate(-90deg)}
+  html[data-space="spine"] .phrase{position:relative;line-height:1.16}
   html[data-space="spine"] .phrase .part{display:block;text-wrap:balance}
-  html[data-space="spine"] .sound{margin-top:clamp(20px,4svh,44px)}
+  html[data-space="spine"][data-side] .sound{max-width:600px;justify-self:start;margin-top:clamp(14px,3.4svh,34px)}
   html[data-space="spine"] .bar{grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto}
-  html[data-space="spine"] footer{width:auto;margin-top:clamp(16px,3.4svh,40px)}
+  html[data-space="spine"] footer{width:auto;margin-top:clamp(10px,2.4svh,26px)}
   /* in a low window the credits stand under the photograph */
-  @media (max-height:560px) and (min-width:561px){html[data-space="spine"] body{--say:clamp(14px,2.5vw,20px);--top:0px;grid-template:minmax(calc(100svh - 14px),auto) auto/minmax(0,1fr);padding-bottom:14px}
-    html[data-space="spine"] .plate-in{padding-top:14px}html[data-space="spine"] footer{display:flex;flex-wrap:wrap;gap:0 24px;margin:22px 0 0 calc(20px - var(--W))}}
+  @media (max-height:560px) and (min-width:561px){html[data-space="spine"] body{--say:clamp(15px,4.6svh,22px);--top:0px;grid-template:minmax(calc(100svh - 14px),auto) auto/minmax(0,1fr);padding-bottom:14px}
+    html[data-space="spine"] .plate-in{padding-top:14px}html[data-space="spine"] footer{display:flex;flex-wrap:wrap;gap:0 24px;margin:22px calc(20px - 100vw + var(--W)*.965) 0 calc(20px - var(--W)*.47)}}
 
   /* room: the photograph is as high as the window and a little more, so it has no edge above or below, and its light runs out before its right side.
      --from is where the column of the words begins: 79.5% of the photograph's width, or further left where the window is not wide enough for them. */
@@ -263,10 +267,13 @@
   html[data-space="room"] .bar{font-size:max(19px,calc(var(--say)*.74))}
   @media (min-width:700px){html[data-space="room"] body{--H:max(64svh,100vw/var(--ar))}html[data-space="room"] footer{grid-template-columns:auto auto;justify-content:space-between;gap:4px 32px}}
   html[data-space="room"] footer .way{justify-content:start}
-  /* the word stands upright on the ground here, under the photograph, with the rest beside it */
-  html[data-space="spine"] body{--type:min(30vw,calc((100svh - var(--H) - 60px)/var(--wl)),calc(480px/var(--wl)));display:block;padding:calc(var(--H) + 30px) var(--edge) 22px calc(var(--type)*1.02 + 24px);min-height:max(100svh,calc(var(--H) + var(--type)*var(--wl) + 60px))}
-  html[data-space="spine"] figure{position:absolute;top:0;left:0}
-  html[data-space="spine"] .word{position:absolute;left:calc(12px - var(--type)*.2);top:calc(var(--H) + 28px + var(--type)*var(--wl))}
+  /* the photograph is wider than the window here, so that the word stands upright beside what the photograph is about (--kx) on a phone too; its
+     foot runs out into the ground, and the rest follows under it */
+  html[data-space="spine"] body{--H:max(min(142vw,62svh),100vw/var(--ar));--W:calc(var(--H)*var(--ar));--left:clamp(100vw - var(--W),62vw - var(--W)*var(--kx,.5),0px);--type:min(25vw,calc(var(--H)*.9/var(--wl)));display:block;
+    padding:calc(var(--H) + clamp(6px,1.8svh,22px)) var(--edge) 22px;min-height:100svh}
+  html[data-space="spine"] figure{top:0;left:var(--left);--dusk:linear-gradient(#000 88%,rgb(0 0 0/.75) 92%,rgb(0 0 0/.3) 96%,transparent)}
+  html[data-space="spine"] .word{left:calc(14px - var(--type)*.2);top:calc(var(--H)*.945)}
+  html[data-space="spine"][data-side] .sound{max-width:none}
 }
 /* aside and facing: the words stand in a column beside the whole photograph, which runs off the window at the other side. The word is as large as the
    column allows and gives the photograph less width only when it would get too small. The credits are one line under both. */
@@ -331,6 +338,14 @@
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-alone] .word,html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-alone] figure::after{opacity:0}
   html[data-space="room"] .phrase{pointer-events:none}
   html[data-space="room"][data-alone] .phrase{opacity:0}
+  /* on a wide window the sentence of the upright word lies on the photograph too, and goes with the word */
+  @media (min-width:1101px),(orientation:landscape){html[data-space="spine"] .phrase{pointer-events:none}html[data-space="spine"][data-alone] .phrase{opacity:0}}
+  /* what answers the press is what the window shows of the photograph, so that the ring of the keyboard is seen */
+  html[data-space="spine"] .alone{width:min(100vw,100% - var(--out)*.8)}
+  @media (max-width:1100px) and (orientation:portrait){html[data-space="spine"] .alone{left:calc(var(--left)*-1);width:100vw;height:86%}}
+  /* the far light is placed on the photograph, which is larger than what answers the press */
+  html[data-space="spine"][data-side] .alone::after{inset:0 auto auto 0;width:var(--W);height:var(--H)}
+  @media (max-width:1100px) and (orientation:portrait){html[data-space="spine"][data-side] .alone::after{left:var(--left)}}
   /* alone, the room has all of its light */
   html[data-space="room"][data-alone]{--in:1.2!important}
   /* the credits answer: the photographer's line gives the room its light, and the music's line the title its colour */
@@ -426,7 +441,7 @@
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::before{background:radial-gradient(circle at var(--lx) var(--ly),color-mix(in srgb,var(--accent) 58%,#000),#000 58%)}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .alone::after{background:radial-gradient(ellipse 34% 26% at var(--hx,50%) var(--hy,50%),color-mix(in srgb,var(--accent) 80%,#000),#000)}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"])[data-state="plays"] figure::before{--shine:calc(.25 + .6*var(--lv,.5))}
-  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::after,html[data-space="room"] .phrase{transition:opacity .5s}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word,html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) figure::after,html:is([data-space="spine"],[data-space="room"]) .phrase{transition:opacity .5s}
   :is([data-space="window"],[data-place="on"]) :is(.word,.phrase),:is([data-space="window"],[data-place="on"]) .plate-in::before,[data-space="window"] .plate-in::after{transition:opacity .5s}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a{transition:color .25s,text-decoration-color .25s,text-underline-offset .25s}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .track .line::before{transition:--side .25s}

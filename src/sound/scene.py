@@ -4,14 +4,15 @@ corner  the whole photograph runs off the top right corner of the window. The wo
         photograph's lower left part; the sentence and the bar stand under it, the credits at the top left. On a phone the photograph is as wide
         as the screen and the word stands on its foot.
 
-spine   the whole photograph stands at the left edge of the window, and the word stands upright in its dark side, from the foot up. The sentence,
-        the bar and the credits are a narrow column at the right. On a phone the upright word stands under the photograph, beside them.
+spine   the whole photograph is as high as the window and stands at its left edge, and the word stands upright in its dark side, from the foot up.
+        The sentence, the bar and the credits lie on its calm lower right part. On a phone the photograph is wider than the window, the word stands
+        upright in it beside what it is about, and the rest follows under it.
 
 room    the photograph is the room: it fills the window from the top left and has no edge. Its light runs out to the right, and where it has run out the
         words stand in a column. While the piece plays the light comes further in, and at the end it reaches them. On a phone the light runs out
         downwards, and the word stands at the foot of the photograph.
 
-A scene has one ground for every reader. Only the room cuts the photograph, never a named part of it. The word lies on a part of it, so somebody must have looked: no heart
+A scene has one ground for every reader. Only the room, and the spine on a phone, cut the photograph, never a named part of it. The word lies on a part of it, so somebody must have looked: no heart
 of the photograph (space.PhotoFacts) may lie under the letters. The focus of the facts is the light in the photograph: the page
 comes up from there. A scene is taken only by name.
 """
@@ -31,11 +32,18 @@ SCENES = ("corner", "spine", "room")
 LEAST_RATIO = 1.3
 # The widest word, in its own type size, that is still 32 px high on the smallest phone, and the longest sentence.
 LONGEST_WORD, LONGEST_PHRASE = 9.0, 90
-# Where the letters of each scene lie on the photograph, as shares of it: left, top, right, bottom, first on a wide window, then on a phone.
-LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": ((0.0, 0.05, 0.14, 1.0),),
+# Where the letters of each scene lie on the photograph, as shares of it: left, top, right, bottom, first on a wide window, then on a phone;
+# of the spine first the word, then the sentence and all that is small.
+LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": ((0.0, 0.05, 0.14, 1.0), (0.47, 0.4, 0.965, 1.0)),
            "room": ((0.795, 0.5, 1.0, 1.0), (0.0, 0.86, 1.0, 1.0))}
 # What a wide window and a phone show of the photograph of a room, in shares of its width, so far as every window of their kind shows it.
 ROOM, ROOM_PHONE = (0.12, 0.82), 0.42
+# So wide, in heights of the photograph, may what it is about be on a phone, where the upright word stands beside it.
+SPINE_PHONE = 0.48
+# What a wide or narrow window shows clearly of the spine's photograph: its right side runs out into the ground or past the window, and on a phone its foot does.
+SPINE_SHOWN = (0.82, 0.9)
+# Upright phones, in px: from a tall one to a low one between the browser's own bars.
+PHONES = ((390, 844), (430, 740), (375, 553))
 # The share of that part on which the word must stand out, measured on the photograph without the shade that the page lays under the letters.
 READ_ON = 0.9
 LARGE_CONTRAST = 3.0  # what the rule asks of large letters and of the line of the bar
@@ -103,28 +111,51 @@ def word_width(night: Night) -> float:
     return round(Lettering.of(night).places(1)[1] + 0.06, 2)
 
 
-def reads_on(photograph: bytes, scene: str, word: str) -> bool:
-    """Whether large letters of this colour stand out from nearly all of the photograph that lies under them in a wide window."""
+def phone_letters(night: Night, seen: tuple) -> tuple[tuple[float, float, float, float], ...]:
+    """Where the upright word lies on the photograph on each of PHONES, as shares of it: space.css moves the photograph there until the middle of what
+    must be seen stands beside the word."""
+    ratio, found = night.photo_width / night.photo_height, []
+    middle = (min(box[0] for box in seen) + max(box[2] for box in seen)) / 2 if seen else 0.5
+    for width, height in PHONES:
+        across = max(min(1.42 * width, 0.62 * height), width / ratio) * ratio
+        left = -min(0.0, max(width - across, 0.62 * width - across * middle))
+        found.append(((left + 14) / across, 0.04, (left + 14 + 0.21 * width) / across, 0.95))
+    return tuple(found)
+
+
+def reads_on(photograph: bytes, scene: str, word: str, small: tuple[str, ...] = (),
+             phone: tuple[tuple[float, float, float, float], ...] = ()) -> bool:
+    """Whether large letters of this colour stand out from nearly all of the photograph that lies under them in a wide window, and in the spine the
+    small colours from the part that the sentence and the credits lie on. phone are the places of the letters on a phone, where they are others."""
     from PIL import Image
     with Image.open(io.BytesIO(photograph)) as opened:
-        left, top, right, bottom = LETTERS[scene][0]
-        under = opened.convert("RGB").crop((int(left * opened.width), int(top * opened.height), int(right * opened.width), int(bottom * opened.height)))
-    colours = under.resize((48, 24), Image.Resampling.BOX).tobytes()
-    clear = [contrast(word, f"#{colours[at:at + 3].hex()}") >= LARGE_CONTRAST for at in range(0, len(colours), 3)]
-    return sum(clear) >= READ_ON * len(clear)
+        whole = opened.convert("RGB")
+
+    def stand_out(box: tuple[float, float, float, float], colours: tuple[str, ...], least: float) -> bool:
+        left, top, right, bottom = box
+        under = whole.crop((int(left * whole.width), int(top * whole.height), int(right * whole.width), int(bottom * whole.height)))
+        ground = under.resize((48, 24), Image.Resampling.BOX).tobytes()
+        clear = [min(contrast(colour, f"#{ground[at:at + 3].hex()}") for colour in colours) >= least for at in range(0, len(ground), 3)]
+        return sum(clear) >= READ_ON * len(clear)
+
+    return all(stand_out(box, (word,), LARGE_CONTRAST) for box in (LETTERS[scene][0], *phone)) and (scene != "spine" or not small or stand_out(LETTERS[scene][1], small, TEXT_CONTRAST))
 
 
 def takes_scene(night: Night, scene: str, hearts: tuple | None, keep: tuple | None = None) -> bool:
     """Whether nothing of this night is lost in the scene. hearts are the boxes that no letter may cover; None when nobody has looked. keep are the
-    boxes that must be seen whole: only the room can lose one."""
+    boxes that must be seen whole: only the room can lose one, and the spine takes none that would be cut or run out into the ground."""
     if hearts is None or night.photo_width / night.photo_height < LEAST_RATIO or len(night.phrase) > LONGEST_PHRASE:
         return False
+    if scene == "spine" and (parts := keep or hearts):
+        right, bottom = max(box[2] for box in parts), max(box[3] for box in parts)
+        if right > SPINE_SHOWN[0] or bottom > SPINE_SHOWN[1] or (right - min(box[0] for box in parts)) * night.photo_width / night.photo_height > SPINE_PHONE:
+            return False
     if scene == "room":
         left, right = min((box[0] for box in hearts), default=0.5), max((box[2] for box in hearts), default=0.5)
         if right - left > ROOM_PHONE or any(box[0] < ROOM[0] or box[2] > ROOM[1] for box in keep or hearts):
             return False
     covered = any(box[0] < right and box[2] > left and box[1] < bottom and box[3] > top
-                  for left, top, right, bottom in LETTERS[scene] for box in hearts)
+                  for left, top, right, bottom in (*LETTERS[scene], *(phone_letters(night, keep or hearts) if scene == "spine" else ())) for box in hearts)
     # The upright word fills with the accent while the piece plays, and nothing on the page may get darker then.
     colours = night.colours["dark"]
     word = colours["word"] or colours["ink"]
