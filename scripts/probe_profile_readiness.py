@@ -2,6 +2,7 @@
 """Read canonical application and provider metadata without publishing or spending."""
 from __future__ import annotations
 
+from calendar import monthrange
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from io import StringIO
@@ -19,11 +20,13 @@ if str(ROOT) not in sys.path:
 
 import httpx
 from scripts.check_runtime_configuration import configuration_errors
+from scripts.prepare_cloud_rehearsal import NIGHT_USD
 from scripts.provider_preflight import inspect_unsplash
 from src.cloud_identity import in_cloud_job
 from src.spend import ledger_fold
 from src.state_store import get_state_store
 from src.zeitgeist import intake
+from src.zeitgeist.automatic_spend import cash_exposure, money
 from src.zeitgeist.automatic_spend_runtime import (
     PrivateFirestoreStore, _FoldedMonth, maintain_spend_control, observe_provider_metadata,
 )
@@ -49,6 +52,9 @@ PROVIDERS = tuple(PROVIDER_HOSTS.values())
 STAGES = ('owner_guard', 'configuration', 'policy_pin', 'credentials', 'state_store', 'publication',
           'spend_plan', 'provider_metadata', 'unsplash_metadata', 'provider_status')
 _BaseClient = httpx.Client
+# An edition starts at 3:47 in New York, so by this hour of the UTC day it is out and paid.
+EDITION_OUT_HOUR = 10
+MOST_SPARE = 3
 
 
 class ProviderReadLog:
@@ -167,8 +173,24 @@ def month_fill(store, now) -> dict:
         return {}
 
 
+def spare_nights(ledger, month, now) -> dict:
+    """How many paid nights the month's cash limit could carry beside every edition still to come, each at what a rehearsal keeps free
+    for it (NIGHT_USD). The picture service's credit isn't looked at. It stops at MOST_SPARE, because the log is public and a higher count would say
+    more of what the month has cost. Nothing is said when it can't be told, as in month_fill."""
+    try:
+        day = now.astimezone(timezone.utc)
+        if day.strftime('%Y-%m') != month:
+            return {}
+        to_come = monthrange(day.year, day.month)[1] - day.day + (day.hour < EDITION_OUT_HOUR)
+        free = money(ledger['cash_ceiling_usd']) - cash_exposure(ledger)
+        return {'month_spare_nights': min(MOST_SPARE, max(0, int(free / NIGHT_USD) - to_come))}
+    except Exception:
+        return {}
+
+
 def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
-    """Return the fill of the month's spending record, whether the night would go without Instagram, and no other private data.
+    """Return the fill of the month's spending record, up to three nights that its limit could carry beside the editions,
+    whether the night would go without Instagram, and no other private data.
     Any other failed dependency fails the entire probe.
 
     `stage` is called with each name in STAGES as the probe reaches that step.
@@ -236,7 +258,8 @@ def probe(env, *, root=ROOT, now=None, stage=lambda name: None):
     # Pending handoff recovery must not be presented as readiness to dispatch.
     if result.status != 'planned':
         raise RuntimeError('Accounting requires reconciliation')
-    return {**month_fill(spend_store, now), **({'without': 'instagram'} if result.instagram_closed() else {})}
+    return {**month_fill(spend_store, now), **spare_nights(result.plan.get('after') or result.plan.get('destination_after'), result.month, now),
+            **({'without': 'instagram'} if result.instagram_closed() else {})}
 
 
 def main():
