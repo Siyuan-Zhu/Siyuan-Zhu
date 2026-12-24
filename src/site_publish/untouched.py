@@ -71,10 +71,10 @@ def _near(where: np.ndarray, far: int) -> np.ndarray:
     return np.any([wide[down:down + where.shape[0], across:across + where.shape[1]] for down in range(2 * far + 1) for across in range(2 * far + 1)], axis=0)
 
 
-def altered(page: Image.Image, photograph: Image.Image, placed: Box, ground: Sequence[float], letters: Sequence[Box] = (), plain: Image.Image | None = None) -> list[str]:
+def altered(page: Image.Image, photograph: Image.Image, placed: Box, ground: Sequence[float], plain: Image.Image, letters: Sequence[Box] = ()) -> list[str]:
     """What was done to the photograph beyond cutting, scaling and a fade at its edge; nothing when it is as it was taken. page is a picture of the page at rest,
-    placed is where the whole photograph stands in it, in pixels, ground is the page's colour, letters are boxes that aren't looked at, and plain is the
-    same page with the plain sheet."""
+    placed is where the whole photograph stands in it, in pixels, ground is the page's colour, plain is the same page with the plain sheet, and letters are
+    boxes that aren't looked at."""
     left, top, right, bottom = placed
     seen, ground = (max(0, round(left)), max(0, round(top)), min(page.width, round(right)), min(page.height, round(bottom))), np.asarray(ground, float)
     if seen[2] - seen[0] < 4 * PATCH or seen[3] - seen[1] < 4 * PATCH:
@@ -102,9 +102,9 @@ def altered(page: Image.Image, photograph: Image.Image, placed: Box, ground: Seq
     if (spot := max(map(len, spots((off > OFF) & open_)), default=0)) >= SPOT:
         faults.append(f"a part of the photograph is not as it was taken: {spot * PATCH * PATCH} pixels that hang together")
     clear = open_ & tell & (share >= FAINT)
-    if plain is not None:   # what a fade takes from its first squares is no colour of its own: only squares count in which the plain sheet is whole
-        whole = np.abs(_squares(np.asarray(plain.convert("RGB").crop(seen), float)) - sheet(ground)).max(axis=2) < 1
-        clear = clear & whole if (clear & whole).any() else clear
+    blank = _squares(np.asarray(plain.convert("RGB").crop(seen), float))
+    whole = np.abs(blank - sheet(ground)).max(axis=2) < 1
+    clear = clear & whole if (clear & whole).any() else clear   # what a fade takes from its first squares is no colour of its own: only squares count in which the plain sheet is whole
     shift = (there - was)[clear]
     chance = 2 * shift.std(axis=0) / max(1, len(shift)) ** 0.5 if clear.any() else 0   # a few bright squares in the dark lie off by the scaling alone
     if clear.any() and (tint := float((np.abs(shift.mean(axis=0)) - chance).max())) > TINT:
@@ -112,10 +112,18 @@ def altered(page: Image.Image, photograph: Image.Image, placed: Box, ground: Seq
     faint = (share < FAINT) & ((1 - share) * np.sqrt(apart) > OFF) & (beyond(1) > 0) & open_ & tell   # in a dark that is nearly the ground's own, the scaling alone moves the share
     if (whole := float((~faint)[open_ & tell].mean()) if (open_ & tell).any() else 1) < WHOLE:
         faults.append(f"only {whole:.0%} of the photograph is seen without a veil")
-    alone = faint & ~_near(faint & _from_the_edge(faint | ~tell, open_), FRONT)
+    # Where the fade lies is read off the sheet. In the photograph it comes in pieces: a lamp shows it at once, the dark beside it only further down.
+    fade = _shown(blank, ground) < CLEAR
+    alone = faint & ~_near(fade & _from_the_edge(fade, open_), FRONT)
     if (much := float(alone[open_].mean())) > SPECKS:
         faults.append(f"a shade lies over {much:.1%} of the photograph, away from its edge")
     return faults
+
+
+def _shown(blank: np.ndarray, ground: Sequence[float]) -> np.ndarray:
+    """How much of the plain sheet is seen in each square, as a share."""
+    to_ground = np.asarray(sheet(ground), float) - np.asarray(ground, float)
+    return np.clip((blank - ground) @ to_ground / max(float(to_ground @ to_ground), 1), 0, 1)
 
 
 def _sheet(page: Image.Image, placed: Box, letters: Sequence[Box]) -> tuple[np.ndarray, np.ndarray]:
@@ -146,7 +154,7 @@ def veiled(rest: Image.Image, placed: Box, ground: Sequence[float], letters: Seq
     if not open_.any():
         return ["the photograph is not on the page"]
     to_ground = np.asarray(sheet(ground), float) - np.asarray(ground, float)
-    share = np.clip((there - ground) @ to_ground / max(float(to_ground @ to_ground), 1), 0, 1)
+    share = _shown(there, ground)
     faults = []
     if (whole := float(np.percentile(share[open_], 95))) < CLEAR:
         faults.append(f"a veil lies over the whole photograph: at most {whole:.0%} of it is seen")
