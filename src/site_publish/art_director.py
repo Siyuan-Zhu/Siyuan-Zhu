@@ -30,6 +30,7 @@ from src.zeitgeist.photo_facts import _box, _shares
 Asking = Callable[[str, str, Sequence[tuple[bytes, str]]], str]
 TRIES = 3                          # how often the director is asked for ideas until each can be built
 SAID = {"change": CHANGED, "keep": KEPT, "makers": MAKERS}
+UNSAID = "no reason was given"   # for word.over, when the director leaves letters on a thing
 COMPARED = ("arrival", "loud")     # the pictures by which two pages are compared, and by which the director sees its own
 
 ASKED = f"""You are the art director of a page that is made new every night: one word, one sentence, one photograph and a piece of music. The word and the sentence stand for what people lived through that day."""
@@ -37,7 +38,7 @@ ASKED = f"""You are the art director of a page that is made new every night: one
 IDEAS = f"""{ASKED} Compose tonight's page. The first picture is the photograph; the next two are the same with the quiet places drawn in, on which letters can be read, each with its letter, and the lit places, each with its number: the second for a computer, the third for a phone. If a drawing is named below, the fourth is the photograph as a drawing in lines: at the left as it would arrive, at the right with all the color that can come into it. Choose the drawing only when it shows what must be seen.
 
 1. The line. {THE_LINE}
-2. What must be seen, or the night is lost? Give each thing its box: one at least, four at most.
+2. What must be seen, or the night is lost? Give each thing its box, drawn close round it: the peak of a gable, and not the sky beside it. One at least, {made.THINGS} at most, and only what a visitor would miss if letters lay on it.
 3. One act. What happens in the sentence, as one verb? What on the page does it: the word, the bar, the ground round the photograph, its place on the page, its lit light, the color of a drawing, or the visitor?
 4. You are told what rests tonight, because visitors have just seen it. Code refuses a page that brings it back. A page is the same to them when the picture stands the same way and the words stand to it the same way, whatever word, color or bar is on it.
 5. One touch. What would a hand do in this act: rest, press, let go? What answers, and what does that have to do with tonight? The press on the word is good on any night; take another touch only when the act asks for it. Nothing on the page explains it.
@@ -52,7 +53,7 @@ Answer only JSON: {{"must_be_seen": [[250, 560, 400, 690]], "pages": [PAGE], "st
 {FORM}"""
 ANOTHER_TOUCH = " Where the parts and the photograph allow it, each has another touch." if any(not parts.held(CARDS, "touch", touch) for touch in made.TOUCHES if touch != "press") else ""
 THREE = f"Compose MANY_PAGES, each with an act of its own. They are ideas and not shades of one: no two of them have both the same frame and the same thing that moves. At first glance a visitor sees how a page stands before anything happens on it, so when more than one frame is open to you tonight, they don't all have the same one.{ANOTHER_TOUCH}"
-REFUSED = """These pages of yours can't be built, each with its reasons; the others stand. Where picture has a number, that picture shows the page as it was built. For each of them mend what the reason names and keep the idea, or bring another idea when the reason lies in it. A mended page may not have both the frame and the mover of a standing one. pages holds MANY_PAGES now, in the order of the refused ones. As JSON:"""
+REFUSED = """These pages of yours can't be built, each with its reasons; the others stand. Where picture has a number, that picture shows the page as it was built. One that only has letters on a thing may stay as it is when word.over says why. For each of them mend what the reason names and keep the idea, or bring another idea when the reason lies in it. A mended page may not have both the frame and the mover of a standing one. pages holds MANY_PAGES now, in the order of the refused ones. As JSON:"""
 ONE_MORE = "Compose one page more. You are told which of yours are finished, and which were dropped and why. Bring another idea: not a dropped one mended, and not one with the same frame and the same thing that moves as a finished one."
 
 ANSWER = f"""{ASKED} These are your pages of tonight that are still on their way. The first two pictures are the photograph with its quiet places and lit places, for a computer and a phone; then come two for each page, in the order of their letters: how it arrives, and how it stands and plays. People who know nothing of you or your ideas have looked at each page, each from one side. For every page you are told each fault that they named and that is still open, with its number, its place and the principle it is about, and what was tried before. What could be stronger is no fault and needs no answer; use it when a change can take it in.
@@ -116,8 +117,8 @@ def _numbered(todo: Mapping[int, Entry], serves: Mapping[str, str]) -> list[dict
 
 def _read_ideas(text: str, many: int) -> dict[str, Any]:
     data = answers.data(text, {"must_be_seen", "pages", "struck"})
-    if type(data["must_be_seen"]) is not list or not 1 <= len(data["must_be_seen"]) <= 4 or type(data["pages"]) is not list or len(data["pages"]) != many:
-        raise Broken(f"{many} pages are asked, and one to four things that must be seen")
+    if type(data["must_be_seen"]) is not list or not 1 <= len(data["must_be_seen"]) <= made.THINGS or type(data["pages"]) is not list or len(data["pages"]) != many:
+        raise Broken(f"{many} pages are asked, and one to {made.THINGS} things that must be seen")
     try:
         keep = [tuple(_shares(_box(box))) for box in data["must_be_seen"]]
     except (TypeError, ValueError):
@@ -207,12 +208,21 @@ class ArtDirector:
             self.steps.append({"step": step, "fault": type(fault).__name__})
             raise Stop("broken") from fault
 
-    def version(self, asked: dict[str, Any], before: Version | None = None, beside: Sequence[Version] = ()) -> Version:
-        """The finished page of what the director wrote. beside holds the other pages of tonight that it has to differ from. Raises Impossible with a sentence for it."""
+    def version(self, asked: dict[str, Any], before: Version | None = None, beside: Sequence[Version] = (), heard: bool = False) -> Version:
+        """The finished page of what the director wrote. beside holds the other pages of tonight that it has to differ from. Raises Impossible with a sentence for it.
+        heard is said when the director was told or can't be told any more: then letters that come to lie on a thing don't hold the page back, and whoever looks at it says whether they spoil it."""
+        asked = made.with_reasons(asked, len(self.keep))
         try:
-            file, page = self._known(asked, beside)
+            try:
+                file, page = self._known(asked, beside)
+            except Impossible as fault:
+                if not heard or not made.only_covers(fault.reasons):
+                    raise
+                asked = {**asked, "word": {**asked["word"], "over": {**(asked["word"].get("over") or {}), **{str(one.over): UNSAID for one in fault.reasons}}}}
+                file, page = self._known(asked, beside)
         except Impossible as fault:
-            raise Impossible(*fault.reasons, way_out=way_out(asked, self.keep, len(self.tonight.wide), len(self.tonight.phone), lambda tried: self._known(tried, beside), fault.reasons)) from None
+            against = [one for one in fault.reasons if one.found not in self._not_told(asked)]
+            raise Impossible(*fault.reasons, way_out=way_out(asked, self.keep, len(self.tonight.wide), len(self.tonight.phone), lambda tried: self._known(tried, beside), against)) from None
         asked = {**asked, "colours": file["colours"]}   # it reads which colours its page has
         if page.sense and not self.asked("means", f"{MEANS}\n{json.dumps([self.tonight.word, page.sense], ensure_ascii=False)}", [], _read_same):
             raise Impossible("touch.line isn't the word's own plain meaning, as a dictionary would have it")
@@ -227,9 +237,13 @@ class ArtDirector:
         self.first = False
         return Version(asked, file, page, built, before)
 
+    def _not_told(self, asked: dict[str, Any]) -> list[str]:
+        """What a page took that isn't listed. It explains a refusal and makes none: a place that isn't listed may hold."""
+        return [*filter(None, (standing.not_told(self.tonight.stands or {}, asked, made.resting_on_a_phone(self.lately)),))]
+
     def _known(self, asked: dict[str, Any], beside: Sequence[Version]) -> tuple[dict[str, Any], Composition]:
         """The night's file and its page, when nothing stands against them that code can tell without a build. Raises Impossible with every reason that does."""
-        listed = [*filter(None, (standing.not_told(self.tonight.stands or {}, asked, made.resting_on_a_phone(self.lately)),))]   # it explains a refusal and makes none: a place that isn't listed may hold
+        listed = self._not_told(asked)
         try:
             file, wrong = file_of(asked, self.keep, self.tonight), []
         except Impossible as fault:
@@ -237,7 +251,7 @@ class ArtDirector:
         try:
             file = self.fit(file)
         except Impossible as fault:
-            file, wrong = fault.file or file, [*fault.reasons, *listed]   # with its colors put right, or one of them is told that is no reason
+            file, wrong = fault.file or file, [*fault.reasons, *([] if made.only_covers(fault.reasons) else listed)]   # with its colors put right, or one of them is told that is no reason
         try:
             page = made.read(file)
         except Impossible as fault:
@@ -297,28 +311,51 @@ class ArtDirector:
         tonight, many = self.tonight, 1 if more else self.wanted
         told = {**self.told, **self._tonight(), "piece": tonight.piece or "not known",
                 "principles": self.principles, "parts can serve": self.data["serves"], "one of these serves act, by what does the act": self.data["does"], **({"what earlier nights taught": list(self.remembered)} if self.remembered else {}),
-                **({"dropped": [{"act": page.page.composition.says, "why": page.why} for page in dropped], "finished": [page.page.asked for page in finished]} if more else {})}
+                **({"dropped": [{"act": page.page.composition.says, "why": page.why} for page in dropped], "finished": [page.page.asked for page in finished], **self._things(settled=True)} if more else {})}
         question = f"{IDEAS.replace('HOW_MANY', ONE_MORE if more else THREE).replace('MANY_PAGES', _pages(many))}\nTonight, as JSON:\n{json.dumps(told, ensure_ascii=False)}"
+        slots: list[tuple[bool, dict[str, Any] | None]] = [(False, None)] * many   # for each page still to come: whether its director was told of letters on a thing, and the last one that had only those against it
         pictures, found, refused, built = [tonight.photograph, *tonight.with_places, *([tonight.drawing[1]] if tonight.drawing else [])], [], [], []
         for _ in range(TRIES):
             wanted = many - len(found)
-            again = f"\n{REFUSED.replace('MANY_PAGES', _pages(wanted))}\n{json.dumps({'refused': refused, 'standing': [page.asked for page in found]}, ensure_ascii=False)}" if refused else ""
+            again = f"\n{REFUSED.replace('MANY_PAGES', _pages(wanted))}\n{json.dumps({'refused': refused, 'standing': [page.asked for page in found], **self._things(settled=not self.first)}, ensure_ascii=False)}" if refused else ""
             answer = self.asked("ideas", question + again, pictures + built, lambda text: _read_ideas(text, wanted))
             if not answer:
                 break
-            refused, built = [], []
+            earlier, slots, refused, built = slots, [], [], []
+            others: list[str] = []
+            on_things: list[str] = []
             if self.first:   # until a page stands, the director may correct what must be seen
                 self.keep = answer["keep"]
-            for asked in answer["pages"]:
+            for asked, (told_before, kept) in zip(answer["pages"], earlier):   # they come in the order of the refused ones
                 try:
-                    found.append(self.version(asked, beside=[*found, *(page.page for page in finished)]))
+                    found.append(self.version(asked, beside=[*found, *(page.page for page in finished)], heard=told_before))
                 except Impossible as fault:
+                    slots.append((told_before or any(one.over for one in fault.reasons), asked if (only := made.only_covers(fault.reasons)) else kept))
+                    (on_things if only else others).append(str(fault))
                     built += fault.pictures
                     refused.append({"page": asked, "why": str(fault), **({"tried, and it holds before the build": fault.way_out} if fault.way_out else {}), **({"picture": len(pictures) + len(built)} if fault.pictures else {})})   # it says which one is this page as it was built
-            self.steps.append({"step": "build", "built": len(found), "refused": [one["why"] for one in refused]})
+            self.steps.append({"step": "build", "built": len(found), "refused": others, **({"letters on a thing": on_things} if on_things else {})})
             if not refused:
                 break
+        for _, asked in slots:   # nothing better came for these, and letters on a thing don't hold a page back
+            if asked:
+                found += self._as_it_is(asked, [*found, *(page.page for page in finished)])
         return found
+
+    def _things(self, settled: bool) -> dict[str, Any]:
+        """What must be seen, by the numbers that a reason uses. settled is said once a page stands: what comes later has the same things."""
+        name = f"what must be seen, by number{': it stays as it is now' if settled else ''}"
+        return {name: {str(number): [round(part[side] * 1000) for side in (1, 0, 3, 2)] for number, part in enumerate(self.keep, 1)}}
+
+    def _as_it_is(self, asked: dict[str, Any], beside: Sequence[Version]) -> list[Version]:
+        """A page with its letters on a thing, or none when something else turns out to stand against it."""
+        page, why = [], []
+        try:
+            page = [self.version(asked, beside=beside, heard=True)]
+        except Impossible as fault:
+            why = [str(fault)]
+        self.steps.append({"step": "build as it was", "built": len(page), "refused": why})
+        return page
 
     def look(self, eye: Reviewer, page: Version, step: str = "eye") -> list[Finding] | None:
         """What one fresh eye finds. It isn't told whether somebody has looked before, nor what was changed."""
@@ -383,7 +420,8 @@ class ArtDirector:
         once, by itself, with the reason; the others stand."""
         given: dict[str, Answer[Version] | None] = {}
         refused: dict[str, Broken | Impossible] = {}
-        for _ in range(2):
+        only_told: dict[str, Any] = {}   # answers against which nothing stood but letters on a thing
+        for last in (False, True):
             left = {letter: page for letter, page in pages.items() if letter not in given}
             if not left:
                 break
@@ -392,7 +430,7 @@ class ArtDirector:
             for letter, fault in refused.items():   # the page as the change would have made it, where it was built
                 shown += (built := getattr(fault, "pictures", ()))
                 why[letter] = {"your last answer could not be used": str(fault), **({"tried, and it holds before the build": way} if (way := getattr(fault, "way_out", "")) else {}), **({"this is how it came out, picture": len(shown)} if built else {})}
-            told = {**self.told, **self._tonight(), "principles": self.principles, "parts can serve": self.data["serves"], "one of these serves act, by what does the act": self.data["does"], **({"what earlier nights taught": list(self.remembered)} if self.remembered else {}),
+            told = {**self.told, **self._tonight(), **self._things(settled=True), "principles": self.principles, "parts can serve": self.data["serves"], "one of these serves act, by what does the act": self.data["does"], **({"what earlier nights taught": list(self.remembered)} if self.remembered else {}),
                     "your pages": {letter: {"page": on.page.asked, "what holds it together": self.held.get(on.page.composition.says, []), "faults": _numbered(on.todo, on.page.file["serves"]), "could be stronger": [remark.says for remark in on.remarks], "tried before": [one.asked for one in on.page.past[:-1]],
                                             **({"no time is left": TOO_LATE} if on.last else {}), **why.get(letter, {})}
                                    for letter, on in left.items()}}
@@ -400,13 +438,21 @@ class ArtDirector:
                                 shown, lambda text: _read_answers(text, list(left)))
             for letter, one in (answer or {}).items():
                 try:
-                    given[letter] = self._changed(left[letter], one)
+                    given[letter] = self._changed(left[letter], one, last)
                 except (Broken, Impossible) as fault:
                     refused[letter] = fault
+                    if isinstance(fault, Impossible) and made.only_covers(fault.reasons):
+                        only_told[letter] = one
+                    self.steps.append({"step": "answer", "page": letter, "refused": str(fault)})
+        for letter, one in only_told.items():   # when no answer came that can be used, the first one counts
+            if letter not in given:
+                try:
+                    given[letter] = self._changed(pages[letter], one, True)
+                except Impossible as fault:
                     self.steps.append({"step": "answer", "page": letter, "refused": str(fault)})
         return given
 
-    def _changed(self, on: Refining[Version], answer: Mapping[str, Any]) -> Answer[Version]:
+    def _changed(self, on: Refining[Version], answer: Mapping[str, Any], heard: bool = False) -> Answer[Version]:
         """One page's answer, and its new version when something was changed. Raises Broken or Impossible with a sentence for the director."""
         page, given, parts = on.page, answer["answers"], answer["change"]
         if type(given) is not list or any(type(one) is not dict or set(one) != {"fault", "do", "why"} or one["do"] not in tuple(SAID) for one in given):
@@ -426,10 +472,12 @@ class ArtDirector:
             return Answer(None, frozenset(), said)
         if "serves" in parts and type(parts["serves"]) is dict:
             parts = {**parts, "serves": {**page.asked["serves"], **parts["serves"]}}
-        if (asked := {**page.asked, **parts}) in [one.asked for one in page.past]:
+        if "word" not in parts and {"picture", "frame", "sentence", "moves"} & set(parts):   # letters can stand elsewhere now, so a reason why they may lie somewhere is given anew
+            parts = {**parts, "word": {**page.asked["word"], "over": None}} if page.asked["word"].get("over") else parts
+        if made.without_reasons(asked := {**page.asked, **parts}) in [made.without_reasons(one.asked) for one in page.past]:
             raise Broken("this page has been there before")
-        new = self.version(asked, page)
-        return Answer(new, frozenset(name for name in parts if new.file[name] != page.file[name] or name == "touch" and new.file.get("sense") != page.file.get("sense")), said)
+        new = self.version(asked, page, heard=heard)
+        return Answer(new, frozenset(name for name in {*parts, "word"} if new.file[name] != page.file[name] or name == "touch" and new.file.get("sense") != page.file.get("sense")), said)
 
     def act_is_seen(self, page: Version) -> str | None:
         """The act was written down before the page was built. Somebody who sees only two sentences says whether an untold eye saw the same."""

@@ -9,7 +9,8 @@ import unittest
 from unittest import mock
 
 from src.site_publish import composition as made, parts, principles as book, standing
-from src.site_publish.art_director import ArtDirector, night
+from src.site_publish.art_director import UNSAID, ArtDirector, night
+from src.site_publish.answers import Broken
 from src.site_publish.composer import Built, Stop, Tonight, file_of
 from src.site_publish.composition import Impossible
 from src.site_publish.quiet import Place
@@ -647,6 +648,199 @@ class WhatCantBeBuilt(unittest.TestCase):
         for part in ("thing 1 that must be seen", "serves", "another of your pages tonight has the same frame"):
             self.assertIn(part, refused["why"])
         self.assertNotIn("wait", built)
+
+    @staticmethod
+    def on_a_thing(file):
+        """In the page "count" the word comes to lie on the first thing in a window, until the file says why it may."""
+        if file["act"]["verb"] == "count" and not (file["word"].get("over") or {}).get("1"):
+            raise Impossible(made.Reason("the word", "moves onto thing 1 that must be seen", "another place", "a computer", 1))
+        return file
+
+    def test_letters_on_a_thing_are_told_once_and_a_reason_lets_them_stay(self):
+        reasoned = {**COUNT, "word": {**COUNT["word"], "over": {"1": "only the dark end of the steps"}}}
+        model = Model(more=(reasoned,))
+        end = run(model, fit=self.on_a_thing)
+        self.assertEqual(model.asked.count("ideas"), 2)
+        self.assertIn("moves onto thing 1", json.loads(model.questions[1].splitlines()[-1])["refused"][0]["why"])
+        self.assertEqual(end.file["word"]["over"], {"1": "only the dark end of the steps"})
+        step = next(one for one in end.record["steps"] if one["step"] == "build")
+        self.assertEqual((step["refused"], len(step["letters on a thing"])), ([], 1))   # it isn't counted among what can't be built
+
+    def test_letters_that_stay_on_a_thing_without_a_reason_are_built_and_the_record_says_so(self):
+        """A reason that can't be used counts as none, and never refuses the page."""
+        for over in (None, {"1": ""}, {"thing 1": "only floor"}, {"7": "only floor"}, "only floor", [1], [], "", 0, False):
+            again = {**COUNT, "word": {**COUNT["word"], "over": over}}
+            end = run(model := Model(more=(again,)), fit=self.on_a_thing)
+            self.assertEqual((model.asked.count("ideas"), end.file["act"]["verb"], end.file["word"]["over"]), (2, "count", {"1": UNSAID}), over)
+
+    def test_the_director_reads_the_things_by_their_numbers(self):
+        model = Model(more=(COUNT,), wrong=near("count", "space", "edge", True))
+        run(model, fit=self.on_a_thing)
+        self.assertEqual(json.loads(model.questions[1].splitlines()[-1])["what must be seen, by number: it stays as it is now"], {"1": FIRS})
+        answer = next(question for step, question in zip(model.asked, model.questions) if step == "answer")
+        self.assertEqual(tonight_in(answer)["what must be seen, by number: it stays as it is now"], {"1": FIRS})
+        run(model := Model(wrong=lambda seen, eye: ("distance", True) if eye == "space" and seen["verb"] == "count" else None))   # it is dropped, and one more is asked for
+        more = next(question for question in model.questions if '"dropped"' in question)
+        self.assertEqual(tonight_in(more)["what must be seen, by number: it stays as it is now"], {"1": FIRS})
+
+    def test_when_no_answer_can_be_read_the_pages_that_only_had_letters_on_a_thing_are_built_as_they_were(self):
+        class Mute(Model):
+            def ideas(self, question, pictures, name):
+                return "?" if "pages holds " in question else super().ideas(question, pictures, name)
+
+        def covers(file):   # two of the three, and they are alike in frame and in what moves
+            if file["frame"]["kind"] == "paper" and not file["word"].get("over"):
+                raise Impossible(made.Reason("the word", "moves onto thing 1 that must be seen", over=1))
+            return file
+        alike = {**COUNT, "act": {**COUNT["act"], "verb": "count again"}}
+        built = []
+
+        def makes(composition):
+            built.append(composition.verb)
+            if composition.verb == "wait":
+                raise Impossible("the bar can't be read")
+            return build(composition)
+        director = ArtDirector("2026-12-16", tonight(), (), makes, Mute(pages=(COUNT, alike, WAIT)), fit=covers)
+        [page] = director.ideas()
+        self.assertEqual((page.composition.verb, page.file["word"]["over"]), ("count", {"1": UNSAID}))
+        self.assertEqual(built, ["wait", "count"])   # what was refused for something else isn't built twice
+        self.assertEqual([(step["built"], len(step["refused"])) for step in director.steps if step["step"] == "build as it was"], [(1, 0), (0, 1)])
+
+    def test_a_page_that_only_had_letters_on_a_thing_is_not_lost_when_its_mending_goes_wrong(self):
+        worse = {**COUNT, "serves": {}}
+        director = ArtDirector("2026-12-16", tonight(), (), build, Model(more=(worse, worse)), fit=self.on_a_thing)
+        self.assertEqual([page.file["word"].get("over") for page in director.ideas() if page.composition.verb == "count"], [{"1": UNSAID}])
+
+    def test_who_was_told_of_letters_and_of_something_else_is_not_told_of_the_letters_again(self):
+        model = Model(pages=({**COUNT, "serves": {}}, BACK, WAIT), more=(COUNT,))
+
+        def fit(file):
+            raise_it = file["act"]["verb"] == "count" and not (file["word"].get("over") or {}).get("1")
+            if raise_it:
+                raise Impossible(made.Reason("the word", "moves onto thing 1 that must be seen", over=1), file=file)
+            return file
+        director = ArtDirector("2026-12-16", tonight(), (), build, model, fit=fit)
+        self.assertEqual((len(director.ideas()), model.asked.count("ideas")), (3, 2))
+
+    def test_a_page_that_comes_later_is_told_too(self):
+        """The second page of the night's second answer is new, so nobody has told the director of its letters yet."""
+        def fit(file):
+            if file["act"]["verb"] == "wait" and file["sentence"] == "word":
+                raise Impossible("the light has no place")
+            return self.on_a_thing(file)
+        model = Model(pages=(BACK, LEAN, WAIT), more=(COUNT, {**COUNT, "word": {**COUNT["word"], "over": {"1": "only floor"}}}))
+        director = ArtDirector("2026-12-16", tonight(), (), build, model, fit=fit)
+        self.assertEqual([page.file["word"].get("over") for page in director.ideas() if page.composition.verb == "count"], [{"1": "only floor"}])
+        self.assertEqual(model.asked.count("ideas"), 3)
+
+    def test_after_the_last_question_nobody_can_be_told_and_the_page_is_built(self):
+        def fit(file):
+            if file["act"]["verb"] == "wait":
+                raise Impossible("the light has no place")
+            return self.on_a_thing(file)
+        director = ArtDirector("2026-12-16", tonight(), (), build, Model(pages=(BACK, LEAN, WAIT), more=(WAIT, COUNT)), fit=fit)
+        self.assertEqual([page.file["word"].get("over") for page in director.ideas() if page.composition.verb == "count"], [{"1": UNSAID}])
+
+    def test_a_reason_for_one_thing_stays_when_there_is_none_for_another(self):
+        def fit(file):
+            if "2" not in (file["word"].get("over") or {}):
+                raise Impossible(made.Reason("the word", "moves onto thing 2 that must be seen", over=2))
+            return file
+        director = ArtDirector("2026-12-16", tonight(), (), build, Model(), fit=fit)
+        director.keep = [(.24, .08, .38, .62), (.9, .9, 1, 1)]
+        page = director.version({**COUNT, "word": {**COUNT["word"], "over": {"1": "only floor"}}}, heard=True)
+        self.assertEqual(page.file["word"]["over"], {"1": "only floor", "2": UNSAID})
+
+    def test_more_than_three_things_are_asked_for_again(self):
+        class Many(Model):
+            def ideas(self, question, pictures, name):
+                return {**super().ideas(question, pictures, name), **({} if "could not be used" in question else {"must_be_seen": [FIRS] * 4})}
+        run(model := Many())
+        self.assertIn("one to 3 things", model.questions[1])
+
+    def test_what_else_stands_against_a_page_still_refuses_it(self):
+        def fit(file):
+            if file["act"]["verb"] == "count":
+                raise Impossible(made.Reason("the word", "moves onto thing 1 that must be seen", over=1), "the bar can't be read")
+            return file
+        end = run(model := Model(more=(COUNT, COUNT)), fit=fit)
+        self.assertGreaterEqual(model.asked.count("ideas"), 3)
+        self.assertNotEqual(end.file["act"]["verb"], "count")
+        self.assertFalse(any("word.over holds" in why for step in end.record["steps"] if step["step"] == "build" for why in step["refused"]))
+
+    @staticmethod
+    def on_a_thing_once_changed(file):
+        if file["act"]["verb"] == "count" and file["sentence"] == "bar" and "1" not in (file["word"].get("over") or {}):
+            raise Impossible(made.Reason("the sentence over the bar", "lies on thing 1 that must be seen", over=1))
+        return file
+
+    def test_a_change_that_puts_letters_on_a_thing_is_told_once_and_then_built(self):
+        end = run(model := Model(wrong=near("count", "space", "edge", True)), fit=self.on_a_thing_once_changed)
+        self.assertEqual((model.asked.count("answer"), end.file["sentence"], end.file["word"]["over"]), (2, "bar", {"1": UNSAID}))
+
+    def test_a_reason_given_with_the_second_answer_counts(self):
+        told_so = lambda told: {"sentence": "bar", **({"word": {**COUNT["word"], "over": {"1": "only floor"}}} if "your last answer could not be used" in told else {})}
+        end = run(Model(wrong=near("count", "space", "edge", True), mend=told_so), fit=self.on_a_thing_once_changed)
+        self.assertEqual((end.file["sentence"], end.file["word"]["over"]), ("bar", {"1": "only floor"}))
+
+    def test_such_a_change_stands_when_the_second_answer_can_not_be_used(self):
+        class Mute(Model):
+            def answer(self, question, pictures, name):
+                return "?" if "could not be used" in question else super().answer(question, pictures, name)
+        end = run(Mute(wrong=near("count", "space", "edge", True)), fit=self.on_a_thing_once_changed)
+        self.assertEqual((end.file["act"]["verb"], end.file["sentence"], end.file["word"]["over"]), ("count", "bar", {"1": UNSAID}))
+
+    def test_a_builder_that_refuses_such_a_change_stops_no_other_page(self):
+        class Mute(Model):
+            def answer(self, question, pictures, name):
+                return "?" if "could not be used" in question else super().answer(question, pictures, name)
+
+        def makes(composition):
+            if composition.verb == "count" and composition.sentence == "bar":
+                raise Impossible("the bar can't be read")
+            return build(composition)
+        end = run(Mute(wrong=near("count", "space", "edge", True)), fit=self.on_a_thing_once_changed, build=makes)
+        self.assertEqual(end.why, "settled")
+        self.assertNotIn('"fault": "Impossible"', json.dumps(end.record))
+
+    def test_letters_that_come_to_lie_on_a_thing_are_looked_at_by_the_eye_for_places(self):
+        model = Model(wrong=near("count", "space", "edge", True))
+        run(model, fit=self.on_a_thing_once_changed)
+        still = Model(wrong=near("count", "space", "edge", True))
+        run(still)
+        self.assertEqual(model.asked.count("eye place"), still.asked.count("eye place") + 1)
+
+    def test_a_page_that_was_there_before_is_not_new_for_what_is_said_of_its_letters(self):
+        director = ArtDirector("2026-12-16", tonight(), (), build, Model(), fit=lambda file: file)
+        director.keep = [(.24, .08, .38, .62)]
+        first = director.version(COUNT)
+        second = director.version({**COUNT, "sentence": "bar", "word": {**COUNT["word"], "over": {"1": UNSAID}}}, first)
+        on = SimpleNamespace(page=second, last=False, todo={0: None}, may_keep=lambda number: True)
+        with self.assertRaisesRegex(Broken, "has been there before"):
+            director._changed(on, {"answers": [{"fault": 0, "do": "change", "why": "The cause is the sentence."}], "change": {"sentence": "word"}})
+
+    def test_a_reason_is_given_anew_when_a_change_moves_the_letters(self):
+        reasoned = {**COUNT, "word": {**COUNT["word"], "over": {"1": "on a phone only floor lies there"}}}
+        for change, over in (({"sentence": "bar"}, {"1": UNSAID}), ({"arrival": "word"}, {"1": "on a phone only floor lies there"})):
+            model = Model(pages=(BACK, reasoned, WAIT), wrong=lambda seen, eye: ("edge", True) if seen["verb"] == "count" and eye == "space" and len(model.asked) < 25 and "answer" not in model.asked else None, mend=lambda told: change)
+            end = run(model, fit=self.on_a_thing)
+            self.assertEqual((end.file["act"]["verb"], end.file["word"]["over"]), ("count", over))
+
+    def test_what_is_not_listed_explains_a_refusal_and_keeps_no_way_out_from_a_computer(self):
+        def fit(file):
+            if file["act"]["verb"] == "count" and file["word"]["wide"] == list(WIDE[0].box):
+                raise Impossible(made.Reason("thing 1 that must be seen", "is only 3% in the window", "60%", "a computer"))
+            return file
+        with mock.patch.object(standing, "not_told", lambda stands, page, resting: "the list has no such place" if page["word"]["wide"] == "a" else ""):
+            run(model := Model(), fit=fit)
+        [refused] = json.loads(model.questions[1].splitlines()[-1])["refused"]
+        self.assertIn("the list has no such place", refused["why"])
+        self.assertEqual(refused["tried, and it holds before the build"], "word.wide c")
+
+    def test_letters_on_a_thing_are_no_refusal_that_the_list_explains(self):
+        with mock.patch.object(standing, "not_told", lambda stands, page, resting: "the list has no such place"):
+            end = run(model := Model(more=(COUNT,)), fit=self.on_a_thing)
+        self.assertEqual((model.asked.count("ideas"), end.file["act"]["verb"]), (2, "count"))
 
     def test_no_way_out_is_named_that_is_refused_for_another_reason_then(self):
         def fit(file):

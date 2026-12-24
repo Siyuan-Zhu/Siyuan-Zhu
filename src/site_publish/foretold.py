@@ -10,7 +10,6 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 import io
-from itertools import islice
 import math
 from typing import Any, Iterator
 
@@ -18,7 +17,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from src.site_publish import in_view, legible, lines
-from src.site_publish.composition import Composition, Impossible, Reason, lies_on, read
+from src.site_publish.composition import HAIR, Composition, Impossible, Reason, lies_on, read
 from src.site_publish.measure import AMONG, LETTER, ends
 from src.sound import engrave
 from src.sound.artwork import Painter, hexrgb
@@ -166,7 +165,9 @@ def outside(page: Composition, shape: float, width: float, cap: float, deep: flo
 
 
 def covering(page: Composition, night: Night, width: float, cap: float) -> list[Reason]:
-    """Which things that must be seen the word lies on where a window moves it: to be seen whole, or to leave room for the sentence and the bar. Its place in the file is off them (composition.read)."""
+    """On which things that must be seen the word or its sentence comes to lie in a window. The word's place in the file is off them (composition.read), but a window moves it, to show it whole or to leave
+    room for the sentence and the bar. Whether anybody misses what is covered can't be told here: the director hears of it, and a thing for which the file gives a reason (word.over) is left out. The
+    sentence of a drawing isn't looked at."""
     found, shape = [], night.photo_width / night.photo_height
     for window, (across, down) in legible.WINDOWS.items():
         kind = "upright" if across <= down else "wide"
@@ -174,14 +175,16 @@ def covering(page: Composition, night: Night, width: float, cap: float) -> list[
             continue
         if page.picture == "drawing":
             word = seat(night, page, kind)
-            box = word.x / engrave.W, (word.base - word.cap) / engrave.H, (word.x + word.width) / engrave.W, word.base / engrave.H
+            boxes = [("the word", (word.x / engrave.W, (word.base - word.cap) / engrave.H, (word.x + word.width) / engrave.W, word.base / engrave.H))]
         elif page.frame == "small" and kind == "upright":   # legible.py reckons that frame for a wide window only
             continue
         else:
-            (_, _, _, (left, top, right, bottom)), (_, _, _, stands) = islice(legible._in_the_window(page, across, down, shape, width, cap, len(night.phrase)), 2)
-            box = tuple((side - (left, top)[at % 2]) / (right - left, bottom - top)[at % 2] for at, side in enumerate(stands))
-        moved = "stands at the window's edge in this frame, and lies on" if page.frame == "side" else "has no room where it was put, and moves onto"
-        found += [Reason("the word", f"{moved} thing {number} that must be seen", "another place or another cut", window) for number, part in enumerate(page.keep, 1) if lies_on(box, part)]
+            (_, _, _, (left, top, right, bottom)), *lines = legible._in_the_window(page, across, down, shape, width, cap, len(night.phrase))
+            boxes = [(what, tuple((side - (left, top)[at % 2]) / (right - left, bottom - top)[at % 2] for at, side in enumerate(stands))) for what, _, _, stands in lines if "word" in what or "sentence" in what]
+        for what, box in boxes:
+            comes = "lies on" if what != "the word" else "stands at the window's edge in this frame, and lies on" if page.frame == "side" else "has no room where it was put, and moves onto"
+            found += [Reason(what, f"{comes} thing {number} that must be seen", "another place, another cut or a reason in word.over", window, number)
+                      for number, part in enumerate(page.keep, 1) if number not in page.over and lies_on(box, part, HAIR if what == "the word" else 0)]   # a line of the sentence is little higher than a hair
     return found
 
 

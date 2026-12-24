@@ -36,6 +36,12 @@ def test_what_fails_in_wide_windows_alone_is_changed_there():
     assert way_out({**PAGE, "word": {**PAGE["word"], "place": "page"}}, KEEP, 3, 3, at_c, covered("a computer")) == ""   # it has no place on the photograph
 
 
+def test_a_sentence_that_alone_is_in_the_way_goes_elsewhere_first():
+    under = [Reason("the sentence over the bar", "lies on thing 1 that must be seen", window="a computer", over=1)]
+    assert way_out(PAGE, KEEP, 10, 10, lambda page: None, under) == "sentence word"
+    assert way_out(PAGE, KEEP, 10, 10, lambda page: None, [*under, Reason("the word", "lies there too", window="a computer")]) == "word.wide b"
+
+
 def test_nothing_is_told_when_nothing_holds_and_the_tries_are_few():
     tried = []
 

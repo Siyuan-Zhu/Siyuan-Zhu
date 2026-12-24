@@ -10,12 +10,12 @@ import pytest
 
 from src.site_publish import legible, night_facts
 from src.site_publish.composition import Impossible, read
-from src.site_publish.foretold import Drawn, Foretold, Sheet, outside
+from src.site_publish.foretold import Drawn, Foretold, Sheet, covering, outside
 from src.site_publish.legible import _light
 from src.site_publish.measure import AMONG, ends
 from src.sound import engrave
 from src.sound.artwork import Painter
-from src.sound.drawn import Layout
+from src.sound.drawn import Layout, Lettering
 from src.sound.edition import contrast, read_night
 from src.sound.scene import LARGE_CONTRAST
 from tests import listen_records
@@ -164,8 +164,23 @@ def test_a_word_that_a_phone_would_move_onto_what_must_be_seen_is_told(dusk):
     file["frame"]["phone"] = [.135, .5]
     with pytest.raises(Impossible, match="on a phone, the word has no room where it was put, and moves onto thing 1 that must be seen"):
         dusk.settle(file)
-    file["word"]["phone"] = "foot"   # on the ground it is off the picture
+    file["word"]["over"] = {"1": "only the dark end of the wall lies there"}
     assert dusk.settle(file)["word"] == file["word"]
+    file["word"]["over"], file["word"]["phone"] = None, "foot"   # on the ground it is off the picture
+    assert dusk.settle(file)["word"] == file["word"]
+
+
+@pytest.mark.parametrize("where, line, thing", [("word", "the sentence under the word", (.35, .262, .5, .45)), ("bar", "the sentence over the bar", (.35, .5, .5, .81))])
+def test_a_sentence_that_comes_to_lie_on_what_must_be_seen_is_told_too(where, line, thing):
+    """On a computer the one stands from .240 to .274 of this photograph's height, the other from .801 to .835. Each is touched by a hundredth, which the word's place would be let off."""
+    file = {**on_a_photograph(drawn(SKY)), "sentence": where, "keep": [[.8, .4, .9, .5], list(thing)]}
+    _, width, cap = Lettering.of(NIGHT).places(1)
+    told = lambda: [one for one in covering(read(file), NIGHT, width, cap) if one.window == "a computer"]
+    assert [(one.part, one.over) for one in told()] == [(line, 2)] and "thing 2 that must be seen" in told()[0].what
+    file["word"]["over"] = {"1": "this is about another thing"}
+    assert len(told()) == 1
+    file["word"]["over"] = {"2": "nothing but floor"}
+    assert told() == []
 
 
 def test_what_the_builder_would_refuse_without_a_browser_is_told_with_the_rest(dusk):

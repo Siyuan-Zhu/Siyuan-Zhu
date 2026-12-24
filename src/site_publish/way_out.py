@@ -1,6 +1,6 @@
 """A way out of a refusal, for whoever composed the page. Only one that code has tried is told: advice that fails in turn costs a question and helps nobody.
 
-One part is changed at a time: the phone's first, because that is where most pages fail, and the computer's first when all that is wrong was found in wide windows. The page keeps its picture, what moves, its light and its act.
+One part is changed at a time: the phone's first, because that is where most pages fail, the computer's when all that is wrong was found in wide windows, and the sentence when nothing else is wrong. The page keeps its picture, what moves, its light and its act.
 """
 from __future__ import annotations
 
@@ -39,7 +39,10 @@ def way_out(page: Any, keep: Sequence[Box], wide: int, phone: int, holds: Callab
     """The first change with which the page holds, in words, or "" when none does. wide and phone are how many quiet places there are for each, holds raises
     Impossible, and reasons are what stands against the page as it is."""
     try:
-        for count, (name, way, value) in enumerate(_changes(page, keep, wide, phone, _in_wide_windows(reasons))):
+        changes = [*_changes(page, keep, wide, phone, _in_wide_windows(reasons))]
+        if reasons and all("sentence" in one.part for one in reasons):   # then it is the sentence that goes elsewhere
+            changes.sort(key=lambda one: one[0] != "sentence")
+        for count, (name, way, value) in enumerate(changes):
             if count == TRIED:
                 break
             tried = inner = copy.deepcopy(page)
