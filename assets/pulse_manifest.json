@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-23",
-  "word": "Indwelling",
-  "gloss": "Ritual folding quietly into domestic presence",
-  "archetype": "S1_PLATE",
+  "date": "2026-12-24",
+  "word": "Organon",
+  "gloss": "A new instrument of proof remaking pure reason.",
+  "archetype": "S1_SLEEVE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "7354a07bac56f986c46b933b0ca8065fe3d04e7a1f6827c2ef390f8c11617285",
-    "assets/daily_pulse_dark.webp": "3e6a12a090b6c155ae2716a0da30d3a3f8a0a10770a76fda436566f17968171c",
-    "assets/daily_pulse.svg": "b8bb138f2a4be4aab1cfc00c04e86c96b9ee276930824bbd47cf429c35599889",
-    "assets/pulse/2026-12-23.webp": "51d80f09c7ba26b689b0f112836e7d03bf3499bcde981a466d4433605f1afa2c"
+    "assets/daily_pulse_light.webp": "d43f208647baf127df01e024d5d05aee11255eb0693bb7a06e8038c94aa86c2e",
+    "assets/daily_pulse_dark.webp": "77cc3d980e16642c5cb1785de3c036035002a51f7e47d78c55c1848e43399677",
+    "assets/daily_pulse.svg": "2a76db2cf0c459451e495a90dec2d3774a22a9f8a1ecb4f2af6d533ddba80ee1",
+    "assets/pulse/2026-12-24.webp": "a658932fd4230184d6ffaaa49441588eafd82728c1406975294da1206623bda5"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "cpztYi1jWPs",
-    "source_url": "https://unsplash.com/photos/cpztYi1jWPs",
-    "camera_make": "NORITSU KOKI",
-    "camera_model": "EZ Controller",
+    "asset_id": "8XJIx_Vuqw0",
+    "source_url": "https://unsplash.com/photos/8XJIx_Vuqw0",
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON D600",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "facf863a9a948a4fd38e"
+  "publication_id": "40deb6b98372d530b33f"
 }
