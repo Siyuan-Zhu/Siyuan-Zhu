@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from src.site_publish import nightly
-from src.site_publish.shared_lock import SharedLock
+from src.site_publish.shared_lock import Held, SharedLock
 
 
 class Shelf:
@@ -126,6 +126,19 @@ def test_a_write_whose_answer_is_lost_is_still_ours():
     mine.take()
     mine.release()
     assert not shelf.objects
+
+
+def test_the_lock_of_a_run_that_is_known_to_be_dead_can_be_taken_and_no_other():
+    shelf = Shelf()
+    lock(shelf, "github 20300102085701 1").take()
+    after = lock(shelf, "github 7 1")
+    after.over = lambda holder: holder == "github 20300102085702 1"
+    with pytest.raises(Held):
+        after.take()
+    after.over = lambda holder: holder == "github 20300102085701 1"
+    after.take()
+    with pytest.raises(Held):
+        lock(shelf, "github 8 1").take()   # it is this run's now
 
 
 def test_a_bucket_that_does_not_answer_gives_no_lock():
