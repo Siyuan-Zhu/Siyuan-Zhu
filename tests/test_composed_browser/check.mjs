@@ -3,8 +3,9 @@
 //   node tests/test_composed_browser/check.mjs FOLDER
 // Where the word stands to the photograph, its color and the side of its light; the phone's own crop; which file a drawing asks for; a word that can be read on
 // the photograph alone stays off the part that runs out; on a wide window a word in a corner stays whole and clear of bar and credits, and in a drawing it
-// stands where the lines make way for it; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without
-// it the check says SKIP and ends with 0, but on CI it fails. Its profile is deleted at the end.
+// stands where the lines make way for it; the credits' lines stand evenly, and beside the bar their last two are those of title and time; and a printed page has
+// all its words. Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, but on CI it fails. Its profile is
+// deleted at the end.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -74,9 +75,21 @@ const measure = `(async () => {
   const level = (colour) => { const c = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d'); c.fillStyle = colour; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0); };
   const unlit = getComputedStyle(kid).backgroundImage.match(/(?:oklab|rgb|color)\\([^)]*\\)/)?.[0], ground = level(getComputedStyle(document.documentElement).backgroundColor);
   const pen = document.createElement('canvas').getContext('2d'), type = getComputedStyle(word);
+  // The lines on which the words of a part stand, from the top, each once.
+  const lines = (part) => {
+    const found = [], walk = document.createTreeWalker(document.querySelector(part) ?? document.createElement('i'), NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) if (walk.currentNode.data.trim()) {
+      const style = getComputedStyle(walk.currentNode.parentElement), range = document.createRange();
+      pen.font = style.fontStyle + ' ' + style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+      const {fontBoundingBoxAscent: over, fontBoundingBoxDescent: under} = pen.measureText('x');
+      range.selectNodeContents(walk.currentNode);
+      for (const r of range.getClientRects()) { const line = r.bottom - r.height * under / (over + under); if (r.width && !found.some((one) => Math.abs(one - line) < 1.5)) found.push(line); }
+    }
+    return found.sort((one, other) => one - other);
+  };
   pen.font = type.fontStyle + ' ' + type.fontWeight + ' ' + type.fontSize + ' ' + type.fontFamily;
   const first = word.getBoundingClientRect().left - pen.measureText(kid.textContent[0]).actualBoundingBoxLeft, sheet = canvas ? window.laid : null;
-  return {said: (() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.phrase')); return box(range); })(), credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
+  return {rows: lines('footer'), title: lines('.title').at(-1), time: lines('.time').at(-1), said: (() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.phrase')); return box(range); })(), credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
     colour: getComputedStyle(word).color, beside, light: getComputedStyle(kid).backgroundImage.match(/^linear-gradient\\(([-0-9.a-z ]+deg|to [a-z]+)/)?.[1] ?? 'to bottom', fallback: root.dataset.fallback, main: document.querySelector('main').getBoundingClientRect().bottom,
     ground: ['content', 'display'].every((name) => getComputedStyle(document.querySelector('.phrase'), '::before')[name] !== 'none'), seen: getComputedStyle(kid).visibility + ' ' + getComputedStyle(word).opacity,
     files: performance.getEntriesByType('resource').map(({name}) => name.match(/\\/(wide|upright|flat)\\.[^/]*bin$/)?.[1]).filter(Boolean)};
@@ -92,6 +105,10 @@ const open = async (name, width, height) => {
   for (let i = 0; i < 300 && (await ask('document.readyState')) !== 'complete'; i++) await wait(50);
   const m = await ask(measure);
   if (m.error) { console.log('FAIL ' + name + ': the page could not be measured ' + m.error); finish(1); }
+  const at = ' at ' + width + 'x' + height, steps = m.rows.slice(1).map((line, i) => line - m.rows[i]);
+  check(name + at + ': the lines of the credits stand evenly', steps.length > 2 && Math.max(...steps) - Math.min(...steps) < 1, steps);
+  // In a window as flat as 500 px a strip's words need more than its height, and the bar goes below the credits.
+  if (height >= 600 && m.credits.left > m.bar.right && m.credits.bottom > m.bar.top) check(name + at + ': title and time stand on the last two lines of the credits', Math.abs(m.title - m.rows.at(-2)) < 1 && Math.abs(m.time - m.rows.at(-1)) < 1, [m.title, m.time, m.rows]);
   return m;
 };
 // How far the lines' own gap is from the word, in pixels: at the first letter's ink and at the baseline.

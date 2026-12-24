@@ -44,7 +44,7 @@ figure canvas[hidden]{display:block!important;visibility:hidden}
 .phrase{position:absolute;left:var(--left);top:calc(var(--base) + var(--clear));width:min(calc(100vw - var(--left) - var(--edge)),max(7em,var(--W)*var(--bw)));margin:0;text-wrap:balance;font:400 var(--say)/1.16 Corm,Georgia,serif;color:var(--ink)}
 .phrase[data-italic]{font-style:italic}
 .sound{position:relative;width:min(max(calc(var(--type)*var(--wl)),300px),calc(100vw - var(--left) - var(--edge) - var(--small)*20.8))}
-footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) + var(--small)*.62 - 8.8px);transform:translateY(-100%);width:max-content;max-width:calc(var(--small)*20);color:var(--ink);text-align:right;font-size:var(--small);line-height:1.5}
+footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) + var(--small)*.62 - 7.8px);transform:translateY(-100%);width:max-content;max-width:calc(var(--small)*20);color:var(--ink);text-align:right;font-size:var(--small);line-height:calc(1.5em + 4px)}
 /* the sentence at the foot, over the title of the piece, on the word's left edge */
 [data-sentence="bar"] .phrase{position:relative;left:auto;top:auto;margin:0 0 calc(var(--say)*.9);width:min(calc(100vw - var(--left) - var(--edge) - var(--small)*20),30em)}
 
@@ -52,6 +52,7 @@ footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) +
 .bar{position:relative;display:grid;grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto;align-items:center;column-gap:18px;width:100%}
 .title{grid-area:title;margin:0;min-width:0;overflow-wrap:anywhere;font:400 calc(var(--small)*1.27)/1.22 Corm,Georgia,serif;text-wrap:balance;color:var(--ink);pointer-events:none}
 .title[data-italic]{font-style:italic}
+@media (min-aspect-ratio:1/1){.title{margin-bottom:calc(var(--small)*.8 - 15.9px)}}   /* beside the credits, its last line is the last but one of theirs */
 .mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);width:44px;height:44px;padding:0;margin:-2px -14px -2px -15.5px;cursor:pointer;display:grid;place-items:center;border-radius:6px}
 .mark svg{display:block;width:13px;height:14px;overflow:visible}
 .mark .pause,.bar[data-state=plays] .mark .play{display:none}.bar[data-state=plays] .mark .pause{display:block}
@@ -92,12 +93,12 @@ html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}
 [data-picture="drawing"] .phrase{max-width:max-content}   /* no wider than its words, or its calm wipes out what is drawn beside them */
 [data-picture="drawing"] .phrase::before{inset:.6em -.6em -.3em;filter:blur(.4em)}   /* the word stands right over it */
 
-/* the credits */
+/* the credits: the height of a line is the footer's, so a line without a link stands as far from the next as one with a link, and a link is pressed over all of it */
 footer :is(dl,.cred){margin:0;display:block}
 footer dl>div{display:block}dt,dd{display:inline;margin:0}dt{margin-right:.4em}dt:has(+.nb){margin:0}dt:has(+.nb)::after{content:" "}dd{overflow-wrap:anywhere}
 .nb{white-space:nowrap}span.nb{white-space:normal}
 .fdate{display:block}
-footer a{display:inline-block;color:inherit;padding:2px 0;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,var(--accent) 80%,transparent)}
+footer a{display:inline-block;color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,var(--accent) 80%,transparent)}
 footer a:hover{text-decoration-thickness:1px}footer a:active{opacity:.6}
 .way{display:flex;gap:0 18px;justify-content:flex-end;align-items:baseline}
 #privacy{font-size:.9em}
@@ -135,7 +136,7 @@ footer a:hover{text-decoration-thickness:1px}footer a:active{opacity:.6}
 [data-frame="side"] :is(.sound,.phrase){width:max(300px,calc(var(--type)*var(--wl)))}
 @media not all and (max-aspect-ratio:1/1){   /* a square window is an upright one */
   [data-frame="side"] footer{top:calc(var(--edge)*.7);transform:none}
-  [data-frame="side"][data-high] footer{top:calc(var(--stage) - var(--foot) - var(--small)*2.4 - 62px);transform:translateY(-100%)}   /* a word that stands high has the top for itself: there they stand over the bar */
+  [data-frame="side"][data-high] footer{top:calc(var(--stage) - var(--foot) - var(--small)*2.4 - 58px);transform:translateY(-100%)}   /* a word that stands high has the top for itself: there they stand over the bar */
   [data-frame="side"][data-side="left"] footer{right:auto;left:var(--edge);text-align:left}[data-frame="side"][data-side="left"] .way{justify-content:flex-start}
 }
 
@@ -185,7 +186,7 @@ figure{isolation:isolate}
   [data-frame="paper"] main{min-height:0;padding-top:calc(var(--SH) + 18px)}
   footer,[data-frame="paper"] footer{position:relative;inset:auto;transform:none;width:auto;max-width:none;margin:0 var(--edge);padding:6px 0 22px;text-align:left}
   [data-frame="paper"] footer{padding-top:16px}
-  footer a{padding:5px 0}
+  footer{line-height:calc(1.5em + 7.5px)}
   [data-frame="paper"] .title{font-size:min(calc(var(--small)*1.27),calc(var(--say)*.95))}   /* the piece never speaks louder than the sentence */
   .way{justify-content:flex-start}
   [data-sentence="bar"] .phrase{width:calc(100vw - 2*var(--edge))}
@@ -227,7 +228,7 @@ figure{isolation:isolate}
   [data-frame="paper"] body{--margin:128px}
   body,[data-frame="small"] body{--say:clamp(16px,2.1vw,20px);--foot:14px;--small:14px}
   [data-frame="small"] body{--Y:calc(var(--stage)*.62 - var(--H)*var(--foot-at))}   /* room for the title under the sentence */
-  footer{line-height:1.35}
+  footer{line-height:calc(1.35em + 4px)}
   :is([data-sentence="bar"],[data-long]) main{padding-left:var(--edge)}:is([data-sentence="bar"],[data-long]) .sound{width:calc(100vw - 2*var(--edge) - var(--small)*21)}[data-sentence="bar"] .phrase{width:calc(100vw - 2*var(--edge) - var(--small)*20)}
 }
 
@@ -244,7 +245,7 @@ figure{isolation:isolate}
   .word:not(#_){position:relative;left:calc(var(--type)*var(--bear,0)*-1);top:0;margin-top:calc(var(--type)*var(--cap));color:var(--beside)}
   .phrase:not(#_){position:relative;left:auto;top:auto;width:100%;margin:max(calc(var(--say)*.95 + var(--type)*.05),calc(var(--type)*var(--deep) + var(--say)*.5)) 0 0}
   .sound:not(#_){width:100%;margin-top:auto;padding-top:10px}
-  footer:not(#_){position:relative;inset:auto;transform:none;width:auto;max-width:none;margin:0;padding:0;text-align:left;line-height:1.3}
+  footer:not(#_){position:relative;inset:auto;transform:none;width:auto;max-width:none;margin:0;padding:0;text-align:left;line-height:calc(1.3em + 4px)}
   footer:not(#_) .way{justify-content:flex-start}
   figure:not(#_) :is(img,canvas){--end:min(var(--reach-out),var(--W));--clear:calc(var(--box)*(.14 + .2*var(--a,1)));
     --mask:linear-gradient(var(--out),#000 calc(var(--end) - var(--clear)),#000c calc(var(--end) - var(--clear)*.72),#0006 calc(var(--end) - var(--clear)*.4),#0001 calc(var(--end) - var(--clear)*.12),transparent var(--end));-webkit-mask-image:var(--mask);-webkit-mask-composite:source-over;mask-image:var(--mask);mask-composite:add}
