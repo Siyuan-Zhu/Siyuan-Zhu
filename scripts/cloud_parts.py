@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT))
 from scripts import cloud_night
 from scripts.cloud_night import Unknown, outputs_in, run_step
 from src import cloud_identity
+from src.sound.by_itself import starts
 
 
 class Part(NamedTuple):
@@ -250,7 +251,7 @@ def turn_of(part: str, night: Mapping[str, str], now: datetime):
     return night_turn.Google(night_turn.store_of(dict(night)), night_turn.day_of(now), part)
 
 
-def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, switches=tonights_switches, keys=keys_from_secrets, turn_of=turn_of) -> int:
+def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, switches=tonights_switches, keys=keys_from_secrets, turn_of=turn_of, starts=starts) -> int:
     env = dict(os.environ if env is None else env)
     if len(argv) != 1 or argv[0] not in PARTS:
         print("[cloud_parts] refused: music, director, page or link")
@@ -270,7 +271,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         said = [head["env"], *(step["env"] for step in plan)]
         asked = {name for values in said for value in values.values() for name in re.findall(r"secrets\.([A-Z0-9_]+)", value)} & set(KEYS)
         names = {"github.ref": "refs/heads/main", "github.repository": env["TARGET_REPOSITORY"], "github.event_name": "workflow_run",
-                 "needs.turn.outputs.google": "", "needs.turn.outputs.taken": "",   # what GitHub's job asks before it takes a night
+                 "needs.turn.outputs.google": "", "needs.turn.outputs.taken": "", "needs.turn.outputs.music": "on" * starts(ROOT),   # what GitHub's job asks before it takes a night
                  "github.event.workflow_run.conclusion": "success", "github.event.workflow_run.head_repository.full_name": env["TARGET_REPOSITORY"]}
         if token := env.get("ENGINE_GITHUB_TOKEN"):   # the link's job alone has it
             names |= {"github.token": token, "secrets.GITHUB_TOKEN": token}

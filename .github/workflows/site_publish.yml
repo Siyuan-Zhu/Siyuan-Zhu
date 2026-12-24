@@ -4,8 +4,8 @@ run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && inputs.ac
 # The night's page goes up by itself after the edition: first a canary of the night's own folder, the front only when SITE_FRONT is on.
 # Nothing is uploaded unless SITE_PUBLISH is on. The kept nights are in a private bucket; nothing goes into an artifact.
 # With SITE_SECOND_LOOK on, a job in the owner's Google Cloud project checks the site when GitHub gets no answer from it (SITE_LOOK_BUCKET, SITE_LOOK_JOB).
-# With SITE_MUSIC on, a first job chooses the night's music (paid, within the owner's MUSIC_MONTH_USD). The page waits until that job ends, also when
-# it fails: with a piece the page has its player, without one it goes up quiet.
+# With the word on in config/music_by_itself.txt a job chooses the night's music before the page (paid, within the owner's MUSIC_MONTH_USD, or the code's own limit
+# when none is set). The page waits until that job ends, also when it fails: with a piece the page has its player, without one it goes up quiet.
 
 on:
   workflow_run:
@@ -46,15 +46,20 @@ jobs:
     outputs:
       google: ${{ steps.look.outputs.google }}
       taken: ${{ steps.look.outputs.taken }}
+      music: ${{ steps.music.outputs.starts }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         timeout-minutes: 3
         with:
           ref: main
+      - name: Does the music start by itself
+        id: music
+        timeout-minutes: 1
+        run: python3 -I src/sound/by_itself.py   # both with the machine's own Python and no package
       - name: Are Google's parts switched on
         id: parts
         timeout-minutes: 1
-        run: python3 scripts/night_turn.py asked   # with the machine's own Python and no package
+        run: python3 scripts/night_turn.py asked
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         if: steps.parts.outputs.on == 'true'
         timeout-minutes: 3
@@ -79,7 +84,7 @@ jobs:
     needs: [turn]
     if: >-
       !cancelled() && needs.turn.outputs.google != 'at_work' &&
-      vars.SITE_PUBLISH == 'on' && vars.SITE_MUSIC == 'on' && github.ref == 'refs/heads/main' &&
+      vars.SITE_PUBLISH == 'on' && needs.turn.outputs.music == 'on' && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
@@ -188,7 +193,6 @@ jobs:
           SITE_PUBLISH: ${{ vars.SITE_PUBLISH }}
           SITE_FRONT: ${{ vars.SITE_FRONT }}
           SITE_STORE_PHOTO_ADDRESS: ${{ vars.SITE_STORE_PHOTO_ADDRESS }}
-          SITE_MUSIC: ${{ vars.SITE_MUSIC }}
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           SITE_KEPT_BUCKET: ${{ vars.SITE_KEPT_BUCKET }}
           SITE_SECOND_LOOK: ${{ vars.SITE_SECOND_LOOK }}

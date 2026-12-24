@@ -13,7 +13,7 @@ import pytest
 from scripts import site_publish
 from src.site_publish import composition, look, nightly, runner
 from src.site_publish.shared_lock import Held
-from src.sound import compose, listen_page, withdrawn
+from src.sound import by_itself, compose, listen_page, withdrawn
 from src.sound.scene import SCENES
 from src.zeitgeist.soundtrack import LICENCES
 
@@ -1051,8 +1051,9 @@ def tools(monkeypatch, said="music: 1000001", files=True):
         return runner.subprocess.CompletedProcess(words, 0, "", "")
 
     monkeypatch.setattr(runner, "run", fake_run)
-    for name, value in (("SITE_HIDDEN_PATH", HIDDEN), ("PRIVATE_WORDS", "a private word"), ("SITE_MUSIC", "on"), ("JAMENDO_CLIENT_ID", "invented-id")):
+    for name, value in (("SITE_HIDDEN_PATH", HIDDEN), ("PRIVATE_WORDS", "a private word"), ("JAMENDO_CLIENT_ID", "invented-id")):
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(runner, "starts", lambda tree: True)
     return calls
 
 
@@ -1093,9 +1094,20 @@ def test_a_night_without_a_piece_says_why_in_words_of_ours(tmp_path, monkeypatch
     assert world.piece("2026-12-19", tmp_path / "music") == [] and world.music == told
 
 
+def test_the_page_reads_the_word_from_mains_own_files(tmp_path, monkeypatch):
+    tools(monkeypatch)
+    monkeypatch.setattr(runner, "starts", by_itself.starts)
+    monkeypatch.setattr(runner, "TREE", tmp_path)
+    (tmp_path / "config").mkdir()
+    for word, said in (("on", "yes, licence not read"), ("off", "off")):
+        (tmp_path / by_itself.FILE).write_text(word + "\n")
+        world = runner.RunnerWorld()
+        assert bool(world.piece("2026-12-19", tmp_path / word)) is (word == "on") and world.music == said
+
+
 def test_the_music_switched_off_asks_nobody(tmp_path, monkeypatch):
     calls = tools(monkeypatch)
-    monkeypatch.setenv("SITE_MUSIC", "off")
+    monkeypatch.setattr(runner, "starts", lambda tree: False)
     world = runner.RunnerWorld()
     assert world.piece("2026-12-19", tmp_path / "music") == [] and world.music == "off"
     assert not any(words[2:3] == ["listen"] for words, _ in calls)
@@ -1114,7 +1126,7 @@ def test_the_public_log_names_the_licence_of_the_piece_and_nothing_else_of_it(tm
                                          ('[true]', False), ("not json", False)])
 def test_one_named_night_may_play_its_piece_while_the_switch_is_off(tmp_path, monkeypatch, text, plays):
     calls = tools(monkeypatch)
-    monkeypatch.setenv("SITE_MUSIC", "off")
+    monkeypatch.setattr(runner, "starts", lambda tree: False)
     monkeypatch.setattr(runner, "TREE", tmp_path)
     (tmp_path / "data/page_choice").mkdir(parents=True)
     (tmp_path / "data/page_choice/2026-12-19.json").write_text(text)
@@ -1228,31 +1240,34 @@ def condition(job):
 def test_music_and_page_stay_away_only_when_google_is_known_to_be_at_work():
     from scripts.cloud_parts import answer
     names = {"github.ref": "refs/heads/main", "github.event_name": "workflow_run", "github.event.workflow_run.conclusion": "success", "github.repository": "o/r",
-             "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "vars.SITE_MUSIC": "on"}
+             "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on"}
     for job in (MUSIC_JOB, PUBLISH_JOB):
         for status in ("success", "failure"):   # the job that asks may fail or be left out
             assert answer(condition(job), names | {"needs.turn.outputs.google": ""}, status)
             assert not answer(condition(job), names | {"needs.turn.outputs.google": "at_work"}, status)
+        off = names | {"needs.turn.outputs.google": "", "needs.turn.outputs.music": ""}
+        assert not answer(condition(MUSIC_JOB), off, status) and answer(condition(PUBLISH_JOB), off, status)   # the page doesn't wait for music that isn't on
     by_hand = names | {"github.event_name": "workflow_dispatch", "needs.turn.outputs.google": "", "inputs.action": "rollback"}
     assert answer(condition(PUBLISH_JOB), by_hand, "success") and not answer(condition(TURN_JOB), by_hand, "success")   # a person's start never waits for it
 
 
 def test_while_the_parts_are_off_the_question_costs_one_line_and_no_package():
     steps = TURN_JOB.split("\n      - ")[1:]
-    assert "ref: main" in steps[0] and "id: parts" in steps[1] and "night_turn.py asked" in steps[1]
-    assert len(steps) == 5 and all("if: steps.parts.outputs.on == 'true'" in step for step in steps[2:]) and "secrets." not in TURN_JOB
+    assert "ref: main" in steps[0] and "id: music" in steps[1] and "python3 -I src/sound/by_itself.py" in steps[1]
+    assert "id: parts" in steps[2] and "night_turn.py asked" in steps[2]
+    assert len(steps) == 6 and all("if: steps.parts.outputs.on == 'true'" in step for step in steps[3:]) and "secrets." not in TURN_JOB
     assert "contents: write" not in TURN_JOB and "environment:" not in TURN_JOB
 
 
 def test_no_step_of_the_question_can_use_up_the_jobs_time():
     """A step that takes too long fails the job, and the page is made. Whether a job that is ended by its own time counts as cancelled below, GitHub doesn't say."""
     job, *steps = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TURN_JOB))
-    assert len(steps) == 5 and sum(steps) < job and sum(steps[:2]) < 5
+    assert len(steps) == 6 and sum(steps) < job and sum(steps[:3]) <= 5
 
 
 def test_what_the_question_finds_reaches_the_jobs_below():
     value = lambda name: chr(36) + "{{ " + name + " }}"
-    assert f"google: {value('steps.look.outputs.google')}\n      taken: {value('steps.look.outputs.taken')}\n" in TURN_JOB
+    assert f"google: {value('steps.look.outputs.google')}\n      taken: {value('steps.look.outputs.taken')}\n      music: {value('steps.music.outputs.starts')}\n" in TURN_JOB
     last = TURN_JOB.split("\n      - ")[-1]
     assert "id: look" in last and "night_turn.py look" in last and "NIGHT_TAKEN: " + value("needs.turn.outputs.taken") in block("Publish the night")
     for name in ("GCP_WIF_PROVIDER", "FIRESTORE_COLLECTION_PREFIX"):
@@ -1262,9 +1277,9 @@ def test_what_the_question_finds_reaches_the_jobs_below():
 # the job that chooses the music
 
 
-def test_the_music_job_runs_only_after_a_green_edition_with_both_switches_on():
+def test_the_music_job_runs_only_after_a_green_edition_and_asks_its_own_switch_first():
     job_if = MUSIC_JOB[MUSIC_JOB.index("    if: >-"): MUSIC_JOB.index("    runs-on:")]
-    for part in ("vars.SITE_PUBLISH == 'on'", "vars.SITE_MUSIC == 'on'", "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_run'",
+    for part in ("vars.SITE_PUBLISH == 'on'", "needs.turn.outputs.music == 'on'", "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_run'",
                  "github.event.workflow_run.conclusion == 'success'", "head_repository.full_name == github.repository"):
         assert part in job_if
     assert "||" not in job_if and "!cancelled() &&" in job_if
@@ -1282,7 +1297,7 @@ def test_every_paid_step_of_the_music_job_runs_only_when_a_choice_is_due_and_wit
         if "secrets." in step:
             assert "if: steps.due.outputs.due == 'true'" in step, step.splitlines()[0]
     chosen = [step for step in steps if "night_music.py choose" in step]
-    assert len(chosen) == 1 and "MUSIC_MONTH_USD: " + chr(36) + "{{ vars.MUSIC_MONTH_USD }}" in chosen[0]
+    assert len(chosen) == 1 and "MUSIC_MONTH_USD: " + chr(36) + "{{ vars.MUSIC_MONTH_USD }}\n" in chosen[0]   # when none is set, the code's own limit: no second number stands here
     assert "MUSIC_VOTE: " + chr(36) + "{{ vars.MUSIC_VOTE }}" in chosen[0]
     assert [step.splitlines()[0] for step in steps if "GEMINI_API_KEY" in step] == ["name: Refresh the spend ledger", "name: Choose the night's music"]
 

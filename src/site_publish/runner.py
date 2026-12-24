@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from src.site_publish import first_copy, look
 from src.site_publish.look import ROUNDS
 from src.site_publish.nightly import TAKEN, Built, Red, Unread, Unseen, Unsent, playing, served
+from src.sound.by_itself import starts
 from src.sound.space import arrangement_of
 from src.sound.tab_icon import same_picture
 
@@ -378,7 +379,7 @@ class RunnerWorld:
     def piece(self, day, folder: Path) -> list:
         """The night's piece as the words that make_first build takes, or none. listen asks Jamendo for its licence and its sound. music says what
         came of it, for a public log: never which piece, only its licence."""
-        if not switch("SITE_MUSIC") and self.choice_file(day).get("music") is not True:   # one named night may play while the switch is off
+        if not starts(TREE) and self.choice_file(day).get("music") is not True:   # one named night may play while the music doesn't start by itself
             self.music = "off"
             return []
         try:

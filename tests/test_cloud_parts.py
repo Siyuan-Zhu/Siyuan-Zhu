@@ -13,7 +13,7 @@ from scripts.cloud_parts import Unknown
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2030, 1, 2, 8, 57, 1, tzinfo=timezone.utc)
-SWITCHES = {"SITE_PUBLISH": "on", "SITE_MUSIC": "on", "SITE_FRONT": "on", "LISTENING_LINK": "on", "MUSIC_MONTH_USD": "7.75", "SITE_KEPT_BUCKET": "gs://b"}
+SWITCHES = {"SITE_PUBLISH": "on", "SITE_FRONT": "on", "LISTENING_LINK": "on", "SITE_KEPT_BUCKET": "gs://b"}
 START = {"TARGET_REPOSITORY": "Siyuan-Zhu/Siyuan-Zhu", "PATH": "/bin", "HOME": "/home/engine", "CLOUD_RUN_JOB": "zeitgeist-x", "CLOUD_RUN_EXECUTION": "zeitgeist-x-1",
          "ENGINE_GITHUB_TOKEN": "a-github-token", "SOMETHING_ELSE": "stays out", "SWITCHES_BUCKET": "a-bucket"}
 
@@ -36,7 +36,7 @@ def part(name, outcomes=None, outputs=None, switches=SWITCHES, clock=time.monoto
         return next((how for words, how in (outcomes or {}).items() if words in script), "success")
 
     code = cloud_parts.main([name], START | env, run=run, now=NOW, clock=clock, switches=lambda bucket, now: switches,
-                            keys=lambda wanted: {key: f"value-of-{key}" for key in wanted})
+                            keys=lambda wanted: {key: f"value-of-{key}" for key in wanted}, starts=lambda root: True)
     return code, ran
 
 
@@ -160,7 +160,7 @@ def test_a_night_with_a_piece_runs_the_music_steps_in_their_order():
     assert code == 0
     assert [text.split(" --")[0] for text in words(ran)] == ["scripts/night_music.py due", "scripts/night_music.py list", "scripts/maintain_spend_control.py", "scripts/night_music.py choose"]
     choose = ran[-1][1]
-    assert choose["NIGHT"] == "2030-01-02" and choose["MUSIC_MONTH_USD"] == "7.75" and choose["GEMINI_API_KEY"] == "value-of-GEMINI_API_KEY"
+    assert choose["NIGHT"] == "2030-01-02" and choose["MUSIC_MONTH_USD"] == "" and choose["GEMINI_API_KEY"] == "value-of-GEMINI_API_KEY"
 
 
 def test_a_night_that_has_its_piece_asks_nothing_more():
@@ -232,13 +232,13 @@ def test_a_step_sees_the_machine_and_what_the_file_lists_and_no_key_of_another_p
 def test_each_part_asks_for_its_own_keys_and_no_other():
     asked = {}
     for name in ("music", "page", "link"):
-        cloud_parts.main([name], START, run=lambda *given: "success", now=NOW, switches=lambda *_: SWITCHES, keys=lambda wanted, name=name: asked.setdefault(name, set(wanted)) and dict.fromkeys(wanted, "x"))
+        cloud_parts.main([name], START, run=lambda *given: "success", now=NOW, switches=lambda *_: SWITCHES, keys=lambda wanted, name=name: asked.setdefault(name, set(wanted)) and dict.fromkeys(wanted, "x"), starts=lambda root: True)
     assert asked == {"music": {"GEMINI_API_KEY", "BFL_API_KEY", "UNSPLASH_ACCESS_KEY", "APIFY_TOKEN", "JAMENDO_CLIENT_ID"},
                      "page": {"HOSTINGER_API_TOKEN", "SITE_HIDDEN_PATH", "PRIVATE_WORDS", "JAMENDO_CLIENT_ID", "UNSPLASH_ACCESS_KEY"},
                      "link": {"PULSE_VOTE_SALT"}}
 
 
-@pytest.mark.parametrize("name, off", [("music", "SITE_MUSIC"), ("music", "SITE_PUBLISH"), ("page", "SITE_PUBLISH")])
+@pytest.mark.parametrize("name, off", [("music", "SITE_PUBLISH"), ("page", "SITE_PUBLISH")])
 def test_a_part_that_is_switched_off_does_nothing_and_is_not_red(name, off):
     code, ran = part(name, switches=SWITCHES | {off: "off"})
     assert code == 0 and ran == []
