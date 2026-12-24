@@ -11,7 +11,7 @@ from src.site_publish.composer import Stop, file_of
 from src.site_publish.questions import LONGEST, MOST, Questions, kept_pages
 from tests.test_page_art_director import PLAIN, WAIT, Model, build, near, tonight
 
-USUAL = 28   # the ideas; six eyes on each of three pages, and whether its act was seen; one stop with its second eye, the answer and two eyes again; which of three, and the plain page
+USUAL = 31   # the ideas; six eyes on each of three pages, what happens there held against tonight, and whether its act was seen; one stop with its second eye, the answer and two eyes again; which of three, and the plain page
 
 
 def made_page():

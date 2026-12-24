@@ -1,7 +1,7 @@
 """The art director's night: one designer that remembers everything, fresh eyes that remember nothing, and code between them.
 
 ideas      the director says what must be seen, and composes three pages, each with an act of its own
-refine     every page is built and measured, six fresh eyes look at it, each from one side (principles.toml), and the director answers each of their faults: changed,
+refine     every page is built and measured, fresh eyes look at it, each from one side (principles.toml), and the director answers each of their faults: changed,
            or kept with a reason. Then they look again, as new questions (refine.py)
 choose     fresh eyes compare the finished pages in pairs; where they don't agree, the director decides or one more fresh eye does (variations.py)
            The page also has to be better than the plain one
@@ -155,11 +155,11 @@ class ArtDirector:
     """One night. lately holds the parts of the last pages, the newest first, and remembered what is known from earlier nights, in lines. build makes a page and
     measures it; it raises Impossible with a sentence when the page can't be or has a fault. ask gives the text of an answer and raises Stop when no more can be
     asked. plain is the night's plain page.
-    weight is how the principles weigh just now (principles.weighed), read anew every night. nights are past ones as word and sentence. fit puts right in a page's file what needs no idea, such as a color that can't be read (legible.settle)."""
+    weight is how the principles weigh just now (principles.weighed), read anew every night. fit puts right in a page's file what needs no idea, such as a color that can't be read (legible.settle)."""
 
     def __init__(self, date: str, tonight: Tonight, lately: Sequence[Sequence[str]], build: Callable[[Composition], Built], ask: Asking, plain: Built | None = None,
-                 remembered: Sequence[str] = (), weight: Mapping[str, Any] | None = None, nights: Sequence[tuple[str, str]] = (), fit: Callable[[dict[str, Any]], dict[str, Any]] = lambda file: file, data: Mapping[str, Any] | None = None) -> None:
-        self.tonight, self.lately, self.build, self.ask, self.plain, self.remembered, self.nights, self.fit = tonight, lately, build, ask, plain, remembered, nights, fit
+                 remembered: Sequence[str] = (), weight: Mapping[str, Any] | None = None, fit: Callable[[dict[str, Any]], dict[str, Any]] = lambda file: file, data: Mapping[str, Any] | None = None) -> None:
+        self.tonight, self.lately, self.build, self.ask, self.plain, self.remembered, self.fit = tonight, lately, build, ask, plain, remembered, fit
         self.date, self.lot, self.steps, self.data = date, random.Random(date), [], data or book.load()
         self.told = {"word": tonight.word, "sentence": tonight.sentence}
         tells: dict[str, str] = {}
@@ -169,7 +169,7 @@ class ArtDirector:
             self.steps.append({"step": "weight", "refused": str(fault)})
         self.principles = {one["id"]: " ".join(filter(None, (one["name"], tells.get(one["id"])))) for one in self.data["principle"]}
         self.decide = [one["id"] for one in self.data["principle"] if one["group"] != "never"]
-        self.eyes = [Reviewer(one["id"], frozenset(one["again_after"]), one["when"].startswith("once")) for one in self.data["reviewer"]]
+        self.eyes = [Reviewer(one["id"], frozenset(one["again_after"]), one["when"].startswith("once")) for one in self.data["reviewer"] if not one.get("waits")]   # one that waits isn't asked
         self.happens: dict[str, str] = {}   # what the last eye that looked said happens, by the act that was meant
         self.held: dict[str, list[str]] = {}   # which two of its parts answer each other, as somebody said who saw the whole, for each version of a page, by the act too
         self.second: dict[tuple[str, int], tuple[Version, list[Finding] | None]] = {}   # what the second eye said, and of which page
@@ -306,7 +306,7 @@ class ArtDirector:
     def look(self, eye: Reviewer, page: Version, step: str = "eye") -> list[Finding] | None:
         """What one fresh eye finds. It isn't told whether somebody has looked before, nor what was changed."""
         one = next(one for one in self.data["reviewer"] if one["id"] == eye.name)
-        if eye.name == "movement" and page.composition.moves == "nothing":
+        if eye.name == "movement" and page.composition.moves == "nothing" or eye.name == "subject" and page.composition.picture == "photograph":
             return []
         own = page.composition.touch != "press"   # what a visitor does is part of what happens there
         names = [*one["pictures"], *(["touch-picture"] if own and eye.name == "meaning" else [])]
@@ -316,7 +316,8 @@ class ArtDirector:
             return None
         groups = {principle["id"]: principle["group"] for principle in self.data["principle"]}
         found = [Finding(fault["principle"], fault["what"], book.stops(self.data, fault), tuple(_shares(_box(fault["box"]))), groups[fault["principle"]] != "then", not fault["mistake"], names[fault["picture"] - 1], eye.name)
-                 for fault in book.weigh(self.data, answer["faults"])]
+                 for fault in book.weigh(self.data, answer["faults"]) if fault["mistake"] or not (eye.name == "place" and page.composition.picture == "drawing")]
+        # on a drawing lines run behind the word by design, so what "place" would have stronger there is left out
         if eye.name == "meaning" and step == "eye":
             self.happens[page.composition.says] = answer["happens"] or ""
         if eye.name == "whole" and step == "eye" and answer["answer_each_other"]:
@@ -324,17 +325,14 @@ class ArtDirector:
         between = self._between_the_lines(eye.name, answer, page)
         if step == "eye" and not between and ((eye.name == "meaning") or own and eye.name == "touch"):
             said = answer["happens"] if eye.name == "meaning" else answer["gave"][names.index("touch-picture") - 1]
-            if self._another_nights(one["matched"], said):
-                between = [Finding("act" if eye.name == "meaning" else "touch", "somebody who read only what was seen here took it for another night's page", remark=True)]
+            between = self._of_tonight("act" if eye.name == "meaning" else "touch", one["matched"], said)
         return found + [replace(fault, eye=eye.name) for fault in between]
 
-    def _another_nights(self, field: str, said: str) -> bool:
-        """Whether a fresh eye, without any picture, sorts what was seen to other nights than tonight, twice. Until that way of asking has passed its test it's no
-        more than a remark."""
-        if len({night for night in self.nights if night != (self.tonight.word, self.tonight.sentence)}) < 2 * (self.data["match"]["nights"] - 1):
-            return False
-        lot = random.Random(f"{self.date} {field} {said}")
-        return book.belongs(self.data, field, said, (self.tonight.word, self.tonight.sentence), self.nights, lot, lambda question, read: self.asked("match", question, [], read)) is False
+    def _of_tonight(self, principle: str, field: str, said: str) -> list[Finding]:
+        """Whether a fresh eye without any picture finds nothing of tonight's sentence in what was seen, twice. It's no more than a remark, and when a part is done
+        nothing is said."""
+        told = book.carried(self.data, field, said, (self.tonight.word, self.tonight.sentence), lambda question, read: self.asked("match", question, [], read))
+        return [Finding(principle, "nothing that happens here does what tonight's sentence says", remark=True)] if told and not told[0] else []
 
     def _between_the_lines(self, eye: str, answer: Mapping[str, Any], page: Version) -> list[Finding]:
         """What an answer says without calling it a fault."""

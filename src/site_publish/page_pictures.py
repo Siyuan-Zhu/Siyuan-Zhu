@@ -13,6 +13,7 @@ from src.site_publish.director_pages import AROUND, GAP, jpeg
 LONGEST = 1600    # pixels: the longest side of a picture that spend_guard.py admits
 LABEL = 34        # pixels: the line over or under a picture
 TWICE = 380, 230  # pixels of the page that are shown twice as large
+GLANCE = {"wide": 1 / 3, "phone": 1 / 2}   # how large a page is beside itself when somebody takes it in at first, reckoned from how far away a screen is and how sharply one sees beside the point one looks at
 HELD = {"wide": 4, "phone": 2}   # so many of them from each window
 HANDS = {"play": "a press on the play sign", "picture": "a press on the picture", "credit": "a finger on a link in the credits"}
 RESTS = "a finger that stays on the picture"   # on a page that answers it (touch.js), in place of the press
@@ -61,6 +62,19 @@ def still(seen: Path, window: str) -> bytes:
     shot = _open(seen, f"{window}-shown")
     shot.thumbnail((LONGEST, LONGEST), Image.Resampling.LANCZOS)
     return jpeg(shot)
+
+
+def twice(seen: Path, window: str) -> bytes:
+    """The whole page at rest in one window, small as somebody takes it in at first, and beside it as large as it is."""
+    shot = _open(seen, f"{window}-shown")
+    small = shot.resize((round(shot.width * GLANCE[window]), round(shot.height * GLANCE[window])), Image.Resampling.LANCZOS)
+    under = shot.width > shot.height
+    at = (0, small.height + GAP) if under else (small.width + GAP, 0)
+    sheet = Image.new("RGB", (at[0] + shot.width, at[1] + shot.height), AROUND)
+    sheet.paste(small, (0, 0))
+    sheet.paste(shot, at)
+    sheet.thumbnail((LONGEST, LONGEST), Image.Resampling.LANCZOS)
+    return jpeg(sheet)
 
 
 def _corners(saw: Mapping[str, Any]) -> Iterator[tuple[float, float]]:
@@ -113,5 +127,6 @@ def hand(seen: Path, kind: str, rests: bool = False) -> bytes:
 def shown(seen: Path) -> dict[str, bytes]:
     """Every picture that this page has, by its name. A page without a piece has no "piece", and what nobody can touch has no picture."""
     measured = json.loads((seen / "measured.json").read_text("utf-8"))
-    return {"arrival": arrival(seen, measured["arrival"]), "wide": still(seen, "wide"), "phone": still(seen, "phone"), "places": places(seen, measured["sizes"]),
+    return {"arrival": arrival(seen, measured["arrival"]), "wide": still(seen, "wide"), "phone": still(seen, "phone"),
+            **{f"{window}-twice": twice(seen, window) for window in GLANCE}, "places": places(seen, measured["sizes"]),
             **({"piece": piece(seen, measured["piece"])} if measured.get("piece") else {}), **{f"touch-{kind}": hand(seen, kind, kind == "picture" and measured.get("rests", False)) for kind in measured.get("touch", ())}}

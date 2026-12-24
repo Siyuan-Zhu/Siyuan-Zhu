@@ -1,18 +1,16 @@
 """The principles that a page answers to, and the fresh eyes that look for them, read from principles.toml.
 
 loose() finds a principle that nothing carries out, and a check or a reviewer that serves none. question() puts a reviewer's question together, read_answer()
-takes the answer apart, belongs() says whether what an eye has seen is tonight's, stops() says which fault keeps a page back, and weigh() which one is mended first.
+takes the answer apart, carried() says what of tonight's sentence that does, stops() says which fault keeps a page back, and weigh() which one is mended first.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from importlib import import_module
 import inspect
 import json
 from pathlib import Path
-from random import Random
 import re
-from string import ascii_uppercase
 import tomllib
 from types import ModuleType
 from typing import Any
@@ -113,37 +111,36 @@ def question(data: Mapping[str, Any], reviewer: str) -> str:
     return "\n".join((shared["opening"], one["question"], shared["closing"], f"{{{one['answer']}, {shared['answer']}}}"))
 
 
-def match(data: Mapping[str, Any], field: str, said: str, tonight: Night, others: Sequence[Night], lot: Random) -> tuple[str, str]:
-    """The question that sorts what an eye has said to one of six nights, and the letter that is tonight's. others holds five past nights."""
+def match(data: Mapping[str, Any], field: str, said: str, tonight: Night) -> str:
+    """The question that holds what an eye has said against tonight's sentence."""
     form = data["match"]
-    if len(others) != form["nights"] - 1 or tonight in others:
-        raise ValueError(f"a match needs {form['nights'] - 1} nights beside tonight")
-    nights = [tonight, *others]
-    lot.shuffle(nights)
-    told = {"description": said, "nights": {letter: f"{word}: {sentence}" for letter, (word, sentence) in zip(ascii_uppercase, nights)}}
-    return f"{form['question'].replace('WHAT', form['what'][field])}\nAs JSON:\n{json.dumps(told, ensure_ascii=False)}", ascii_uppercase[nights.index(tonight)]
+    return f"{form['question'].replace('WHAT', form['what'][field])}\nAs JSON:\n{json.dumps({'description': said, 'night': ': '.join(tonight)}, ensure_ascii=False)}"
 
 
-def read_match(data: Mapping[str, Any], text: str, tonight: str) -> bool:
-    """Whether what the eye has said belongs to tonight: only when it names tonight first. Raises ValueError when the answer can't be used."""
-    answer, letters = _json(text), ascii_uppercase[:data["match"]["nights"]]
-    if type(answer) is not dict or set(answer) != {"first", "second"} or any(one is not None and (type(one) is not str or len(one) != 1 or one not in letters) for one in answer.values()):
-        raise ValueError(f"first and second are each a letter from A to {letters[-1]}, or null")
-    return answer["first"] == tonight
+def read_match(text: str, tonight: Night) -> tuple[str, str]:
+    """The words of tonight that are done, and the words that carry its point and aren't. Either may be empty. Raises ValueError when the answer can't be used, and
+    that is also when it quotes words that don't stand there, or names words for nothing done."""
+    answer = _json(text)
+    if type(answer) is not dict or set(answer) != {"done", "says", "lost"} or any(one is not None and type(one) is not str for one in answer.values()):
+        raise ValueError("done, says and lost are each a sentence or words, or null")
+    if answer["done"] is None and answer["says"] is not None:
+        raise ValueError("says is null when nothing is done")
+    there = set(re.findall(r"\w+", " ".join(tonight).casefold()))
+    for name in ("says", "lost"):
+        words = set(re.findall(r"\w+", (answer[name] or "").casefold()))
+        if not words <= there or answer[name] is not None and not words:
+            raise ValueError(f"{name} is copied from tonight's word or sentence, word for word")
+    return answer["says"] or "", answer["lost"] or ""
 
 
-def belongs(data: Mapping[str, Any], field: str, said: str, tonight: Night, others: Sequence[Night], lot: Random, ask: Callable[[str, Callable[[str], bool]], bool | None]) -> bool | None:
-    """Whether what happens on a page, or answers a touch, belongs to tonight's sentence. A no is asked once more with five other nights, and counts only when it
-    comes again. others are past nights, ten at least. ask puts a question and reads its answer with the function that it's given; None is no answer, and then nobody knows."""
-    many, past = data["match"]["nights"] - 1, [night for night in dict.fromkeys(others) if night != tonight]
-    if len(past) < 2 * many:
-        raise ValueError(f"whether something belongs to a night can't be asked with fewer than {2 * many} others")
-    drawn = lot.sample(past, 2 * many)
-    for five in (drawn[:many], drawn[many:]):
-        asked, letter = match(data, field, said, tonight, five, lot)
-        if (told := ask(asked, lambda text: read_match(data, text, letter))) is not False:
+def carried(data: Mapping[str, Any], field: str, said: str, tonight: Night, ask: Callable[[str, Callable[[str], tuple[str, str]]], tuple[str, str] | None]) -> tuple[str, str] | None:
+    """What of tonight's sentence is done by what happens on a page, or answers a touch, and what isn't (read_match). When nothing is done it's asked once more, and
+    counts only when it comes again. ask puts a question and reads its answer with the function that it's given; None is no answer, and then nobody knows."""
+    for _ in range(2):
+        told = ask(match(data, field, said, tonight), lambda text: read_match(text, tonight))
+        if told is None or told[0]:
             return told
-    return False
+    return told
 
 
 def _named(one: Any, about: Mapping[str, str], pictures: int, wrong: bool) -> dict[str, Any]:

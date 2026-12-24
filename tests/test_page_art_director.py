@@ -54,7 +54,7 @@ def tonight_in(question):
 
 
 def tonight_in_match(question):
-    return "Gaudete: A rose-lit pause of enduring joy in midwinter." in json.loads(question.splitlines()[-1])["nights"].values()
+    return "Gaudete: A rose-lit pause of enduring joy in midwinter." == json.loads(question.splitlines()[-1])["night"]
 
 
 class Model:
@@ -62,9 +62,9 @@ class Model:
 
     order = ["count", "come back", "wait", "lean in", "plain"]   # the best first
 
-    def __init__(self, pages=(BACK, COUNT, WAIT), more=(LEAN,), wrong=lambda seen, eye: None, mend=None, money=999, sorts=lambda told: next(letter for letter, night in told["nights"].items() if night.startswith("Gaudete"))):
+    def __init__(self, pages=(BACK, COUNT, WAIT), more=(LEAN,), wrong=lambda seen, eye: None, mend=None, money=999, says="enduring joy", lost=None):
         self.pages, self.more, self.wrong, self.mend, self.money = list(pages), list(more), wrong, mend or (lambda told: {"sentence": "bar"}), money
-        self.asked, self.questions, self.shown, self.sorts = [], [], [], sorts
+        self.asked, self.questions, self.shown, self.says, self.lost = [], [], [], says, lost
 
     def __call__(self, step, question, pictures) -> str:
         self.asked.append(step)
@@ -113,7 +113,7 @@ class Model:
         return {"same": one == other}
 
     def match(self, question, pictures, _):
-        return {"first": self.sorts(json.loads(question.splitlines()[-1])), "second": None}
+        return {"done": "Something is done.", "says": self.says, "lost": self.lost}
 
     def pictures_of(self, step):
         return sum(shown for asked, shown in zip(self.asked, self.shown) if asked == step)
@@ -154,7 +154,7 @@ class AGoodNight(unittest.TestCase):
         run(model)
         looks = [step for step in model.asked if step.startswith("eye")]
         self.assertEqual(len(looks), 18)
-        self.assertEqual(looks[:6], [f"eye {one['id']}" for one in DATA["reviewer"]])
+        self.assertEqual(looks[:6], [f"eye {one['id']}" for one in DATA["reviewer"] if "waits" not in one])
 
     def test_no_eye_is_told_what_was_meant_or_that_somebody_looked_before(self):
         model = Model(wrong=near("count", "space", "distance", True))
@@ -166,27 +166,26 @@ class AGoodNight(unittest.TestCase):
             if step.startswith("choose better"):
                 self.assertEqual(tonight_in(question), {"word": "Gaudete", "sentence": "A rose-lit pause of enduring joy in midwinter."})
 
-    def test_what_happens_is_sorted_to_a_night_by_an_eye_without_pictures(self):
-        nights = [(f"Word {number}", f"Sentence {number}.") for number in range(12)]
+    def test_what_happens_is_held_against_tonight_by_an_eye_without_pictures(self):
         model = Model()
-        end = run(model, nights=nights)
-        self.assertEqual(model.asked.count("match"), 3)   # one question a page, when it's tonight's
+        end = run(model)
+        self.assertEqual(model.asked.count("match"), 3)   # one question a page, when the first answer is a yes
         self.assertTrue(all(tonight_in_match(question) for step, question in zip(model.asked, model.questions) if step == "match"))
         self.assertEqual(model.pictures_of("match"), 0)
         self.assertEqual(len(end.record["finished"]), 3)
 
-    def test_a_page_sorted_to_other_nights_twice_is_told_so_and_still_goes_up(self):
-        nights = [(f"Word {number}", f"Sentence {number}.") for number in range(12)]
-        model = Model(sorts=lambda told: None)
-        end = run(model, nights=nights)
+    def test_a_page_that_does_nothing_of_the_sentence_is_told_so_and_still_goes_up(self):
+        model = Model(says=None)
+        end = run(model)
         self.assertEqual(model.asked.count("match"), 6)
         self.assertEqual((len(end.record["finished"]), end.short), (3, False))
-        self.assertIn("took it for another night's page", json.dumps(end.record))
+        self.assertIn("nothing that happens here does what tonight's sentence says", json.dumps(end.record))
 
-    def test_too_few_past_nights_ask_nothing(self):
-        model = Model()
-        run(model, nights=[(f"Word {number}", "A sentence.") for number in range(9)] + [("Gaudete", "A rose-lit pause of enduring joy in midwinter.")])
-        self.assertNotIn("match", model.asked)
+    def test_the_director_is_not_told_which_words_seem_to_be_missing(self):
+        model = Model(says="rose-lit", lost="enduring joy")
+        end = run(model)
+        self.assertEqual((model.asked.count("match"), len(end.record["finished"]), end.short), (3, 3, False))
+        self.assertNotIn("does what tonight's sentence says", json.dumps(end.record))
 
     def test_a_fault_is_mended_looked_at_again_and_the_changed_page_goes_up(self):
         model = Model(wrong=near("count", "space", "distance", True))
@@ -199,8 +198,8 @@ class AGoodNight(unittest.TestCase):
     def test_who_looks_at_finished_pages_only_waits_until_nothing_stops_the_page(self):
         model = Model(pages=(COUNT, BACK, WAIT), wrong=near("count", "space", "distance", True))
         run(model)
-        self.assertEqual(model.asked[1:7], ["eye meaning", "eye place", "eye space", "second space", "eye movement", "eye touch"])
-        self.assertEqual((model.asked[7], sorted(model.asked[8:11])), ("answer", ["eye meaning", "eye space", "eye whole"]))
+        self.assertEqual(model.asked[1:8], ["eye meaning", "match", "eye place", "eye space", "second space", "eye movement", "eye touch"])
+        self.assertEqual((model.asked[8], sorted(model.asked[9:13])), ("answer", ["eye meaning", "eye space", "eye whole", "match"]))
 
     def test_one_page_first_and_then_the_others_in_one_question(self):
         model = Model(wrong=lambda seen, eye: ("edge", True) if eye == "space" and seen["sentence"] != "bar" else None)
@@ -236,7 +235,7 @@ class AGoodNight(unittest.TestCase):
         model = Model(wrong=lambda seen, eye: ("place", False) if eye == "place" else None)
         end = run(model)
         self.assertEqual((len(end.record["finished"]), model.asked.count("answer")), (3, 0))
-        self.assertEqual(end.record["finished"][0]["faults"][0]["answer"], "none needed")
+        self.assertEqual(end.record["finished"][1]["faults"][0]["answer"], "none needed")
         model = Model(wrong=lambda seen, eye: ("place", False) if eye == "place" else near("count", "space", "edge", True)(seen, eye))
         run(model)
         told = next(tonight_in(question) for step, question in zip(model.asked, model.questions) if step == "answer")
@@ -257,7 +256,7 @@ class AGoodNight(unittest.TestCase):
     def test_every_step_has_a_name_that_the_limits_know(self):
         model = Model(wrong=near("count", "place", "scene", True))
         run(model)
-        self.assertEqual({step.partition(" ")[0] for step in model.asked}, {"ideas", "eye", "second", "same", "answer", "choose"})
+        self.assertEqual({step.partition(" ")[0] for step in model.asked}, {"ideas", "eye", "second", "match", "same", "answer", "choose"})
 
     def test_the_director_remembers(self):
         model = Model(wrong=lambda seen, eye: ("edge", True) if (seen["verb"], eye) == ("count", "space") else None,
@@ -302,6 +301,32 @@ class WhatKeepsAPageOut(unittest.TestCase):
         end = run(Says())
         self.assertIsNotNone(end.file)
         self.assertIn(("together", "none needed"), {(fault["principle"], fault["answer"]) for one in end.record["finished"] for fault in one["faults"]})
+
+    def test_what_could_be_stronger_about_a_word_among_a_drawing_s_lines_is_told_to_nobody(self):
+        """On a drawing lines run behind the word by design. What is wrong there still counts, and so does the remark on a photograph."""
+        def seen(verb, mistake):
+            end = run(Model(wrong=near(verb, "place", "place", mistake)))
+            return [fault["principle"] for one in end.record["finished"] for fault in one["faults"]]
+        self.assertEqual(seen("come back", False), [])
+        self.assertEqual(seen("count", False), ["place"])
+        self.assertEqual(seen("come back", True), ["place"])
+
+    def test_an_eye_that_waits_for_its_test_is_not_asked(self):
+        model = Model(wrong=near("come back", "subject", "seen", True))
+        self.assertEqual(run(model).record["dropped"], run(Model()).record["dropped"])
+        self.assertFalse([step for step in model.asked if "subject" in step])
+
+    def test_once_it_has_passed_it_is_asked_about_drawings_and_one_that_shows_nothing_stays_out(self):
+        passed = copy.deepcopy(DATA)
+        next(one for one in passed["reviewer"] if one["id"] == "subject").pop("waits")
+        model = Model(pages=(BACK, WAIT, LEAN), more=(), wrong=lambda seen, eye: ("seen", True) if (seen["verb"], eye) == ("come back", "subject") else None)
+        end = run(model, data=passed)
+        self.assertIn("second subject", model.asked)
+        self.assertEqual({fault["principle"] for one in end.record["dropped"] for fault in one["faults"] if fault["stops"]}, {"sound"})
+        self.assertNotEqual(end.file["act"]["verb"], "come back")
+        model = Model(pages=(COUNT, WAIT, LEAN), more=())
+        run(model, data=passed)
+        self.assertNotIn("eye subject", model.asked)
 
     def test_in_a_drawing_the_word_may_be_part_of_it(self):
         class Says(Model):
