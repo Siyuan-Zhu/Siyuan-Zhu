@@ -6,7 +6,8 @@ last_scenes.tell puts before its last line. The nights are asked in order. A nig
 before it asked for, as it would in service, and the published scenes of the nights before the test. There is no
 second try and no photograph. An answer whose word the night's rules refuse still counts, because the scene is what is
 tested. Nothing is asked unless all twelve nights are ready: their request is kept, the same model wrote it, and every
-scene they need is there. A limit of 0 makes only this check and is free. The limit is MAX_USD at most, over all
+scene they need is there. A limit above 0 is refused unless the month could also pay every public edition still to
+come. A limit of 0 makes only this check and is free. The limit is MAX_USD at most, over all
 starts together. One private record is stored per night, a stored night is never asked again, and only numbers are
 printed.
 
@@ -26,7 +27,7 @@ import random
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from io import StringIO
 from pathlib import Path
@@ -38,6 +39,7 @@ sys.path.insert(0, str(ROOT))
 from scripts import compare_notice as cn
 from scripts.compare_arms_local import _inside_git_checkout, _write_private
 from scripts.compare_notice import _client_and_guard, _store
+from scripts.rival_run import PUBLIC_NIGHT_USD, room
 from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import last_scenes
 from src.zeitgeist.model_choice import GEMINI_4, resolve_run_models
@@ -58,6 +60,8 @@ FAILED_LINE = "[compare_scenes] failed=1"
 PAGE_LINE = "[compare_scenes] pairs=%d only_in_rows=%d left_out=%d"
 # Beside compare_notice's own reasons to stop, 1 to 6.
 STOP_NOT_READY, STOP_NO_REPLY = 7, 8
+# Beside compare_notice's own refusals, 1 to 6.
+REFUSE_NO_ROOM = 7
 
 
 @dataclass(frozen=True)
@@ -196,6 +200,11 @@ def _cap(text: str) -> Optional[Decimal]:
     return cap if cap.is_finite() and Decimal("0") <= cap <= MAX_USD else None
 
 
+def _today() -> str:
+    """The date by the clock that the ledger's month goes by."""
+    return datetime.now(timezone.utc).date().isoformat()
+
+
 def _model() -> str:
     return resolve_run_models(pipeline.load_orbit_config(ROOT / "config" / "orbit_sources.json")).current("director")
 
@@ -209,6 +218,9 @@ def _run_main(text: str) -> Tuple[str, int]:
     client, guard = _client_and_guard() if cap else (None, None)
     if cap and client is None:
         return REFUSED_LINE % cn.REFUSE_CLIENT, 2
+    # Today's edition may still be ahead, so its night is kept free as well.
+    if cap and not room(guard, cap + PUBLIC_NIGHT_USD, _today()):
+        return REFUSED_LINE % REFUSE_NO_ROOM, 2
     counts = run_test(_store(), client, guard, model=model, max_usd=cap)
     line = COUNTS_LINE % tuple(counts[name] for name in ("nights", "ready", "calls", "readable", "stopped"))
     return line, 3 if counts["stopped"] else 0
