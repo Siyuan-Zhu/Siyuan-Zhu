@@ -338,7 +338,7 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd{display:inline;font-size:0;overflow-wrap:anywhere}
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd>a:first-child,:root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd>span.nb{font-size:17px;font-weight:500;color:var(--ink);margin-inline-end:.45em}
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer dd>a[aria-label],:root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .end>a{font-size:15px}
-  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .end>a:first-child{margin-inline-end:.6em}
+  :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .end>a:first-of-type{margin-inline-end:.6em}
   /* one underline style for every link; each link is at least 24 px tall */
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer a{min-height:24px;min-width:0;padding-block:0;line-height:1.6;text-decoration-thickness:.5px;text-underline-offset:.2em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent)}
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .way:not(#_){display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:baseline;gap:0 1.4em;min-height:0;margin:calc(var(--phrase)*.618) 0 0}
@@ -432,6 +432,7 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   html:root:root[data-phone="entry"] #credits dd>*{font-size:16.5px;max-width:100%}
   /* The source and its licence stand on one line where they fit; the longest licence takes a second one. */
   html:root:root[data-phone="entry"] #credits dd .end{white-space:normal}
+  html:root:root[data-phone="entry"] #credits dd .dot{display:none}   /* source and licence have a line of their own here */
   html:root:root[data-phone="entry"] #credits dd .end a{white-space:nowrap}
   html:root:root[data-phone="entry"] #credits dd a{min-height:24px;padding-block:0}
   /* one underline for every link, the privacy link's faint one */

@@ -25,7 +25,7 @@ from src.sound.engrave import MAX_BYTES
 from src.sound.listen_page import DRAWN_LAYOUTS, SealedFiles, SiteReport, accepted_nights, fits_a_phone, read_drawn
 from src.sound.moves import lift, read_move
 from src.sound.moves import refused as not_there
-from src.sound.scene import SCENES, Dress, phone_letters, read_dress, reads_on, takes_scene, worn
+from src.sound.scene import SCENES, Dress, phone_letters, read_dress, reads_on, runs_out_in_the_dark, takes_scene, worn
 from src.sound.space import ACROSS, APART, BRIGHT, LIGHT, OFF_MIDDLE, PLAIN_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, composition, place_and_side, takes_light
 from src.sound.tab_icon import icons, read_icon
 
@@ -59,6 +59,7 @@ RESTING = {
     "space: aside": ("the words only stand beside the photograph, and nothing in the picture asks for it", _REBUILT),
     "space: facing": ("the words only stand beside the photograph, and nothing in the picture asks for it", _REBUILT),
     "space: across": ("the word runs over the whole width whatever the photograph shows", _REBUILT),
+    "space: corner": ("on a very wide screen its left side is left over", "it holds together there too, and somebody who didn't build it passes it"),
     "space: light": ("on most dark nights its ground looks dirty", "its ground is mended, and somebody who didn't mend it passes it on dark nights"),
 }
 # For so many nights a layout that a visitor would call the same page doesn't come back. The plain one, a whole picture with the words under it, can come once a week.
@@ -99,7 +100,8 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
         inks = dressed.colours["dark"]
         word, small = inks["word"] or inks["ink"], (inks["ink"], inks["quiet"])
         spaces += [scene for scene in SCENES if takes_scene(dressed, scene, hearts, facts.keep if facts else None)
-                   and reads_on(photograph, scene, word, small, phone_letters(dressed, facts.keep) if scene == "spine" else ())]
+                   and reads_on(photograph, scene, word, small, phone_letters(dressed, facts.keep) if scene == "spine" else ())
+                   and (scene != "room" or runs_out_in_the_dark(photograph))]
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in spaces]
 
 

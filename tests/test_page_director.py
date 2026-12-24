@@ -264,8 +264,8 @@ class ChooseTests(unittest.TestCase):
         self.assertEqual(sorted(data for data, _ in self.asked[3][2][2:]), [b"3", b"4"])   # a page that it has seen is not shown again
 
     def test_a_kind_that_rests_stays_away_in_the_second_round_too(self):
-        choice = self.night(MARKS, self.NONE, MARKS | {"keep": []}, lately=("whole, words under it",), build=lambda marks: [CORNER] if marks["keep"] else [WHOLE])
-        self.assertEqual((choice.by, choice.file["pick"], choice.composition), ("plain", "space: corner", "corner"))
+        choice = self.night(MARKS, self.NONE, MARKS | {"keep": []}, lately=("whole, words under it",), build=lambda marks: [EDGE] if marks["keep"] else [WHOLE])
+        self.assertEqual((choice.by, choice.file["pick"], choice.composition), ("plain", "space: edge", "window, words under it"))
 
     def test_none_twice_gives_the_plain_page_with_the_marks_it_was_built_from(self):
         choice = self.night(MARKS, self.NONE, MARKS | {"keep": []}, self.NONE, build=lambda marks: [WHOLE, EDGE] if marks["keep"] else [SKY, CORNER])

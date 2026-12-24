@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
-from src.sound.scene import AIR_OVER, AIR_UNDER, SCENES, SPINE_FOOT, Dress, warmed, worn
+from src.sound.scene import AIR_BESIDE, SCENES, Dress, warmed, worn
 from src.sound.space import (
     APART, BRIGHT, DEFAULT_SPACE, LIGHT, OFF_MIDDLE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
 )
@@ -287,8 +287,8 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
         if space in ("room", "spine") and facts.keep:   # a phone shows the middle of what must be seen, and the word stands under it or beside it
             values |= {"kx": _short((min(box[0] for box in facts.keep) + max(box[2] for box in facts.keep)) / 2), "ky": _short(max(box[3] for box in facts.keep))}
-        if space == "spine" and facts.keep:   # a window wider than the photograph takes some of its top and foot, but not of this
-            values |= {"stay-from": _short(max(0.0, min(box[1] for box in facts.keep) - AIR_OVER)), "stay-to": _short(min(1.0, max(SPINE_FOOT, max(box[3] for box in facts.keep) + AIR_UNDER)))}
+        if space == "spine" and facts.keep:   # only at the right of it the photograph runs out
+            values["stay-right"] = _short(min(1.0, max(box[2] for box in facts.keep) + AIR_BESIDE))
         if space == "room":
             colours = night.colours["dark"]   # a scene has one ground for every reader
             values["warm"] = warmed(colours["word"] or colours["ink"], colours["accent"])
@@ -416,7 +416,9 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
         return escape(marks.get(name, name))
 
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
-    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space != "spine" and space in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    if space == "spine":   # it is as high as the window, and no wider than this
+        sizes = f"(max-width:760px) 110vw, min(122vw,{tall})"
     if high := {"room": 72, "spine": 62}.get(space):   # on an upright window it is so many of 100 parts of the window high, so far wider than the window: at 100vw a phone would load a blurred one
         sizes = f"(orientation:portrait) {round(high * night.photo_width / night.photo_height)}vh, " + sizes
     if picture.name and picture.companion:
@@ -487,30 +489,29 @@ def _sound_html(night: Night, bar: int, art: Sequence[str] = (), photograph: boo
     )
 
 
-NARROW_DOT = "\u00a0· "
+DOT = "·\u00a0"   # goes to the next line with what follows it: at the end of a line it would stand alone
 
 
-def _music_credit(raw: Mapping[str, object], narrow: bool = False) -> str:
-    """In a narrow column the first dot stays with the name, and what follows it goes to the next line in one piece."""
+def _music_credit(raw: Mapping[str, object]) -> str:
+    """The name, then the source and its licence in one piece, which goes to the next line with its dot where the line is too short."""
     piece = {name: escape(str(value)) for name, value in raw.items()}
     maker = piece["maker"] if piece["credit"] == "by" else f'{piece["credit"]} {piece["maker"]}'
-    links = f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> · <a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>'
-    name = f'<span class="nb">{maker}</span>'
-    return f'{name}{NARROW_DOT if narrow else " · "}<span class="end">{links}</span>'
+    links = f'<a class="nb" href="{piece["url"]}">{piece["source"]}</a> {DOT}<a class="nb" href="{piece["licence_url"]}">{piece["licence"]}</a>'
+    return f'<span class="nb">{maker}</span> <span class="end"><span class="dot">{DOT}</span>{links}</span>'
 
 
 NEAR = 24   # letters: so long a name stands on one line with "Unsplash", under the longer words of a drawing
 
 
 def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False, icon: str | None = None, shown: str = "Photograph:") -> str:
-    music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece, narrow)}</dd></div>' if night.piece else ""
+    music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
     # On a night with music, by the owner's word (19 Dec 2026, 18:12), for Jamendo's API terms 3.1; the privacy page is always on the site.
     # The link carries the night and the mark of its icon, so that the privacy page can lead back to it and show the same icon (privacy.js).
     mark = f"&amp;icon={icon.split('.')[-2]}" if icon else ""
     privacy = f'<a id="privacy" href="{PRIVACY_PATH}?from={night.date}{mark}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""
     unsplash = f'<a href="{_credit_link(night.photo_page)}" aria-label="This photograph on Unsplash">Unsplash</a>'
     photograph = f'<a href="{_credit_link(night.profile)}">{escape(night.photographer)}</a>' + (
-        f'{NARROW_DOT}<span class="end">{unsplash}</span>' if narrow else f" · {unsplash}")
+        f' <span class="end">{DOT}{unsplash}</span>' if narrow else f" {DOT}{unsplash}")
     near = ' class="nb"' if shown != "Photograph:" and len(night.photographer) <= NEAR else ""
     # One wording on every template. The music comes last, so that the place kept for it falls at the foot of the credits.
     return (f'<footer><div class="cred"><time class="fdate caps" datetime="{night.date}">{_date_text(night.date)}</time><dl id="credits">'
