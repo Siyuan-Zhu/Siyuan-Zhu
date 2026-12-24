@@ -1,0 +1,36 @@
+name: Night rows
+
+# Says how today's parts of the night ended in Google Cloud, in fixed words (scripts/night_rows.py). It reads and changes nothing. Started by hand only.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: night-rows
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  rows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: How the parts ended
+        timeout-minutes: 3
+        env:
+          STATE_STORE_BACKEND: firestore
+          FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
+          FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
+          GCP_PROJECT_ID: git-readme-features
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+        run: python scripts/night_rows.py

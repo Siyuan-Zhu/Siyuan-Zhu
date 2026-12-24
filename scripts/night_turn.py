@@ -172,15 +172,19 @@ def main(argv: list[str], now: datetime | None = None, opened=from_settings) -> 
         print("[night_turn] refused: asked or look")
         return 2
     now = now or datetime.now(timezone.utc)
+    store = None
     if edition_out(day := day_of(now)):
         # a start by GitHub's own clock does nothing without an answer, so it needn't hold the queue for long
-        said = look(opened(), day, **({"patience": 60} if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else {}))
+        said = look(store := opened(), day, **({"patience": 60} if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else {}))
         print("[night_turn] " + ("nothing to make: Google is at work, or the page has had its upload" if said["google"] else "the night is GitHub's" if said["taken"] else "nobody could be asked"))
     else:
         from src.site_publish.nightly import LAST_TRY   # after it the page job itself says that there is no edition
         said = AT_WORK if now.astimezone(NEW_YORK).time() < LAST_TRY else ALONE
         print("[night_turn] no edition on main yet")
     tell(**said)
+    if store is not None:   # after the answer, so that nothing here can hold it up
+        from scripts import night_rows
+        night_rows.show(store, day, now.timestamp())
     return 0
 
 

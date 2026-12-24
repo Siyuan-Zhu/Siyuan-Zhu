@@ -10,6 +10,7 @@ import pytest
 
 from scripts import cloud_parts
 from scripts.cloud_parts import Unknown
+from src.state_store import InMemoryStateStore
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2030, 1, 2, 8, 57, 1, tzinfo=timezone.utc)
@@ -54,6 +55,7 @@ class Turn:
 
     def __call__(self, name, night, now):
         self.asked = (name, night, now)
+        self.store, self.day, self.part = InMemoryStateStore(), "2030-01-02", name
         return self
 
     def begin(self):
