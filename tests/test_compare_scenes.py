@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -227,9 +227,21 @@ def test_it_stands_apart_from_the_comparison_it_borrows_from():
 # What it says in public
 
 
-def _main(monkeypatch, store, client, *args):
+class MonthGuard(FakeGuard):
+    """A guard whose month has a ceiling of 30 and this much of it in use."""
+
+    def __init__(self, used="5"):
+        super().__init__(cost="0.29")
+        self.used = used
+
+    def snapshot(self):
+        return {"cash_ceiling_usd": "30", "cash_exposure_usd": self.used}
+
+
+def _main(monkeypatch, store, client, *args, used="5", today="2026-12-24"):
     monkeypatch.setattr(cs, "_store", lambda: store)
-    monkeypatch.setattr(cs, "_client_and_guard", lambda: (client, FakeGuard(cost="0.29")) if client else (None, None))
+    monkeypatch.setattr(cs, "_today", lambda: today)
+    monkeypatch.setattr(cs, "_client_and_guard", lambda: (client, MonthGuard(used)) if client else (None, None))
     monkeypatch.setenv("ZEITGEIST_DIRECTOR_MODEL", MODEL)
     return cs.main(["run", "--max-usd", *args])
 
@@ -276,6 +288,34 @@ def test_a_free_check_needs_no_key_and_a_question_does(monkeypatch, capsys):
     assert "ready=12 calls=0" in capsys.readouterr().out
     assert _main(monkeypatch, _store(), None, "3.50") == 2
     assert capsys.readouterr().out == cs.REFUSED_LINE % cn.REFUSE_CLIENT + "\n"
+
+
+@pytest.mark.parametrize("today, used, asked", [
+    ("2026-12-24", "21.70", 12),        # 3.50 for the test, and 0.60 for each of the eight editions from the 24th to the 31st
+    ("2026-12-24", "21.71", 0),
+    ("2026-12-31", "25.90", 12),
+    ("2026-12-31", "25.91", 0),
+])
+def test_a_month_that_could_not_also_pay_the_editions_to_come_is_refused(monkeypatch, capsys, today, used, asked):
+    store, client = _store(), FakeClient(_answers)
+    assert _main(monkeypatch, store, client, "3.50", used=used, today=today) == (0 if asked else 2)
+    assert len(_stored(store)) == asked
+    if not asked:
+        assert capsys.readouterr().out == cs.REFUSED_LINE % cs.REFUSE_NO_ROOM + "\n"
+
+
+def test_the_day_goes_by_the_clock_of_the_ledger(monkeypatch):
+    class Evening(datetime):
+        @classmethod
+        def now(cls, tz=None):      # 20:30 on December 31 in New York; the ledger is January's already
+            return datetime(2027, 1, 1, 1, 30, tzinfo=timezone.utc).astimezone(tz)
+    monkeypatch.setattr(cs, "datetime", Evening)
+    assert cs._today() == "2027-01-01"
+
+
+def test_the_free_check_reads_no_month(monkeypatch, capsys):
+    assert _main(monkeypatch, _store(), FakeClient(), "0", used="30") == 0
+    assert "ready=12 calls=0" in capsys.readouterr().out
 
 
 def test_an_unready_night_fails_the_step(monkeypatch, capsys):
