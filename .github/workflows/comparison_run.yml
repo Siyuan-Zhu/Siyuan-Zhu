@@ -12,7 +12,10 @@ name: Comparison Run
 # up to that many dollars (0.50 in all starts together, counted from the stored records; it refuses unless the store is Firestore),
 # stores one private record per night, and prints numbers, dates and fixed words only. With lead_max_usd set,
 # scripts/compare_lead.py asks the Director and the photo judge about the past nights in lead_plan again, each with its
-# themes in the order the plan gives, up to that many dollars, and stores one private record per night and order. With replay_nights set,
+# themes in the order the plan gives, up to that many dollars, and stores one private record per night and order. With scenes_max_usd set,
+# scripts/compare_scenes.py asks the Director about twelve December nights once more, each told the scenes of the nights before it,
+# up to that many dollars (3.50 in all starts together; 0 only checks that the nights are ready, for free), and stores one private
+# record per night. With replay_nights set,
 # scripts/replay_lead.py alone runs: it is free, reads the archive of that many nights and writes nothing. With reflect set to "true"
 # the reflector then runs on the newest record of the named arm and stores its numbers on that record. The log carries
 # numbers and public model names only.
@@ -79,6 +82,11 @@ on:
         type: string
         required: false
         default: ""
+      scenes_max_usd:
+        description: "Ask twelve December nights again with the scenes before them, up to this many dollars (3.50 at most); 0 only checks, for free; empty skips it"
+        type: string
+        required: false
+        default: ""
       replay_nights:
         description: "Free, and alone: which theme would have led on this many past nights if announcements gave way (60 at most)"
         type: string
@@ -100,7 +108,7 @@ jobs:
       github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&
       (github.repository == 'Siyuan-Zhu/readme-live-sandbox' || github.repository == 'Siyuan-Zhu/Siyuan-Zhu')
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '' || inputs.facts_max_usd != '') && 60 || 25 }}
+    timeout-minutes: ${{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '' || inputs.facts_max_usd != '' || inputs.scenes_max_usd != '') && 60 || 25 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -178,6 +186,7 @@ jobs:
           LEAD_MAX_USD: ${{ inputs.lead_max_usd }}
           FACTS_PLAN: ${{ inputs.facts_plan }}
           FACTS_MAX_USD: ${{ inputs.facts_max_usd }}
+          SCENES_MAX_USD: ${{ inputs.scenes_max_usd }}
           REPLAY_NIGHTS: ${{ inputs.replay_nights }}
         shell: python
         run: |
@@ -209,6 +218,10 @@ jobs:
               lead = [sys.executable, "scripts/compare_lead.py", "--plan", os.environ.get("LEAD_PLAN", "").strip(), "--max-usd", os.environ.get("LEAD_MAX_USD", "").strip()]
               lead_code = subprocess.run(lead).returncode
               code = code or lead_code
+          if os.environ.get("SCENES_MAX_USD", "").strip():
+              scenes = [sys.executable, "scripts/compare_scenes.py", "run", "--max-usd", os.environ.get("SCENES_MAX_USD", "").strip()]
+              scenes_code = subprocess.run(scenes).returncode
+              code = code or scenes_code
           if os.environ.get("REFLECT", "") == "true":
               reflect = [sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", os.environ.get("REFLECT_ARM", "")]
               if os.environ.get("REFLECT_MODEL", "").strip():

@@ -95,6 +95,12 @@ def test_the_lead_comparison_adds_two_inputs_and_no_other():
         assert re.search(r"\n      " + name + r":\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
 
 
+def test_the_last_scenes_add_one_input_before_the_free_replay():
+    on = _top_level(_text(), "on")
+    assert re.findall(r"\n      ([a-z_]+):\n", on)[10:] == ["facts_plan", "facts_max_usd", "scenes_max_usd", "replay_nights"]
+    assert re.search(r"\n      scenes_max_usd:\n(?: {8}.*\n)*? {8}default: \"\"", on + "\n")
+
+
 def test_condition_permissions_concurrency_timeout_and_setup_match_the_private_run():
     text, private = _text(), PRIVATE.read_text(encoding="utf-8")
     for key in ("permissions", "concurrency"):
@@ -108,7 +114,7 @@ def test_condition_permissions_concurrency_timeout_and_setup_match_the_private_r
     # It also checks who triggered it, as owner_repair.yml does: a re-run by someone else is refused.
     assert _job_header(text) == _job_header(private).replace(
         "    timeout-minutes: 15\n",
-        "    timeout-minutes: " + D + "{{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '' || inputs.facts_max_usd != '') && 60 || 25 }}\n").replace(
+        "    timeout-minutes: " + D + "{{ inputs.lead_max_usd != '' && 150 || (inputs.notice_max_usd != '' || inputs.listen_max_usd != '' || inputs.facts_max_usd != '' || inputs.scenes_max_usd != '') && 60 || 25 }}\n").replace(
         "github.actor == 'Siyuan-Zhu' &&", "github.actor == 'Siyuan-Zhu' && github.triggering_actor == 'Siyuan-Zhu' &&")
     assert text.count("timeout-minutes:") == 1
     assert "contents: write" not in text and "contents: read" in text
@@ -128,7 +134,7 @@ def test_the_job_checks_the_triggering_actor_beside_the_actor_as_owner_repair_do
 def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
     text, private = _text(), PRIVATE.read_text(encoding="utf-8")
     # The arms reorder through candidate_order and never use the returning-story rule, so its switch is not passed.
-    assert _step_env(text)[:-5] == [line for line in _step_env(private) if not line.startswith("ZEITGEIST_RETURNING_LEAD:")] + [
+    assert _step_env(text)[:-6] == [line for line in _step_env(private) if not line.startswith("ZEITGEIST_RETURNING_LEAD:")] + [
         "COMPARISON_ARMS: " + D + "{{ inputs.arms }}",
         "COMPARISON_REPEATS: " + D + "{{ inputs.repeats }}",
         "REFLECT: " + D + "{{ inputs.reflect }}",
@@ -139,12 +145,13 @@ def test_the_env_block_is_the_private_runs_plus_the_eight_inputs():
         "LISTEN_MAX_USD: " + D + "{{ inputs.listen_max_usd }}",
     ]
     # And, last, the two of the lead comparison.
-    assert _step_env(text)[-5:-3] == ["LEAD_PLAN: " + D + "{{ inputs.lead_plan }}",
+    assert _step_env(text)[-6:-4] == ["LEAD_PLAN: " + D + "{{ inputs.lead_plan }}",
                                       "LEAD_MAX_USD: " + D + "{{ inputs.lead_max_usd }}"]
     # And the two of the photograph-facts trial after them.
-    assert _step_env(text)[-3:-1] == ["FACTS_PLAN: " + D + "{{ inputs.facts_plan }}",
+    assert _step_env(text)[-4:-2] == ["FACTS_PLAN: " + D + "{{ inputs.facts_plan }}",
                                     "FACTS_MAX_USD: " + D + "{{ inputs.facts_max_usd }}"]
-    # And the free replay's.
+    # And the last scenes' and the free replay's.
+    assert _step_env(text)[-2:-1] == ["SCENES_MAX_USD: " + D + "{{ inputs.scenes_max_usd }}"]
     assert _step_env(text)[-1:] == ["REPLAY_NIGHTS: " + D + "{{ inputs.replay_nights }}"]
     assert PIN.findall(text) == PIN.findall(private) and len(PIN.findall(text)) == 1
 
@@ -160,8 +167,8 @@ def test_the_inputs_reach_the_script_only_through_the_environment():
     assert D not in body and "inputs." not in body
     run_lines = [line for line in text.splitlines() if line.strip().startswith("run:")]
     assert all("inputs." not in line and D not in line for line in run_lines)
-    # Thirteen in the step's environment, one in the job's timeout and one in the facts trial's refusal outside the public repository.
-    assert sum("inputs." in line for line in text.splitlines()) == 15
+    # Fourteen in the step's environment, one in the job's timeout and one in the facts trial's refusal outside the public repository.
+    assert sum("inputs." in line for line in text.splitlines()) == 16
     assert ('[sys.executable, "scripts/private_run.py", "--arms", os.environ.get("COMPARISON_ARMS", ""), '
             '"--repeats", os.environ.get("COMPARISON_REPEATS", "")]') in body
     assert ('[sys.executable, "scripts/reflect.py", "--kind", "private_run", "--arm", '
@@ -405,4 +412,28 @@ def test_a_lead_cap_alone_runs_only_that_comparison_and_passes_its_exit_code(mon
 
 def test_a_failed_maintenance_stops_before_the_word_instructions(monkeypatch):
     calls, code = _run_the_body(monkeypatch, [1], arms="", notice_max_usd="5")
+    assert calls == [[sys.executable, *MAINTENANCE]] and code == 1
+
+
+SCENES_COMMAND = [sys.executable, "scripts/compare_scenes.py", "run", "--max-usd"]
+
+
+@pytest.mark.parametrize("cap, asked", [("", []), ("  ", []), (" 3.50 ", ["3.50"]), ("0", ["0"])])
+def test_the_last_scenes_are_asked_about_only_with_a_limit_of_their_own(monkeypatch, cap, asked):
+    monkeypatch.setenv("SCENES_MAX_USD", cap)
+    calls, code = _run_the_body(monkeypatch, [0, 3], arms="")
+    assert calls == [[sys.executable, *MAINTENANCE], *([*SCENES_COMMAND, limit] for limit in asked)]
+    assert code == (3 if asked else 0)
+
+
+def test_the_last_scenes_come_after_the_lead_comparison_and_before_the_reflector(monkeypatch):
+    monkeypatch.setenv("SCENES_MAX_USD", "3.50")
+    calls, code = _run_the_body(monkeypatch, [0, 0, 2, 3], arms="", lead_max_usd="4", reflect="true")
+    assert calls == [[sys.executable, *MAINTENANCE], LEAD_COMMAND, [*SCENES_COMMAND, "3.50"], _reflect_command()]
+    assert code == 2
+
+
+def test_a_failed_maintenance_stops_before_the_last_scenes(monkeypatch):
+    monkeypatch.setenv("SCENES_MAX_USD", "3.50")
+    calls, code = _run_the_body(monkeypatch, [1], arms="")
     assert calls == [[sys.executable, *MAINTENANCE]] and code == 1
