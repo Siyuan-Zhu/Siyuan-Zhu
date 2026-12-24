@@ -20,6 +20,33 @@ PATH="$HOME/bin:$PATH"   # where the owner keeps Terraform, because Cloud Shell 
 for tool in gcloud terraform python3; do
   command -v "$tool" >/dev/null || stop "$tool is not here. Use Google Cloud Shell."
 done
+
+# Terraform cannot reach Google over IPv6 from Cloud Shell, and one IPv4 address alone can refuse. With all the IPv4 addresses that Google names for a
+# service in the list of hosts, Terraform takes the next one when one refuses. Only in Cloud Shell, whose list goes away with the machine.
+google_over_ipv4() {
+  local hosts="${HOSTS_FILE:-/etc/hosts}" others service addresses pins=""
+  others="$(grep -vE '^[0-9.]+[[:space:]]+[a-z0-9]+\.googleapis\.com[[:space:]]*$' "$hosts")" || return 0
+  printf '%s\n' "$others" | sudo tee "$hosts" >/dev/null   # an earlier run's addresses would be found again
+  for service in storage run cloudscheduler secretmanager iam cloudresourcemanager serviceusage artifactregistry oauth2 www; do
+    addresses="$(getent ahostsv4 "$service.googleapis.com" | awk -v name="$service.googleapis.com" '!seen[$1]++ {print $1, name}')"
+    [ -n "$addresses" ] || say "No IPv4 address was found for $service.googleapis.com. If something stops below, run this again."
+    pins+="$addresses"$'\n'
+  done
+  printf '%s\n%s' "$others" "$pins" | sudo tee "$hosts" >/dev/null
+}
+[ "${CLOUD_SHELL:-}" != "true" ] || google_over_ipv4 || say "The addresses were not written. If Terraform cannot reach Google below, that is why."
+
+# again COMMAND: up to three tries, for a step that changes nothing and that a lost connection can stop.
+again() {
+  "$@" || { sleep 10; "$@"; } || { sleep 30; "$@"; }
+}
+
+# ask QUESTION: puts the answer into answer. What was typed on the terminal before the question is not for it.
+ask() {
+  while [ -t 0 ] && read -r -t 0; do read -r _ || break; done
+  read -r -p "$1" answer
+}
+
 gcloud projects describe "$PROJECT" --format='value(projectId)' >/dev/null || stop "this sign-in cannot see the project $PROJECT."
 
 say "1 of 5  Switching on the services it needs"
@@ -101,20 +128,40 @@ gcloud storage buckets describe "gs://$STATE_BUCKET" >/dev/null 2>&1 || \
   gcloud storage buckets create "gs://$STATE_BUCKET" --project "$PROJECT" --location us-east1 --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets update "gs://$STATE_BUCKET" --versioning --quiet
 cd "$HERE/terraform"
-terraform init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null
-plan="$work/plan"
-terraform plan -input=false -out="$plan" -var "project=$PROJECT" -var "clock_image=$clock_image" -var "look_image=$look_image" -var "engine_image=$engine_image" -var "parts_image=$parts_image"
-terraform show -json "$plan" | python3 -I "$HERE/check_plan.py" || stop "this is not the expected plan. Nothing was changed by it."
+locked='When it says "state lock", keep these lines for the repair.'
+again terraform init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null || stop "Terraform could not start, for the reason above. Run this again later."
 
-say "5 of 5  Your yes"
-read -r -p "Type yes to make what the plan shows: " answer
-[ "$answer" = "yes" ] || stop "nothing was applied."
-# Empty places for the engine's four service keys and the five of music, page and link. The GitHub workflows "Engine keys" and "Page keys" fill them later.
-for name in engine-gemini engine-bfl engine-unsplash engine-apify page-jamendo page-hostinger page-hidden-path page-private-words page-vote-salt; do
-  gcloud secrets describe "$name" --project "$PROJECT" >/dev/null 2>&1 || \
-    gcloud secrets create "$name" --replication-policy automatic --project "$PROJECT" --quiet
+# Terraform leaves errored.tfstate when it could not write its list of what it made to the bucket. Without that list, the next plan would make things twice.
+save_list() {
+  [ -s errored.tfstate ] || return 0
+  again terraform state push errored.tfstate || stop "Terraform could not save its list of what it made. Keep this window open and run $HERE/setup.sh again in a few minutes, which saves the list first. $locked"
+  mv errored.tfstate "$work/saved.tfstate"
+}
+save_list
+plan="$work/plan"
+made=""
+for try in 1 2 3; do
+  again terraform plan -input=false -parallelism=4 -out="$plan" -var "project=$PROJECT" -var "clock_image=$clock_image" -var "look_image=$look_image" -var "engine_image=$engine_image" -var "parts_image=$parts_image" || \
+    stop "the plan could not be made, for the reason above. Nothing was changed. Run this again later. $locked"
+  terraform show -json "$plan" | python3 -I "$HERE/check_plan.py" || \
+    stop "this is not the expected plan. Nothing of it was made. When a line above says \"would delete and create\", an earlier run was cut off while it made that thing: delete nothing, and keep these lines for the repair."
+
+  say "5 of 5  Your yes"
+  ask "Type yes to make what the plan shows: " || answer=""
+  [ "$answer" = "yes" ] || stop "nothing of this plan was applied."
+  # Empty places for the engine's four service keys and the five of music, page and link. The GitHub workflows "Engine keys" and "Page keys" fill them later.
+  for name in engine-gemini engine-bfl engine-unsplash engine-apify page-jamendo page-hostinger page-hidden-path page-private-words page-vote-salt; do
+    gcloud secrets describe "$name" --project "$PROJECT" >/dev/null 2>&1 || \
+      gcloud secrets create "$name" --replication-policy automatic --project "$PROJECT" --quiet
+  done
+  if terraform apply -input=false -parallelism=4 "$plan"; then
+    made="all"
+    break
+  fi
+  save_list
+  [ "$try" = 3 ] || say "The plan was not made in full, for the reason above. What is made stays. Next comes a plan for the rest, and it asks for your yes again."
 done
-terraform apply -input=false "$plan"
+[ -n "$made" ] || stop "a part is still missing after three tries, for the reason above. What is made stays. When the reason is a connection, run this again later. When it says \"already exists\", keep these lines for the repair."
 say "Everything in the plan is made. The clock starts the edition at 03:47 New York time from the next night, unless you paused it. To switch it off: gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1 (and the same for zeitgeist-clock-second). The engine's own timer, zeitgeist-engine-night, is made paused."
 
 missing=""
@@ -123,7 +170,7 @@ https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/workflows/engine_keys.yml (the 
 there page-hostinger || missing+="
 https://github.com/Siyuan-Zhu/Siyuan-Zhu/actions/workflows/page_keys.yml (the five of music, page and link)"
 [ -z "$missing" ] || say "One step is left, on GitHub: copy the keys. Open each page below, choose Run workflow, then approve the run if GitHub asks:$missing"
-read -r -p "When every run is green, press Enter for the free check. To check another time, type later: " answer || answer="later"
+ask "When every run is green, press Enter for the free check. To check another time, type later: " answer || answer="later"
 check=(gcloud run jobs execute zeitgeist-engine --region us-east1 --project "$PROJECT" --args check --wait)
 [ -z "$answer" ] || { say "The free check has not run yet. To run it: ${check[*]}"; exit 0; }
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # an earlier check's reasons are not this one's

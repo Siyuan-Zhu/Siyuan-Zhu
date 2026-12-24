@@ -24,7 +24,7 @@ git clone --depth 1 https://github.com/Siyuan-Zhu/Siyuan-Zhu && Siyuan-Zhu/deplo
 
    Cloud Shell no longer brings Terraform. When the script says that it is missing, install it from [HashiCorp's page](https://developer.hashicorp.com/terraform/install) into `~/bin`, where the script looks for it, check its SHA-256 and run the script again. Version 1.9.8 worked on Dec 22, 2026. When the images are refused, the script prints the three rights that the build account needs.
 
-3. **Read the plan and type yes.** The script stops by itself when the plan would delete something or change more of the existing GitHub provider than the one added attribute. Nobody else runs it.
+3. **Read the plan and type yes.** The script stops by itself when the plan would delete something or change more of the existing GitHub provider than the one added attribute. Nobody else runs it. When a lost connection stops it in the middle, what is made stays: the script plans the rest and asks for your yes again, three times at most. In Cloud Shell it first writes the IPv4 addresses that Google names for its services into `/etc/hosts`, because Terraform cannot reach them over IPv6 from there and a single address can refuse.
 
 4. **For the second place to look,** set three repository variables on GitHub: `SITE_LOOK_BUCKET` and `SITE_LOOK_JOB` with the values that the script prints at its end, and `SITE_SECOND_LOOK` with the word `on`.
 

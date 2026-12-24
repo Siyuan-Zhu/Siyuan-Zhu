@@ -32,3 +32,7 @@ data/run_records/
 
 # The private evidence archive (JSON backend), never published.
 data/evidence_archive/
+
+# What Terraform keeps on the computer it runs on. Its state holds everything it made.
+.terraform/
+*.tfstate*
