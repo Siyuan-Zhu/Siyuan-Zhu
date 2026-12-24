@@ -6,7 +6,7 @@ from PIL import Image
 import pytest
 
 from src.site_publish import page_pictures, principles
-from src.site_publish.page_pictures import GAP, LABEL, TWICE, _corners, shown
+from src.site_publish.page_pictures import GAP, GLANCE, LABEL, TWICE, _corners, shown, twice
 from tests.test_composed_build import photographed
 
 SIZES = {"wide": (1440, 900), "phone": (390, 1004)}
@@ -78,3 +78,15 @@ def test_the_word_and_its_sentence_come_first_and_the_picture_s_own_edges_next()
     assert small[1:3] == [(300, 700), (900, 200)]
     far = [line("word", 200, 100, 700, 180), line("sentence", 200, 200 + TWICE[1], 600, 460)]
     assert next(iter(_corners({**saw, "texts": far}))) == (200, 180)   # nothing meets there: the word's own corner
+
+
+@pytest.mark.parametrize("window, size, at", [("wide", (1440, 300 + GAP + 900), (0, 300 + GAP)), ("phone", (195 + GAP + 390, 1004), (195 + GAP, 0))])
+def test_a_page_shown_twice_is_small_first_and_then_as_large_as_it_is(seen, window, size, at):
+    half = Image.new("RGB", SIZES[window], (200, 0, 0))
+    half.paste((0, 0, 200), (SIZES[window][0] // 2, 0, *SIZES[window]))
+    half.save(seen / f"{window}-shown.png")
+    both = opened(twice(seen, window))
+    assert both.size == size
+    middle = [at[0] + SIZES[window][0] // 2, round(SIZES[window][0] * GLANCE[window]) // 2]
+    for line, edge in ((at[1] + 400, middle[0]), (100, middle[1])):
+        assert both.getpixel((edge - 12, line))[0] > 150 and both.getpixel((edge + 12, line))[2] > 150

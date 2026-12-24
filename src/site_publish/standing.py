@@ -17,7 +17,8 @@ from src.site_publish import legible
 from src.site_publish.composition import BESIDE_IT, FADED, FOOT, FRAMES, ON_IT, Box, Composition
 from src.site_publish.quiet import Place
 from src.sound.cast import _LUMINANCE, _linear
-from src.sound.composed import SEEN, _least_lit, _mix, toward
+from src.sound.composed_look import _least_lit, _mix
+from src.sound.composed_where import SEEN, toward
 from src.sound.edition import TEXT_CONTRAST
 from src.sound.scene import LARGE_CONTRAST
 
@@ -25,6 +26,7 @@ SENTENCES = {"bar": "over the bar", "word": "under the word"}
 GROUNDS = "dark", "light"   # the darkest and the palest of the photograph
 CUTS = {True: 11, False: 21}   # so many are tried, from one edge of the photograph to the other: of a small one, and of one that fills the window's width
 TRIES = 4             # so many colours of one light are looked up in the photograph
+LIGHTS_UP = 80   # percent of its color that a word may have before its light comes. With more it is nearly as bright from the start, and nobody sees it light up
 HEIGHTS = .7, .85, 1.   # of a small photograph: how high it gets depends on what must be seen, and nobody has said that yet
 
 
@@ -66,9 +68,9 @@ def not_told(stands: Stands, page: Mapping[str, Any], resting: str | None = None
         picture, frame, word, where = page["picture"]["kind"], page["frame"]["kind"], page["word"], SENTENCES[page["sentence"]]
         found = stands[picture].get(frame, {}).get(word["wide"], {}).get(where)
         if not found:
-            return f"; the list has no place {word['wide']} for a {picture} in the frame {frame} with the sentence {where}"
+            return f"the list has no place {word['wide']} for a {picture} in the frame {frame} with the sentence {where}"
         phones = dict.fromkeys(name for one in found for name in one.phone if name != resting)
-        return "" if word["phone"] in phones else f"; with {word['wide']} in the frame {frame} and the sentence {where} the list has on a phone only {', '.join(phones)}, and you took {word['phone']}"
+        return "" if word["phone"] in phones else f"with {word['wide']} in the frame {frame} and the sentence {where} the list has on a phone only {', '.join(phones)}, and you took {word['phone']}"
     except (KeyError, TypeError):
         return ""
 
@@ -79,9 +81,9 @@ class _Tones:
     def __init__(self, photograph: Image.Image) -> None:
         self.seen = _linear(np.asarray(photograph.convert("RGB").resize(legible.LOOKED_AT, Image.Resampling.BOX), float)) @ _LUMINANCE
         every = np.array(sorted(_in_it(legible.Palette(photograph))))
-        self.all, grounds = every[:, None], every[[0, -1]]
-        self.apart = (np.maximum(self.all, grounds) + .05) / (np.minimum(self.all, grounds) + .05)
-        self.dim = np.array([[_light(_mix(_gray(tone), _gray(ground), _least_lit(_gray(tone), _gray(ground)) / 100)) for ground in grounds] for tone in every])   # as a word is before its light has come
+        self.all, self.grounds = every[:, None], every[[0, -1]]
+        self.apart = (np.maximum(self.all, self.grounds) + .05) / (np.minimum(self.all, self.grounds) + .05)
+        self.dim = np.array([[_light(_mix(_gray(tone), _gray(ground), _least_lit(_gray(tone), _gray(ground)) / 100)) for ground in self.grounds] for tone in every])   # as a word is before its light has come
 
     def read(self, lines: Sequence[legible.Line]) -> dict[str, np.ndarray]:
         """For each of the page's colours the tones that read on all of its lines, on either ground. dim is the word that waits for its light."""
@@ -93,6 +95,14 @@ class _Tones:
                 found["dim"] &= legible._reads(self.dim, line, low, high)
         found["dim"] &= found["word"]
         return found
+
+
+def lights_up(photograph: Image.Image) -> dict[str, bool]:
+    """Whether somebody would see a word light up that stands on this ground at the foot or the head of a phone. There it can be read before its light comes, as small letters are, so where even the
+    photograph's strongest color is no more than readable the word is nearly as bright from the start."""
+    tones = _Tones(photograph)
+    return {name: any(_least_lit(_gray(float(tone)), _gray(float(ground)), TEXT_CONTRAST) <= LIGHTS_UP for tone, apart in zip(tones.all[:, 0], tones.apart[:, number]) if apart >= TEXT_CONTRAST)
+            for number, (name, ground) in enumerate(zip(GROUNDS, tones.grounds))}
 
 
 def _in_it(palette: legible.Palette) -> Iterator[float]:

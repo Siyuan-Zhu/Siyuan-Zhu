@@ -3,12 +3,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
-from random import Random
 
 import pytest
 
 from src.site_publish import composition, principles as book
-from src.site_publish.principles import APPLE, GROUPS, LOOKED, checks, load, loose, question, match, belongs, read_answer, read_match, stops, weigh
+from src.site_publish.principles import APPLE, GROUPS, LOOKED, checks, load, loose, question, match, carried, read_answer, read_match, stops, weigh
 
 DATA = load()
 THERE = checks(map(book._module, LOOKED))
@@ -117,38 +116,34 @@ def test_what_stops_a_page_and_what_is_mended_first() -> None:
     assert [(one["principle"], one["mistake"]) for one in weigh(DATA, said)] == [("act", True), ("ground", True), ("act", False), ("together", False), ("less", False)]
 
 
-TONIGHT, OTHERS = ("Gaudete", "A pause."), [(f"Word {number}", f"Sentence {number}.") for number in range(10)]
+TONIGHT = ("Ingathering", "The seasonal harvest of gratitude and assembly.")
 
 
-def test_a_match_never_says_which_night_is_tonight_s() -> None:
-    places = set()
-    for seed in range(60):
-        asked, letter = match(DATA, "happens", "The sky takes on color.", TONIGHT, OTHERS[:5], Random(seed))
-        told = json.loads(asked.rsplit("As JSON:\n", 1)[1])
-        assert told["description"] == "The sky takes on color." and list(told["nights"]) == list("ABCDEF") and len(set(told["nights"].values())) == 6
-        assert told["nights"][letter] == "Gaudete: A pause." and "tonight" not in asked.lower() and "WHAT" not in asked
-        places.add(letter)
-    assert places == set("ABCDEF")
+def test_the_second_eye_gets_the_words_and_no_picture() -> None:
+    asked = match(DATA, "gave", "Strokes are tied into bundles.", TONIGHT)
+    assert json.loads(asked.rsplit("As JSON:\n", 1)[1]) == {"description": "Strokes are tied into bundles.", "night": "Ingathering: The seasonal harvest of gratitude and assembly."}
+    assert "WHAT" not in asked and DATA["match"]["what"]["gave"] in asked
+
+
+@pytest.mark.parametrize("done, says, lost, told", [("Strokes are tied.", "harvest of gratitude and assembly", None, ("harvest of gratitude and assembly", "")), ("Strokes are counted.", "Harvest …", "assembly", ("Harvest …", "assembly")),
+                                                    ("Color comes.", None, "assembly", ("", "assembly")), (None, None, None, ("", ""))])
+def test_what_is_done_of_tonight_and_what_isnt(done: str | None, says: str | None, lost: str | None, told: tuple[str, str]) -> None:
+    assert read_match(json.dumps({"done": done, "says": says, "lost": lost}), TONIGHT) == told
+
+
+@pytest.mark.parametrize("wrong", [{"says": "warmth"}, {"says": ""}, {"lost": "warmth"}, {"lost": " "}, {"done": None, "says": "harvest"}, {"done": 1}, {"more": None}])
+def test_a_match_that_cant_be_used_is_refused(wrong: dict) -> None:
     with pytest.raises(ValueError):
-        match(DATA, "happens", "It rains.", TONIGHT, [TONIGHT, *OTHERS[:4]], Random(1))
+        read_match(json.dumps({"done": "It glows.", "says": None, "lost": None, **wrong}), TONIGHT)
     with pytest.raises(ValueError):
-        belongs(DATA, "happens", "It rains.", TONIGHT, [TONIGHT, *OTHERS[:9]], Random(1), lambda text, read: False)
+        read_match('["a", "b"]', TONIGHT)
 
 
-@pytest.mark.parametrize("first, second, said", [("C", None, True), ("C", "A", True), ("A", "C", False), (None, "C", False), (None, None, False), ("A", "B", False)])
-def test_what_belongs_to_tonight(first: str | None, second: str | None, said: bool) -> None:
-    assert read_match(DATA, json.dumps({"first": first, "second": second}), "C") is said
+NOTHING, PART = ("", "assembly"), ("harvest", "assembly")
 
 
-@pytest.mark.parametrize("wrong", ['{"first": "G", "second": null}', '{"first": "AB", "second": null}', '{"first": "", "second": null}', '{"first": 1, "second": null}', '{"first": "A"}', '["A", "B"]', "A"])
-def test_a_match_that_cant_be_used_is_refused(wrong: str) -> None:
-    with pytest.raises(ValueError):
-        read_match(DATA, wrong, "C")
-
-
-@pytest.mark.parametrize("answers, said", [([True], True), ([False, True], True), ([False, False], False), ([None], None), ([False, None], None)])
-def test_a_no_is_asked_again_with_other_nights(answers: list, said: bool | None) -> None:
-    asked, left = [], list(answers)
-    assert belongs(DATA, "happens", "It rains.", TONIGHT, OTHERS, Random(3), lambda text, read: asked.append(text) or left.pop(0)) is said
-    nights = [night for text in asked for night in json.loads(text.rsplit("As JSON:\n", 1)[1])["nights"].values()]
-    assert left == [] and nights.count("Gaudete: A pause.") == len(answers) and len(set(nights)) == 1 + 5 * len(answers)   # no other night comes twice
+@pytest.mark.parametrize("answers, told", [([PART], PART), ([NOTHING, PART], PART), ([NOTHING, NOTHING], NOTHING), ([None], None), ([NOTHING, None], None)])
+def test_nothing_is_asked_once_more(answers: list, told: tuple[str, str] | None) -> None:
+    left = list(answers)
+    assert carried(DATA, "happens", "It rains.", TONIGHT, lambda text, read: left.pop(0)) == told
+    assert left == []

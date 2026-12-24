@@ -8,10 +8,11 @@ import unittest
 from src.site_publish.art_director import ArtDirector, night as whole_night
 from src.site_publish import composition
 from src.site_publish.composer import Stop, file_of
+from src.site_publish.composition import Impossible, Reason
 from src.site_publish.questions import LONGEST, MOST, Questions, kept_pages
 from tests.test_page_art_director import PLAIN, WAIT, Model, build, near, tonight
 
-USUAL = 28   # the ideas; six eyes on each of three pages, and whether its act was seen; one stop with its second eye, the answer and two eyes again; which of three, and the plain page
+USUAL = 31   # the ideas; six eyes on each of three pages, what happens there held against tonight, and whether its act was seen; one stop with its second eye, the answer and two eyes again; which of three, and the plain page
 
 
 def made_page():
@@ -139,6 +140,23 @@ class Limits(unittest.TestCase):
         self.assertEqual((make(page), len(made)), (first, 1))
         next(folder.glob("*/files.txt")).unlink()
         self.assertEqual((make(page), len(made)), (first, 2))
+
+    def test_a_page_that_was_refused_is_refused_again_with_the_same_words_and_picture(self):
+        """The browser draws it a little differently each time, and the next question holds its picture: a new one would be paid for again."""
+        made, folder = [], Path(self.folder) / "pages"
+
+        def refuse(one):
+            made.append(one)
+            raise Impossible(Reason("the word", "is cut", "all of it", "a phone"), "no", pictures=[b"picture %d" % len(made)])
+        told = []
+        for _ in range(2):
+            with self.assertRaises(Impossible) as caught:
+                kept_pages(refuse, folder)(made_page())
+            told.append((str(caught.exception), caught.exception.reasons, caught.exception.pictures))
+        self.assertEqual((told[0], len(made)), (told[1], 1))
+        self.assertEqual(told[0][2], (b"picture 1",))
+        next(folder.glob("*/refused.json")).unlink()   # the machine was gone before it was written
+        self.assertEqual(kept_pages(build, folder)(made_page()), kept_pages(refuse, folder)(made_page()))
 
     def test_another_picture_is_another_question(self):
         night = Night(self.folder)

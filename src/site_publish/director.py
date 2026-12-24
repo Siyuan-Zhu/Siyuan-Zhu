@@ -18,6 +18,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from PIL import Image
 
+from src.sound.compose import RESTING
 from src.sound.moves import Move, refused
 from src.sound.space import tones
 from src.zeitgeist.photo_facts import CONFIDENCES, WHATS, _FENCE, _box, _inside, _number, _share, _shares
@@ -32,7 +33,7 @@ WIDER = 0.5         # a light's box may grow by so much of its width and height
 WHY = ("chosen", "none_fits", "no_answer", "no_page")
 REST = 3            # a composition stays away for so many pages after its own, as long as another one passes
 # The very last way out, when no choice is made: pages that need nobody's look, the plainest at the end.
-PLAIN = ("space: edge", "space: across", "space: aside", "space: facing", "drawn: under", "space: whole")
+PLAIN = ("space: edge", "drawn: under", "space: whole")
 
 READ = """You are the art director of a page that is made new every night: one word, one sentence, one photograph and a piece of music. The word and the sentence stand for what people lived through that day. Look at the photograph and read the word and the sentence. Do not choose a layout yet.
 
@@ -261,7 +262,7 @@ def _since(page: Page, lately: Sequence[str]) -> int:
 
 def plain(pages: Sequence[Page], lately: Sequence[str]) -> Page | None:
     """The page that goes up when nobody chose: a rested one, and of those the first of PLAIN, or else the kind that was away longest."""
-    found = rested(pages, lately)
+    found = rested([page for page in pages if page.name not in RESTING], lately)
     return next((page for name in PLAIN for page in found if page.name == name), max(found, key=lambda page: _since(page, lately), default=None))
 
 
@@ -341,7 +342,8 @@ def choose(date: str, word: str, phrase: str, photograph: bytes, mime: str, card
         question = f"{READ}\n{AGAIN}\nTonight, as JSON:\n{night}\nWhat you said of the first pages, as JSON:\n{said}"
     if not every:
         return Choice(None, "nothing", "no_page", None, steps)
-    page = plain([page for _, page in every], lately)
+    if (page := plain([page for _, page in every], lately)) is None:   # there are only layouts that rest
+        return Choice(None, "nothing", "no_page", None, steps)
     file = next(file for file, each in every if each is page)
     # without an answer there is no icon in the file, and the page says for itself what it shows then
     return Choice({"pick": page.name, **file, **({"icon": icon} if icon else {})}, "plain", why, page.composition, steps)

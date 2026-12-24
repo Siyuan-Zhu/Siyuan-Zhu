@@ -1,0 +1,8 @@
+/* On paper: the photograph, the word, the sentence and the credits, one under the other. It comes last. */
+@media print{
+  html{background:#fff!important;color:#000}.sound,.music-credit,.alone,canvas,.light{display:none!important}
+  figure,.word,.phrase,footer{position:static!important;transform:none!important;width:auto;height:auto;color:#000!important;text-align:left}
+  figure:not(#_):not(#_) img{position:static;display:block!important;width:min(100%,150mm);height:auto;-webkit-mask-image:none;mask-image:none}
+  [data-picture="drawing"] :is(.phrase,.sound,footer)::before{display:none}
+  main:not(#_):not(#_){display:block;height:auto;min-height:0;padding:0}.word{font-size:40px;line-height:1.3}.word span{margin:0;background:none!important;color:#000!important}footer{padding:0!important;margin:0!important}
+}

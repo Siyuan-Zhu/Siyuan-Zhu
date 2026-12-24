@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Iterable, Mapping, Sequence
 
-from src.site_publish.answers import LINE
+from src.site_publish.answers import LINE, cut
 from src.sound.edition import TEXT_CONTRAST, contrast
 from src.sound.scene import LARGE_CONTRAST
 
@@ -37,6 +37,7 @@ STANDS = {"window": "the picture fills the window", "side": "the picture fills t
 # with only three frames a director would be left without any page after four such nights.
 SHAPE_RESTS, MOVE_RESTS, PAGE_RESTS = 2, 1, 5
 SENSE = 60        # letters: it stands in one or two lines where the sentence stood
+THINGS = 3        # that must be seen, at most: what a visitor would miss, and not all that is there
 TOUCH_RESTS = 3   # nights for a touch of its own. The press on the word may stand every night
 
 _COLOUR = re.compile(r"#[0-9a-f]{6}\Z")
@@ -44,8 +45,41 @@ _FILES = re.compile(r"[0-9a-f]{64}\Z")
 Box = tuple[float, float, float, float]
 
 
+@dataclass(frozen=True)
+class Reason:
+    """Why a page can't be, in one form whoever finds it: which part, in which window, what was found there and what is needed."""
+
+    part: str
+    found: str
+    needed: str = ""
+    window: str = ""   # in words (legible.WINDOWS); none is every window
+    over: int = 0      # the number of a thing that must be seen: letters come to lie on it, and may when the file says why (word.over)
+
+    @property
+    def what(self) -> str:
+        return " ".join(filter(None, (self.part, self.found))) + (f", and {self.needed} is needed" if self.needed else "")
+
+
 class Impossible(ValueError):
-    """What can't be built, in a sentence for whoever composed it."""
+    """What can't be built, for whoever composed it: every reason that was found, the same one in several windows said once. pictures shows the refused page, where it was built, way_out is a change that code
+    has tried, and file is the page with everything put right that needed no word."""
+
+    def __init__(self, *reasons: Reason | str, pictures: Sequence[bytes] = (), way_out: str = "", file: dict[str, Any] | None = None) -> None:
+        self.reasons = tuple(dict.fromkeys(one if isinstance(one, Reason) else Reason("", one) for one in reasons))
+        self.pictures, self.way_out, self.file = tuple(pictures), way_out, file
+        windows: dict[str, list[str]] = {}
+        for one in self.reasons:
+            windows.setdefault(one.what, []).append(one.window)
+        super().__init__("; ".join(f"{f'on {listed(where)}, ' if (where := list(filter(None, names))) else ''}{what}" for what, names in windows.items()))
+
+
+def only_covers(reasons: Sequence[Reason | str]) -> bool:
+    """Whether all that was found is letters on things that must be seen. Then the page can be built: whether anybody misses what they cover is for a fresh eye to say."""
+    return bool(reasons) and all(isinstance(one, Reason) and one.over for one in reasons)
+
+
+def listed(names: Sequence[str]) -> str:
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
 @dataclass(frozen=True)
@@ -81,6 +115,7 @@ class Composition:
     touched: str = ""           # the thing under the hand, and what the touch has to do with this night
     because: str = ""
     at: Box | None = None       # where that thing is; None is the whole picture
+    over: tuple[int, ...] = ()  # the things that must be seen on which letters may come to lie, by number: the file says why
     stands: str = ON_IT         # where the word stands on an upright window: in its place on the photograph, or above or under it as wide as the text, and then it has no place there
 
     @property
@@ -135,10 +170,39 @@ def _box(value: Any, name: str, wanted: bool, why: str) -> Box | None:
     return _shares(value, name, 4) if wanted else None
 
 
-def lies_on(word: Box, part: Box) -> bool:
+def lies_on(word: Box, part: Box, hair: float = HAIR) -> bool:
     """Whether the word's place covers some of a part that must be seen. Both boxes were drawn by eye, so a hair of either side doesn't count."""
-    across, down = (min(HAIR, (part[side + 2] - part[side]) / 4) for side in (0, 1))
+    across, down = (min(hair, (part[side + 2] - part[side]) / 4) for side in (0, 1))
     return min(word[2], part[2] - across) > max(word[0], part[0] + across) and min(word[3], part[3] - down) > max(word[1], part[1] + down)
+
+
+def with_reasons(page: Any, things: int) -> Any:
+    """An answer's page with those reasons in word.over that can be used. One that can't is no reason to refuse the page: it counts as not given."""
+    if type(page) is not dict or type(word := page.get("word")) is not dict or word.get("over") is None:
+        return page
+    usable = {}
+    for number, why in word["over"].items() if type(word["over"]) is dict else ():
+        try:
+            _over({number: cut(why) if type(why) is str else why}, things)   # as composer.file_of holds it
+        except Impossible:
+            continue
+        usable[number] = why
+    return {**page, "word": {**word, "over": usable or None}}
+
+
+def without_reasons(page: Any) -> Any:
+    """The same page to a visitor, whatever is said in word.over."""
+    word = page.get("word") if type(page) is dict else None
+    return {**page, "word": {name: value for name, value in word.items() if name != "over"}} if type(word) is dict else page
+
+
+def _over(data: Any, things: int) -> tuple[int, ...]:
+    """The numbers of the things that letters may come to lie on, each with a reason in the file."""
+    if data is None:
+        return ()
+    if type(data) is not dict or any(number not in map(str, range(1, things + 1)) for number in data):
+        raise Impossible("word.over holds the numbers of things that must be seen, each with the reason why letters may lie there")
+    return tuple(int(number) for number, why in data.items() if _line(why, "why letters may lie there"))
 
 
 def read(data: Any) -> Composition:
@@ -152,7 +216,7 @@ def read(data: Any) -> Composition:
     picture = _keys(data["picture"], "picture", "kind", "starts")
     foot = _one_of(data["frame"]["foot"], "the foot", FEET) if type(data["frame"]) is dict and "foot" in data["frame"] else "photograph"
     frame = _keys({"phone": None} | {key: value for key, value in data["frame"].items() if key != "foot"} if type(data["frame"]) is dict else data["frame"], "frame", "kind", "focus", "phone", "shows")
-    word = _keys(data["word"], "word", "place", "on", "wide", "phone")
+    word = _keys({"over": None} | data["word"] if type(data["word"]) is dict else data["word"], "word", "place", "on", "wide", "phone", "over")
     moves = _keys(data["moves"], "moves", "kind", "light")
     icon = _keys(data["icon"], "icon", "of", "finish")
     touch = _keys(data["touch"], "touch", "kind", "on", "at", "says")
@@ -173,8 +237,8 @@ def read(data: Any) -> Composition:
         raise Impossible(f"the act is done by the {by}, so the {by} has to move")
     if foot == "ground" and (drawn or frame["kind"] != "window"):
         raise Impossible("only a photograph that fills the window fades into the ground at its foot")
-    if type(data["keep"]) is not list or len(data["keep"]) > 4:
-        raise Impossible("keep holds at most four boxes")
+    if type(data["keep"]) is not list or len(data["keep"]) > THINGS:
+        raise Impossible(f"keep holds at most {THINGS} boxes")
     keep = tuple(_shares(part, "what must be seen", 4) for part in data["keep"])
     framed = _one_of(frame["kind"], "frame", FRAMES)
     if drawn and framed in FADED:
@@ -228,7 +292,7 @@ def read(data: Any) -> Composition:
         starts=_box(picture["starts"], "where the colour starts", moved == "color", "only colour that moves has one"),
         colours={name: colour["is"] for name, colour in given.items()}, of={name: _line(colour["of"], f"what the {name}'s colour comes from") for name, colour in given.items()},
         icon=_shares(icon["of"], "icon", 4), finish=_one_of(icon["finish"], "the icon's finish", ("color", "ink")),
-        touch=touched, sense=_line(sense, "what the word itself says") if touched == "sense" else "", touched=_line(touch["on"], "what is touched") if own else "", because=_line(touch["says"], "what the touch has to do with this night") if own else "", at=at, foot=foot, stands=stands)
+        touch=touched, sense=_line(sense, "what the word itself says") if touched == "sense" else "", touched=_line(touch["on"], "what is touched") if own else "", because=_line(touch["says"], "what the touch has to do with this night") if own else "", at=at, foot=foot, stands=stands, over=_over(word["over"], len(keep)))
 
 
 def read_settled(data: Any) -> dict[str, str | None]:

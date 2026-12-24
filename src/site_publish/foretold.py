@@ -1,5 +1,5 @@
 """What stops a finished page and can be told before it is built: a drawing's word that can't be read among its lines, a drawing in which nobody sees the colour
-come, and a thing that must be seen and stands outside a wide window.
+come, and a thing that must be seen and that a window cuts away.
 
 legible.py does the same for what is written on a photograph. Here too a page is put right where that needs no idea: a drawn word that is lost among the lines
 is cut out of them, in the ground's colour, or takes the nearest colour of the photograph that can be read there. For anything else the director hears what to change. Where things stand is worked out as composed.css and
@@ -11,19 +11,20 @@ import copy
 from dataclasses import dataclass
 import io
 import math
-from typing import Any, Iterator, Sequence
+from typing import Any, Iterator
 
 import numpy as np
 from PIL import Image, ImageFilter
 
-from src.site_publish import legible, lines
-from src.site_publish.composed_build import SEEN, _picture, _share
-from src.site_publish.composition import Box, Composition, Impossible, read
-from src.site_publish.measure import AMONG, LETTER, WORST
+from src.site_publish import in_view, legible, lines
+from src.site_publish.composition import HAIR, Composition, Impossible, Reason, lies_on, read
+from src.site_publish.measure import AMONG, LETTER, ends
 from src.sound import engrave
 from src.sound.artwork import Painter, hexrgb
 from src.sound.cast import _LUMINANCE, _linear
-from src.sound.composed import cut_out, seat, sheet
+from src.sound.composed import unbuilt
+from src.sound.composed_look import _deep, cut_out
+from src.sound.composed_where import beside_the_word, seat, sheet
 from src.sound.drawn import Layout, Lettering, _stamp, set_round_the_word
 from src.sound.edition import Night
 from src.sound.scene import LARGE_CONTRAST
@@ -47,26 +48,22 @@ class Sheet:
     foot: float
 
 
-def _contrast(one: float, other: float) -> float:
-    return (max(one, other) + .05) / (min(one, other) + .05)
-
-
 class Drawn:
     """A page whose picture is a drawing."""
 
-    def __init__(self, night: Night, page: Composition, drawing: engrave.Drawing) -> None:
+    def __init__(self, night: Night, page: Composition, drawing: engrave.Drawing, painters: dict[Any, Painter] | None = None) -> None:
+        """painters may be shared by the pages of a night: a page that is tried with another place on a phone keeps its word on a computer."""
         self.night, self.page, self.drawing, self.lettering = night, page, drawing, Lettering.of(night)
         self.shape = night.photo_width / night.photo_height
         self.kinds = tuple(KINDS) if page.phone else ("wide",)   # without a place of its own the word stands beside the drawing on a phone, on the ground
-        self.seats: dict[str, Layout] = {}
-        self.painters: dict[tuple[str, bool], Painter] = {}
+        self.painters = {} if painters is None else painters
 
     def _painter(self, kind: str, cut: bool) -> tuple[Layout, Painter]:
-        if (kind, cut) not in self.painters:
-            self.seats[kind] = seat(self.night, self.page, kind)
-            raw = set_round_the_word(self.drawing.raw, self.lettering, self.seats[kind], calm=not cut)
-            self.painters[kind, cut] = Painter(raw, "#000000", "#ffffff", self.drawing.ground == "night", loose=False, fade=False)
-        return self.seats[kind], self.painters[kind, cut]
+        place = seat(self.night, self.page, kind)
+        if (key := (self.page.colours["ink"], place.x, place.base, place.size, cut)) not in self.painters:
+            raw = set_round_the_word(self.drawing.raw, self.lettering, place, calm=not cut)
+            self.painters[key] = Painter(raw, "#000000", "#ffffff", self.drawing.ground == "night", loose=False, fade=False)
+        return place, self.painters[key]
 
     def _sheet(self, window: str, kind: str, word: Layout) -> Sheet:
         """As composed.js, place."""
@@ -87,7 +84,7 @@ class Drawn:
         return min((box[1] for what, _, _, box in legible._in_the_window(self.page, across, down, self.shape, width, cap, len(self.night.phrase)) if what == low), default=math.inf)
 
     def _strip(self, across: float, down: float) -> float:
-        """Where it begins on the strip of ground under a drawing (composed.css, paper)."""
+        """Where it begins on the strip of ground under a drawing (composed-where.css, paper)."""
         margin = legible._margin(self.page, across, down)
         if across <= down:
             return down - margin + 18
@@ -126,20 +123,19 @@ class Drawn:
         photograph. The limits are the finished page's (measure.contrast_around), where the lines are easiest on it and where they are hardest. A colour that nobody chose has to read among the
         brightest ones as well. Raises Impossible when none can."""
         own, ground = self.page.colours["word"], self.page.colours["ground"]
-        looked: dict[tuple[str, bool], list[float]] = {}
+        looked: dict[tuple[str, bool], list[np.ndarray]] = {}
 
-        def behind(kind: str, colour: str) -> list[float]:
-            """The dark end and the bright one of each window in turn. The lines are strong round a word that is cut out of them and thin round every other one."""
+        def among(kind: str, colour: str) -> list[tuple[float, float]]:
+            """How well this color reads in each window, where the lines are easiest on it and where they are hardest. The lines are strong round a word that is cut out of them and thin round every other one."""
             if (kind, cut := cut_out({"word": colour, "ground": ground})) not in looked:
-                looked[kind, cut] = [float(np.percentile(found, share)) for found in self._shine(kind, cut) if len(found) for share in (WORST, 100 - WORST)]
-            return looked[kind, cut]
+                looked[kind, cut] = [found for found in self._shine(kind, cut) if len(found)]
+            return [ends(legible._light(colour), found) for found in looked[kind, cut]]
 
         def is_lost(kind: str) -> bool:
-            found = [_contrast(legible._light(own), light) for light in behind(kind, own)]
-            return any(max(ends) < LARGE_CONTRAST * CLEAR or min(ends) < AMONG * CLEAR for ends in zip(found[::2], found[1::2]))
+            return any(easiest < LARGE_CONTRAST * CLEAR or hardest < AMONG * CLEAR for easiest, hardest in among(kind, own))
 
         def reads(colour: str, *kinds: str) -> bool:
-            return all(_contrast(legible._light(colour), light) >= LARGE_CONTRAST * legible.SPARE for kind in kinds for light in behind(kind, colour))
+            return all(hardest >= LARGE_CONTRAST * legible.SPARE for kind in kinds for _, hardest in among(kind, colour))
 
         lost = [kind for kind in self.kinds if is_lost(kind)]
         if not lost:
@@ -148,23 +144,48 @@ class Drawn:
             return ground
         if found := next((colour for colour in palette.near(own) if reads(colour, *self.kinds) and palette.has(colour)), None):
             return found
-        raise Impossible(f"in this drawing no color of the photograph lets the word be read where it stands on {' and on '.join(PLACED[kind] for kind in lost)}: take a place there with fewer lines, or the photograph itself")
+        raise Impossible(*(Reason("the word", "can't be read among the lines in any color of the photograph", "a place with fewer lines", PLACED[kind]) for kind in lost))
 
 
-def outside(page: Composition, shape: float, width: float, cap: float, letters: int, place: Layout | None = None) -> str | None:
-    """Which thing that must be seen stands outside a wide window, as composed_build.kept finds it on the finished page. width and cap are the word's at size 1,
-    and place is where it stands on a drawing's sheet."""
-    if not page.wide:
-        return None
-    for window in KINDS["wide"]:
-        across, down = legible.WINDOWS[window]
-        _, _, _, picture = next(legible._in_the_window(page, across, down, shape, width, cap, letters))
-        figure = 0, 0, across, down - legible._margin(page, across, down)
-        for number, part in enumerate(page.keep, 1):
-            if (share := _share(part, _picture(page, {"picture": picture, "figure": figure}, place), figure)) < SEEN:
-                why = "the frame side moves the photograph away from the word: take another frame, or a place for the word on the other side" if page.frame == "side" else "move the focus toward it, or take another frame"
-                return f"on {window} only {share:.0%} of thing {number} that must be seen is in the window; {why}"
-    return None
+def outside(page: Composition, shape: float, width: float, cap: float, deep: float, letters: int, place: Layout | None = None) -> list[Reason]:
+    """Which things that must be seen a window cuts away, by the reckoning of the finished page (in_view.py). width, cap and deep are the word's at size 1, and place is where it stands on a drawing's sheet."""
+    found = []
+    for window, (across, down) in legible.WINDOWS.items():
+        if across > down and (down <= 480 or not page.wide):   # a phone on its side always has it in the clear
+            continue
+        kind = "upright" if across <= down else "wide"
+        if kind == "upright":
+            picture, seen = in_view.upright(page, across, down, shape, width, cap, deep)
+        else:
+            _, _, _, picture = next(legible._in_the_window(page, across, down, shape, width, cap, letters))
+            seen = 0, 0, across, down - legible._margin(page, across, down)
+            picture = in_view.drawn(page, place, seen) if place else picture
+        found += in_view.cut_away(page, picture, seen, kind, window)
+    return found
+
+
+def covering(page: Composition, night: Night, width: float, cap: float) -> list[Reason]:
+    """On which things that must be seen the word or its sentence comes to lie in a window. The word's place in the file is off them (composition.read), but a window moves it, to show it whole or to leave
+    room for the sentence and the bar. Whether anybody misses what is covered can't be told here: the director hears of it, and a thing for which the file gives a reason (word.over) is left out. The
+    sentence of a drawing isn't looked at."""
+    found, shape = [], night.photo_width / night.photo_height
+    for window, (across, down) in legible.WINDOWS.items():
+        kind = "upright" if across <= down else "wide"
+        if not page.wide or down <= 480 or kind == "upright" and (not page.phone or beside_the_word(page, tablet=across >= legible.TABLET)):   # there it stands on the ground
+            continue
+        if page.picture == "drawing":
+            word = seat(night, page, kind)
+            boxes = [("the word", (word.x / engrave.W, (word.base - word.cap) / engrave.H, (word.x + word.width) / engrave.W, word.base / engrave.H))]
+        elif page.frame == "small" and kind == "upright":   # legible.py reckons that frame for a wide window only
+            continue
+        else:
+            (_, _, _, (left, top, right, bottom)), *lines = legible._in_the_window(page, across, down, shape, width, cap, len(night.phrase))
+            boxes = [(what, tuple((side - (left, top)[at % 2]) / (right - left, bottom - top)[at % 2] for at, side in enumerate(stands))) for what, _, _, stands in lines if "word" in what or "sentence" in what]
+        for what, box in boxes:
+            comes = "lies on" if what != "the word" else "stands at the window's edge in this frame, and lies on" if page.frame == "side" else "has no room where it was put, and moves onto"
+            found += [Reason(what, f"{comes} thing {number} that must be seen", "another place, another cut or a reason in word.over", window, number)
+                      for number, part in enumerate(page.keep, 1) if number not in page.over and lies_on(box, part, HAIR if what == "the word" else 0)]   # a line of the sentence is little higher than a hair
+    return found
 
 
 class Foretold:
@@ -173,6 +194,8 @@ class Foretold:
     def __init__(self, night: Night, photograph: bytes, drawings: dict[str, engrave.Drawing] | None = None) -> None:
         self.night, self.photograph, self.drawings = night, photograph, {} if drawings is None else drawings
         self.failed: set[str] = set()
+        self.painters: dict[Any, Painter] = {}
+        self.colourless: dict[tuple[str, str], str | None] = {}   # by ground and ink: a page that is tried with another place keeps both
         with Image.open(io.BytesIO(photograph)) as opened:
             self.drawable, self.palette = lines.drawable(*opened.size), legible.Palette(opened)
 
@@ -185,23 +208,34 @@ class Foretold:
         return self.drawings.get(ink)
 
     def settle(self, file: dict[str, Any]) -> dict[str, Any]:
-        """The night's file with a word that can be read. Raises Impossible with a sentence for the director. What the builder refuses by itself is left to it."""
+        """The night's file with a word that can be read. Raises Impossible with every reason that can be told without a browser."""
         page = read(file)
-        _, width, cap = Lettering.of(self.night).places(1)
-        if why := outside(page, self.night.photo_width / self.night.photo_height, width, cap, len(self.night.phrase), seat(self.night, page, "wide") if page.picture == "drawing" and page.wide else None):
-            raise Impossible(why)
-        if page.picture != "drawing" or not page.wide:
+        _, width, cap = (lettering := Lettering.of(self.night)).places(1)
+        wrong = [Reason("", why)] if (why := unbuilt(page)) else []
+        wrong += covering(page, self.night, width, cap) + outside(page, self.night.photo_width / self.night.photo_height, width, cap, _deep(lettering), len(self.night.phrase), seat(self.night, page, "wide") if page.picture == "drawing" and page.wide else None)
+        ground, ink, drawing = page.colours["ground"], page.colours["ink"], None
+        if page.picture == "drawing" and page.wide:
+            if self.night.piece and page.moves != "color":
+                wrong.append(Reason("", "a drawing gets its color as the piece plays, so take color for what moves"))
+            drawing = self._drawing(ink)
+            if refused := lines.upside_down(drawing, ground, ink) if drawing else lines.NO_LINES if self.drawable else lines.NOT_SHAPED:
+                wrong.append(Reason("", refused))
+                drawing = None
+        if drawing is None:
+            if wrong:
+                raise Impossible(*wrong)
             return file
-        if self.night.piece and page.moves != "color":
-            raise Impossible("in a drawing the color comes with the piece: let moves be color, or take the photograph itself")
-        ground, ink = page.colours["ground"], page.colours["ink"]
-        drawing = self._drawing(ink)
-        if drawing is None or lines.upside_down(drawing, ground, ink):
-            return file
-        drawn = Drawn(self.night, page, drawing)
-        colour = drawn.word(self.palette)
-        if self.night.piece and (why := lines.colourless(drawing, ground, ink)):
-            raise Impossible(why)
+        if self.night.piece or page.moves == "color":
+            if (ground, ink) not in self.colourless:
+                self.colourless[ground, ink] = lines.colourless(drawing, ground, ink)
+            if why := self.colourless[ground, ink]:
+                wrong.append(Reason("", why))
+        try:
+            colour = Drawn(self.night, page, drawing, self.painters).word(self.palette)
+        except Impossible as lost:
+            wrong += lost.reasons
+        if wrong:
+            raise Impossible(*wrong)
         if colour == page.colours["word"]:
             return file
         file = copy.deepcopy(file)

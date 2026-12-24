@@ -10,7 +10,7 @@ from src.site_publish.composition import Impossible
 from src.site_publish.legible import WINDOWS, Palette, _in_the_window, _margin, crowded, settle, written
 from src.site_publish.standing import _page
 from src.site_publish.composition import read
-from src.sound.composed import _least_lit, _mix
+from src.sound.composed_look import _least_lit, _mix
 from src.sound.edition import contrast
 from tests.test_composition import GAUDETE, SOTTO_VOCE
 
@@ -55,7 +55,7 @@ def test_one_that_does_not_becomes_the_nearest_of_the_photograph_that_does():
 
 
 def test_a_sentence_on_a_pale_sky_and_a_dark_ground_want_two_inks():
-    with pytest.raises(Impossible, match="the sentence under the word needs a dark one.*the page's ground needs a light one.*Take what is listed for tonight"):
+    with pytest.raises(Impossible, match="the sentence under the word needs a dark one.*the page's ground needs a light one"):
         settled(page(), photograph((230, 226, 220), (18, 20, 26)))
 
 
@@ -82,7 +82,7 @@ def test_a_word_in_a_drawing_leads_on_a_phone_or_is_refused():
     left, top, right, bottom = file["word"]["phone"]
     settle(file, sheet, 3.2, .63, 45)
     file["word"]["phone"] = [left, top, left + (right - left) / 4, bottom]
-    with pytest.raises(Impossible, match="on a phone the word would take less than 55%"):
+    with pytest.raises(Impossible, match="on a phone, the word is hardly larger than its sentence, and 55%"):
         settle(file, sheet, 3.2, .63, 45)
 
 
@@ -118,7 +118,7 @@ def test_a_word_that_waits_for_its_light_can_be_read_before_it():
 
 def test_a_word_that_is_only_too_dim_hears_so():
     file = page(moves={"kind": "light", "light": [.72, .2, .9, .5]}, arrival="light", act={"verb": "wait", "by": "light", "says": "It waits."})
-    with pytest.raises(Impossible, match="until its light has come the word is dim"):
+    with pytest.raises(Impossible, match="the word is dim until its light has come"):
         settled(file, photograph((84, 86, 92), (18, 20, 26)))
     assert settled(page(ink="#ebe6dc"), photograph((84, 86, 92), (18, 20, 26)))["word"]
 
@@ -155,7 +155,7 @@ def test_over_a_strip_a_word_without_a_sentence_keeps_to_its_place():
 
 
 def test_a_word_that_all_but_reaches_the_line_of_the_credits_stands_on_it():
-    """As composed.css sets it: within a twentieth of the window the word moves onto that line, further off it keeps the place that the director gave it."""
+    """As composed-where.css sets it: within a twentieth of the window the word moves onto that line, further off it keeps the place that the director gave it."""
     page = lambda left, right: _page("photograph", "paper", "bar", (left, .6, right, .7), (.1, .6, .5, .7))
     word = lambda left, right: next(box for what, _, _, box in _in_the_window(page(left, right), 1440, 900, 1.5, 4.7, .69, 10) if what == "the word")
     edge = .032 * 1440
@@ -170,7 +170,7 @@ def test_a_word_where_the_photograph_runs_out_into_the_strip_has_to_read_on_the_
 
 
 def test_a_photograph_begins_to_run_out_sooner_on_a_computer_than_on_a_phone():
-    """As composed.css sets it (--run): over its last 28 parts in a hundred on a wide window, over its last sixth on an upright one."""
+    """As composed-where.css sets it (--run): over its last 28 parts in a hundred on a wide window, over its last sixth on an upright one."""
     share = {}
     paper = _page("photograph", "paper", "bar", (.4, .6, .6, .7), (.1, .6, .5, .7))
     for window, (across, down) in WINDOWS.items():
@@ -187,7 +187,7 @@ def test_a_word_with_a_column_of_its_own_reads_on_the_photograph_and_on_the_grou
     assert {line.window for line in near} == {"a tablet on its side", "a computer", "a large screen"}   # elsewhere every line stands on the ground
     assert all(line.fades for line in near)
     bright = photograph((225, 222, 214), (225, 222, 214))
-    with pytest.raises(Impossible, match="no ink color"):
+    with pytest.raises(Impossible, match="the ink has no color"):
         settle(at(.35), bright, 3.2, .63, 45)
 
 
@@ -195,7 +195,7 @@ def test_a_word_on_a_phone_is_wide_enough_or_stands_at_the_foot():
     dark = photograph((18, 20, 26), (18, 20, 26))
     small = {"place": "wall", "on": "the wall", "wide": [.3, .2, .7, .35], "phone": [.45, .2, .55, .3]}
     for frame in ("window", "paper"):
-        with pytest.raises(Impossible, match="take a wider place, foot or head"):
+        with pytest.raises(Impossible, match="on a phone, the word is hardly larger"):
             settled(page(frame, word=small), dark)
         for stands in ("foot", "head"):
             beside = page(frame, word={**small, "phone": stands})
@@ -204,7 +204,7 @@ def test_a_word_on_a_phone_is_wide_enough_or_stands_at_the_foot():
 
 
 def test_beside_the_photograph_on_a_phone_the_words_colour_need_not_read_on_the_ground():
-    """On a computer it lies on a pale wall. On a phone the page takes the ink where that colour can't be read on the ground (composed.css, --beside)."""
+    """On a computer it lies on a pale wall. On a phone the page takes the ink where that colour can't be read on the ground (composed-where.css, --beside)."""
     pale = photograph((205, 200, 192), (205, 200, 192))
     for stands in ("foot", "head"):
         file = page("paper", "bar", word={"place": "wall", "on": "the wall", "wide": [.3, .2, .7, .35], "phone": stands})
@@ -231,7 +231,7 @@ def test_how_wide_a_word_has_to_be_on_a_phone(share, takes):
     if takes:
         assert settled(file, dark)
     else:
-        with pytest.raises(Impossible, match="less than 55%"):
+        with pytest.raises(Impossible, match="55% of the window"):
             settled(file, dark)
 
 
@@ -249,7 +249,7 @@ def test_the_credits_leave_the_foot_to_a_word_that_begins_far_to_the_right():
 def test_the_word_is_read_before_its_sentence_on_a_computer():
     dark = photograph((18, 20, 26), (18, 20, 26))
     file = page("paper", "bar", word={"place": "wall", "on": "the wall", "wide": [.3, .2, .42, .24], "phone": "foot"})
-    with pytest.raises(Impossible, match="hardly larger than its sentence"):
+    with pytest.raises(Impossible, match="on a computer, the word is hardly larger than its sentence"):
         settled(file, dark)
     assert settled({**file, "word": {**file["word"], "wide": [.3, .2, .42, .27]}}, dark)
 
@@ -281,7 +281,7 @@ def test_a_bar_that_would_lie_over_the_credits_is_told():
         file["colours"]["word"]["is"] = file["colours"]["accent"]["is"] = "#ebe6dc"
         return file | ({"arrival": "light", "act": {"verb": "glow", "by": "light", "says": "The lamp glows."}} if light else {})
 
-    with pytest.raises(Impossible, match="on a tablet on its side the bar would lie over the credits: .*further to the left, or let a light"):
+    with pytest.raises(Impossible, match="on a tablet on its side, the bar lies over the credits, and a place for the word further to the left or a moving light to the left of the word is needed"):
         settled(small(right), dark)
     assert settled(small(left), dark) and settled(small(right, "light", [.4, .2, .5, .4]), dark)
     alone = _page("photograph", "small", "word", tuple(right), None)

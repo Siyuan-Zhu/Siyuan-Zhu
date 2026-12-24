@@ -14,12 +14,13 @@ import pytest
 
 from src.site_publish import composition as made
 from src.site_publish.composition import Impossible, read
-from src.sound import composed, engrave
-from src.sound.composed import ComposedPage, drawing_files, night_css, over, seat, state, toward
+from src.sound import composed, composed_look, composed_where, engrave
+from src.sound.composed import ComposedPage, drawing_files, night_css, state
+from src.sound.composed_where import over, seat, toward
 from src.sound.drawn import _stamp
 from src.sound.edition import contrast, read_night
 from src.sound.engrave import H, W
-from src.sound.listen_page import build_site
+from src.sound.listen_page import COMPOSED, build_site
 from tests.shaping import SHAPED
 from tests.test_composition import GAUDETE, SOTTO_VOCE
 from tests.test_drawn import raw_strokes
@@ -27,7 +28,8 @@ from tests.test_listen_page import night, plates  # noqa: F401 (plates is a fixt
 
 DATE = "2030-02-03"
 ASSETS = Path(composed.__file__).parent / "assets"
-STYLE = re.sub(r"/\*.*?\*/", "", (ASSETS / "composed.css").read_text("utf-8"), flags=re.S)
+PLAIN = {name: re.sub(r"/\*.*?\*/", "", (ASSETS / name).read_text("utf-8"), flags=re.S) for name in (*COMPOSED, "touch.css")}   # each file of the style without its comments
+STYLE = "\n".join(PLAIN[name] for name in COMPOSED)
 
 
 def a_drawing():
@@ -78,7 +80,7 @@ def test_a_drawing_names_both_cuts_and_a_visitor_loads_one(tmp_path, plates):  #
 def test_everything_that_is_read_can_be_built():
     """Every combination of the parts is refused in a sentence, or its page has every number and every rule that it needs."""
     at, marks = read_night(night()), {name: name for name in ("night.css", "wide.bin", "upright.bin", "flat.bin", "ink.webp")}
-    files = dict.fromkeys(("composed.css", "composed.js", "bar.js", "engraving.js", "icon.svg", *(font for _, _, font in composed.FONTS.values())), "/a/x")
+    files = dict.fromkeys(("composed.css", "composed.js", "bar.js", "engraving.js", "icon.svg", *(font for _, _, font in composed_look.FONTS.values())), "/a/x")
     needed = {name for name in re.findall(r"var\(--([\w-]+)\)", STYLE)} - set(re.findall(r"(?:--|@property --)([\w-]+)[:{]", STYLE))
     only = {"light": {"gx", "gy", "gw", "gh", "mx", "my"}, "drawing": {prefix + name for prefix in "wp" for name in ("k", "kx", "ky")}, "small": {"tall", "ptall"}, "script": {"p", "i"}}
     accepted = 0
@@ -157,30 +159,30 @@ def test_a_drawing_whose_lines_do_not_come_first_is_refused():
 @pytest.mark.parametrize("name, letter", [("caslond", "B"), ("instr", "G"), ("caslond", "A"), ("instr_i", "B")])
 def test_the_sentence_begins_where_the_word_is_seen_to_begin(name, letter):
     sheet = Image.new("L", (1400, 1200))
-    ImageDraw.Draw(sheet).text((300, 900), letter, font=composed._font(name, 400, 1000), fill=255, anchor="ls")
+    ImageDraw.Draw(sheet).text((300, 900), letter, font=composed_look._font(name, 400, 1000), fill=255, anchor="ls")
     seen = np.flatnonzero(np.asarray(sheet).max(axis=0) > 64)[0] - 300
-    assert composed._bearing(SimpleNamespace(font=name, weight=400, word=letter + "ilan")) * 1000 == pytest.approx(seen, abs=3)
+    assert composed_look._bearing(SimpleNamespace(font=name, weight=400, word=letter + "ilan")) * 1000 == pytest.approx(seen, abs=3)
 
 
 def test_the_text_of_a_drawing_lies_where_its_letters_are_cut_out():
     at, page = read_night(night()), read(GAUDETE)
-    css, place = night_css(at, page), composed.seat(at, page, "wide")
+    css, place = night_css(at, page), composed_where.seat(at, page, "wide")
     size, left, bear = (float(re.search(rf"--{name}:([^;]+);", css)[1]) for name in ("wk", "wkx", "bear"))
-    assert bear > 0 and (left - size * bear) * composed.W == pytest.approx(place.x, abs=1)
+    assert bear > 0 and (left - size * bear) * composed_where.W == pytest.approx(place.x, abs=1)
 
 
 @pytest.mark.parametrize("ink, ground", [("#d6c4b0", "#010101"), ("#2b2622", "#f1eeea"), ("#767676", "#ffffff"), ("#8a8a8a", "#101010")])
 def test_a_bar_at_rest_is_seen_on_every_ground(ink, ground):
-    quiet = composed._quiet(ink, ground)
+    quiet = composed_look._quiet(ink, ground)
     assert contrast(quiet, ground) >= 3 and contrast(quiet, ground) <= contrast(ink, ground)
-    assert contrast(composed._mix(quiet, ground, composed.LINE), ground) >= 3 or quiet == ink
-    assert f"var(--quiet) {composed.LINE:.0%}" in STYLE and "opacity" not in re.search(r"\.track \.base\{([^}]*)\}", STYLE)[1]
+    assert contrast(composed_look._mix(quiet, ground, composed_look.LINE), ground) >= 3 or quiet == ink
+    assert f"var(--quiet) {composed_look.LINE:.0%}" in STYLE and "opacity" not in re.search(r"\.track \.base\{([^}]*)\}", STYLE)[1]
 
 
 def test_a_small_photograph_is_as_high_as_its_tallest_marked_part_asks():
     def high(*parts):
         page = replace(read(SOTTO_VOCE), keep=tuple((0.1, 0.1, 0.2, 0.1 + part) for part in parts))
-        return composed.tall(page, "wide"), composed.tall(page, "upright")
+        return composed_where.tall(page, "wide"), composed_where.tall(page, "upright")
     assert high(.56) == pytest.approx((1, .45 / .56)) and high(.7, .3) == pytest.approx((.8, .7))
     assert high(.2) == (1, 1) and high(.9) == (.7, .7) and high() == (.7, .7)   # never higher than the window, never lost in it
 
@@ -204,7 +206,8 @@ def test_a_drawing_names_who_took_the_photograph_that_it_was_drawn_from(tmp_path
 
 
 def test_what_was_lit_stays_lit_also_for_who_asked_for_less_motion():
-    still = STYLE[:STYLE.index("@media screen and (prefers-reduced-motion:no-preference)")]
+    moving = PLAIN["composed-when.css"]
+    still = moving[:moving.index("@media screen and (prefers-reduced-motion:no-preference)")]
     assert '[data-moves="light"]{--near:var(--reach,0)}' in still
 
 
@@ -232,13 +235,14 @@ def test_words_from_outside_are_escaped(tmp_path, plates):  # noqa: F811
 
 def test_a_page_without_its_photograph_shows_its_word_on_the_ground():
     """The word's colour was chosen for the photograph; --beside can be read on the ground."""
-    assert '[data-photo="none"]:not([data-picture="drawing"]) .word{color:var(--beside)}' in STYLE and '[data-photo="none"][data-moves="light"] .word span{--word:var(--beside)}' in STYLE
+    assert '[data-photo="none"]:not([data-picture="drawing"]) body{--now:var(--beside)}' in STYLE
+    assert re.search(r"\.word\{[^}]*color:var\(--now\)", STYLE) and "var(--word)" not in re.search(r'\[data-moves="light"\] \.word span\{[^}]*\}', STYLE)[0]   # the plain word and the lit one both follow it
 
 
 @SHAPED
 def test_a_drawing_says_without_a_script_that_the_photograph_stands_in_for_it(tmp_path, plates):  # noqa: F811
     tag = re.search(r"<html[^>]*>", built(tmp_path, plates, GAUDETE)[2])[0]
-    assert 'data-picture="photograph"' in tag and 'data-asked="drawing"' in tag and '[data-picture="photograph"][data-asked="drawing"] .word{color:var(--ink)}' in STYLE
+    assert 'data-picture="photograph"' in tag and 'data-asked="drawing"' in tag and '[data-picture="photograph"][data-asked="drawing"] body{--now:var(--ink)}' in STYLE
 
 
 def named(tmp_path, plates):  # noqa: F811
@@ -265,19 +269,19 @@ def test_the_word_knows_on_which_side_its_light_stands():
 
 
 @SHAPED
-@pytest.mark.parametrize("window", composed.WINDOWS)
+@pytest.mark.parametrize("window", composed_where.WINDOWS)
 def test_a_word_cut_out_of_the_lines_stays_inside_the_window(window):
     """Also in windows that the list doesn't name, and for a word that somebody put near an edge."""
     by_the_edge = copy.deepcopy(GAUDETE)
     by_the_edge["frame"]["focus"] = [.2, .5]
     by_the_edge["word"].update(wide=[.55, .02, .97, .2], phone=[.55, .02, .97, .2])
     shapes = {"wide": ((1000, 900), (1280, 720), (1366, 1024), (844, 390), (3440, 1440)), "upright": ((390, 844), (600, 960), (900, 1000))}
-    for file, (across, down) in itertools.product((GAUDETE, by_the_edge), composed.WINDOWS[window] + shapes[window]):
+    for file, (across, down) in itertools.product((GAUDETE, by_the_edge), composed_where.WINDOWS[window] + shapes[window]):
         page = read(file)
         place, scale = seat(read_night(night()), page, window), max(across / W, down / H)
         left, top = (across - W * scale) * page.focus[0], (down - H * scale) * page.focus[1]
         if window == "wide":   # there the sheet gives way (composed.css does the same)
-            left, top, _ = composed.sheet(place, page, across, down)
+            left, top, _ = composed_where.sheet(place, page, across, down)
         assert left + place.x * scale >= 20 and left + (place.x + place.width) * scale <= across - 20, (across, down)
         assert top + (place.base - place.cap) * scale > 14 and top + place.base * scale < down - 14, (across, down)
 
@@ -298,7 +302,7 @@ def test_the_style_knows_where_the_letters_are_cut_out_of_the_lines(word):
     values = dict(re.findall(r"--(\w+):([-\d.]+);", night_css(at, read(GAUDETE))))
     for prefix, window in (("w", "wide"), ("p", "upright")):
         place = seat(at, read(GAUDETE), window)
-        cut = _stamp(composed.Lettering.of(at), place.size, place.x, place.base, (W, H)).getbbox()
+        cut = _stamp(composed_where.Lettering.of(at), place.size, place.x, place.base, (W, H)).getbbox()
         assert float(values[prefix + "kx"]) * W == pytest.approx(cut[0], abs=1.5)
 
 
@@ -381,13 +385,51 @@ def test_a_word_that_was_chosen_for_a_bright_sky_takes_the_ink_where_it_stands_o
 
 @pytest.mark.parametrize("word, least", [("#ffffff", 56), ("#8a7a5c", 60)])
 def test_a_letter_without_light_can_still_be_read(word, least):
-    part = composed._least_lit(word, "#0a0800")
-    assert part >= least and contrast(composed._mix(word, "#0a0800", part / 100), "#0a0800") >= 3.3
+    part = composed_look._least_lit(word, "#0a0800")
+    assert part >= least and contrast(composed_look._mix(word, "#0a0800", part / 100), "#0a0800") >= 3.3
+
+
+# The words on <html> by the part that they belong to. Where: where everything stands. When: what moves, comes and answers. Look: how the letters are set. The picture is a part of its own.
+PARTS = {
+    "where": "frame phone tablet lies high credits side foot sentence toward falls over head flat long",
+    "when": "moves bar arrival touch state sound music wait begun first hand alone says",
+    "look": "upper italic",
+    "picture": "picture asked in photo",
+}
+
+
+# What each file of the style reads from the others. It can be changed alone as long as it keeps to this.
+READS = {
+    "composed.css": "small",
+    "composed-look.css": "type",
+    "composed-where.css": "strip takes runs-out open a",
+    "composed-picture.css": "SW SH W H fx fy edge under at-foot at-sentence behind drawn goes",
+    "composed-when.css": "p X Y W H falls stays now keeps",
+    "composed-print.css": "",
+    "touch.css": "X Y W H",
+}
+
+
+def test_every_rule_of_the_style_stands_with_the_one_part_that_it_names():
+    """No rule names choices of two parts, so that each part can be changed and tested alone. A new word is given to a part here first."""
+    of, home, count = {word: part for part, words in PARTS.items() for word in words.split()}, {name: name.split("-")[-1][:-4] for name in COMPOSED[1:]} | {"touch.css": "when"}, 0
+    for name, css in PLAIN.items():
+        for words in (re.findall(r"\[data-([a-z]+)", rule) for rule in re.findall(r"([^{};]+)\{[^{}]*\}", css)):
+            count += bool(words)
+            assert {of[word] for word in words} <= {"picture" if name == "composed-print.css" else home.get(name)}, (name, words)
+    assert count > 100
+
+
+def test_what_the_files_of_the_style_need_from_each_other_is_written_down():
+    sets = {name: set(re.findall(r"--([A-Za-z-]+)(?=[:{])", css)) for name, css in PLAIN.items()}
+    for name, css in PLAIN.items():
+        others = set().union(*(names for other, names in sets.items() if other != name))
+        assert (set(re.findall(r"var\(--([A-Za-z-]+)", css)) - sets[name]) & others == set(READS[name].split()), name
 
 
 def test_the_style_never_takes_a_name_that_the_night_has_given():
     given = {name for file in (SOTTO_VOCE, GAUDETE) for name in re.findall(r"--[a-z-]+(?=:)", night_css(read_night(night()), read(copy.deepcopy(file))))}
-    assert given & set(re.findall(r"--[a-z-]+(?=:)", STYLE)) == {"--word"}   # where the word stands on the ground the style gives it the color that reads there
+    assert not given & set(re.findall(r"--[a-z-]+(?=:)", STYLE))   # which of the word's two colors holds has a name of its own (--now)
 
 
 def test_every_name_that_the_style_asks_for_is_set_somewhere():
@@ -413,7 +455,7 @@ def test_a_word_over_the_photograph_and_a_phone_with_its_own_crop(tmp_path, plat
     ("on it", (.7, .1, .9, .3), .5, "right"), ("on it", (.1, .1, .5, .3), .5, "left")])
 def test_the_light_falls_on_a_word_from_where_a_phone_shows_it(stands, light, crop, falls):
     page = replace(read(SOTTO_VOCE), frame="window", light=light, stands=stands, phone=(.1, .5, .5, .6) if stands == "on it" else None, focus_phone=(crop, .5))
-    assert composed.light_from(read_night(night()), page) == falls
+    assert composed_where.light_from(read_night(night()), page) == falls
 
 
 def test_a_word_at_the_foot_of_a_phone_has_no_place_on_the_photograph(tmp_path, plates):  # noqa: F811
@@ -424,7 +466,7 @@ def test_a_word_at_the_foot_of_a_phone_has_no_place_on_the_photograph(tmp_path, 
     assert not re.search("data-(phone|tablet)", built(tmp_path, plates, SOTTO_VOCE, "other")[2])
     colours = read(file).colours
     lit = int(re.search(r"--foot-lit:(\d+)%", night_css(read_night(night()), read(file)))[1])
-    assert contrast(composed._mix(colours["word"], colours["ground"], lit / 100), colours["ground"]) >= 4.5   # all of it can be read before its light has come
+    assert contrast(composed_look._mix(colours["word"], colours["ground"], lit / 100), colours["ground"]) >= 4.5   # all of it can be read before its light has come
 
 
 @pytest.mark.parametrize("light, falls", [((.7, .1, .9, .3), "right"), ((.4, .1, .6, .3), "above"), (None, "")])

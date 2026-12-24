@@ -5,7 +5,7 @@ import random
 from types import SimpleNamespace
 import unittest
 
-from src.site_publish.composition import ARRIVALS, BARS, FRAMES, MOVES, PICTURES, PLACES, Impossible, read, read_settled, repeats, resting
+from src.site_publish.composition import ARRIVALS, BARS, FRAMES, MOVES, PICTURES, PLACES, Impossible, Reason, only_covers, read, read_settled, repeats, resting
 
 GAUDETE = {
     "act": {"verb": "come back", "by": "color", "says": "The evening's rose comes back into the wintry wood."},
@@ -128,8 +128,22 @@ class Read(unittest.TestCase):
             self.refused(beside, "something that must be seen") if touches else self.assertTrue(read(beside))
         self.refused(changed(GAUDETE, "keep", [[left + 0.1, top + 0.05, left + 0.12, top + 0.06]]), "something that must be seen")   # a small thing under the word
 
-    def test_at_most_four_things_must_be_seen(self):
-        self.refused(changed(GAUDETE, "keep", [[0, 0.9, 0.1, 1]] * 5), "at most four")
+    def test_at_most_three_things_must_be_seen(self):
+        self.refused(changed(GAUDETE, "keep", [[0, 0.9, 0.1, 1]] * 4), "at most 3")
+
+    def test_a_page_with_another_fault_than_letters_on_a_thing_is_not_let_through(self):
+        letters, other = Reason("the word", "moves onto thing 1 that must be seen", over=1), Reason("the bar", "can't be read")
+        self.assertTrue(only_covers([letters, letters]))
+        for wrong in ([], [other], [letters, other], [other, letters], [letters, "the bar can't be read"]):
+            self.assertFalse(only_covers(wrong), wrong)
+
+    def test_letters_may_lie_on_a_thing_when_the_file_says_why(self):
+        with_a_reason = lambda over: {**GAUDETE, "keep": [[0, 0.9, 0.1, 1]], "word": {**GAUDETE["word"], "over": over}}
+        self.assertEqual(read(GAUDETE).over, ())
+        self.assertEqual(read(with_a_reason(None)).over, ())
+        self.assertEqual(read(with_a_reason({"1": "only the dark end of the steps lies there"})).over, (1,))
+        for wrong in ({"2": "there is no second thing"}, {"0": "nor one before the first"}, ["1"], {"1": ""}, {"1": None}):
+            self.refused(with_a_reason(wrong), "why letters may lie there")
 
     def test_a_part_that_is_not_on_offer(self):
         for way in (("bar", "ring"), ("sentence", "beside"), ("arrival", "blur"), ("word", "place", "gate"), ("frame", "kind", "tilted"), ("moves", "kind", "everything")):

@@ -5,6 +5,7 @@ the questions are the same because the night draws its lots from the date (art_d
 """
 from __future__ import annotations
 
+from dataclasses import asdict
 import hashlib
 import json
 import os
@@ -13,7 +14,7 @@ import time
 from typing import Any, Callable, Sequence
 
 from src.site_publish.composer import Built, Stop
-from src.site_publish.composition import Composition
+from src.site_publish.composition import Composition, Impossible, Reason
 
 MOST = 80                # questions of a night, those that were lost on the way included. The money ends it long before; this stops a night that goes in a circle
 CHOOSING = "choose"      # the step for which money is set aside, in the first word
@@ -34,19 +35,35 @@ def _read(kept: Path) -> dict[str, Any]:
     return {"asked": [], "answers": {}}
 
 
+def _put(path: Path, text: str) -> None:
+    part = path.with_suffix(".part")
+    part.write_text(text, "utf-8")
+    os.replace(part, path)
+
+
 def kept_pages(make: Callable[[Composition], Built], folder: Path) -> Callable[[Composition], Built]:
-    """make, a builder of pages, that builds none twice: a night that is started again needs no time for what it has. What can't be built isn't kept."""
+    """make, a builder of pages, that builds none twice: a night that is started again needs no time for what it has. A page that was refused is refused again
+    with the same reasons and the same picture, because both are a part of the next question."""
     def made(page: Composition) -> Built:
         place = folder / hashlib.sha256(repr(page).encode()).hexdigest()
         if (whole := place / "files.txt").exists():
-            return Built({picture.stem: picture.read_bytes() for picture in sorted(place.glob("*.jpg"))}, whole.read_text("utf-8"))
-        built = make(page)
+            return Built({picture.stem: picture.read_bytes() for picture in sorted(place.glob("*.jpg")) if not picture.stem.startswith("refused-")}, whole.read_text("utf-8"))
+        if (no := place / "refused.json").exists():
+            raise Impossible(*(Reason(**one) for one in json.loads(no.read_text("utf-8"))), pictures=[one.read_bytes() for one in sorted(place.glob("refused-*.jpg"))])
+        try:
+            built = make(page)
+        except Impossible as fault:
+            place.mkdir(parents=True, exist_ok=True)
+            for left in place.glob("refused-*.jpg"):   # of a night that was cut off just here
+                left.unlink()
+            for number, picture in enumerate(fault.pictures, 1):
+                (place / f"refused-{number}.jpg").write_bytes(picture)
+            _put(no, json.dumps([asdict(one) for one in fault.reasons], ensure_ascii=False))
+            raise
         place.mkdir(parents=True, exist_ok=True)
         for name, picture in built.pictures.items():
             (place / f"{name}.jpg").write_bytes(picture)
-        part = whole.with_suffix(".part")
-        part.write_text(built.files, "utf-8")   # written last: a folder without it was cut off
-        os.replace(part, whole)
+        _put(whole, built.files)   # written last: a folder without it was cut off
         return built
     return made
 
@@ -96,6 +113,4 @@ class Questions:
             raise Stop("no_time")
 
     def _keep(self) -> None:
-        part = self._kept.with_suffix(".part")
-        part.write_text(json.dumps(self._night, ensure_ascii=False), "utf-8")
-        os.replace(part, self._kept)
+        _put(self._kept, json.dumps(self._night, ensure_ascii=False))

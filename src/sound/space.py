@@ -54,6 +54,9 @@ OFF_MIDDLE = (*SCENES, *APART)
 SHEET_W, SHEET_H = 1350, 900
 # The longest word, in its own type size, that stays large on a phone's whole window, and the longest phrase under it.
 WINDOW_WORD, WINDOW_PHRASE = 9.6, 90
+# What a visitor would call a whole picture with the words under it, and what the pages are to them that are composed for their night, by their frame.
+PLAIN_MIDDLE = "whole, words under it"
+COMPOSED = {"window": "window, words in it", "side": "window, words in it", "small": "small, words in it", "paper": "over a strip, words in it"}
 DARK = 0.4
 # The widest that a letter is in any of the page's faces, in shares of the type size.
 _WIDTHS = {letter: width for width, letters in {
@@ -149,7 +152,9 @@ def arrangement(marks: Mapping[str, str]) -> str | None:
 def composition(marks: Mapping[str, str]) -> str | None:
     """What a visitor would call the same page again, from the page's own marks: how much of the window the picture takes and how the words meet it.
     A picture that stands whole in the middle with the words at its foot or its head is one composition, whether it is drawn or photographed, on a
-    light or a dark ground, with its letters centred or not. None when the page has no marks."""
+    light or a dark ground, with its letters centred or not. A page that was composed for its night is told in the same words. None when the page has no marks."""
+    if marks.get("layout") == "composed":
+        return COMPOSED.get(marks.get("frame", ""))
     drawing, space = marks.get("drawing"), marks.get("space")
     if not drawing and not space:
         return None

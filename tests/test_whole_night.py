@@ -12,6 +12,7 @@ import pytest
 
 from src.site_publish import composed_build, director_purse as purse, whole_night
 from src.site_publish.art_director import night
+from src.site_publish.composition import Impossible
 from src.sound.listen_page import accepted_nights
 from tests.test_composed_build import browser
 from tests.test_director_purse import Raw
@@ -42,6 +43,7 @@ def composed(verb, by, frame, moves, bar):
 
 
 PAGES = [composed("count", "bar", "window", "nothing", "loudness"), composed("wait", "bar", "small", "nothing", "loudness"), composed("lean in", "place", "paper", "nothing", "line")]
+PAGES[1]["word"]["phone"] = PAGES[2]["word"]["phone"] = "foot"   # in these frames a phone has no quiet place wide enough
 PAGES[1]["frame"]["focus"] = [500, 900]   # nearer to the middle the bar of its word would lie over the credits
 
 
@@ -96,3 +98,21 @@ def test_a_night_ends_with_a_page_that_was_built_and_the_same_night_again_asks_n
     (tmp_path / "work/built").rename(tmp_path / "gone")   # another machine: it has the record and the finished pages, and nothing else
     again, asked, paid = run(tmp_path / "work")
     assert again.file == end.file and asked == [] and paid == cost
+
+
+def test_a_refused_page_hears_no_reason_that_is_none(tmp_path, plates):  # noqa: F811
+    """An ink that the page would get put right is no reason, and neither is a place that isn't listed but holds. What is wrong beside them is told."""
+    record = recorded()
+    record["plates"] = {kind: hashlib.sha256((plates / f"{record['date']}{end}.webp").read_bytes()).hexdigest() for kind, end in (("light", ""), ("dark", "-dark"))}
+    date = whole_night.director(record, plates, photograph(), "image/png", mock.Mock(), tmp_path / "work", time.monotonic() + 600)
+    date.keep = [(.3, .4, .6, .7)]
+    dim = copy.deepcopy(PAGES[0])
+    dim["colours"]["ink"]["is"], dim["frame"]["phone"], dim["serves"] = "#3a3a3a", [500, 0], {}
+    with pytest.raises(Impossible) as refused:
+        date.version(dim)
+    assert "thing 1 that must be seen" in str(refused.value) and "serves" in str(refused.value) and "ink" not in str(refused.value)
+    unlisted = copy.deepcopy(PAGES[1])
+    unlisted["word"]["phone"], unlisted["frame"]["phone"], unlisted["serves"]["icon"] = "a", [500, 450], "act"
+    with pytest.raises(Impossible) as refused:
+        date.version(unlisted)
+    assert "icon can serve" in str(refused.value) and "the list has" not in str(refused.value)

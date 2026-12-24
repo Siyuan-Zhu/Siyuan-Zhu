@@ -106,7 +106,7 @@ const measure = `(async () => {
     files: performance.getEntriesByType('resource').map(({name}) => name.match(/\\/(wide|upright|flat)\\.[^/]*bin$/)?.[1]).filter(Boolean)};
 })()`;
 
-const nights = Object.fromEntries(Object.entries(names).map(([day, [name]]) => [name, day])), cuts = Object.fromEntries(Object.values(names)), failures = [];
+const nights = Object.fromEntries(Object.entries(names).map(([day, [name]]) => [name, day])), cuts = Object.fromEntries(Object.values(names)), laid = Object.fromEntries(Object.values(names).map(([name, , where]) => [name, where])), failures = [];
 let checks = 0;
 const check = (name, good, data) => { checks++; if (!good) { failures.push(name); console.log('FAIL ' + name + ' ' + JSON.stringify(data)); } };
 const open = async (name, width, height) => {
@@ -132,6 +132,13 @@ const inTheLines = (where, m, [left, base]) => {
 for (const [width, height] of [[390, 844], [360, 640], [820, 1180]]) {
   const at = ' at ' + width + 'x' + height, phone = {};
   for (const name of Object.keys(nights)) phone[name] = await open(name, width, height);
+  // What in_view.py reckons before a page is built is where the page then lies: by that it says how much of a thing a phone shows.
+  for (const [name, m] of Object.entries(phone)) {
+    const [[left, top, right, bottom], [, begins, , ends]] = laid[name][width + 'x' + height], near = (one, other) => Math.abs(one - other) < 1.5;
+    const lies = m.sheet ? near(m.sheet.left, left) && near(m.sheet.top, top) && near(m.sheet.scale * 1350, right - left) && near(m.picture.top, begins) && near(m.picture.bottom, ends)
+      : near(m.picture.left, left) && near(m.picture.top, top) && near(m.picture.right, right) && near(m.picture.bottom, bottom);
+    check(name + ' at ' + width + 'x' + height + ': the picture lies where it was reckoned beforehand', lies, [m.sheet ?? m.picture, m.picture, laid[name]]);
+  }
   const tablet = width >= 700, moved = tablet ? ['on it', 'drawing'] : [];   // there a word that has a place on the photograph on a phone stands at its foot
   for (const name of ['foot', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot', ...moved]) {
     const m = phone[name];
@@ -169,6 +176,10 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [1194, 754]]) {
 for (const [width, height] of [[1440, 900], [1194, 754], [390, 844]]) {
   const m = await open('drawing over a strip', width, height), end = m.picture.bottom;
   check('drawing over a strip at ' + width + 'x' + height + ': it runs out into the ground instead of ending in a line', m.full.length && Math.max(...m.full) < end - m.picture.height * .14 && Math.max(...m.full) > end - m.picture.height * .18 && !m.fallback, [m.full, m.picture]);
+}
+for (const side of [600, 760]) {
+  const [square, upright] = [await open('on it, sentence over the bar', side, side), await open('on it, sentence over the bar', side - 1, side)];
+  check('a square window of ' + side + ' has the strip of an upright one', Math.abs(square.figure.bottom - upright.figure.bottom) < 2, [square.figure, upright.figure]);
 }
 const apart = (one, other) => one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top;
 for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [1920, 500], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'drawing low over a strip', 'dark word low over a strip', 'side, high', 'far right', 'far right, sentence over the bar']) {

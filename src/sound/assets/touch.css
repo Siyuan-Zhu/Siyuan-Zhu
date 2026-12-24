@@ -6,10 +6,6 @@
 
 /* stay: the fade opens (--a), and its end stays soft, so that the photograph never stands there with a hard edge. Under bar and credits the ground stays. */
 [data-touch="stay"] figure img{--a:calc(1 - var(--open))}
-[data-touch="stay"][data-frame="small"] figure img{
-  --l:calc(var(--cl,0%)*(1 - var(--open)));--t:calc(var(--ct,0%)*(1 - var(--open)));--w:calc(var(--cw,100%) + (100% - var(--cw,100%))*var(--open));--h:calc(var(--ch,100%) + (100% - var(--ch,100%))*var(--open));
-  --mask:linear-gradient(90deg,transparent var(--l),#000 calc(var(--l) + .16*var(--w)) calc(var(--l) + .84*var(--w)),transparent calc(var(--l) + var(--w))),linear-gradient(transparent var(--t),#000 calc(var(--t) + .12*var(--h)) calc(var(--t) + .88*var(--h)),transparent calc(var(--t) + var(--h)));
-  -webkit-mask-image:var(--mask);mask-image:var(--mask)}
 
 /* linger: the light that is named comes further into the picture. overlay takes what is dark by the same share, so that shadows stay shadows, and leaves white white. What it hasn't
    reached lies under the gray that changes nothing. It is cut as the photograph is, so its edge is never seen on the ground. */
