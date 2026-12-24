@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import io
 from itertools import islice
 import math
-from typing import Any, Iterator, Sequence
+from typing import Any, Iterator
 
 import numpy as np
 from PIL import Image, ImageFilter

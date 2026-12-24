@@ -212,7 +212,7 @@ class ArtDirector:
         try:
             file, page = self._known(asked, beside)
         except Impossible as fault:
-            raise Impossible(*fault.reasons, way_out=way_out(asked, self.keep, len(self.tonight.phone), lambda tried: self._known(tried, beside))) from None
+            raise Impossible(*fault.reasons, way_out=way_out(asked, self.keep, len(self.tonight.wide), len(self.tonight.phone), lambda tried: self._known(tried, beside), fault.reasons)) from None
         asked = {**asked, "colours": file["colours"]}   # it reads which colours its page has
         if page.sense and not self.asked("means", f"{MEANS}\n{json.dumps([self.tonight.word, page.sense], ensure_ascii=False)}", [], _read_same):
             raise Impossible("touch.line isn't the word's own plain meaning, as a dictionary would have it")
