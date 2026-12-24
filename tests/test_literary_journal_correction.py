@@ -1,4 +1,4 @@
-"""Owner decisions 2026-11-06: Literary Journal is a gallery label with no masthead or paragraph."""
+"""Literary Journal is a gallery label with no masthead or paragraph."""
 import base64
 import json
 from pathlib import Path

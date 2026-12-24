@@ -522,7 +522,7 @@ def test_forget_and_the_panel_of_the_tests_leave_the_nights_of_the_month_alone()
 
 
 def test_the_cap_over_all_starts_is_10_00():
-    # Set by the owner's spending decision for the paid music tests, 19 Dec.
+    # What all paid music tests together may cost.
     assert rm.MAX_USD == Decimal("10.00") >= 26 * Decimal("0.18") + roles.NIGHT_USD and rm.KIND in parts.KINDS and measured_night.MEASURED == "measured"
 
 

@@ -93,7 +93,7 @@ def judge(date: str, readme: Readme, page, expect_link: bool) -> tuple[bool, str
         return False, said + " (wrong address)", site
     if page.state in ("missing", "wrong"):
         return False, said + (" (dead link)" if linked else ""), site
-    if not linked:   # a night with or without music is linked alike (David, 20 Dec)
+    if not linked:   # a night with or without music is linked alike
         return (not expect_link), said + (" (switch off)" if not expect_link else " (no link to the listening page)"), site
     return True, said, site
 

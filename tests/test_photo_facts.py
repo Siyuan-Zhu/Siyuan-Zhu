@@ -239,7 +239,7 @@ def test_the_prompt_asks_for_each_field_once_in_the_models_own_box_format():
 
 
 def test_the_prompt_asks_for_a_tight_heart_because_words_may_sit_anywhere_else():
-    # The heart decides where words may sit on a word-on-photo page (owner's ruling, 19 December): it is drawn tight.
+    # The heart decides where words may sit on a word-on-photo page: it is drawn tight.
     text = pf.PROMPT
     for part in ("drawn tight", "the face itself", "the centre of the named thing", "never the whole keep box",
                  "Words will never sit over a heart", "how the photograph moves a reader"):

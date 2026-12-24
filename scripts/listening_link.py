@@ -111,7 +111,7 @@ def main(argv=None, *, store=None, fetch=fetch_once, now: datetime.datetime | No
         return 0
     page = _verify(date, word, fetch, pause)   # every run: a link stays only while its page answers
     linked_here = isinstance(current, dict) and current.get("date") == date
-    if page.state in ("music", "quiet"):   # David, 20 Dec: the plate opens the night's page every night it answers
+    if page.state in ("music", "quiet"):   # the plate opens the night's page every night it answers, with or without music
         wrote = False
         if not linked_here:
             record = {"date": date, "verified_at": now.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")}

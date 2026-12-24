@@ -1,4 +1,4 @@
-"""Feeds count as the wider world and David's own side is his Instagram accounts. Off by default."""
+"""Feeds count as the wider world and the followed accounts as the personal side. Off by default."""
 
 from __future__ import annotations
 

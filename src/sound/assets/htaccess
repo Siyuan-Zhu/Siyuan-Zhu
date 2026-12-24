@@ -5,7 +5,7 @@ RedirectMatch 404 "/\.git"
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "no-referrer"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
-  # The owner chose no https-only rule (19 Dec 2026). max-age=0 clears one that a browser keeps from an earlier answer;
+  # No https-only rule: max-age=0 clears one that a browser keeps from an earlier answer;
   # a longer time is kept by each browser and would keep visitors out if the certificate lapsed.
   Header always set Strict-Transport-Security "max-age=0"
   # A page is asked for again each time (a short answer when it has not changed), so that an old page never stays

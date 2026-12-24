@@ -1,6 +1,6 @@
 """The free steps' gate: refuse only during the edition window, 02:45 to 08:00 in New York. Paid paths keep the old gate.
 
-An owner-ordered rule change: the free steps (the title filter, and the music run's title list alone) no longer wait for
+The free steps (the title filter, and the music run's title list alone) no longer wait for
 the daytime hours or for today's edition on main. Every paid path keeps the old gate unchanged.
 """
 from __future__ import annotations

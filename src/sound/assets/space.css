@@ -444,7 +444,7 @@
   [data-space] .word{animation:rise .75s cubic-bezier(.2,0,.1,1) both}
   [data-space] .phrase{animation:rise 1s cubic-bezier(.2,0,.1,1) .25s both}
   [data-space][data-sound="here"] .sound{animation:rise 1s cubic-bezier(.2,0,.1,1) both}
-  /* The photograph comes over the evening's own ground (the owner, 19 Dec 2026, 16:37), and each place adds its own piece. */
+  /* The photograph comes over the evening's own ground, and each place adds its own piece. */
   /* centre: the light comes up in the photograph */
   [data-space] figure img{animation:show 1.2s cubic-bezier(.3,0,.2,1) both,light 2.25s cubic-bezier(.3,0,.2,1) both}
   /* in the light: the light follows the photograph, and then the loudness of the piece */

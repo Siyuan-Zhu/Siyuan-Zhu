@@ -161,7 +161,7 @@ def test_the_command_takes_the_folder_of_the_drawings(tmp_path, plates):  # noqa
 
 
 # The nights that were drawn while the page was designed, as numbers: the layout, its ground, the size and the width of the word in the sheet, and
-# the largest size in pixels at 1440 x 900 and at 390 x 844. That is the size on the page the owner chose for the night, or else for its kind.
+# the largest size in pixels at 1440 x 900 and at 390 x 844. That is the size on the page as it was designed for the night, or else for its kind.
 CHOSEN = [
     ("under", "night", 81.16, 616.96, 131.4, 84),
     ("under", "paper", 129.46, 638, 131.4, 66.4),

@@ -46,7 +46,7 @@ def publish(root, private):
 
 
 def link_of(day):
-    """The plate opens the night's page: the link around the picture, with the hover text (David, mockup-1220-a1)."""
+    """The plate opens the night's page: the link around the picture, with the hover text."""
     return f'<a href="{SITE}/{day}/" title="'
 
 
@@ -297,7 +297,7 @@ def test_a_link_in_state_but_not_on_the_readme_is_rebuilt(store, output, capsys)
 
 
 def test_a_night_without_music_is_linked_too(store, output, capsys):
-    assert writer(store, "--switch", "on", state="quiet") == 0   # David, 20 Dec: the plate links every night its page answers
+    assert writer(store, "--switch", "on", state="quiet") == 0   # the plate links every night its page answers
     assert store.load_pulse_state()["listening_page"]["date"] == "2026-12-20" and "linked" in capsys.readouterr().out
     assert output.read() == {"changed": "true", "check": "true", "date": "2026-12-20"}
 

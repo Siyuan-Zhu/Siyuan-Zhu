@@ -1,4 +1,4 @@
-"""The register of the listening page: the twelve elements that the owner approved, and for each one a test that fails the day it can no longer be reached
+"""The register of the listening page: the twelve elements that it was approved with, and for each one a test that fails the day it can no longer be reached
 through the real build (listen_page.build_site and main, compose, drawn, space and the style files they publish).
 
 One row, one test. Rows 6 and 8 are not built yet (strict expected failures: the suite turns red the day they are built, and the register is then updated).
@@ -36,7 +36,7 @@ REGISTER = [
     (9, "drawn_phase_in", "a drawn page brings its word first, then its sentence, then the music, and each kind of drawing has its own delays"),
     (10, "privacy_link", "the privacy link follows the music unless the builder is told always or never; the privacy page is always built"),
     (11, "host_speed", "proved on the real host, not here"),
-    (12, "open_taste", "the owner's own pick, not code"),
+    (12, "open_taste", "picked by eye, not in code"),
 ]
 
 
@@ -312,6 +312,6 @@ def test_row_11_the_page_is_fast_on_the_real_host():
     raise AssertionError("walk only")
 
 
-@pytest.mark.skip(reason="the owner's pick; no code")
-def test_row_12_the_open_taste_is_the_owner_s_own_pick():
+@pytest.mark.skip(reason="a choice by eye; no code")
+def test_row_12_the_open_taste_is_picked_by_eye():
     raise AssertionError("not code")

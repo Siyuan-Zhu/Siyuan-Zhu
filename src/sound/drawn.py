@@ -27,7 +27,7 @@ from src.sound.listen_page import ASSETS, drawn_files, is_centred, lettering_of
 LINE, SPACED_STEP, STEP = 31, 2.618, 4.236
 LONGEST_INSIDE = 540  # a wider block of lettering takes too much of the picture away
 WIDEST_UNDER = 638  # under the picture the word is at most two thirds as wide as the drawing
-WIDEST_SKY, HIGHEST_SKY = 580, 126  # the largest word, and the highest capital, that the owner chose for a sky
+WIDEST_SKY, HIGHEST_SKY = 580, 126  # the largest word, and the highest capital in a sky
 # How far the firm edge of a letter reaches: the size of the filter that widens the letters.
 EDGE = {"in the sky": 9, "left free": 5}
 CALM = .3    # of a capital's height: so far round a word that the page sets itself the strokes grow thin

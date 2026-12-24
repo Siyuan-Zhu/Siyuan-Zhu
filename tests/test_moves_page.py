@@ -26,7 +26,7 @@ def test_the_light_of_the_piece_lies_over_the_photograph_and_lifts_only_what_is_
 
 
 def test_nothing_on_the_photograph_announces_the_press_but_a_screen_reader_hears_it():
-    # The owner, 22 Dec 2026: the press stays, the notice about it goes.
+    # A visitor finds the press; no text on the photograph tells of it.
     button = SCRIPT[SCRIPT.index("const alone"):SCRIPT.index("append(button)")]
     assert "button.setAttribute('aria-label', 'Show the photograph without the word')" in button
     assert "textContent" not in button and "title" not in button
@@ -38,7 +38,7 @@ def test_the_arrival_waits_for_the_photograph_but_not_for_ever():
 
 
 def test_the_dot_and_the_played_part_have_the_middle_of_the_line():
-    # The owner, 22 Dec 2026: the dot was off the middle. Whole pixels at both sides of a line of 1 px, or the browser moves them apart.
+    # Whole pixels at both sides of a line of 1 px, or the browser moves the dot off the middle.
     assert ".track .line,.track .line::before{position:absolute;left:0;right:0;top:50%;height:1px;" in PAGE
     assert "top:-1px;height:3px;" in PAGE and ".track .dot{position:absolute;top:calc(50% + .5px);" in PAGE
     for style in (PAGE, STYLE):

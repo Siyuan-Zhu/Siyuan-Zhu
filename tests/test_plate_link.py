@@ -1,4 +1,4 @@
-"""The README plate opens that night's page: one link around one picture, GitHub's theme picks the plate (David, 20 Dec, mockup-1220-a1)."""
+"""The README plate opens that night's page: one link around one picture, GitHub's theme picks the plate."""
 
 from __future__ import annotations
 
