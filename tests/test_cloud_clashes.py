@@ -304,14 +304,14 @@ class Clash:
     def nothing_thrown_away(self):
         return set(git(self.origin, "reflog", "show", "--format=%H", "main").split()) <= set(git(self.origin, "log", "--format=%H", "main").split())
 
-    def link(self, patch):
+    def link(self, patch, twice=False):
         """The link's part in Google Cloud: fetch main, link the night's page in the store, build, publish. The page answers.
 
         Nobody waits before the first writes here, so that the link's and the first visitor's meet. The visitors after that take
-        as long as they do on GitHub."""
+        as long as they do on GitHub. twice: GitHub's own link job, which runs every hour, starts in the same seconds, ahead of the visitors in GitHub's queue."""
         self.at_once(patch, STEP=(0, 2))
-        said = []
-        patch.setattr(listening_link, "_outputs", lambda changed, check, date, **_: said.append((changed, date)))
+        self.links = []
+        patch.setattr(listening_link, "_outputs", lambda changed, check, date, **_: setattr(self.mine, "said", (changed, date)))
         patch.setattr(listening_link, "_verify", lambda *_: SimpleNamespace(state="music", answered=True, reason=""))
 
         def job():
@@ -319,19 +319,25 @@ class Clash:
             root = self.checkout()
             store = _adapter(self.documents, root)
             assert listening_link.main(["--switch", "on"], store=store, now=self.now(), readme=(root / "README.md").read_text()) == 0
-            assert said == [(True, OLD)]
+            changed, date = self.mine.said
+            self.links.append(changed)
+            assert date == OLD and (changed or twice)
+            if not changed:
+                return   # the other one had linked it already
             self.turns.takes(STEP)
             build_all_readmes(root, state_store=store)
             self.turns.takes(STEP)
             assert publish_readme.main(["--message", "link", "--repo-root", str(root)]) == 0, "the link was not published"
 
         def queue():
+            if twice:
+                job()
             # Only a vote writes the document that the link stands in, so the first visitor votes.
             later = [self.turns.random.choice(["move", "vote"]) for _ in range(self.turns.random.randint(0, 3))]
             for number, kind in enumerate(["vote", *later], 1):
                 self.visitor(number, kind, AT_ONCE if number == 1 else ON_GITHUB)
         self.turns.lane("link", job, self.turns.random.uniform(1.2, 2.2))   # a vote reads that document later in its job than the link does
-        self.turns.lane("visitors", queue, self.turns.random.uniform(0, 0.2))
+        self.turns.lane("visitors", queue, self.turns.random.uniform(0, 4) if twice else self.turns.random.uniform(0, 0.2))
         self.turns.run()
 
     def published(self):
@@ -392,10 +398,10 @@ def test_no_move_is_lost_no_edition_is_made_twice_and_no_push_undoes_another(cla
         note("edition", night)
 
 
-@pytest.mark.parametrize("seed", range(CLASHES))
-def test_the_link_from_the_cloud_and_visitors_on_github_undo_nothing_of_each_other(clash, seed, monkeypatch):
+@pytest.mark.parametrize("seed, twice", [*((seed, False) for seed in range(CLASHES)), *((seed, True) for seed in range(CLASHES // 3))])
+def test_the_link_from_the_cloud_and_visitors_on_github_undo_nothing_of_each_other(clash, seed, twice, monkeypatch):
     night = clash(seed)
-    night.link(monkeypatch)
+    night.link(monkeypatch, twice)
     documents, pulse = night.documents, night.documents["daily_pulse"]
     assert all(job.get("published") is True and (job["result"].get("accepted") is True or job["result"].get("status") == "recorded_vote") for job in night.jobs), night.jobs
     receipts = [path for path, (value, _) in documents.docs.items() if path[0] == PREFIX + "processed_events" and value.get("event_type") == "github_issue_game"]
@@ -411,12 +417,14 @@ def test_the_link_from_the_cloud_and_visitors_on_github_undo_nothing_of_each_oth
     assert night.nothing_thrown_away()
     linked = [f"readmeproject.app/{OLD}/" in git(night.origin, "show", f"{commit}:README.md") for commit in commits]
     assert linked[-1] and linked == sorted(linked)
-    note("link", night)
+    assert len(night.links) == 1 + twice
+    note("both links" if twice else "link", night)
 
 
 def test_they_really_met():
     """A clash in which nobody met proves nothing. So a change of the timing can't empty the tests above unseen."""
     print(MET)
-    link, edition = MET.get("link", (0, 0, 0)), MET.get("edition", (0, 0, 0))
+    link, both, edition = MET.get("link", (0, 0, 0)), MET.get("both links", (0, 0, 0)), MET.get("edition", (0, 0, 0))
     assert link[0] < 12 or (link[1] >= link[0] / 4 and link[2] >= link[0] / 4), link
+    assert both[0] < 4 or both[1] + both[2] >= both[0] / 4, both
     assert edition[0] < 40 or edition[1] >= edition[0] / 20, edition

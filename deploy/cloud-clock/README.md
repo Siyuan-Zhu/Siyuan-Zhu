@@ -64,7 +64,7 @@ GitHub's own page job starts after every night, at about 04:25. With `START_PART
 
 Change `START_PARTS` by day only. A job that starts after the change reads the new line, so in the middle of a night both sides could be at work.
 
-Two things have to be there before they may run at night. GitHub's page job has to start a few more times in the morning, for a job that broke off after 04:25 and for a music start that failed. And GitHub's own link job, which also runs every hour, has to be tried beside the link job here: both write the profile's readme.
+One thing has to be there before they may run at night: GitHub's page job has to start a few more times in the morning, for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
 
 To try one page by day, name it on main in `config/page_by_day.json` and start the job:
 
