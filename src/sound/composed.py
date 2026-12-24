@@ -32,6 +32,7 @@ LINE = 0.78       # so much of the quiet colour a line of one pixel has (compose
 SEEN = {"wide": 0.56, "upright": 0.45}   # so much of the window's height the tallest marked part has in a small frame
 HIGH = 0.35       # of the photograph's height: a word whose middle stands over it has the top of its column for itself, where the credits stand otherwise
 FAR = 0.55        # of the photograph's width: a word that begins beyond it leaves its bar no room beside the credits, so they stand at the other foot
+FADES_LOW = {"wide": 0.15, "upright": 0.167}   # of the picture's height over a strip: so much of it runs out into the strip (composed.css, --run)
 FADES = 0.22      # of the photograph's width: so much of it runs out into the ground on a phone held sideways
 ON_A_PHONE = 1.5  # of a phone's width: so high is what it shows of a photograph over or under a word on the ground
 LEFT = 0.3        # at least so much of the photograph's width and height shows in a small frame
@@ -153,7 +154,7 @@ def state(night: Night, page: Composition) -> dict[str, str]:
             words["high"] = ""
     if credits_left(page):
         words["credits"] = "left"
-    if page.frame == "paper" and page.picture == "photograph" and contrast(page.colours["word"], page.colours["ground"]) < LARGE_CONTRAST:
+    if page.frame == "paper" and cut_out(page.colours):
         words["lies"] = "photograph"
     if page.phone is None or page.frame == "side":
         words["phone"] = "head" if page.stands == "head" else "foot"
@@ -173,6 +174,10 @@ def _bearing(lettering: Lettering) -> float:
     return (font.getbbox(first, anchor="ls")[0] + (inked[0] if inked else 0)) / 1000
 
 
+def _deep(lettering: Lettering) -> float:
+    return _font(lettering.font, lettering.weight, 1000).getbbox(lettering.word, anchor="ls")[3] / 1000
+
+
 def tall(page: Composition, window: str) -> float:
     """How high a small photograph is, as a share of the window: so high that the tallest thing that must be seen is as large as a visitor saw it on the card."""
     highest = max((bottom - top for _, top, _, bottom in page.keep), default=1.0)
@@ -190,7 +195,7 @@ def night_css(night: Night, page: Composition) -> str:
     values = {
         "ar": _short(night.photo_width / night.photo_height), "wfx": _short(page.focus[0]), "wfy": _short(page.focus[1]), "pfx": _short(page.focus_phone[0]), "pfy": _short(page.focus_phone[1]),
         "wf": family, "wt": line.weight, "ws": "italic" if italic else "normal", "tr": _short(line.tracking) + "em",
-        "wl": _short(width), "cap": _short(cap), "bear": _short(_bearing(lettering)), "mid": _short((ascent - descent) / 2000), "deep": _short(font.getbbox(lettering.word, anchor="ls")[3] / 1000),
+        "wl": _short(width), "cap": _short(cap), "bear": _short(_bearing(lettering)), "mid": _short((ascent - descent) / 2000), "deep": _short(_deep(lettering)),
         "bg": colours["ground"], "ink": colours["ink"], "accent": colours["accent"], "word": colours["word"], "beside": colours["word"] if contrast(colours["word"], colours["ground"]) >= LARGE_CONTRAST else colours["ink"],
         "least-lit": f"{_least_lit(colours['word'], colours['ground'])}%", "seen": _short(sum(_seen(page)) / 2), "quiet": _quiet(colours["ink"], colours["ground"]),
         "foot-lit": f"{_least_lit(colours['word'], colours['ground'], TEXT_CONTRAST)}%"}
@@ -216,7 +221,12 @@ def night_css(night: Night, page: Composition) -> str:
     return ":root{" + "".join(f"--{name}:{value};" for name, value in values.items()) + "}\n"
 
 
-def seat(night: Night, page: Composition, window: str) -> Layout:
+@dataclass(frozen=True)
+class Seat(Layout):
+    deep: float = 0   # how far a letter hangs below the line, for a word of size 1 (--deep)
+
+
+def seat(night: Night, page: Composition, window: str) -> Seat:
     """Where the word stands on the sheet of a drawing. The lines make way for it there, so in every window it keeps this place and size on the sheet. A wide window that shows less of the sheet moves
     the sheet, not the word, until the word can be seen whole (composed.css, --X and --Y)."""
     lettering = Lettering.of(night)
@@ -237,11 +247,13 @@ def seat(night: Night, page: Composition, window: str) -> Layout:
             room[side], room[side + 2] = max(room[side], begin + least), min(room[side + 2], begin + seen - least)
     size = min(W * (right - left) / width, H * (bottom - top) / 1.06, widest / width)
     x = max(room[0] - (size * bearing if window == "wide" else 0), min(W * left, room[2] - size * width))   # its first letter is seen to begin there
+    if page.frame == "paper" and cut_out(page.colours):   # it can be read only among the lines, and there they run out into the strip
+        room[3] = min(room[3], H * (1 - FADES_LOW[window]) - size * _deep(lettering))
     base = max(room[1] + size * cap, min(H * (top + bottom) / 2 + size * cap / 2, room[3]))
-    return Layout("left free", "by the night's file", x=x, base=base, size=size, width=size * width, cap=size * cap, bearing=bearing)
+    return Seat("left free", "by the night's file", x=x, base=base, size=size, width=size * width, cap=size * cap, bearing=bearing, deep=_deep(lettering))
 
 
-def sheet(place: Layout, page: Composition, across: float, down: float) -> tuple[float, float, float]:
+def sheet(place: Seat, page: Composition, across: float, down: float) -> tuple[float, float, float]:
     """Where the sheet of a drawing lies in a wide window, and its scale: as the file asks, and moved until the word is seen whole. composed.css (--X, --Y) says the same.
     down is the height of the frame that the sheet fills: in the frame paper without the strip under it."""
     scale, edge = max(across / W, down / H), min(64, max(22, .032 * across))
@@ -250,17 +262,24 @@ def sheet(place: Layout, page: Composition, across: float, down: float) -> tuple
     under = min(48, max(20, .044 * down)) + 1.7 * min(19, max(15, .0094 * across)) + 3.4 * say + 34   # --under: bar and sentence stand there
     if page.frame == "paper":   # the bar has a strip of its own
         under = .6 * size if page.sentence == "bar" else 3.4 * say + .1 * size
+        if cut_out(page.colours):   # it can be read only where the lines are, and they run out into the strip
+            under = max(0 if page.sentence == "bar" else under, FADES_LOW["wide"] * down + size * place.deep)
     begins = place.x + place.size * place.bearing
     x = min(max(x, edge - begins * scale), across - edge - (begins + place.width) * scale)
     y = min(max(y, min(0, 22 - (place.base - place.cap) * scale)), down - under - place.base * scale)
     return max(across - W * scale, min(0, x)), max(down - H * scale, y), scale
 
 
+def cut_out(colours: Mapping[str, str]) -> bool:
+    """Whether a drawing's word is cut out of its lines: it has a colour that can't be read on the ground, so the lines grow strong round it, and round every other word they grow thin."""
+    return contrast(colours["word"], colours["ground"]) < LARGE_CONTRAST
+
+
 def drawing_files(night: Night, page: Composition, drawing: engrave.Drawing) -> dict[str, bytes]:
     """The files of a drawing (engrave.draw_photograph): its lines twice, each making way for the word in one kind of window, and once whole, and its colours. A visitor loads one."""
     out, lettering = io.BytesIO(), Lettering.of(night)
     drawing.ink.save(out, "WEBP", quality=88)
-    lines = {f"{window}.bin": gzip.compress(engrave.seal(set_round_the_word(drawing.raw, lettering, seat(night, page, window)), out.getvalue(), str(night.date)), 9, mtime=0)
+    lines = {f"{window}.bin": gzip.compress(engrave.seal(set_round_the_word(drawing.raw, lettering, seat(night, page, window), calm=not cut_out(page.colours)), out.getvalue(), str(night.date)), 9, mtime=0)
              for window in WINDOWS if window == "wide" or page.phone}
     lines["flat.bin"] = gzip.compress(engrave.seal(drawing.raw, out.getvalue(), str(night.date)), 9, mtime=0)   # on a phone held sideways the word stands beside the drawing, and on an upright one it may stand over or under it
     return {**lines, "ink.webp": out.getvalue()}

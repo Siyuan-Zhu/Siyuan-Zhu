@@ -55,17 +55,19 @@ PAGES = {
     "dark on bright": night(on_photograph("paper", "right", word={"wide": [.3, .8, .7, .88], "phone": [.36, .8, .64, .88]}),
                             colours={"word": {"is": "#101010", "of": "the lamp's foot"}}, moves={"kind": "nothing", "light": None}, arrival="photograph", act={"by": "visitor"}),
     "drawing": night(GAUDETE, word={"phone": [.42, .18, .88, .35]}),
+    "drawing over a strip": night(GAUDETE, frame={"kind": "paper"}, word={"phone": [.42, .18, .88, .35]}, colours={"word": GAUDETE["colours"]["ink"]}),
     "drawing, foot": night(GAUDETE, word={"phone": "foot"}),
     "drawing, head": night(GAUDETE, word={"phone": "head"}),
     "drawing, far right": night(GAUDETE, word={"wide": [.728, .029, .978, .142]}, keep=[]),
     "drawing, low left": night(GAUDETE, word={"wide": [.019, .62, .419, .73]}, frame={"focus": [.5, 0]}, keep=[]),
-    "drawing over a strip": night(GAUDETE, word={"wide": [.728, .829, .978, .912]}, frame={"kind": "paper", "focus": [.5, 0]}, keep=[]),
+    "drawing low over a strip": night(GAUDETE, word={"wide": [.728, .829, .978, .912]}, frame={"kind": "paper", "focus": [.5, 0]}, colours={"word": GAUDETE["colours"]["ink"]}, keep=[]),
+    "dark word low over a strip": night(GAUDETE, word={"wide": [.728, .829, .978, .912], "phone": [.36, .86, .72, .96]}, frame={"kind": "paper", "focus": [.5, 0]}, colours={"word": GAUDETE["colours"]["ground"]}, keep=[]),
     "side, high": on_photograph("side", "right", word={"wide": [.019, .079, .419, .271], "phone": "foot"}),
     "far right": on_photograph("window", "left", word={"wide": [.72, .4, .97, .5], "phone": [.36, .4, .64, .5]}),
     "far right, sentence over the bar": on_photograph("window", "left", word={"wide": [.6, .4, .95, .5], "phone": "foot"}, sentence="bar"),
 }
 
-WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil", "drawing over a strip": "Avent"}   # the first letter begins right of its place, and left of it
+WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil", "drawing low over a strip": "Avent", "dark word low over a strip": "Vigil"}   # the first letter begins right of its place, and left of it
 
 
 WIDE = (1001, 1000), (1024, 768), (1440, 900), (1920, 500), (2560, 1080)

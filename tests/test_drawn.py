@@ -170,6 +170,15 @@ def test_the_strokes_round_the_word_are_cut_first_and_are_full_near_the_letters(
     assert made[untouched] == raw[untouched] and made[8:8 + 10 * 3] == raw[8:8 + 10 * 3]
 
 
+def test_round_a_word_that_the_page_sets_itself_the_strokes_grow_thin():
+    layout = drawn.Layout("left free", "", x=500, base=300, size=130, width=380, cap=90)
+    raw = raw_strokes((500, 260, 200), (500, 700, 200), (500, 260, 20))
+    tones = np.frombuffer(set_round_the_word(raw, WORD, layout, calm=True), "u1", -1, 8 + 12 * 3 + 5 * 60).reshape(3, -1)
+    hair = round(drawn.HAIR * 255)
+    assert tones[0].min() == hair and tones[0].max() <= 200 and (tones[1] == 200).all()
+    assert (tones[2] == 20).all(), "a stroke that is a hair already stays one"
+
+
 def night(**changes):
     return read_night(listen_records.night() | changes)
 

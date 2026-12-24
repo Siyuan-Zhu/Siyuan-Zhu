@@ -76,7 +76,7 @@ const measure = `(async () => {
   const pen = document.createElement('canvas').getContext('2d'), type = getComputedStyle(word);
   pen.font = type.fontStyle + ' ' + type.fontWeight + ' ' + type.fontSize + ' ' + type.fontFamily;
   const first = word.getBoundingClientRect().left - pen.measureText(kid.textContent[0]).actualBoundingBoxLeft, sheet = canvas ? window.laid : null;
-  return {credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
+  return {said: (() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.phrase')); return box(range); })(), credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
     colour: getComputedStyle(word).color, beside, light: getComputedStyle(kid).backgroundImage.match(/^linear-gradient\\(([-0-9.a-z ]+deg|to [a-z]+)/)?.[1] ?? 'to bottom', fallback: root.dataset.fallback, main: document.querySelector('main').getBoundingClientRect().bottom,
     ground: ['content', 'display'].every((name) => getComputedStyle(document.querySelector('.phrase'), '::before')[name] !== 'none'), seen: getComputedStyle(kid).visibility + ' ' + getComputedStyle(word).opacity,
     files: performance.getEntriesByType('resource').map(({name}) => name.match(/\\/(wide|upright|flat)\\.[^/]*bin$/)?.[1]).filter(Boolean)};
@@ -121,6 +121,7 @@ for (const [width, height] of [[390, 844], [360, 640], [820, 1180]]) {
   check('small, foot' + at + ': letters that no light has reached can be read on the ground', phone['small, foot'].unlit >= 4.5, phone['small, foot'].unlit);
   for (const [name, whole] of [['drawing', tablet], ['drawing, foot', true], ['drawing, head', true]]) check(name + at + ': its lines grow thin only where the bar stands on them', (phone[name].lines === 1) === whole, phone[name].lines);
   if (!tablet) for (const name of ['drawing', 'drawing, far right', 'drawing, low left']) inTheLines(name + at, phone[name], cuts[name].upright);
+  if (!tablet) check('dark word low over a strip' + at + ': it stands above the part that runs out', phone['dark word low over a strip'].base <= Math.max(...phone['dark word low over a strip'].full) + 1, phone['dark word low over a strip']);
   if (!tablet) check('on it' + at + ': the word stands on what is seen in full of the photograph', phone['on it'].word.bottom < Math.max(...phone['on it'].full), phone['on it']);
   check('its own crop' + at + ': the photograph begins at the left edge, and without it in the middle', Math.abs(phone['foot, its own crop'].picture.left) < 1 && phone.foot.picture.left < -40, [phone['foot, its own crop'].picture, phone.foot.picture]);
   for (const [name, way] of [['foot', '90deg'], ...moved.slice(0, 1).map((name) => [name, '90deg']), ['small, foot', '90deg'], ['head', '-90deg'], ['side', '-90deg']]) check(name + at + ': the light in the letters comes from its side', phone[name].light === way, phone[name].light);
@@ -130,12 +131,21 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
   const m = await open('dark on bright', width, height);
   check('a word that reads on the photograph alone stays off the part that runs out, at ' + width + 'x' + height, m.base <= Math.max(...m.full) + 1, m);
 }
+for (const [width, height] of [[1440, 900], [1920, 1080], [1194, 754]]) {
+  const m = await open('drawing', width, height);
+  check('drawing at ' + width + 'x' + height + ': the calm behind the sentence is no wider than its words', m.phrase.width <= m.said.width + 2, [m.phrase, m.said]);
+}
+for (const [width, height] of [[1440, 900], [1194, 754], [390, 844]]) {
+  const m = await open('drawing over a strip', width, height), end = m.picture.bottom;
+  check('drawing over a strip at ' + width + 'x' + height + ': it runs out into the ground instead of ending in a line', m.full.length && Math.max(...m.full) < end - m.picture.height * .14 && !m.fallback, [m.full, m.picture]);
+}
 const apart = (one, other) => one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top;
-for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [1920, 500], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'drawing over a strip', 'side, high', 'far right', 'far right, sentence over the bar']) {
+for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [1920, 500], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'drawing low over a strip', 'dark word low over a strip', 'side, high', 'far right', 'far right, sentence over the bar']) {
   const m = await open(name, width, height), at = ' at ' + width + 'x' + height;
   if (width === height && !name.startsWith('drawing')) check(name + at + ': a square window has the credits of an upright one', Math.abs(m.credits.left - m.bar.left) < 2 && m.credits.top < m.vh * 1.1, [m.credits, m.bar]);
   check(name + at + ': the word is seen whole', m.word.left >= 0 && m.word.right <= m.vw && m.word.top >= -m.word.height * .3 && m.base <= m.vh - 14, m);
-  if (name.startsWith('drawing') && width > height) {
+  if (name.startsWith('dark word') && width > height) check(name + at + ': it stands above the part that runs out', m.base <= Math.max(...m.full) + 1, [m.base, m.full]);
+  if (/^(drawing|dark word)/.test(name) && width > height) {
     const [left, top, scale] = cuts[name][width + 'x' + height];
     inTheLines(name + at, m, cuts[name].wide);
     check(name + at + ': the sheet lies where composed.py says', Math.abs(m.sheet.left - left) < 2 && Math.abs(m.sheet.top - top) < 2 && Math.abs(m.sheet.scale - scale) < .001, [m.sheet, left, top, scale]);

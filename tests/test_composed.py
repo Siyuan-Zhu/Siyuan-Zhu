@@ -287,12 +287,14 @@ def test_the_style_knows_where_the_letters_are_cut_out_of_the_lines(word):
         assert float(values[prefix + "kx"]) * W == pytest.approx(cut[0], abs=1.5)
 
 
-def test_only_a_photograph_over_a_strip_runs_out_under_its_word():
-    dark = copy.deepcopy(GAUDETE)
-    dark["frame"]["kind"] = "paper"
-    page = replace(read(dark), colours=read(dark).colours | {"word": read(dark).colours["ground"]})
-    assert "lies" not in state(read_night(night()), page)
-    assert state(read_night(night()), replace(page, picture="photograph"))["lies"] == "photograph"
+def test_only_a_word_cut_out_of_the_lines_keeps_above_the_part_that_runs_out_over_a_strip():
+    low = copy.deepcopy(GAUDETE)
+    low["frame"]["kind"], low["word"]["wide"], low["keep"] = "paper", [.1, .85, .5, .95], []
+    at, dark = read_night(night()), read(low)
+    dark = replace(dark, colours=dark.colours | {"word": dark.colours["ground"]})
+    bright = replace(dark, colours=dark.colours | {"word": dark.colours["ink"]})
+    assert state(at, dark)["lies"] == "photograph" and "lies" not in state(at, bright)
+    assert seat(at, dark, "wide").base <= .85 * H < seat(at, bright, "wide").base
 
 
 @pytest.mark.parametrize("wide, stands_high", [([.019, .079, .419, .271], True), ([.019, .642, .419, .733], False)])
