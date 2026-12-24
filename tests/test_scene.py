@@ -203,9 +203,9 @@ def test_the_sentence_that_lies_on_the_photograph_is_painted_over_it_and_goes_an
     assert 'html:is([data-space="spine"],[data-space="room"]) .phrase{transition:opacity .5s}' in STYLE
 
 
-@pytest.mark.parametrize("keep, takes", [((0.6, 0.1, 0.82, 0.35), True), ((0.6, 0.1, 0.84, 0.35), False), ((0.3, 0.6, 0.45, 0.9), True), ((0.3, 0.6, 0.45, 0.92), False)])
+@pytest.mark.parametrize("keep, takes", [((0.6, 0.1, 0.82, 0.35), True), ((0.6, 0.1, 0.84, 0.35), False), ((0.3, 0.6, 0.45, 0.9), True), ((0.3, 0.6, 0.45, 0.92), False), ((0.1, 0.2, 0.3, 0.8), True), ((0.08, 0.2, 0.3, 0.8), False)])
 def test_what_must_be_seen_stands_where_the_photograph_does_not_run_out(keep, takes):
-    """Beside the upright word its right side runs out into the ground on a wide window, and its foot on a phone."""
+    """Beside the upright word a tablet cuts off its right side, and on a phone its foot runs out into the ground."""
     assert takes_scene(wide(), "spine", (), (keep,)) is takes
 
 
@@ -219,9 +219,69 @@ def test_the_upright_word_is_read_where_a_phone_has_it_too():
     assert not takes_scene(wide(), "spine", ((0.15, 0.2, 0.17, 0.8),), ((0.15, 0.2, 0.17, 0.8),))   # a phone can't move the photograph past its own edge
 
 
+def beside(width, height, ar=1.5, stays=(0, 1), word=4.6):
+    """What space.css reckons for the upright word in a window that isn't upright, in pixels."""
+    rule = re.search(r'html\[data-space="spine"\] body\{(--H:max\(min\(122vw.*?)\}', STYLE, re.S)[1]
+    given = {"ar": ar, "wl": word, "stay-from": stays[0], "stay-to": stays[1], "edge": min(88, max(20, .042 * width))}
+    sizes = {name: value for name, value in re.findall(r"--([\w-]+):([^;}]+)", rule)}
+
+    def worth(text):
+        text = re.sub(r"var\(--([\w-]+)(?:,[\d.]+)?\)", lambda name: repr(given[name[1]]) if name[1] in given else f"({worth(sizes[name[1]])!r})", text)
+        for unit, pixels in (("vw", width / 100), ("svh", height / 100), ("px", 1)):
+            text = re.sub(rf"([\d.]+){unit}\b", lambda number: f"({number[1]}*{pixels!r})", text)
+        return eval(text, {"calc": float, "min": min, "max": max, "clamp": lambda least, value, most: max(least, min(value, most))})
+    return {name: worth(f"var(--{name})") for name in ("W", "H", "top", "left", "high", "air", "type", "begin", "end")}
+
+
+@pytest.mark.parametrize("window", [(1440, 900), (1554, 796), (1920, 1080), (1920, 950), (2560, 1320), (2560, 1080), (3440, 1300), (5120, 1440), (1280, 800), (1024, 768), (1180, 820), (1200, 1300)])
+@pytest.mark.parametrize("stays", [(0, 1), (.19, .93), (.06, .97), (.4, .7)])
+def test_the_photograph_beside_the_upright_word_reaches_the_right_edge_and_keeps_what_must_be_seen(window, stays):
+    width, height = window
+    at = beside(*window, stays=stays)
+    assert at["left"] + at["W"] >= width - .01                                                       # nothing is empty at the right
+    assert at["top"] + stays[0] * at["H"] >= -.01 and at["top"] + stays[1] * at["H"] <= height + .01   # and nothing that must be seen is cut
+    if width >= 1.5 * height:
+        assert at["top"] <= 0.01 and at["top"] + at["H"] >= height - .01
+    share = height / at["H"]
+    assert at["left"] == 0 or share == pytest.approx(stays[1] - stays[0])                            # it stands off the left edge only when it can't grow any more
+    assert width - at["end"] - at["begin"] >= .38 * min(at["W"], width)                                       # and the lines beside it have room
+
+
+def test_a_window_no_wider_than_the_photograph_shows_it_as_before():
+    for width, height in ((1024, 768), (1180, 820), (1200, 1300), (1350, 900)):
+        at, across = beside(width, height, stays=(.19, .93)), min(1.22 * width, 1.5 * height)
+        assert (at["W"], at["left"]) == (pytest.approx(across), 0) and at["top"] == pytest.approx((height - across / 1.5) / 2)
+        assert at["begin"] == pytest.approx(.47 * across) and at["type"] == pytest.approx(min(.124 * across, .93 * across / 1.5 / 4.6))
+
+
+def test_what_stays_in_a_wide_window_has_air_round_it():
+    css = night_css(wide(), "spine", replace(SEEN, keep=((0.27, 0.23, 0.41, 0.86),)))
+    assert "--stay-from:0.19;" in css and "--stay-to:0.93;" in css
+    assert "--stay-from:0;" in night_css(wide(), "spine", replace(SEEN, keep=((0.3, 0.02, 0.42, 0.9),)))
+    assert "--stay-" not in night_css(wide(), "spine", replace(SEEN, keep=())) and "--stay-" not in night_css(wide(), "room", replace(SEEN, keep=((0.3, 0.2, 0.42, 0.8),)))
+
+
+@pytest.mark.parametrize("window", [(1400, 600), (1554, 796), (2048, 800), (2560, 1320), (3440, 1000)])
+@pytest.mark.parametrize("ar", [1.3, 1.5, 1.8])
+def test_the_sentence_stays_on_the_part_that_was_looked_at_when_the_foot_is_cut(window, ar):
+    """What must be seen can lie high up. LETTERS says from where on the photograph has to be calm under the sentence, the bar and the credits."""
+    css = night_css(wide(), "spine", replace(SEEN, keep=((0.6, 0.1, 0.8, 0.38),)))
+    at = beside(*window, ar=ar, stays=[float(re.search(rf"--stay-{end}:([\d.]+);", css)[1]) for end in ("from", "to")])
+    say = min(42, max(20, .028 * at["W"]), .047 * window[1])
+    lines = 3 * 1.16 * say + min(34, .034 * window[1]) + 1.35 * .68 * say + 40 + min(26, .024 * window[1]) + 4 * 30 + .04 * at["high"]
+    assert (window[1] - at["air"] - lines - at["top"]) / at["H"] >= LETTERS["spine"][1][1] - .01
+
+
+def test_the_photograph_runs_out_at_its_left_and_only_what_the_window_shows_answers_the_press():
+    figure, press = (re.search(rf'html\[data-space="spine"\] {part}\{{([^}}]*)\}}', STYLE)[1] for part in ("figure", r"\.alone"))
+    assert figure.startswith("position:absolute;left:var(--left);top:var(--top);width:var(--W);--out:clamp(0px,var(--left)*99,") and "--dusk:linear-gradient(270deg,#000 calc(100% - var(--out))" in figure
+    assert "left:var(--aside);top:var(--over);" in press and "--aside:calc(var(--out)*.8);--over:max(0px,-1*var(--top));" in press
+    assert "figure{clip-path:inset(0 0 max(0px,var(--top) + var(--H) - 100svh) 0)}" in STYLE   # in a low window the credits stand under it
+
+
 def test_the_far_light_beside_the_upright_word_is_placed_on_the_photograph():
     """What answers the press covers a part of the photograph only, and the light is given in shares of all of it."""
-    assert 'html[data-space="spine"][data-side] .alone::after{inset:0 auto auto 0;width:var(--W);height:var(--H)}' in STYLE
+    assert 'html[data-space="spine"][data-side] .alone::after{inset:calc(-1*var(--over)) auto auto calc(-1*var(--aside));width:var(--W);height:var(--H)}' in STYLE
     assert 'html[data-space="spine"][data-side] .alone::after{left:var(--left)}' in STYLE
 
 
@@ -232,6 +292,7 @@ def test_on_a_phone_the_upright_word_stands_beside_what_the_photograph_is_about(
     assert "--left:clamp(100vw - var(--W),62vw - var(--W)*var(--kx,.5),0px)" in STYLE
     assert "--kx:0.36;" in night_css(wide(), "spine", replace(SEEN, keep=((0.3, 0.2, 0.42, 0.8),)))
     assert "min(142vw,62svh)" in STYLE and re.search(r'sizes="\(orientation:portrait\) (\d+)vh, ', html("spine"))[1] == str(round(62 * wide().photo_width / wide().photo_height))
+    assert re.search(r'sizes="([^"]*)"', html("spine"))[1].endswith("max(100vw,150vh)")   # it fills a wide window, so a smaller file would be drawn up there
 
 
 def test_a_quarter_of_the_ground_too_bright_is_too_much():
@@ -241,9 +302,15 @@ def test_a_quarter_of_the_ground_too_bright_is_too_much():
 
 def test_the_photograph_alone_ends_with_the_next_press_or_escape_and_stays_off_paper():
     script = (ASSETS / "picture.js").read_text("utf-8")
-    assert "if (!rested) turn(!root.hasAttribute('data-alone'))" in script and "if (event.key === 'Escape') turn(false)" in script
+    assert "if (!rested && root.dataset.space === space) turn(!root.hasAttribute('data-alone'))" in script and "if (event.key === 'Escape') turn(false)" in script
     assert "@media print{.alone{display:none}" in STYLE and re.search(r"\[data-alone\] \.word,[^{]*\{opacity:0\}", STYLE)
     assert re.search(r'@media \(forced-colors:active\)\{[^@]*html\[data-space="spine"\] \.word\{background:none;color:CanvasText\}', STYLE)
+
+
+def test_the_upright_word_can_be_pressed_itself():
+    """In a very wide window it stands beside the photograph, where the photograph's press isn't heard. test_press.mjs holds what the press does."""
+    assert 'html:is([data-space="corner"],[data-space="room"]) .word{pointer-events:none}' in STYLE
+    assert not re.search(r'data-space="spine"[^{}]*\.word[^{}]*\{[^}]*pointer-events:none', STYLE)
 
 
 def test_the_upright_word_is_colored_to_its_last_letter_on_a_phone():

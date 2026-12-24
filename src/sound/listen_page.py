@@ -32,7 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from src.sound.edition import FONTS, GRID, JAMENDO_HOST, PHOTO_HOST, Line, Night, contrast
 from src.sound.handover import check_record
-from src.sound.scene import SCENES, Dress, warmed, worn
+from src.sound.scene import AIR_OVER, AIR_UNDER, SCENES, SPINE_FOOT, Dress, warmed, worn
 from src.sound.space import (
     APART, BRIGHT, DEFAULT_SPACE, LIGHT, OFF_MIDDLE, SHEET_W, UNSEEN, PhotoFacts, dress, is_dark, longest_part, place_and_side, photo_hold, pick_space, to_sheet, veils,
 )
@@ -285,6 +285,8 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
         if space in ("room", "spine") and facts.keep:   # a phone shows the middle of what must be seen, and the word stands under it or beside it
             values |= {"kx": _short((min(box[0] for box in facts.keep) + max(box[2] for box in facts.keep)) / 2), "ky": _short(max(box[3] for box in facts.keep))}
+        if space == "spine" and facts.keep:   # a window wider than the photograph takes some of its top and foot, but not of this
+            values |= {"stay-from": _short(max(0.0, min(box[1] for box in facts.keep) - AIR_OVER)), "stay-to": _short(min(1.0, max(SPINE_FOOT, max(box[3] for box in facts.keep) + AIR_UNDER)))}
         if space == "room":
             colours = night.colours["dark"]   # a scene has one ground for every reader
             values["warm"] = warmed(colours["word"] or colours["ink"], colours["accent"])
@@ -412,7 +414,7 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
         return escape(marks.get(name, name))
 
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
-    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else f"(max-width:760px) 110vw, max(100vw,{tall})"
+    sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space != "spine" and space in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else f"(max-width:760px) 110vw, max(100vw,{tall})"
     if high := {"room": 72, "spine": 62}.get(space):   # on an upright window it is so many of 100 parts of the window high, so far wider than the window: at 100vw a phone would load a blurred one
         sizes = f"(orientation:portrait) {round(high * night.photo_width / night.photo_height)}vh, " + sizes
     if picture.name and picture.companion:

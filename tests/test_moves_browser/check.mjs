@@ -217,10 +217,12 @@ const joined = async (date, look) => {
   await page.close();
 };
 // Beside the upright word: the photograph is as high as the window, sentence, bar and credits begin on one line, and all of them are painted over the
-// photograph, also when nothing moves: a sentence without a place of its own lies behind it there.
-const beside = async (date, width, height) => {
+// photograph, also when nothing moves: a sentence without a place of its own lies behind it there. The photograph reaches the right edge of every window, and
+// of its height all that must be seen stays (--stay-from, --stay-to), also in a window so wide that its left side runs out under the word.
+const beside = async (date, width, height, stays = [0, 1]) => {
   const page = await tab(width, height, [{name: 'prefers-reduced-motion', value: 'reduce'}]), name = `spine ${width}x${height}: `;
-  await page.go(`/${date}/`); await page.until(ready); await page.until(still);
+  await page.go(`/${date}/`); await page.until(ready);
+  await page.ask(`(() => { const style = document.documentElement.style; style.setProperty('--stay-from', '${stays[0]}'); style.setProperty('--stay-to', '${stays[1]}'); })()`); await page.until(still);
   const figure = await box(page, 'figure'), texts = [], painted = [];
   for (const part of ['.phrase', '.sound', 'footer']) {
     const at = await box(page, part), shown = await compared(page);
@@ -230,7 +232,15 @@ const beside = async (date, width, height) => {
     texts.push(at);
   }
   check(name + 'the photograph is as high as the window', figure.top <= .5 && figure.bottom >= height - .5, figure);
+  const high = figure.bottom - figure.top, word = await box(page, '.word');
+  check(name + 'the photograph reaches the right edge', figure.right >= width - .5, figure);
+  check(name + 'what must be seen stays in the window', figure.top + stays[0] * high >= -.5 && figure.top + stays[1] * high <= height + .5, [figure, stays]);
+  check(name + 'the word stands whole at the left edge', word.left >= -word.right * .25 && word.left < width * .03 && word.top >= 0 && word.bottom <= height, word);
   check(name + 'sentence, bar and credits begin on one line, inside the window', texts.every((one) => Math.abs(one.left - texts[0].left) <= .5 && one.right <= width), texts);
+  // Whatever lies uppermost in the middle of the word is pressed, as a finger would.
+  const pressed = async () => { await page.ask(`(() => { const box = document.querySelector('.word').getBoundingClientRect(); document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2).dispatchEvent(new MouseEvent('click', {bubbles: true})); })()`); return page.ask("document.documentElement.hasAttribute('data-alone')"); };
+  const alone = [await pressed(), await pressed()];
+  check(name + 'a press on the word takes it away and the next brings it back', alone.join() === 'true,false', alone);
   check(name + 'sentence, bar and credits are painted over the photograph', painted.every((most) => most > 60), painted);
   await page.close();
 };
@@ -241,6 +251,7 @@ if (!process.env.PART || process.env.PART === 'light') for (const [date, space] 
   await slow(date, space); await reach(date, space);
   await Promise.all([back(date, space), calm(date, space)]);
   if (space === 'spine') await Promise.all([[1440, 900], [1920, 950], [1024, 768]].map(([width, height]) => beside(date, width, height)));
+  if (space === 'spine') await Promise.all([[1554, 796], [2560, 1080], [3440, 1300]].map(([width, height]) => beside(date, width, height, [.19, .93])));
 }
 if (!process.env.PART || process.env.PART === 'fill') {
   const windows = Object.keys(songs).filter((date) => songs[date].space === 'window' && songs[date].light === 'dark');

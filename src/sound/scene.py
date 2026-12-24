@@ -4,15 +4,16 @@ corner  the whole photograph runs off the top right corner of the window. The wo
         photograph's lower left part; the sentence and the bar stand under it, the credits at the top left. On a phone the photograph is as wide
         as the screen and the word stands on its foot.
 
-spine   the whole photograph is as high as the window and stands at its left edge, and the word stands upright in its dark side, from the foot up.
-        The sentence, the bar and the credits lie on its calm lower right part. On a phone the photograph is wider than the window, the word stands
+spine   the photograph fills the window, and the word stands upright at the left edge, in its dark side, from the foot up. The sentence, the bar and
+        the credits lie on its calm lower right part. A window that is wider cuts its top and its foot, and only as far as what must be seen allows:
+        from there on its dark left side runs out into the ground, and the word stands on that. On a phone the photograph is wider than the window, the word stands
         upright in it beside what it is about, and the rest follows under it.
 
 room    the photograph is the room: it fills the window from the top left and has no edge. Its light runs out to the right, and where it has run out the
         words stand in a column. While the piece plays the light comes further in, and at the end it reaches them. On a phone the light runs out
         downwards, and the word stands at the foot of the photograph.
 
-A scene has one ground for every reader. Only the room, and the spine on a phone, cut the photograph, never a named part of it. The word lies on a part of it, so somebody must have looked: no heart
+A scene has one ground for every reader. Only the room and the spine cut the photograph, never a named part of it. The word lies on a part of it, so somebody must have looked: no heart
 of the photograph (space.PhotoFacts) may lie under the letters. The focus of the facts is the light in the photograph: the page
 comes up from there. A scene is taken only by name.
 """
@@ -40,8 +41,14 @@ LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": (
 ROOM, ROOM_PHONE = (0.12, 0.82), 0.42
 # So wide, in heights of the photograph, may what it is about be on a phone, where the upright word stands beside it.
 SPINE_PHONE = 0.48
-# What a wide or narrow window shows clearly of the spine's photograph: its right side runs out into the ground or past the window, and on a phone its foot does.
+# What every window shows clearly of the spine's photograph: on a tablet its right side runs past the window, and on a phone its foot runs out into the ground.
 SPINE_SHOWN = (0.82, 0.9)
+# And so much of its height, over what must be seen and under it, stays in a window that is wider than the photograph and cuts it.
+AIR_OVER, AIR_UNDER = 0.04, 0.07
+# At least down to here it stays: the sentence stands at the window's foot, and a foot cut off higher would carry it up onto what the photograph is about.
+SPINE_FOOT = 0.84
+# In a very wide window its left side runs out into the ground. What begins further left than this would be lost there.
+SPINE_LEFT = 0.1
 # Upright phones, in px: from a tall one to a low one between the browser's own bars.
 PHONES = ((390, 844), (430, 740), (375, 553))
 # The share of that part on which the word must stand out, measured on the photograph without the shade that the page lays under the letters.
@@ -148,7 +155,7 @@ def takes_scene(night: Night, scene: str, hearts: tuple | None, keep: tuple | No
         return False
     if scene == "spine" and (parts := keep or hearts):
         right, bottom = max(box[2] for box in parts), max(box[3] for box in parts)
-        if right > SPINE_SHOWN[0] or bottom > SPINE_SHOWN[1] or (right - min(box[0] for box in parts)) * night.photo_width / night.photo_height > SPINE_PHONE:
+        if min(box[0] for box in parts) < SPINE_LEFT or right > SPINE_SHOWN[0] or bottom > SPINE_SHOWN[1] or (right - min(box[0] for box in parts)) * night.photo_width / night.photo_height > SPINE_PHONE:
             return False
     if scene == "room":
         left, right = min((box[0] for box in hearts), default=0.5), max((box[2] for box in hearts), default=0.5)
