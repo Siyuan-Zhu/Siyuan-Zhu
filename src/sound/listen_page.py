@@ -682,7 +682,7 @@ def _publish_assets(out: Path, assets: Path, drawn: bool, composed: bool = False
     if composed:   # such a page stands alone: the fonts, and its own style (composed.css)
         faces = [line for line in css.splitlines() if line.startswith("@font-face") and "EntryLabel" not in line]
         publish("composed.css", "\n".join([*faces, (assets / "composed.css").read_text("utf-8")]).encode("utf-8"))
-    kinds = ("drawn.css", "drawn.js") if drawn else (), ("engraving.js",) if drawn or composed else (), ("composed.js",) if composed else ()
+    kinds = ("drawn.css", "drawn.js") if drawn else (), ("engraving.js",) if drawn or composed else (), ("composed.js", "touch.js", "touch.css") if composed else ()
     for name in ("space.css", "picture.js", "bar.js", "privacy.js", "icon.svg", *(name for kind in kinds for name in kind)):
         data = (assets / name).read_bytes()
         if name.endswith(".js"):  # lines that are only a comment stay in the source, not in what each visitor loads

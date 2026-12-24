@@ -151,6 +151,11 @@ class Budget:
             self.last = used
             self.settled = True
 
+    @property
+    def reserved_tokens(self) -> Any:
+        """The input tokens that the guard reserved for the last call."""
+        return self._counted.get("admitted_input_tokens")
+
     def release(self) -> None:
         """Give back the last admission when its call was refused before it was made."""
         if self.last is not None:

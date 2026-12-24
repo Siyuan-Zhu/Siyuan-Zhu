@@ -360,6 +360,7 @@ def composed_options(record: dict, plates: Path, photographs: Path, facts: Path 
 
 def from_file(record: dict, plates: Path, photograph: Path, file: Path) -> tuple[dict, dict]:
     """The page that is composed in the night's own file, under "page" (src/site_publish/composition.py), as build_site takes it."""
+    from src.site_publish import parts
     from src.site_publish.composition import read
     from src.site_publish.night_page import icon_of, page_of
     from src.sound import drawn
@@ -372,6 +373,8 @@ def from_file(record: dict, plates: Path, photograph: Path, file: Path) -> tuple
     data = photograph.read_bytes()
     try:
         page = read(json.loads(file.read_text("utf-8"))["page"])
+        if why := parts.held(parts.load(), "touch", page.touch):   # it can be built, and no visitor gets it yet
+            raise ValueError(f"the touch {page.touch} waits. {why}")
         composed = page_of(*nights.values(), page, data)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise Refused(f"the night's file: {error}", "page_file") from None

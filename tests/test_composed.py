@@ -106,8 +106,7 @@ def test_everything_that_is_read_can_be_built():
 
 @pytest.mark.parametrize("part, value, why", [
     ("frame", {"kind": "small", "focus": [.45, .45], "shows": [.4, 0, .6, 1]}, "too little of the photograph"),
-    ("word", {"place": "page", "on": "the dark that goes on", "wide": None, "phone": None}, "stands beside the photograph"),
-    ("touch", {"kind": "stay", "on": "the door", "at": None, "says": "Whoever stays sees more."}, "the press on the word")])
+    ("word", {"place": "page", "on": "the dark that goes on", "wide": None, "phone": None}, "stands beside the photograph")])
 def test_what_has_no_page_yet_is_refused_in_a_sentence(part, value, why):
     file = copy.deepcopy(SOTTO_VOCE)
     file["word"]["phone"] = [.1, .6, .4, .66]   # over the bar in every frame
@@ -115,6 +114,22 @@ def test_what_has_no_page_yet_is_refused_in_a_sentence(part, value, why):
     assert why in composed.unbuilt(page)
     with pytest.raises(ValueError, match=why):
         ComposedPage(read_night(night()), page)
+
+
+def touching(kind):
+    """What a night's file says about its touch, laid over it."""
+    return {"touch": {"kind": kind, "on": "the door", "at": None, "says": "Whoever stays sees more."}} | ({"sense": "under the voice: said low"} if kind == "sense" else {})
+
+
+def test_a_touch_brings_its_files_and_only_then(tmp_path, plates):  # noqa: F811
+    _, _, plain = built(tmp_path, plates, SOTTO_VOCE)
+    assert "touch" not in plain and "class=\"sense\"" not in plain
+    for kind in ("stay", "linger", "sense"):
+        _, folder, html = built(tmp_path, plates, SOTTO_VOCE | touching(kind), kind)
+        assert f'data-touch="{kind}"' in html and ('class="dawn"' in html) == (kind == "linger")
+        assert ('<span class="sense">under the voice: said low</span></p>' in html) == (kind == "sense")
+        shared = re.findall(r'(?:href|src)="(/a/touch\.[^"]+)"', html)
+        assert len(shared) == 2 and all((folder.parent / name[1:]).is_file() for name in shared)
 
 
 def test_a_photograph_that_fades_to_one_side_makes_room_there_for_the_words():

@@ -1,0 +1,419 @@
+# The parts that a page is composed of, one card for each. The art director chooses among them, the builder makes them, and anybody can read here what one does.
+#
+# of and name are the words of the night's file (composition.py); always stands for what is on every page. A name may be a list where several words are built the same way.
+# says: what it is, as the director is told. does: what a visitor gets. needs: what the night has to bring. fails: what goes wrong with it, and what happens
+# then. costs: what it adds to the page. only: the choices that it can't stand without, by the parts of the file. built = false: the file knows it and no page
+# has it yet, so the builder refuses it. made_by names where it is built, proven_by the tests that hold it, seen a night on which it stands, and waits says
+# of a part that is built that no night has shown it yet. held: why the director isn't told of a part that can be built, until somebody has passed it.
+# tests/test_parts.py builds every combination and compares it with these cards, so a card can't promise what isn't so.
+
+[[part]]
+of = "picture"
+name = "photograph"
+says = "the photograph as it was taken"
+does = "It is shown uncolored and unmoved. A window may crop it, its edge may fade into the ground, and one light that is lit in it may grow with the piece. A press on it takes the word away."
+needs = "A quiet part for the word, and a subject that survives the crop of a phone."
+fails = "When it doesn't load, the page stands on its ground with word, sentence and bar."
+costs = "It comes from its own host in the width that the window needs; nothing of it is counted in the page's weight."
+made_by = ["src/sound/composed.py:_photograph", "src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_nothing_on_the_page_changes_the_photograph", "tests/test_untouched.py:test_a_little_more_colour", "tests/test_untouched.py:test_a_moon_in_the_band_of_a_fade"]
+seen = "2026-12-11"
+
+[[part]]
+of = "picture"
+name = "drawing"
+says = "a drawing in lines, made from the photograph; its color can come with the piece"
+does = "The lines are drawn while the page arrives, and make way for the letters of the word. A press shows the photograph that it was drawn from."
+needs = "A photograph three wide by two high, with clear light and dark. A flat or misty one gives no lines. Of a dark photograph the lines are its light, on a dark ground in a light ink; of a pale one they are its dark, on a pale ground in a dark ink: you are told which it is tonight. A color that comes with the piece needs a thing that is strongly colored."
+fails = "A photograph that can't be drawn is refused in a sentence. When a file of the drawing doesn't come, or the word's own letters don't, the photograph takes its place."
+costs = "About 160 kB of lines and 10 to 20 kB of color, and 7 kB of script. It is drawn once, in under ten seconds, before the page goes up."
+only = {arrival = "lines", frame = ["window", "paper"]}
+made_by = ["src/sound/engrave.py:draw_photograph", "src/sound/composed.py:drawing_files", "src/sound/assets/engraving.js"]
+proven_by = ["tests/test_composed.py:test_a_drawing_names_both_cuts_and_a_visitor_loads_one", "tests/test_composed.py:test_a_word_cut_out_of_the_lines_stays_inside_the_window", "tests/test_composed_build.py:test_a_photograph_without_lines_is_a_sentence_and_a_machine_that_fails_is_not"]
+seen = "2026-12-16"
+
+[[part]]
+of = "frame"
+name = "window"
+says = "it fills the window"
+does = "The picture runs to every edge, and everything stands on it."
+needs = "Quiet at the foot, where the bar and the credits stand, and a focus that a phone can keep in view: an upright window shows about a third of the width."
+fails = "Where nothing can be read on its foot, it runs out into the ground there (foot in the file). A wide window cuts off the top and the foot. When less than 60 in 100 of a marked part is left on a computer, the page is refused."
+costs = "Nothing beyond the picture."
+made_by = ["src/sound/assets/composed.css", "src/site_publish/composed_build.py:kept"]
+proven_by = ["tests/test_composed_build.py:test_what_must_be_seen_is_asked_of_wide_windows_also_in_a_drawing", "tests/test_page_measure.py:test_contrast_counts_the_colour_the_opacity_and_the_size_of_the_letters"]
+seen = "2026-12-16"
+
+[[part]]
+of = "frame"
+name = "side"
+says = "it fades to one side"
+does = "The picture fills the window and runs out into the page's ground on the side of the word, which has a column of its own there with the sentence and the bar. On a phone it fades downwards, and the words stand under it."
+needs = "One side that is already dark or empty, or that can be spared, and a ground close to it."
+fails = "A bright or busy edge on the side of the word looks like fog, and what lies there is hidden until somebody opens it."
+costs = "Nothing beyond the picture."
+only = {picture = "photograph"}
+made_by = ["src/sound/composed.py:state", "src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_a_photograph_that_fades_to_one_side_makes_room_there_for_the_words", "tests/test_untouched.py:test_a_moon_in_the_band_of_a_fade"]
+waits = "No night has shown it yet."
+
+[[part]]
+of = "frame"
+name = "small"
+says = "small, its edges running out into the ground"
+does = "The photograph stands alone in a ground that goes on from it. It is so high that its tallest marked part has 56 in 100 of the window, or 45 on a phone, and never higher than the window. shows can name the part that is seen."
+needs = "A photograph whose edges are nearly the color of the ground: a dark room, a night, a plain wall. A straight line that ends at its edge shows, unless shows leaves it out. On a computer the foot of the word's place stands at seven tenths of the window, so it needs a place low in the photograph, and what must be seen ends near it and not far below."
+fails = "Around a bright or busy edge the fade looks like fog. A part that must be seen and lies outside of shows is refused, and so is a part under 30 in 100 of the photograph's width or height."
+costs = "Nothing beyond the picture."
+only = {picture = "photograph"}
+made_by = ["src/sound/composed.py:tall", "src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_a_small_photograph_is_as_high_as_its_tallest_marked_part_asks", "tests/test_composition.py:test_a_part_of_the_photograph_that_shows"]
+seen = "2026-12-11"
+
+[[part]]
+of = "frame"
+name = "paper"
+says = "full width, with a strip of the page's ground under it"
+does = "The picture has the whole width, and the bar and the credits stand under it on the ground, so nothing has to be read on the picture but the word."
+needs = "A photograph that can lose some of its foot, and a ground that belongs to it. The strip suits a bar that has something to tell."
+fails = "A flat window leaves the picture very low. The same check as for window says when too much of a marked part is lost."
+costs = "Nothing beyond the picture."
+made_by = ["src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_everything_that_is_read_can_be_built", "tests/test_composed_build.py:test_what_must_be_seen_is_asked_of_wide_windows_also_in_a_drawing"]
+seen = "2026-12-18"
+
+[[part]]
+of = "place"
+name = ["sky", "wall", "table", "floor", "water", "cloth", "dark"]
+says = "a quiet part of the picture, named by what it is"
+does = "The word lies plainly on it, as large as the place allows, and the sentence begins under the edge of its first letter. On a phone it may stand at the photograph's foot instead, as wide as the text, where the picture has run out into the ground."
+needs = "A place of its own on a wide window, and one on a phone that gives the word more than half of the window's width or else the photograph's foot. Each place is quiet enough to read on and clear of everything that must be seen."
+fails = "A word on a marked part is refused at once. One that can't be read is found on the finished page, at rest and while the piece plays."
+costs = "The letters of one typeface, 26 to 41 kB."
+made_by = ["src/site_publish/quiet.py", "src/sound/composed.py:_bearing"]
+proven_by = ["tests/test_composition.py:test_the_word_keeps_off_what_must_be_seen", "tests/test_composed.py:test_the_sentence_begins_where_the_word_is_seen_to_begin", "tests/test_composed.py:test_a_word_at_the_foot_of_a_phone_has_no_place_on_the_photograph", "tests/test_page_measure.py:test_a_bright_patch_behind_a_few_letters_is_found"]
+seen = "2026-12-18"
+
+[[part]]
+of = "place"
+name = "page"
+says = "beside the photograph, on the ground"
+does = "The word leaves the picture and stands on the page."
+needs = "A picture without a quiet part, and an idea that joins the two."
+fails = "Nothing builds it yet, so it is refused in a sentence."
+costs = "Nothing."
+built = false
+made_by = ["src/sound/composed.py:unbuilt"]
+proven_by = ["tests/test_composed.py:test_what_has_no_page_yet_is_refused_in_a_sentence"]
+
+[[part]]
+of = "phone"
+name = "on it"
+says = "on a phone the word lies on the photograph, in a quiet place of its own there: the file gives the letter of that place"
+does = "The word stands beside or under a thing that matters, and the crop is set round its place. A press uncovers the photograph under it, and a drawing answers with the whole photograph. On an upright tablet the word is on the ground under the photograph, as large as the text is wide."
+needs = "A quiet place that gives the word 55 in 100 of the window's width, and nothing at the window's edges that would be missed."
+fails = "A place that is too narrow is refused before anything is built. A photograph that fades, in side and small, has its word on the ground beside it all the same."
+costs = "Nothing."
+made_by = ["src/site_publish/quiet.py", "src/sound/composed.py:state"]
+proven_by = ["tests/test_legible.py:test_a_word_on_a_phone_is_wide_enough_or_stands_at_the_foot", "tests/test_composed.py:test_a_word_on_the_photograph_on_a_phone_stands_at_its_foot_on_an_upright_tablet"]
+seen = "2026-12-16"
+
+[[part]]
+of = "phone"
+name = "foot"
+says = "on a phone the picture runs out into the ground, and the word stands there, as wide as the text"
+does = "The picture comes first and is whole. Word and sentence are read under it as one, and what lights the word comes down to it."
+needs = "A picture whose foot can be spared, and a color for the word that can be read on the ground."
+fails = "The word stands where it would stand on any night, and nothing in the photograph is the reason for its place. A press on a photograph leaves an empty field where the word was. It rests after a night on which a phone had it."
+costs = "Nothing."
+made_by = ["src/sound/composed.py:state", "src/sound/assets/composed.css"]
+proven_by = ["tests/test_composition.py:test_on_a_phone_the_word_may_stand_at_the_foot_of_a_photograph", "tests/test_composed.py:test_a_word_at_the_foot_of_a_phone_has_no_place_on_the_photograph", "tests/test_composition.py:test_on_a_phone_the_same_arrangement_does_not_come_two_nights_running"]
+waits = "No night has shown it yet."
+
+[[part]]
+of = "phone"
+name = "head"
+says = "on a phone word and sentence come first, on the ground, and the picture comes out of it under them"
+does = "The word leads as wide as the text, and the photograph answers it. A light in the photograph falls on the word from below."
+needs = "A photograph whose top is nearly as dark or as pale as the ground, with nothing in it that matters."
+fails = "A bright window that fades into black there looks like smoke. For the rest as with foot: nothing in the photograph is the reason for the place, a press leaves an empty field, and it rests after a night on which a phone had it."
+costs = "Nothing."
+made_by = ["src/sound/composed.py:state", "src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_a_word_over_the_photograph_and_a_phone_with_its_own_crop", "tests/test_composed.py:test_the_light_falls_on_a_word_from_where_a_phone_shows_it", "tests/test_composition.py:test_on_a_phone_the_same_arrangement_does_not_come_two_nights_running"]
+waits = "No night has shown it yet."
+
+[[part]]
+of = "moves"
+name = "light"
+says = "one light that is lit in the photograph grows with the piece"
+does = "The light brightens and gets warmer with the loudness, and goes back at the end. The word is lit from its side, letter by letter, and stays lit."
+needs = "A lamp, a flame, a window or a door with light behind it, and dark around it. In a pale photograph the change can hardly be seen."
+fails = "On the plain sheet a light that turns cold, has an edge, or brightens more than its own place is found, and the page is refused. So is one that no visitor would notice."
+costs = "One element. It moves only while the piece plays, and not at all for a visitor who asked for less motion."
+only = {picture = "photograph"}
+made_by = ["src/site_publish/lit.py", "src/sound/assets/composed.css"]
+proven_by = ["tests/test_untouched.py:test_cold_or_lower_is_found", "tests/test_composed_build.py:test_a_light_that_turns_cold_or_goes_out_is_found", "tests/test_composed.py:test_what_was_lit_stays_lit_also_for_who_asked_for_less_motion", "tests/test_page_measure.py:test_a_light_that_nobody_sees_or_that_burns_is_found"]
+seen = "2026-12-11"
+
+[[part]]
+of = "moves"
+name = "color"
+says = "the color comes into the drawing, from the place that starts names"
+does = "A first touch of color answers Play within four seconds. The rest comes with what has sounded, more of it in loud passages, and stays at the end."
+needs = "A drawing, and a photograph with a color worth waiting for."
+fails = "Color can't come into a photograph: that is refused. A nearly colorless picture gives a page on which nothing seems to happen."
+costs = "The color file of the drawing."
+only = {picture = "drawing"}
+made_by = ["src/sound/assets/composed.js", "src/sound/assets/engraving.js"]
+proven_by = ["tests/test_page_measure.py:test_a_drawing_takes_its_colours_with_the_piece_and_keeps_them", "tests/test_composition.py:test_the_photograph_takes_no_colour"]
+seen = "2026-12-16"
+
+[[part]]
+of = "moves"
+name = "strokes"
+says = "the bar counts the piece, one stroke for every five seconds"
+does = "Every stroke is drawn while its five seconds sound, and a fifth crosses each four. The finished count stands until the next Play."
+needs = "A sentence about counting or days: strangers read the strokes as counting, whatever else the sentence says. And a strip or a quiet foot for the count. And a photograph: in a drawing the color comes with the piece."
+fails = "On a phone a long piece needs more groups in a row, and the strokes get shorter."
+costs = "Nothing beyond the bar."
+only = {bar = "strokes"}
+made_by = ["src/sound/assets/bar.js"]
+proven_by = ["tests/test_bar_count.mjs:a count that is complete stands until the piece is played again", "tests/test_page_measure.py:test_a_composed_page_keeps_what_its_piece_has_added_up"]
+seen = "2026-12-18"
+
+[[part]]
+of = "moves"
+name = "nothing"
+says = "nothing but the bar moves"
+does = "The page stays as it arrived, and the bar shows the piece."
+needs = "An act that is done by the word, the ground or the visitor. A photograph that only comes up hardly ever says the sentence to a stranger. It needs a photograph: in a drawing the color comes with the piece."
+fails = "The plain sheet is compared at rest and at the loudest place: whatever moves all the same is found."
+costs = "Nothing."
+made_by = ["src/site_publish/composed_build.py:played"]
+proven_by = ["tests/test_composed_build.py:test_a_photograph_without_a_named_light_stays_the_same_while_the_piece_plays"]
+waits = "No night has shown it yet."
+
+[[part]]
+of = "sentence"
+name = "word"
+says = "under the word"
+does = "Word and sentence are read as one."
+needs = "Quiet ground under the word for one to three lines."
+fails = "A sentence that can't be read there is found on the finished page."
+costs = "The letters of the sentence, 41 kB."
+made_by = ["src/sound/assets/composed.css"]
+proven_by = ["tests/test_page_measure.py:test_too_little_room_between_the_word_and_the_sentence_is_found"]
+seen = "2026-12-11"
+
+[[part]]
+of = "sentence"
+name = "bar"
+says = "over the bar at the foot, on the word's left edge"
+does = "The word stands alone in the picture, and the sentence is read with the piece."
+needs = "A quiet foot. In a drawing the lines grow thin there."
+fails = "A long title of a piece grows upwards, and the sentence makes room for it."
+costs = "The letters of the sentence, 41 kB."
+made_by = ["src/sound/assets/composed.css", "src/sound/assets/composed.js"]
+proven_by = ["tests/test_composed.py:test_what_plays_stands_in_the_flow_so_that_a_long_title_never_leaves_the_window"]
+seen = "2026-12-16"
+
+[[part]]
+of = "bar"
+name = "line"
+says = "a thin line with a dot"
+does = "It shows where the piece is. A visitor can press or drag anywhere on it, or use the arrow keys."
+needs = "Nothing. It stays behind the picture."
+fails = "Its color at rest keeps 3 to 1 on every ground, by rule."
+costs = "The bar's script, 8 kB packed, is the same for all bars."
+made_by = ["src/sound/assets/bar.js", "src/sound/composed.py:_quiet"]
+proven_by = ["tests/test_composed.py:test_a_bar_at_rest_is_seen_on_every_ground", "tests/test_page_measure.py:test_a_dot_off_its_line_is_found"]
+seen = "2026-12-16"
+
+[[part]]
+of = "bar"
+name = "strokes"
+says = "a tally, one stroke for every five seconds"
+does = "It is bar and movement in one: see moves, strokes."
+needs = "Width: nine groups for a piece of four minutes."
+fails = "See moves, strokes."
+costs = "Nothing beyond the bar."
+only = {moves = "strokes"}
+made_by = ["src/sound/assets/bar.js"]
+proven_by = ["tests/test_bar_count.mjs:a stroke stands for five seconds, five strokes make a group", "tests/test_bar_count.mjs:one row on a wide place, three groups a row on a phone, more groups a row for a long piece"]
+seen = "2026-12-18"
+
+[[part]]
+of = "bar"
+name = "loudness"
+says = "how loud the piece is along its length, in fine hairs"
+does = "The whole piece can be seen before it is heard, and a visitor can find the quiet place."
+needs = "A piece with loud and soft in it. An even one gives an even band."
+fails = "Its color at rest keeps 3 to 1 on every ground, by rule, and the hairs stand on whole pixels."
+costs = "About 300 bytes of loudness in the page."
+made_by = ["src/sound/assets/bar.js", "src/sound/composed.py:_quiet"]
+proven_by = ["tests/test_composed.py:test_a_bar_at_rest_is_seen_on_every_ground"]
+seen = "2026-12-11"
+
+[[part]]
+of = "arrival"
+name = "light"
+says = "the light comes first, and the rest out of it"
+does = "The named light appears, then what it falls on, then the word from the light's side, then the sentence. It is over after about four seconds."
+needs = "The same light that moves with the piece."
+fails = "It waits for the photograph, five seconds at most. With less motion everything is there at once."
+costs = "Nothing."
+only = {picture = "photograph", moves = "light"}
+made_by = ["src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_movement_is_only_for_who_did_not_ask_for_less", "tests/test_composition.py:test_what_belongs_to_the_other_kind_of_picture"]
+seen = "2026-12-11"
+
+[[part]]
+of = "arrival"
+name = "word"
+says = "the word comes first, and the picture answers it"
+does = "The word stands alone on the ground, and after 0.7 seconds the photograph comes up behind it."
+needs = "A word that can stand alone for a moment, in a color that reads on the ground as well as on the photograph."
+fails = "With less motion everything is there at once."
+costs = "Nothing."
+made_by = ["src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_movement_is_only_for_who_did_not_ask_for_less"]
+waits = "No night has shown it yet."
+
+[[part]]
+of = "arrival"
+name = "lines"
+says = "the drawing draws itself, and leaves the word free"
+does = "The lines come in 2.4 seconds and make way for the word; then the sentence is there."
+needs = "A drawing."
+fails = "When the drawing can't be laid out, the photograph is there instead."
+costs = "It is part of the drawing."
+only = {picture = "drawing"}
+made_by = ["src/sound/assets/engraving.js", "src/sound/assets/composed.js"]
+proven_by = ["tests/test_composed.py:test_a_drawing_whose_lines_do_not_come_first_is_refused"]
+seen = "2026-12-16"
+
+[[part]]
+of = "arrival"
+name = "photograph"
+says = "the photograph comes first; where the bar counts, it comes with the first strokes"
+does = "The photograph comes up, then the word and the sentence. With strokes, each of the first four brings it a quarter nearer, and the word is there with the fifth, which crosses them."
+needs = "Nothing alone. With strokes: a pale or dark ground close to the photograph's own tone."
+fails = "When the bar's script or the recording doesn't come, the photograph comes by itself. With less motion everything is there at once."
+costs = "Nothing."
+made_by = ["src/sound/assets/composed.css"]
+proven_by = ["tests/test_composed.py:test_what_waits_for_the_count_comes_without_it_too"]
+seen = "2026-12-18"
+
+[[part]]
+of = "icon"
+name = "color"
+says = "the night's subject in its own colors"
+does = "A circle in the tab, a square on a phone's home screen and in the music controls, all cut from one thing in the photograph."
+needs = "One thing that is still a shape at 16 pixels."
+fails = "A subject that can't be read so small gives way to the next one. When none can, the page keeps its sign."
+costs = "2 to 14 kB in the tab, 3 to 38 kB for the music controls, loaded with the first Play."
+made_by = ["src/sound/tab_icon.py:icons"]
+proven_by = ["tests/test_tab_icon.py:test_color_keeps_the_photograph_s_own_colours_and_ink_has_only_the_page_s_two", "tests/test_tab_icon.py:test_a_subject_that_does_not_read_gives_way_to_the_next_one"]
+seen = "2026-12-18"
+
+[[part]]
+of = "icon"
+name = "ink"
+says = "the night's subject in the page's two colors"
+does = "The same cut as in color, drawn with the ground and the accent."
+needs = "A subject whose shape is clearer than its colors."
+fails = "As in color."
+costs = "As in color."
+made_by = ["src/sound/tab_icon.py:icons"]
+proven_by = ["tests/test_tab_icon.py:test_a_dark_thing_on_a_pale_page_stays_dark_in_ink"]
+waits = "No night has shown it yet."
+
+[[part]]
+of = "touch"
+name = "press"
+says = "a press on the picture takes the word away, and the next one brings it back"
+does = "The picture is seen alone; behind a drawing it is the photograph that it was made from. It can be reached with the keyboard, and Escape brings the word back."
+needs = "Nothing."
+fails = "On a slow line the drawing stays until the photograph can be shown. When it doesn't come, the word comes back."
+costs = "A drawing asks for its photograph only when a hand comes near."
+made_by = ["src/sound/assets/composed.js"]
+proven_by = ["tests/test_page_measure.py:test_what_a_press_on_the_photograph_leaves_behind_is_found"]
+seen = "2026-12-16"
+
+[[part]]
+of = "touch"
+name = "stay"
+says = "where a hand rests on the picture the ground draws back from the photograph"
+does = "What the page kept in the ground is seen, in its place and size. A mouse that comes near opens the fade a little, a hand that rests opens it further. A short press takes the word away, as on every page."
+needs = "A photograph that runs out into the ground and hides something worth finding, and a night about staying, waiting or looking closer. It needs no light and no piece."
+fails = "It gives the hand more of what is there and nothing new. With less motion the fade is open or closed at once."
+costs = "3 kB of script and style, for these touches together."
+only = {picture = "photograph", frame = ["side", "small"]}
+made_by = ["src/sound/assets/touch.js", "src/sound/assets/touch.css"]
+proven_by = ["tests/test_touch.mjs:stay: the ground draws back where a hand rests, and closes when it leaves", "tests/test_composition.py:test_a_touch_that_the_night_cannot_carry"]
+waits = "No night has shown it yet."
+held = "A finger that rests gets no answer on a phone where the word stands under or over the photograph: the photograph is cut there in a way that this touch doesn't open."
+
+[[part]]
+of = "touch"
+name = "linger"
+says = "the light gathers where a hand keeps still on the picture, and draws back when it moves or leaves"
+does = "The light that moves names comes further into the photograph in four seconds and lights the word from its side. What is white stays white and what is black stays black. It is seen with the piece and without it."
+needs = "A light that is lit in the photograph, with things around it that can be lit, and a night about warmth, waiting or company."
+fails = "It gives more of what is there and nothing new. Whether it belongs to the night has to be read on each night. With less motion the light is there at once."
+costs = "As for stay."
+only = {moves = "light"}
+made_by = ["src/sound/assets/touch.js", "src/sound/assets/touch.css"]
+proven_by = ["tests/test_touch.mjs:linger: the light gathers while a hand is still and draws back when it moves", "tests/test_composition.py:test_a_touch_that_the_night_cannot_carry"]
+waits = "No night has shown it yet."
+held = "It brightens the photograph while no music plays."
+
+[[part]]
+of = "touch"
+name = "sense"
+says = "where a hand rests on the picture, the sentence gives its place to what the word itself says"
+does = "One line stands where the sentence stood, in its size, and goes when the hand leaves. Where a light is named, the word is lit from its side, and the photograph stays as it is. A finger's tap on the word shows the line until the next tap."
+needs = "A word whose own meaning is news to most visitors, and a line for it that is true, plain and at most 60 letters. It needs no light and no piece."
+fails = "A word that everybody knows has nothing to tell. A line that explains the photograph, or that is only nearly right, is worse than none, so it is checked against a dictionary. On paper only the sentence is printed."
+costs = "As for stay."
+only = {picture = "photograph"}
+made_by = ["src/sound/assets/touch.js", "src/sound/assets/touch.css", "src/sound/composed.py:_sentence"]
+proven_by = ["tests/test_touch.mjs:sense: the word says what it means where a hand rests, and a thumb that scrolls past asks nothing", "tests/test_touch.mjs:sense: a tap on the word asks it until the next tap, and a tap beside it takes the word away", "tests/test_composition.py:test_a_touch_that_the_night_cannot_carry"]
+waits = "No night has shown it yet."
+held = "On a computer, a pointer that rests on the word gets no answer yet."
+
+[[part]]
+of = "always"
+name = "credits"
+says = "the date, who took the photograph, who made the piece, and its license"
+does = "They stand in one corner of the foot in small letters, with links to the photographer, the source and the license."
+needs = "Quiet ground at the foot, on the side away from the bar."
+fails = "A credit that can't be read or leaves the window is found on the finished page. Without a recording the line about the music goes."
+costs = "The letters that the sentence already has."
+made_by = ["src/sound/listen_page.py:_credits_html"]
+proven_by = ["tests/test_composed.py:test_a_drawing_names_who_took_the_photograph_that_it_was_drawn_from", "tests/test_composed.py:test_words_from_outside_are_escaped"]
+seen = "2026-12-11"
+
+[[part]]
+of = "always"
+name = "colours"
+says = "four colors: ground, ink, accent and word, each named after a thing in the photograph"
+does = "The ground goes on from the picture, the ink is for everything that is read, the accent for what plays, and the word has its own."
+needs = "A light and a dark in the photograph that are far enough apart: 4.5 to 1 between ink and ground, 3 to 1 for the accent."
+fails = "A pair that can't be read is refused with the number that it needs. A color that is nowhere in the photograph is refused with the nearest one that is."
+costs = "Nothing."
+made_by = ["src/site_publish/composition.py:read", "src/sound/composed.py:night_css"]
+proven_by = ["tests/test_composition.py:test_a_colour_without_a_thing_and_one_that_cannot_be_read", "tests/test_composed_build.py:test_a_colour_that_is_nowhere_in_the_photograph_is_named_with_the_nearest_one_that_is"]
+seen = "2026-12-11"
+
+[[part]]
+of = "always"
+name = "controls"
+says = "the phone's own music controls show the piece, its maker and the night's square"
+does = "A visitor can pause from the lock screen or a headset."
+needs = "The night's icon. Without one they show the title alone."
+fails = "A browser without such controls plays all the same."
+costs = "The square is loaded with the first Play."
+made_by = ["src/sound/assets/bar.js"]
+proven_by = ["tests/test_page_measure.py:test_what_the_music_controls_are_not_told_is_found"]
+seen = "2026-12-11"

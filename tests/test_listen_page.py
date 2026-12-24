@@ -1448,7 +1448,7 @@ def test_a_second_press_while_the_first_still_loads_does_not_start_the_download_
 def test_the_credit_row_and_the_bar_go_when_the_recording_answers_with_an_error_and_not_because_it_is_slow():
     outside, _ = _split_media(STYLE)
     assert "html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}" in outside and "html[data-music=gone] .music-credit" not in outside
-    assert "{ if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }" in SCRIPT
+    assert "{ if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.begun = ''; root.dataset.sound = 'here'; }" in SCRIPT   # seen in a browser: tests/test_moves_browser, PART=silent
     assert "const gone = () => { if (arrived || started) return; delete root.dataset.sound; root.dataset.music = 'gone'; };" in SCRIPT
     assert "audio.addEventListener('error', gone);" in SCRIPT and "if (audio.error) gone();" in SCRIPT
     assert "setTimeout(gone" not in SCRIPT

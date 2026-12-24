@@ -80,7 +80,7 @@ class PhotoFacts:
     tones: tuple[float, float, float] = (0.0, 0.5, 1.0)
     heart: tuple[Box, ...] = ()
     home: tuple[float, float] | None = None
-    dark: bool = False   # mostly dark, as cast.is_night measures it; compose says it for the pages of APART
+    dark: bool = False   # mostly dark, as cast.is_night measures it; compose says it for the pages of APART and from edge to edge
     moves: object = None
     lift: float = 0.5    # how strong the glow of moves is, as moves.lift measures it
 
@@ -146,10 +146,34 @@ def arrangement(marks: Mapping[str, str]) -> str | None:
     return f"{marks['place']}, {marks['side']}" if "place" in marks and "side" in marks else None
 
 
-def arrangement_of(page: str) -> str | None:
-    """The same, read from a finished page."""
+def composition(marks: Mapping[str, str]) -> str | None:
+    """What a visitor would call the same page again, from the page's own marks: how much of the window the picture takes and how the words meet it.
+    A picture that stands whole in the middle with the words at its foot or its head is one composition, whether it is drawn or photographed, on a
+    light or a dark ground, with its letters centred or not. None when the page has no marks."""
+    drawing, space = marks.get("drawing"), marks.get("space")
+    if not drawing and not space:
+        return None
+    if not drawing and space not in (DEFAULT_SPACE, LIGHT, "edge", "window", *BESIDE):
+        return str(space)   # a scene, or the word across the window
+    if not drawing and space in BESIDE:
+        return "beside"
+    inside = drawing != "under" if drawing else marks.get("place") == "on" or space == "window"
+    return f"{'whole' if drawing or space in (DEFAULT_SPACE, LIGHT) else 'window'}, words {'in it' if inside else 'under it'}"
+
+
+def composition_of(page: str) -> str | None:
+    """composition(), read from a finished page."""
+    return composition(_marks(page))
+
+
+def _marks(page: str) -> dict[str, str]:
     tag = re.search(r"<html\b[^>]*>", page)
-    return arrangement(dict(re.findall(r'\bdata-(\w+)="([a-z]+)"', tag[0]))) if tag else None
+    return dict(re.findall(r'\bdata-(\w+)="([a-z]+)"', tag[0])) if tag else {}
+
+
+def arrangement_of(page: str) -> str | None:
+    """arrangement(), read from a finished page."""
+    return arrangement(_marks(page))
 
 
 def ems(text: str, upper: bool, tracking: float) -> float:
@@ -257,7 +281,7 @@ def is_dark(night: Night, space: str, facts: PhotoFacts | None) -> bool:
     """Whether the page takes its dark colours for every reader, because its letters or its ground grow out of a dark photograph."""
     if space == LIGHT or space in SCENES:
         return True
-    if space in APART:
+    if space in APART or space == "edge":
         return facts is not None and facts.dark
     if page_place(night) == "on":
         # The edition measured the photograph under its letters: light ink stands on a dark place.

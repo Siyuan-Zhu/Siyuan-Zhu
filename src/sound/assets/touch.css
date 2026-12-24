@@ -1,0 +1,35 @@
+/* What a hand finds on the picture beyond the plain press (data-touch, touch.js). --open is how far the dark has drawn back, --come how far the light has come in, both from 0 to 1.
+   The photograph stays as it was taken, in its place and its size: stay lets the ground draw back from it, and linger lets its own light grow. */
+@property --open{syntax:"<number>";inherits:true;initial-value:0}
+@property --come{syntax:"<number>";inherits:true;initial-value:0}
+.alone{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+/* stay: the fade opens (--a), and its end stays soft, so that the photograph never stands there with a hard edge. Under bar and credits the ground stays. */
+[data-touch="stay"] figure img{--a:calc(1 - var(--open))}
+[data-touch="stay"][data-frame="small"] figure img{
+  --l:calc(var(--cl,0%)*(1 - var(--open)));--t:calc(var(--ct,0%)*(1 - var(--open)));--w:calc(var(--cw,100%) + (100% - var(--cw,100%))*var(--open));--h:calc(var(--ch,100%) + (100% - var(--ch,100%))*var(--open));
+  --mask:linear-gradient(90deg,transparent var(--l),#000 calc(var(--l) + .16*var(--w)) calc(var(--l) + .84*var(--w)),transparent calc(var(--l) + var(--w))),linear-gradient(transparent var(--t),#000 calc(var(--t) + .12*var(--h)) calc(var(--t) + .88*var(--h)),transparent calc(var(--t) + var(--h)));
+  -webkit-mask-image:var(--mask);mask-image:var(--mask)}
+
+/* linger: the light that is named comes further into the picture. overlay takes what is dark by the same share, so that shadows stay shadows, and leaves white white. What it hasn't
+   reached lies under the gray that changes nothing. It is cut as the photograph is, so its edge is never seen on the ground. */
+.dawn{position:absolute;left:var(--X);top:var(--Y);width:var(--W);height:var(--H);pointer-events:none;mix-blend-mode:overlay;opacity:min(1,calc(var(--come)*2.2));--r:calc(var(--W)*(.16 + .62*var(--come)));
+  background:radial-gradient(circle var(--r) at calc(100%*var(--mx)) calc(100%*var(--my)),#d6bb9e,#c2a88f 45%,#9c8f84 78%,#808080)}
+/* and the word is lit from that side, as it is with sense, where the photograph itself doesn't change */
+:is([data-touch="linger"],[data-touch="sense"])[data-moves="light"]{--near:max(var(--reach,0),var(--come))!important}
+
+/* sense: what the word says stands where the sentence stood, in its size, so that nothing jumps */
+.phrase:has(.sense){display:grid}.phrase:has(.sense) span{grid-area:1/1;text-wrap:balance}
+html:not([data-says]) .sense,[data-says] .phrase span:not(.sense){opacity:0}
+
+@media (forced-colors:active){.dawn{display:none}}
+@media print{.dawn{display:none!important}.sense{display:none}.phrase span{opacity:1!important}}
+
+/* It comes as slowly as a hand has to rest for it, and goes a little faster; who asked for less motion gets the end at once. */
+@media screen and (prefers-reduced-motion:no-preference){
+  [data-touch="stay"]{transition:--open 1.6s cubic-bezier(.3,0,.2,1)}[data-touch="stay"]:is([data-hand="rest"],[data-hand="held"]){transition-duration:2.6s}
+  :is([data-touch="linger"],[data-touch="sense"]){transition:--come 2.6s cubic-bezier(.3,0,.3,1)}
+  :is([data-touch="linger"],[data-touch="sense"]):is([data-hand="rest"],[data-hand="held"],[data-says]){transition:--come 4s cubic-bezier(.2,.4,.4,1)}
+  /* one line goes before the other comes, so they never lie over each other */
+  .phrase:has(.sense) span{transition:opacity .6s ease-out .3s}html:not([data-says]) .sense,[data-says] .phrase span:not(.sense){transition:opacity .3s ease-in}
+}

@@ -56,6 +56,7 @@ PAGES = {
                             colours={"word": {"is": "#101010", "of": "the lamp's foot"}}, moves={"kind": "nothing", "light": None}, arrival="photograph", act={"by": "visitor"}),
     "drawing": night(GAUDETE, word={"phone": [.42, .18, .88, .35]}),
     "drawing over a strip": night(GAUDETE, frame={"kind": "paper"}, word={"phone": [.42, .18, .88, .35]}, colours={"word": GAUDETE["colours"]["ink"]}),
+    "drawing over a strip, head": night(GAUDETE, frame={"kind": "paper"}, sentence="bar", word={"phone": "head"}, colours={"word": GAUDETE["colours"]["ink"]}),
     "drawing, foot": night(GAUDETE, word={"phone": "foot"}),
     "drawing, head": night(GAUDETE, word={"phone": "head"}),
     "drawing, far right": night(GAUDETE, word={"wide": [.728, .029, .978, .142]}, keep=[]),
@@ -68,6 +69,8 @@ PAGES = {
 }
 
 WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil", "drawing low over a strip": "Avent", "dark word low over a strip": "Vigil"}   # the first letter begins right of its place, and left of it
+
+NAMED = {"on it": "Valentino Gemelas-Krawczyk", "drawing": "Valentino Gemelas-Krawczyk"}   # too long to stand beside its label and its source
 
 
 WIDE = (1001, 1000), (1024, 768), (1440, 900), (1920, 500), (2560, 1080)
@@ -89,6 +92,7 @@ def main(folder: Path) -> None:
         date = datetime.date(2030, 4, 1) + datetime.timedelta(days=step)
         record = listen_records.night("S1_BLEED", date.isoformat())
         record = json.loads(json.dumps(record).replace('"Lantern"', json.dumps(WORDS.get(name, "Lantern"))))
+        record["photo"]["name"] = NAMED.get(name, record["photo"]["name"])
         record["photo_height"] = record["photo_width"] * SIZE[1] / SIZE[0]
         picture = room((206, 202, 190) if name == "dark on bright" else (20, 21, 28))
         picture.save(folder / f"{date}.jpg", quality=92)

@@ -89,6 +89,8 @@
     photograph.addEventListener('error', gone);
     if (photograph.complete && !photograph.naturalWidth && !given.wide) gone();
     // A press on the picture shows it without the word: of a drawing, the photograph that it was made from. The next press, or Escape, brings the word back.
+    // On a night whose file names another touch, touch.js makes the button.
+    if (state.touch) return;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'alone';

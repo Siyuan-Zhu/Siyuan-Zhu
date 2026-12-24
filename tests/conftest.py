@@ -8,6 +8,9 @@ from tests import _shard, shaping
 
 
 def pytest_configure(config):
+    # Git with its own defaults, before any fixture starts it: a machine's settings can sign commits or make git miss a change
+    # (test_git_in_tests.py).
+    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     config.addinivalue_line("markers", "needs_shaping: needs raqm; fails instead of skipping when SOUND_REQUIRE_SHAPING=1")
 
 

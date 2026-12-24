@@ -66,7 +66,7 @@ def test_the_permission_has_a_limit_and_is_for_one_model_only(side, model):
 def test_a_program_that_asks_for_it_is_named_here():
     root = Path(__file__).resolve().parents[1]
     users = {path.relative_to(root).as_posix() for folder in ("src", "scripts", "tools") for path in (root / folder).rglob("*.py") if "max_input_image_side" in path.read_text("utf-8")}
-    assert users == {"src/zeitgeist/spend_guard.py"}
+    assert users == {"src/zeitgeist/spend_guard.py", "src/site_publish/director_ask.py", "src/site_publish/director_purse.py", "scripts/page_director_test.py"}
 
 
 def test_a_guard_with_a_cap_of_its_own_passes_it_on():

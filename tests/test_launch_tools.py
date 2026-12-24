@@ -307,6 +307,14 @@ def test_a_page_that_the_nights_file_holds_is_built_and_may_go_up(world, tmp_pat
     assert all(mark in (out / "PAGE" / DAY / "index.html").read_text("utf-8") for mark in marks)
 
 
+def test_a_touch_that_still_waits_is_refused_also_in_a_file_that_somebody_wrote(world, tmp_path):
+    from tests.test_composition import SOTTO_VOCE
+    page = {**SOTTO_VOCE, "touch": {"kind": "linger", "on": "the flame", "at": None, "says": "a hand keeps the flame"}}
+    (choice := tmp_path / "choice.json").write_text(json.dumps({"pick": "composed", "page": page}))
+    done, out = build_quiet(world, tmp_path / "q", ["--compose", str(a_night_photograph(tmp_path / "photo.webp")), "--pick", "composed", "--photo-facts", str(choice)])
+    assert done.returncode == 2 and "the touch linger waits" in done.stdout and not out.exists(), done.stdout + done.stderr[-600:]
+
+
 @pytest.mark.parametrize("page, code", [({"page": {}}, "page_file"), ({}, "page_file"), (None, "other")])
 def test_a_page_that_the_nights_file_does_not_hold_is_refused(world, tmp_path, page, code):
     (choice := tmp_path / "choice.json").write_text(json.dumps(page))

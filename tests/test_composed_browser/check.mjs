@@ -3,8 +3,8 @@
 //   node tests/test_composed_browser/check.mjs FOLDER
 // Where the word stands to the photograph, its color and the side of its light; the phone's own crop; which file a drawing asks for; a word that can be read on
 // the photograph alone stays off the part that runs out; on a wide window a word in a corner stays whole and clear of bar and credits, and in a drawing it
-// stands where the lines make way for it; the credits' lines stand evenly, and beside the bar their last two are those of title and time; and a printed page has
-// all its words. Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, but on CI it fails. Its profile is
+// stands where the lines make way for it; the credits' lines stand evenly without a loose dot, and beside the bar their last two are those of title and time; a press on the picture takes
+// the word away and the next one brings it back; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, but on CI it fails. Its profile is
 // deleted at the end.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -89,7 +89,18 @@ const measure = `(async () => {
   };
   pen.font = type.fontStyle + ' ' + type.fontWeight + ' ' + type.fontSize + ' ' + type.fontFamily;
   const first = word.getBoundingClientRect().left - pen.measureText(kid.textContent[0]).actualBoundingBoxLeft, sheet = canvas ? window.laid : null;
-  return {rows: lines('footer'), title: lines('.title').at(-1), time: lines('.time').at(-1), said: (() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.phrase')); return box(range); })(), credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
+  // A dot stands between two words of its line, never at the line's end or beginning.
+  const loose = [...document.querySelectorAll('footer dd')].flatMap((credit) => [...credit.childNodes].filter((node) => node.nodeType === 3 && node.data.includes('·')).filter((node) => {
+    const range = document.createRange(); range.setStart(node, node.data.indexOf('·')); range.setEnd(node, node.data.indexOf('·') + 1);
+    const dot = range.getBoundingClientRect(), same = (one) => one && [...one.getClientRects()].some((r) => Math.abs(r.top + r.bottom - dot.top - dot.bottom) < 8);
+    return !same(node.previousElementSibling) || !same(node.nextElementSibling?.firstElementChild ?? node.nextElementSibling);
+  }).map(() => credit.textContent));
+  // A label whose names stand on the next line: how far it is from the credits' right edge, where they are set to it.
+  const labels = getComputedStyle(document.querySelector('footer')).textAlign !== 'right' ? [] : [...document.querySelectorAll('footer dt')].filter((label) => label.nextElementSibling.getBoundingClientRect().top > label.getBoundingClientRect().top + 9).map((label) => {
+    const range = document.createRange(); range.selectNodeContents(label);
+    return document.querySelector('footer').getBoundingClientRect().right - range.getBoundingClientRect().right;
+  });
+  return {loose, labels, rows: lines('footer'), title: lines('.title').at(-1), time: lines('.time').at(-1), said: (() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.phrase')); return box(range); })(), credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
     colour: getComputedStyle(word).color, beside, light: getComputedStyle(kid).backgroundImage.match(/^linear-gradient\\(([-0-9.a-z ]+deg|to [a-z]+)/)?.[1] ?? 'to bottom', fallback: root.dataset.fallback, main: document.querySelector('main').getBoundingClientRect().bottom,
     ground: ['content', 'display'].every((name) => getComputedStyle(document.querySelector('.phrase'), '::before')[name] !== 'none'), seen: getComputedStyle(kid).visibility + ' ' + getComputedStyle(word).opacity,
     files: performance.getEntriesByType('resource').map(({name}) => name.match(/\\/(wide|upright|flat)\\.[^/]*bin$/)?.[1]).filter(Boolean)};
@@ -107,6 +118,8 @@ const open = async (name, width, height) => {
   if (m.error) { console.log('FAIL ' + name + ': the page could not be measured ' + m.error); finish(1); }
   const at = ' at ' + width + 'x' + height, steps = m.rows.slice(1).map((line, i) => line - m.rows[i]);
   check(name + at + ': the lines of the credits stand evenly', steps.length > 2 && Math.max(...steps) - Math.min(...steps) < 1, steps);
+  check(name + at + ': a label that stands alone ends at the edge', m.labels.every((off) => Math.abs(off) < 1), m.labels);
+  check(name + at + ': no dot is left alone at the end of a line of the credits', !m.loose.length, m.loose);
   // In a window as flat as 500 px a strip's words need more than its height, and the bar goes below the credits.
   if (height >= 600 && m.credits.left > m.bar.right && m.credits.bottom > m.bar.top) check(name + at + ': title and time stand on the last two lines of the credits', Math.abs(m.title - m.rows.at(-2)) < 1 && Math.abs(m.time - m.rows.at(-1)) < 1, [m.title, m.time, m.rows]);
   return m;
@@ -147,6 +160,7 @@ for (const [width, height] of [[390, 844], [360, 640], [820, 1180]]) {
 for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
   const m = await open('dark on bright', width, height);
   check('a word that reads on the photograph alone stays off the part that runs out, at ' + width + 'x' + height, m.base <= Math.max(...m.full) + 1, m);
+  check('a photograph over a strip runs out over more than a quarter of its height on a wide window, at ' + width + 'x' + height, width <= height || Math.abs((m.figure.bottom - Math.max(...m.full)) / m.figure.height - .28) < .01, [m.figure, m.full]);
 }
 for (const [width, height] of [[1440, 900], [1920, 1080], [1194, 754]]) {
   const m = await open('drawing', width, height);
@@ -154,7 +168,7 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [1194, 754]]) {
 }
 for (const [width, height] of [[1440, 900], [1194, 754], [390, 844]]) {
   const m = await open('drawing over a strip', width, height), end = m.picture.bottom;
-  check('drawing over a strip at ' + width + 'x' + height + ': it runs out into the ground instead of ending in a line', m.full.length && Math.max(...m.full) < end - m.picture.height * .14 && !m.fallback, [m.full, m.picture]);
+  check('drawing over a strip at ' + width + 'x' + height + ': it runs out into the ground instead of ending in a line', m.full.length && Math.max(...m.full) < end - m.picture.height * .14 && Math.max(...m.full) > end - m.picture.height * .18 && !m.fallback, [m.full, m.picture]);
 }
 const apart = (one, other) => one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top;
 for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [1920, 500], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'drawing low over a strip', 'dark word low over a strip', 'side, high', 'far right', 'far right, sentence over the bar']) {
@@ -184,6 +198,24 @@ for (const name of ['on it', 'drawing']) {   // a tablet that is turned, and a w
     const m = await ask(measure);
     check(name + ': turned from an upright tablet to ' + width + 'x' + height + ' it stands as if it had been opened there', ['left', 'top', 'width'].every((side) => Math.abs(m.word[side] - as.word[side]) < 2) && m.light === as.light, [m.word, as.word]);
   }
+}
+// A finger or a mouse on the photograph takes the word away, and the sentence with it unless that stands on the strip, and the next press brings them back. A hand that rests asks for nothing. measure.mjs holds the same page
+// before and after, pixel by pixel, with a press by script; here the press has to find its way through whatever lies there.
+for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [1194, 754], [1440, 900]]) for (const name of ['on it', 'foot', 'side', 'small, foot', 'drawing', 'drawing, foot', 'drawing over a strip, head']) {
+  await open(name, width, height);
+  const strip = name.includes('strip') && width > height;   // there the sentence stands over the bar, far from the word, and stays
+  if (strip) check(name + ' at ' + width + 'x' + height + ': nothing lies on the strip behind its words', await ask("['.phrase', '.sound', 'footer'].every((one) => { const calm = getComputedStyle(document.querySelector(one), '::before'); return calm.content === 'none' || calm.display === 'none'; })"));
+  const free = await ask(`(() => { const box = document.querySelector('figure').getBoundingClientRect(); for (let y = box.top + 20; y < Math.min(box.bottom, innerHeight) - 20; y += 20) for (let x = Math.max(box.left, 0) + 20; x < Math.min(box.right, innerWidth) - 20; x += 20) if (document.elementFromPoint(x, y)?.closest('.alone')) return [x, y]; return null; })()`);
+  const seen = async () => (await wait(700), ask("['.word', '.phrase'].map((one) => Number(getComputedStyle(document.querySelector(one)).opacity)).join()"));
+  const press = async (held = 40) => {
+    const [x, y] = free;
+    if (width < 900) {
+      await send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]}); await wait(held); await send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    } else for (const type of ['mousePressed', 'mouseReleased']) { await send('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1}); if (type === 'mousePressed') await wait(held); }
+    return seen();
+  };
+  const given = free ? [await seen(), await press(), await press(), await press(900)] : [];
+  check(name + ' at ' + width + 'x' + height + ': a press takes the word away, the next one brings it back, and a hand that rests does nothing', given.join(' ') === (strip ? '1,1 0,1 1,1 1,1' : '1,1 0,0 1,1 1,1'), [free, given]);
 }
 for (const name of ['drawing', 'drawing, foot', 'foot', 'head']) {
   await open(name, 700, 1000);

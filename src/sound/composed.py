@@ -43,8 +43,6 @@ def unbuilt(page: Composition) -> str | None:
     """Why this page can't be built yet, in a sentence for whoever composed it. The file knows more parts than there are pages for."""
     if page.place == "page":
         return "no page is built yet whose word stands beside the photograph: it lies on a quiet part of it"
-    if page.touch != "press":
-        return "no other touch is built yet than the press on the word"
     if page.picture == "drawing" and page.arrival != "lines":
         return "in a drawing the lines come first, because its word is cut out of them"
     if page.shows and min(page.shows[2] - page.shows[0], page.shows[3] - page.shows[1]) < LEFT:
@@ -142,6 +140,8 @@ def state(night: Night, page: Composition) -> dict[str, str]:
              "bar": page.bar, "arrival": page.arrival, "state": "ready"}
     if not night.piece:
         del words["bar"]   # nothing counts, and nothing waits for it
+    if touch := touched(page):
+        words["touch"] = touch
     if page.picture == "drawing":
         words["asked"] = "drawing"   # composed.js puts it in the photograph's place; without a script the photograph stays
     if night.piece and len(str(night.piece["title"])) > LONG_TITLE:
@@ -165,6 +165,11 @@ def state(night: Night, page: Composition) -> dict[str, str]:
     if beside(page) == "left":
         words["flat"] = "left"
     return words | ({"toward": toward(page), "falls": light_from(night, page)} if page.light else {})
+
+
+def touched(page: Composition) -> str | None:
+    """What a hand finds beyond the plain press."""
+    return None if page.touch == "press" else page.touch
 
 
 def _bearing(lettering: Lettering) -> float:
@@ -295,6 +300,11 @@ def _photograph(night: Night, page: Composition, marks: Mapping[str, str]) -> st
     return image.replace('fetchpriority="high"', 'loading="lazy"') if page.picture == "drawing" else image   # there the press asks for it
 
 
+def _sentence(night: Night, page: Composition) -> str:
+    """The night's sentence, and in its place what the word itself says, when a hand asks for it."""
+    return f'<span>{escape(night.phrase)}</span> <span class="sense">{escape(page.sense)}</span>' if page.sense else escape(night.phrase)
+
+
 def _head(night: Night, files: Mapping[str, str], marks: Mapping[str, str]) -> str:
     fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2]))
     return "\n".join([
@@ -315,7 +325,9 @@ def html(night: Night, page: Composition, files: Mapping[str, str], marks: Mappi
         named = {name: folder + marks[f"{name if name == 'wide' or page.phone else 'flat'}.bin"] for name in (*WINDOWS, "flat")} | {"ink": folder + marks["ink.webp"], "night": str(night.date)} | ({"from": str(list(page.starts))} if page.starts else {})
         drawing = "".join(f' data-{name}="{escape(value)}"' for name, value in named.items())
     upper, italic = " data-upper" if night.word_line.upper else "", " data-italic" if night.phrase_lines[0].italic else ""
-    light = ('<i class="light" aria-hidden="true"></i>' if page.light else "")
+    touch = touched(page)
+    light = ('<i class="light" aria-hidden="true"></i>' if page.light else "") + ('<i class="dawn" aria-hidden="true"></i>' if touch == "linger" else "")
+    hand = f'<link rel="stylesheet" href="{files["touch.css"]}">\n<script src="{files["touch.js"]}" defer></script>\n' if touch else ""
     engraving = f'<script src="{files["engraving.js"]}" defer></script>\n' if drawing else ""
     art = [f"{folder}{escape(marks[name])} {size}w" for size, name in ART.items() if name in marks]
     sound = _sound_html(night, 2, art, photograph=len(art) == 1) if night.piece else ""
@@ -330,9 +342,9 @@ def html(night: Night, page: Composition, files: Mapping[str, str], marks: Mappi
 <meta name="theme-color" content="{page.colours["ground"]}" data-play="{page.colours["ground"]}">
 {_head(night, files, marks)}
 <link rel="stylesheet" href="{files["composed.css"]}">
-<link rel="stylesheet" href="{folder}{marks["night.css"]}">
+{hand}<link rel="stylesheet" href="{folder}{marks["night.css"]}">
 <script src="{files["composed.js"]}"{drawing}></script>
-<main><figure>{_photograph(night, page, marks)}{light}</figure><h1 class="word"{upper}><span>{escape(night.word)}</span></h1><p class="phrase"{italic}>{escape(night.phrase)}</p>{sound}</main>
+<main><figure>{_photograph(night, page, marks)}{light}</figure><h1 class="word"{upper}><span>{escape(night.word)}</span></h1><p class="phrase"{italic}>{_sentence(night, page)}</p>{sound}</main>
 {_credits_html(night, privacy_link, icon=marks.get(TAB_ICON.format(TAB_LOADS)), shown="Drawn from a photograph by" if drawing else "Photograph:")}
 <i id="end" hidden></i>
 {engraving}{bar}</html>
