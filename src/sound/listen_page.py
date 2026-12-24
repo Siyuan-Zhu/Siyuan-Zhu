@@ -283,7 +283,7 @@ def night_css(night: Night, space: object = DEFAULT_SPACE, facts: PhotoFacts | N
         values |= {"fx": _short(place[0] * 100) + "%", "fy": _short(place[1] * 100) + "%", **({"px": _short(place[0]), "py": _short(place[1])} if facts and facts.moves else {})}
     if space in SCENES:
         values |= {"lx": _short(facts.focus[0] * 100) + "%", "ly": _short(facts.focus[1] * 100) + "%"}
-        if space == "room" and facts.keep:   # a phone shows the middle of what must be seen, and the word stands under it
+        if space in ("room", "spine") and facts.keep:   # a phone shows the middle of what must be seen, and the word stands under it or beside it
             values |= {"kx": _short((min(box[0] for box in facts.keep) + max(box[2] for box in facts.keep)) / 2), "ky": _short(max(box[3] for box in facts.keep))}
         if space == "room":
             colours = night.colours["dark"]   # a scene has one ground for every reader
@@ -413,8 +413,8 @@ def _figure(night: Night, dark_plate: bool, picture: Picture, space: str, dark: 
 
     # A phone that shows a part of the photograph gets 1296 and not 2080 pixels of it at density 3, to stay inside the weight of a picture.
     sizes = f"(max-width:760px) 100vw, min(100vw,{tall})" if space in (DEFAULT_SPACE, LIGHT, *OFF_MIDDLE) else f"(max-width:760px) 110vw, max(100vw,{tall})"
-    if space == "room":   # on an upright window it is 72 of 100 parts of the window high, so far wider than the window: at 100vw a phone would load a blurred one
-        sizes = f"(orientation:portrait) {round(72 * night.photo_width / night.photo_height)}vh, " + sizes
+    if high := {"room": 72, "spine": 62}.get(space):   # on an upright window it is so many of 100 parts of the window high, so far wider than the window: at 100vw a phone would load a blurred one
+        sizes = f"(orientation:portrait) {round(high * night.photo_width / night.photo_height)}vh, " + sizes
     if picture.name and picture.companion:
         # Under a drawing the photograph waits: a browser loads it only when the page shows it, or has no script.
         asked = 'loading="lazy"' if picture.layout else 'fetchpriority="high"'

@@ -47,7 +47,7 @@ SPACE_REASONS = {
     "facing": "the words in a column at the right of the whole photograph",
     ACROSS: "the word over the whole width, the whole photograph under it at the right",
     LIGHT: "the whole photograph, with its own light on the page under it",
-    "spine": "the whole photograph at the left edge, the word upright in its dark side",
+    "spine": "the photograph as high as the window, the word upright in its dark side",
     "corner": "the whole photograph at the top right, the word from the ground into it",
     "room": "the photograph fills the window and its light runs out where the words stand",
 }
@@ -84,8 +84,9 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
     if with_light:
         spaces += apart(night)
         dressed, hearts = worn(night, dress), facts.heart if facts else None
-        word = dressed.colours["dark"]["word"] or dressed.colours["dark"]["ink"]
-        spaces += [scene for scene in SCENES if takes_scene(dressed, scene, hearts, facts.keep if facts else None) and reads_on(photograph, scene, word)]
+        inks = dressed.colours["dark"]
+        word, small = inks["word"] or inks["ink"], (inks["ink"], inks["quiet"])
+        spaces += [scene for scene in SCENES if takes_scene(dressed, scene, hearts, facts.keep if facts else None) and reads_on(photograph, scene, word, small)]
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in spaces]
 
 

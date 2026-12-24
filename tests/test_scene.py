@@ -184,7 +184,24 @@ def test_no_light_that_is_mixed_with_the_photograph_gets_a_layer_of_its_own():
 
 
 def test_a_phone_too_keeps_the_letters_off_what_the_photograph_is_about():
-    assert takes_scene(wide(), "spine", ((0.7, 0.88, 0.9, 0.97),)) and not takes_scene(wide(), "corner", ((0.7, 0.88, 0.9, 0.97),))
+    assert takes_scene(wide(), "corner", ((0.7, 0.7, 0.9, 0.84),)) and not takes_scene(wide(), "corner", ((0.7, 0.88, 0.9, 0.97),))
+
+
+def test_the_sentence_beside_the_upright_word_keeps_off_what_the_photograph_is_about_and_can_be_read():
+    assert takes_scene(wide(), "spine", ((0.6, 0.1, 0.9, 0.5),)) and not takes_scene(wide(), "spine", ((0.6, 0.3, 0.9, 0.7),))
+    left, top, right, bottom = LETTERS["spine"][1]
+    bright = picture(20, (left, top, right, top + 0.25 * (bottom - top)), 150)
+    assert reads_on(picture(20), "spine", "#e9dcc0", ("#eeeeee", "#a0a0a0")) and not reads_on(picture(100), "spine", "#ffffff", ("#eeeeee", "#a0a0a0"))
+    assert reads_on(bright, "spine", "#e9dcc0") and not reads_on(bright, "spine", "#e9dcc0", ("#eeeeee", "#a0a0a0"))
+    assert reads_on(bright, "corner", "#e9dcc0", ("#eeeeee", "#a0a0a0"))      # there the small letters stand on the ground
+
+
+def test_on_a_phone_the_upright_word_stands_beside_what_the_photograph_is_about():
+    """The photograph is wider than the window there and moves until what must be seen stands beside the word: something wider wouldn't fit."""
+    assert takes_scene(wide(), "spine", (), ((0.3, 0.2, 0.6, 0.8),)) and not takes_scene(wide(), "spine", (), ((0.3, 0.2, 0.7, 0.8),))
+    assert "--left:clamp(100vw - var(--W),62vw - var(--W)*var(--kx,.5),0px)" in STYLE
+    assert "--kx:0.36;" in night_css(wide(), "spine", replace(SEEN, keep=((0.3, 0.2, 0.42, 0.8),)))
+    assert "min(142vw,62svh)" in STYLE and re.search(r'sizes="\(orientation:portrait\) (\d+)vh, ', html("spine"))[1] == str(round(62 * wide().photo_width / wide().photo_height))
 
 
 def test_a_quarter_of_the_ground_too_bright_is_too_much():
