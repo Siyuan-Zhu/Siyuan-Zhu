@@ -177,6 +177,10 @@ for (const [width, height] of [[1440, 900], [1194, 754], [390, 844]]) {
   const m = await open('drawing over a strip', width, height), end = m.picture.bottom;
   check('drawing over a strip at ' + width + 'x' + height + ': it runs out into the ground instead of ending in a line', m.full.length && Math.max(...m.full) < end - m.picture.height * .14 && Math.max(...m.full) > end - m.picture.height * .18 && !m.fallback, [m.full, m.picture]);
 }
+for (const side of [600, 760]) {
+  const [square, upright] = [await open('on it, sentence over the bar', side, side), await open('on it, sentence over the bar', side - 1, side)];
+  check('a square window of ' + side + ' has the strip of an upright one', Math.abs(square.figure.bottom - upright.figure.bottom) < 2, [square.figure, upright.figure]);
+}
 const apart = (one, other) => one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top;
 for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [1920, 500], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'drawing low over a strip', 'dark word low over a strip', 'side, high', 'far right', 'far right, sentence over the bar']) {
   const m = await open(name, width, height), at = ' at ' + width + 'x' + height;

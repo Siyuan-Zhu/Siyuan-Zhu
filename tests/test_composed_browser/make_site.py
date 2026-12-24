@@ -50,6 +50,7 @@ def on_photograph(kind: str, side: str, **parts) -> dict:
 
 PAGES = {
     "on it": on_photograph("paper", "right", word={"wide": [.3, .4, .7, .5], "phone": [.36, .4, .64, .5]}),
+    "on it, sentence over the bar": on_photograph("paper", "right", word={"wide": [.3, .4, .7, .5], "phone": [.36, .4, .64, .5]}, sentence="bar"),
     "foot": on_photograph("paper", "right", word={"wide": [.3, .4, .7, .5], "phone": "foot"}),
     "head": on_photograph("paper", "left", word={"wide": [.3, .4, .7, .5], "phone": "head"}),
     "foot, its own crop": on_photograph("paper", "left", word={"wide": [.3, .4, .7, .5], "phone": "foot"}, frame={"phone": [0, .5]}),

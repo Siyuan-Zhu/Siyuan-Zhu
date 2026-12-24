@@ -16,6 +16,7 @@ CHECK = Path(__file__).with_name("check.mjs")
 FAULTS = (
     ("composed-look.css", "a word on the ground keeps the color that it has on the photograph", "0);color:var(--now)", "0);color:var(--word)", "the word has the color that reads on the ground"),
     ("composed-where.css", "on a phone light from the right comes from above", '[data-falls="right"]{--falls:90deg}', '[data-falls="right"]{--falls:0deg}', "the light in the letters comes from its side"),
+    ("composed-where.css", "a small square window forgets that it's an upright one too", "var(--strip,clamp(300px,38svh,330px))", "var(--strip,150px)", "has the strip of an upright one"),
     ("composed-picture.css", "a drawing runs out over a strip as slowly as a photograph", "--runs-out:.15", "--runs-out:.28", "it runs out into the ground instead of ending in a line"),
     ("composed-picture.css", "the calm behind a sentence is as wide as its column", "max-width:max-content", "max-width:none", "the calm behind the sentence is no wider than its words"),
     ("composed-when.css", "the word stays when the picture is pressed", "[data-alone] .word{opacity:0}", "", "a press takes the word away"),

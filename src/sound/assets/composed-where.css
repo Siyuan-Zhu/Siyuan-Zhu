@@ -139,6 +139,9 @@ footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) +
 @media (max-aspect-ratio:1/1) and (max-width:699px){
   [data-frame="paper"] body{--margin:clamp(300px,38svh,330px)}
 }
+/* an exactly square window is wide and upright at once: its strip is the upright one, unless the bar asks for its own */
+@media (aspect-ratio:1/1){[data-frame="paper"][data-sentence="bar"] body{--margin:var(--strip,270px)}}
+@media (aspect-ratio:1/1) and (max-width:699px){[data-frame="paper"][data-sentence="bar"] body{--margin:var(--strip,clamp(300px,38svh,330px))}}
 
 @media (max-height:480px) and (min-aspect-ratio:1/1){
   [data-frame="paper"] body{--margin:128px}[data-frame="paper"][data-sentence="bar"] body{--margin:var(--strip,128px)}
