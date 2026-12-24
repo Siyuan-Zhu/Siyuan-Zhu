@@ -343,6 +343,9 @@
   /* what answers the press is what the window shows of the photograph, so that the ring of the keyboard is seen */
   html[data-space="spine"] .alone{width:min(100vw,100% - var(--out)*.8)}
   @media (max-width:1100px) and (orientation:portrait){html[data-space="spine"] .alone{left:calc(var(--left)*-1);width:100vw;height:86%}}
+  /* the far light is placed on the photograph, which is larger than what answers the press */
+  html[data-space="spine"][data-side] .alone::after{inset:0 auto auto 0;width:var(--W);height:var(--H)}
+  @media (max-width:1100px) and (orientation:portrait){html[data-space="spine"][data-side] .alone::after{left:var(--left)}}
   /* alone, the room has all of its light */
   html[data-space="room"][data-alone]{--in:1.2!important}
   /* the credits answer: the photographer's line gives the room its light, and the music's line the title its colour */

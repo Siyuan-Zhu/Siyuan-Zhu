@@ -25,7 +25,7 @@ from src.sound.engrave import MAX_BYTES
 from src.sound.listen_page import DRAWN_LAYOUTS, SealedFiles, SiteReport, accepted_nights, fits_a_phone, read_drawn
 from src.sound.moves import lift, read_move
 from src.sound.moves import refused as not_there
-from src.sound.scene import SCENES, Dress, read_dress, reads_on, takes_scene, worn
+from src.sound.scene import SCENES, Dress, phone_letters, read_dress, reads_on, takes_scene, worn
 from src.sound.space import ACROSS, APART, BRIGHT, LIGHT, OFF_MIDDLE, UNSEEN, PhotoFacts, allowed, apart, arrangement, place_and_side, takes_light
 from src.sound.tab_icon import icons, read_icon
 
@@ -86,7 +86,8 @@ def candidates(night: Night, photograph: bytes, facts: PhotoFacts | None, folder
         dressed, hearts = worn(night, dress), facts.heart if facts else None
         inks = dressed.colours["dark"]
         word, small = inks["word"] or inks["ink"], (inks["ink"], inks["quiet"])
-        spaces += [scene for scene in SCENES if takes_scene(dressed, scene, hearts, facts.keep if facts else None) and reads_on(photograph, scene, word, small)]
+        spaces += [scene for scene in SCENES if takes_scene(dressed, scene, hearts, facts.keep if facts else None)
+                   and reads_on(photograph, scene, word, small, phone_letters(dressed, facts.keep) if scene == "spine" else ())]
     return found + [Candidate(f"space: {space}", None, SPACE_REASONS[space]) for space in spaces]
 
 

@@ -11,7 +11,7 @@ from src.site_publish.runner import CREDIT
 from src.sound import compose
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
-from src.sound.scene import LETTERS, SCENES, read_dress, reads_on, takes_scene, warmed, worn
+from src.sound.scene import LETTERS, SCENES, phone_letters, read_dress, reads_on, takes_scene, warmed, worn
 from src.sound.space import ACROSS, APART, BESIDE, PhotoFacts, apart, arrangement_of, longest_part, pick_space
 from tests.test_engrave import encoded
 from tests.test_listen_page import Files, Page, night, plates  # noqa: F401
@@ -63,7 +63,7 @@ def test_a_scene_takes_a_wide_photograph_that_somebody_looked_at(scene):
 
 
 @pytest.mark.parametrize("heart, takes", [
-    ((0.6, 0.1, 0.9, 0.35), ("corner", "spine")), ((0.6, 0.1, 0.9, 0.5), ("corner",)), ((0.2, 0.6, 0.4, 0.84), ("spine", "room")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)),
+    ((0.6, 0.1, 0.8, 0.35), ("corner", "spine", "room")), ((0.6, 0.1, 0.9, 0.35), ("corner",)), ((0.6, 0.1, 0.8, 0.5), ("corner", "room")), ((0.2, 0.6, 0.4, 0.84), ("spine", "room")), ((0.2, 0.7, 0.4, 0.9), ("spine",)), ((0.02, 0.3, 0.1, 0.5), ("corner",)),
     ((0.05, 0.5, 0.5, 0.9), ())])
 def test_no_letter_covers_what_the_photograph_is_about(heart, takes):
     assert tuple(scene for scene in SCENES if takes_scene(wide(), scene, (heart,))) == takes
@@ -188,7 +188,7 @@ def test_a_phone_too_keeps_the_letters_off_what_the_photograph_is_about():
 
 
 def test_the_sentence_beside_the_upright_word_keeps_off_what_the_photograph_is_about_and_can_be_read():
-    assert takes_scene(wide(), "spine", ((0.6, 0.1, 0.9, 0.38),)) and not takes_scene(wide(), "spine", ((0.6, 0.1, 0.9, 0.42),))
+    assert takes_scene(wide(), "spine", ((0.6, 0.1, 0.8, 0.38),)) and not takes_scene(wide(), "spine", ((0.6, 0.1, 0.8, 0.42),))
     left, top, right, bottom = LETTERS["spine"][1]
     bright = picture(20, (left, top, right, top + 0.25 * (bottom - top)), 150)
     assert reads_on(picture(20), "spine", "#e9dcc0", ("#eeeeee", "#a0a0a0")) and not reads_on(picture(100), "spine", "#ffffff", ("#eeeeee", "#a0a0a0"))
@@ -201,6 +201,28 @@ def test_the_sentence_that_lies_on_the_photograph_is_painted_over_it_and_goes_an
     assert re.search(r'html\[data-space="spine"\] \.phrase\{position:relative;', STYLE)
     assert 'html[data-space="spine"][data-alone] .phrase{opacity:0}' in STYLE
     assert 'html:is([data-space="spine"],[data-space="room"]) .phrase{transition:opacity .5s}' in STYLE
+
+
+@pytest.mark.parametrize("keep, takes", [((0.6, 0.1, 0.82, 0.35), True), ((0.6, 0.1, 0.84, 0.35), False), ((0.3, 0.6, 0.45, 0.9), True), ((0.3, 0.6, 0.45, 0.92), False)])
+def test_what_must_be_seen_stands_where_the_photograph_does_not_run_out(keep, takes):
+    """Beside the upright word its right side runs out into the ground on a wide window, and its foot on a phone."""
+    assert takes_scene(wide(), "spine", (), (keep,)) is takes
+
+
+def test_the_upright_word_is_read_where_a_phone_has_it_too():
+    """The photograph moves to what must be seen there, so other parts of it lie under the letters than on a computer."""
+    keep = ((0.5, 0.2, 0.7, 0.8),)
+    places = phone_letters(wide(), keep)
+    assert all(left > 0.1 for left, _, _, _ in places) and phone_letters(wide(), ((0.3, 0.2, 0.4, 0.8),))[0][0] < 0.07
+    bright = picture(20, (0.22, 0.0, 0.42, 1.0))
+    assert reads_on(bright, "spine", "#e9dcc0") and not reads_on(bright, "spine", "#e9dcc0", phone=places)
+    assert not takes_scene(wide(), "spine", ((0.15, 0.2, 0.17, 0.8),), ((0.15, 0.2, 0.17, 0.8),))   # a phone can't move the photograph past its own edge
+
+
+def test_the_far_light_beside_the_upright_word_is_placed_on_the_photograph():
+    """What answers the press covers a part of the photograph only, and the light is given in shares of all of it."""
+    assert 'html[data-space="spine"][data-side] .alone::after{inset:0 auto auto 0;width:var(--W);height:var(--H)}' in STYLE
+    assert 'html[data-space="spine"][data-side] .alone::after{left:var(--left)}' in STYLE
 
 
 def test_on_a_phone_the_upright_word_stands_beside_what_the_photograph_is_about():

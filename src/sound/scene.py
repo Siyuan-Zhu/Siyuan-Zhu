@@ -40,6 +40,10 @@ LETTERS = {"corner": ((0.0, 0.78, 0.62, 1.0), (0.0, 0.86, 1.0, 1.0)), "spine": (
 ROOM, ROOM_PHONE = (0.12, 0.82), 0.42
 # So wide, in heights of the photograph, may what it is about be on a phone, where the upright word stands beside it.
 SPINE_PHONE = 0.48
+# What a wide or narrow window shows clearly of the spine's photograph: its right side runs out into the ground or past the window, and on a phone its foot does.
+SPINE_SHOWN = (0.82, 0.9)
+# Upright phones, in px: from a tall one to a low one between the browser's own bars.
+PHONES = ((390, 844), (430, 740), (375, 553))
 # The share of that part on which the word must stand out, measured on the photograph without the shade that the page lays under the letters.
 READ_ON = 0.9
 LARGE_CONTRAST = 3.0  # what the rule asks of large letters and of the line of the bar
@@ -107,9 +111,22 @@ def word_width(night: Night) -> float:
     return round(Lettering.of(night).places(1)[1] + 0.06, 2)
 
 
-def reads_on(photograph: bytes, scene: str, word: str, small: tuple[str, ...] = ()) -> bool:
+def phone_letters(night: Night, seen: tuple) -> tuple[tuple[float, float, float, float], ...]:
+    """Where the upright word lies on the photograph on each of PHONES, as shares of it: space.css moves the photograph there until the middle of what
+    must be seen stands beside the word."""
+    ratio, found = night.photo_width / night.photo_height, []
+    middle = (min(box[0] for box in seen) + max(box[2] for box in seen)) / 2 if seen else 0.5
+    for width, height in PHONES:
+        across = max(min(1.42 * width, 0.62 * height), width / ratio) * ratio
+        left = -min(0.0, max(width - across, 0.62 * width - across * middle))
+        found.append(((left + 14) / across, 0.04, (left + 14 + 0.21 * width) / across, 0.95))
+    return tuple(found)
+
+
+def reads_on(photograph: bytes, scene: str, word: str, small: tuple[str, ...] = (),
+             phone: tuple[tuple[float, float, float, float], ...] = ()) -> bool:
     """Whether large letters of this colour stand out from nearly all of the photograph that lies under them in a wide window, and in the spine the
-    small colours from the part that the sentence and the credits lie on."""
+    small colours from the part that the sentence and the credits lie on. phone are the places of the letters on a phone, where they are others."""
     from PIL import Image
     with Image.open(io.BytesIO(photograph)) as opened:
         whole = opened.convert("RGB")
@@ -121,22 +138,24 @@ def reads_on(photograph: bytes, scene: str, word: str, small: tuple[str, ...] = 
         clear = [min(contrast(colour, f"#{ground[at:at + 3].hex()}") for colour in colours) >= least for at in range(0, len(ground), 3)]
         return sum(clear) >= READ_ON * len(clear)
 
-    return stand_out(LETTERS[scene][0], (word,), LARGE_CONTRAST) and (scene != "spine" or not small or stand_out(LETTERS[scene][1], small, TEXT_CONTRAST))
+    return all(stand_out(box, (word,), LARGE_CONTRAST) for box in (LETTERS[scene][0], *phone)) and (scene != "spine" or not small or stand_out(LETTERS[scene][1], small, TEXT_CONTRAST))
 
 
 def takes_scene(night: Night, scene: str, hearts: tuple | None, keep: tuple | None = None) -> bool:
     """Whether nothing of this night is lost in the scene. hearts are the boxes that no letter may cover; None when nobody has looked. keep are the
-    boxes that must be seen whole: only the room can lose one, and the spine takes none that a phone would cut."""
+    boxes that must be seen whole: only the room can lose one, and the spine takes none that would be cut or run out into the ground."""
     if hearts is None or night.photo_width / night.photo_height < LEAST_RATIO or len(night.phrase) > LONGEST_PHRASE:
         return False
-    if scene == "spine" and (parts := keep or hearts) and (max(box[2] for box in parts) - min(box[0] for box in parts)) * night.photo_width / night.photo_height > SPINE_PHONE:
-        return False
+    if scene == "spine" and (parts := keep or hearts):
+        right, bottom = max(box[2] for box in parts), max(box[3] for box in parts)
+        if right > SPINE_SHOWN[0] or bottom > SPINE_SHOWN[1] or (right - min(box[0] for box in parts)) * night.photo_width / night.photo_height > SPINE_PHONE:
+            return False
     if scene == "room":
         left, right = min((box[0] for box in hearts), default=0.5), max((box[2] for box in hearts), default=0.5)
         if right - left > ROOM_PHONE or any(box[0] < ROOM[0] or box[2] > ROOM[1] for box in keep or hearts):
             return False
     covered = any(box[0] < right and box[2] > left and box[1] < bottom and box[3] > top
-                  for left, top, right, bottom in LETTERS[scene] for box in hearts)
+                  for left, top, right, bottom in (*LETTERS[scene], *(phone_letters(night, keep or hearts) if scene == "spine" else ())) for box in hearts)
     # The upright word fills with the accent while the piece plays, and nothing on the page may get darker then.
     colours = night.colours["dark"]
     word = colours["word"] or colours["ink"]
