@@ -64,7 +64,16 @@ GitHub's own page job starts after every night, at about 04:25. With `START_PART
 
 Change `START_PARTS` by day only. A job that starts after the change reads the new line, so in the middle of a night both sides could be at work.
 
-Two things have to be there before they may run at night. GitHub's page job has to start a few more times in the morning, for a job that broke off after 04:25 and for a music start that failed. And GitHub's own link job, which also runs every hour, has to be tried beside the link job here: both write the profile's readme.
+One thing has to be there before they may run at night: GitHub's page job has to start a few more times in the morning, for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
+
+To try one page by day, name it on main in `config/page_by_day.json` and start the job:
+
+```
+{"date": "2026-12-27", "action": "rollback", "night": "2026-12-27"}
+gcloud run jobs execute zeitgeist-page --region us-east1 --project git-readme-features --wait
+```
+
+This sends the kept page of that night again and checks it; it is the same page unless something on it was taken down since. `rehearsal` without a night builds the newest page and uploads nothing; `tonight` with a night makes the page that is up again. The line counts on its `date` from 12:00 to 22:00 in New York, and it needs that day's file in the switches' bucket, which the edition from Google writes. Afterwards the job starts `zeitgeist-link`, as every night. Put `{}` back when it's done.
 
 Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can't put the last page back, as GitHub's job does.
 

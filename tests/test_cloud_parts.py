@@ -104,6 +104,50 @@ def test_a_part_started_by_hand_while_the_parts_are_off_asks_nobody(monkeypatch)
     assert (turn.day, turn.part) == ("2030-01-02", "page")
 
 
+DAY = datetime(2030, 1, 2, 19, 0, tzinfo=timezone.utc)   # 14:00 in New York
+
+
+@pytest.fixture
+def by_day(monkeypatch, tmp_path):
+    """Runs the page with a line in BY_DAY. Gives its exit code and what the program that makes the page was told."""
+    def go(line, now=DAY, name="page", switches=SWITCHES):
+        (tmp_path / "asked.json").write_text(line if isinstance(line, str) else json.dumps(line))
+        monkeypatch.setattr(cloud_parts, "BY_DAY", tmp_path / "asked.json")
+        ran, turn = [], Turn()
+
+        def run(script, given, seconds, lost=None):
+            ran.append((script, given))
+            return "success"
+        code = cloud_parts.main([name], START, run=run, now=now, switches=lambda bucket, now: switches, keys=lambda wanted: dict.fromkeys(wanted, "k"), turn_of=turn)
+        told = [(given["WANT_ACTION"], given["WANT_DATE"], given["GITHUB_EVENT_NAME"], given["GITHUB_RUN_ATTEMPT"]) for script, given in ran if "site_publish.py --inputs" in script]
+        return code, told, turn.said
+    return go
+
+
+ASKED = {"date": "2030-01-02", "action": "rollback", "night": "2030-01-02"}
+
+
+def test_a_page_asked_for_by_day_is_made_as_from_the_form_and_takes_no_night(by_day):
+    assert by_day(ASKED) == (0, [("rollback", "2030-01-02", "workflow_dispatch", "2")], [])
+    assert by_day({"date": "2030-01-02", "action": "rehearsal"}, switches=SWITCHES | {"SITE_PUBLISH": ""})[1] == [("rehearsal", "", "workflow_dispatch", "2")]
+
+
+@pytest.mark.parametrize("line, hour", [({}, 19), (ASKED | {"date": "2030-01-01"}, 19), (ASKED, 9), (ASKED, 16), ("", 9), ("[]", 9)])   # 04:00 and 11:00 in New York
+def test_a_line_that_was_left_there_never_takes_the_place_of_the_nights_page(by_day, line, hour):
+    assert by_day(line, DAY.replace(hour=hour)) == (0, [("", "", "workflow_run", "1")], ["begin", "keep on", "end"])
+
+
+@pytest.mark.parametrize("line", [*(ASKED | {"action": action} for action in ("rollback by force", "first copy", "", None, "rehearsal")), "", "[]", "null",
+                                  {"date": "2030-01-02", "action": "rollback"}, {"date": "2030-01-02", "action": "tonight"}, {"date": "2030-01-02", "action": "first copy"}, ASKED | {"night": ""}, ASKED | {"nihgt": "x"}])
+def test_a_line_by_day_that_is_not_whole_starts_nothing(by_day, line, capsys):
+    assert by_day(line)[:2] == (2, []) and "refused before the first step" in capsys.readouterr().out
+
+
+def test_the_line_is_for_the_page_alone_and_no_day_is_asked_for_on_main(by_day):
+    assert by_day(ASKED, name="music")[2] == ["begin", "keep on", "end"]
+    assert json.loads((ROOT / "config/page_by_day.json").read_text("utf-8")).get("action") in (None, *cloud_parts.CAN_ASK)
+
+
 def words(ran):
     return [script.strip().removeprefix("python3 ").removeprefix("python ").split(" --message")[0] for script, _, _ in ran]
 
