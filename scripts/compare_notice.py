@@ -189,8 +189,8 @@ def _money(value: Any) -> Decimal:
     return Decimal(str(value if value is not None else 0))
 
 
-def run_id(day: str, arm: str) -> str:
-    return f"{KIND}:{day}:{arm}"
+def run_id(day: str, arm: str, kind: str = KIND) -> str:
+    return f"{kind}:{day}:{arm}"
 
 
 def arm_order(day: str) -> Tuple[str, str]:
@@ -208,27 +208,39 @@ def nights(store: Any) -> List[Tuple[str, str]]:
     return sorted(newest.items(), reverse=True)
 
 
-def archived_request(store: Any, meta_id: str) -> Optional[str]:
-    """The request of the night's first main-pass packet attempt that was not a retry; None if there is none."""
+def archived_parts(store: Any, meta_id: str, names: Sequence[str]) -> Optional[Dict[str, List[Any]]]:
+    """These parts of a night's archive; None when the night or one of its chunks is missing."""
     meta = store.load_evidence_archive_doc(meta_id)
     if not meta:
         return None
-    prefix = f"{meta_id}:director_attempts:"
-    chunk_ids = [chunk_id for chunk_id in meta.get("chunk_ids") or () if str(chunk_id).startswith(prefix)]
-    documents: Dict[str, Any] = {meta_id: {"parts": {"director_attempts": {}}, "chunk_ids": chunk_ids}}
+    prefixes = tuple(f"{meta_id}:{name}:" for name in names)
+    chunk_ids = [chunk_id for chunk_id in meta.get("chunk_ids") or () if str(chunk_id).startswith(prefixes)]
+    documents: Dict[str, Any] = {meta_id: {"parts": {name: {} for name in names}, "chunk_ids": chunk_ids}}
     for chunk_id in chunk_ids:
         chunk = store.load_evidence_archive_doc(chunk_id)
         if chunk is None:
             return None
         documents[chunk_id] = chunk
-    for entry in evidence_archive.assemble(documents, meta_id)["director_attempts"]:
+    return evidence_archive.assemble(documents, meta_id)
+
+
+def first_attempt(attempts: Sequence[Any]) -> Optional[Mapping[str, Any]]:
+    """The night's first main-pass packet attempt that was not a retry; None if there is none."""
+    for entry in attempts:
         if not isinstance(entry, dict):
             continue
         request = entry.get("request_text")
         if (entry.get("pass") == "main" and entry.get("packet") is True and isinstance(request, str)
                 and RETRY_MARK not in request):
-            return request
+            return entry
     return None
+
+
+def archived_request(store: Any, meta_id: str) -> Optional[str]:
+    """The request of the night's first main-pass packet attempt that was not a retry; None if there is none."""
+    parts = archived_parts(store, meta_id, ("director_attempts",))
+    attempt = first_attempt(parts["director_attempts"]) if parts else None
+    return attempt["request_text"] if attempt else None
 
 
 def _titles(prompt: str) -> Dict[str, List[str]]:
@@ -286,23 +298,26 @@ def read_reply(raw: Any, arm: str, night: Night) -> Dict[str, Any]:
         chosen = next(iter(night.titles))
     fields = {"word": commission.word, "gloss": commission.gloss, "thesis": commission.commissioned_thesis,
               "chosen_cluster_id": chosen, "chosen_mapped": mapped, "titles": night.titles[chosen],
-              "searches": list(commission.unsplash_queries), "valid": valid, "reason": reason}
+              "visual_anchor": commission.visual_anchor, "searches": list(commission.unsplash_queries),
+              "valid": valid, "reason": reason}
     if reasons is not None:
         fields["notice"] = notice.judge_support(reasons, commission.word, "" if mapped else chosen, night.shown)
     return fields
 
 
-def ask(client: Any, budget: Budget, store: Any, night: Night, arm: str, model: str) -> None:
-    """Make one call, with no retry, and store its record.
+def ask(client: Any, budget: Budget, store: Any, night: Night, arm: str, model: str, kind: str = KIND) -> None:
+    """Make one call, with no retry, and store its record, of this comparison or of the `kind` given.
 
     The record is stored before the call too, at its full reserved cost, so a run that dies between the paid reply
     and its record never pays for that call again. Raises what stops the run: CapReached, RecordNotStored or
     SpendBlocked.
     """
+    key = run_id(night.day, arm, kind)
+
     def save(fields: Mapping[str, Any]) -> None:
-        record = {"record_schema": 1, "kind": KIND, "date": night.day, "arm": arm, "model": model,
+        record = {"record_schema": 1, "kind": kind, "date": night.day, "arm": arm, "model": model,
                   "written_at": datetime.now(timezone.utc).isoformat(), "cost_usd": str(budget.last), **fields}
-        if not run_record.write_run_record(store, run_id(night.day, arm), record):
+        if not run_record.write_run_record(store, key, record):
             raise RecordNotStored("record not stored")
 
     budget.last = None
@@ -318,7 +333,7 @@ def ask(client: Any, budget: Budget, store: Any, night: Night, arm: str, model: 
             raise
         if refused_before_dispatch(error):
             budget.release()
-            store.delete_run_record(run_id(night.day, arm))
+            store.delete_run_record(key)
             raise
         # The call may be paid for, so its cost stands and it is never made again.
         save(_invalid(NO_REPLY + type(error).__name__))
