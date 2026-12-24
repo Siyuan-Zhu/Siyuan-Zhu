@@ -1,0 +1,10 @@
+{
+  "pick": "space: spine",
+  "music": true,
+  "focus": [0.34, 0.52],
+  "keep": [[0.27, 0.23, 0.41, 0.86]],
+  "heart": [[0.275, 0.235, 0.405, 0.85]],
+  "tones": [0.118, 0.172, 0.376],
+  "icon": {"finish": "color", "of": [0.245, 0.155, 0.425, 0.425]},
+  "dress": {"bg": "#0b0a1c", "ink": "#e4e8fb", "quiet": "#9aa2c4", "accent": "#f4e9f2", "word": "#ee5a85", "font": "marc", "upper": true, "tracking": 0.05}
+}
