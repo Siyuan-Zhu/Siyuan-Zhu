@@ -19,14 +19,17 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts import cloud_parts
-from scripts.cloud_night import KEYS, PROJECT
 from src.state_store import exchange_github_oidc_token
 
-WHICH = {"engine": KEYS, "page": {name: kept for name, kept in cloud_parts.KEYS.items() if name not in KEYS}}
+PROJECT = "git-readme-features"
+# The same names as in cloud_night.KEYS and cloud_parts.KEYS, which a test compares. They aren't imported: those programs need packages, and GitHub's machine
+# for this copy has Python alone, so that no foreign code runs beside the keys.
+WHICH = {"engine": {"GEMINI_API_KEY": "engine-gemini", "BFL_API_KEY": "engine-bfl", "UNSPLASH_ACCESS_KEY": "engine-unsplash", "APIFY_TOKEN": "engine-apify"},
+         "page": {"JAMENDO_CLIENT_ID": "page-jamendo", "HOSTINGER_API_TOKEN": "page-hostinger", "SITE_HIDDEN_PATH": "page-hidden-path",
+                  "PRIVATE_WORDS": "page-private-words", "PULSE_VOTE_SALT": "page-vote-salt"}}
 
 
-def main(env=os.environ, opener=urllib.request.urlopen, sign_in=exchange_github_oidc_token, keys=KEYS) -> int:
+def main(env=os.environ, opener=urllib.request.urlopen, sign_in=exchange_github_oidc_token, keys=WHICH["engine"]) -> int:
     values = {name: env.get(name, "") for name in keys}   # as they are: the policy knows two of them by their fingerprint
     if missing := [keys[name] for name, value in values.items() if not value.strip()]:
         print("[copy_keys] nothing copied, missing here: " + ", ".join(missing))
