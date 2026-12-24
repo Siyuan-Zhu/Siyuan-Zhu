@@ -7,7 +7,7 @@ the window's edge, let its edge run out, and let a light that is lit in it grow 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import gzip
 from html import escape
 import io
@@ -27,9 +27,11 @@ if TYPE_CHECKING:
 SOFT = 1 / 16     # a light fades out over half its own size, and at least over this share of the photograph
 LONG_TITLE = 36   # letters: in a low window a longer title gets the whole width, or it would climb into the sentence
 # The windows of both kinds that show least of a sheet's width or height: a word that has room in all of them has it in every one.
-WINDOWS = {"wide": ((1001, 1000), (1024, 768), (1440, 900), (2560, 1080)), "upright": ((344, 882), (360, 800), (820, 1180), (1000, 1000))}
+WINDOWS = {"wide": ((1001, 1000), (1024, 768), (1440, 900), (2560, 1080)), "upright": ((344, 882), (360, 800), (600, 960), (699, 699))}   # a larger upright window has the word on the ground (state, tablet)
 LINE = 0.78       # so much of the quiet colour a line of one pixel has (composed.css)
 SEEN = {"wide": 0.56, "upright": 0.45}   # so much of the window's height the tallest marked part has in a small frame
+HIGH = 0.35       # of the photograph's height: a word whose middle stands over it has the top of its column for itself, where the credits stand otherwise
+FAR = 0.55        # of the photograph's width: a word that begins beyond it leaves its bar no room beside the credits, so they stand at the other foot
 FADES = 0.22      # of the photograph's width: so much of it runs out into the ground on a phone held sideways
 ON_A_PHONE = 1.5  # of a phone's width: so high is what it shows of a photograph over or under a word on the ground
 LEFT = 0.3        # at least so much of the photograph's width and height shows in a small frame
@@ -117,6 +119,11 @@ def over(page: Composition) -> bool:
     return page.frame == "small" and bool(page.keep) and page.phone is not None and page.phone[3] <= min(top for _, top, _, _ in page.keep)
 
 
+def credits_left(page: Composition) -> bool:
+    """Whether the credits stand at the left foot on a wide window, because the word and its bar need the right one."""
+    return page.frame == "window" and page.wide[0] > FAR
+
+
 def beside(page: Composition) -> str:
     """The side on which the words stand beside the photograph on a phone held sideways: the right, unless what must be seen stands so close to the photograph's right edge that it would fade there."""
     left, right = _seen(page)
@@ -142,10 +149,16 @@ def state(night: Night, page: Composition) -> dict[str, str]:
         words["foot"] = "ground"
     if page.frame == "side":
         words["side"] = "right" if page.wide[0] + page.wide[2] > 1 else "left"   # it fades to the side of the word
+        if (page.wide[1] + page.wide[3]) / 2 < HIGH:
+            words["high"] = ""
+    if credits_left(page):
+        words["credits"] = "left"
     if page.frame == "paper" and contrast(page.colours["word"], page.colours["ground"]) < LARGE_CONTRAST:
         words["lies"] = "photograph"
     if page.phone is None or page.frame == "side":
         words["phone"] = "head" if page.stands == "head" else "foot"
+    elif page.frame != "small":   # on a phone the word has a place on the photograph. On an upright tablet it would be hardly larger than its sentence there, so it stands at the foot (composed.js)
+        words["tablet"] = light_from(night, replace(page, phone=None, stands="foot")) or ""
     if over(page):
         words["over"] = ""
     if beside(page) == "left":
@@ -193,7 +206,7 @@ def night_css(night: Night, page: Composition) -> str:
     if page.picture == "drawing":
         for prefix, window in (("w", "wide"), ("p", "upright")):
             place = seat(night, page, window)
-            values |= {prefix + "k": _short(place.size / W), prefix + "kx": _short((place.x + place.size * _bearing(lettering)) / W), prefix + "ky": _short(place.base / H)}
+            values |= {prefix + "k": _short(place.size / W), prefix + "kx": _short((place.x + place.size * place.bearing) / W), prefix + "ky": _short(place.base / H)}
     values["foot-at"] = _short(page.wide[3])
     if page.light:
         left, top, right, bottom = page.light
@@ -204,21 +217,40 @@ def night_css(night: Night, page: Composition) -> str:
 
 
 def seat(night: Night, page: Composition, window: str) -> Layout:
-    """Where the word stands on the sheet of a drawing. The lines make way for it there, so in every window it keeps this place and size on the sheet."""
+    """Where the word stands on the sheet of a drawing. The lines make way for it there, so in every window it keeps this place and size on the sheet. A wide window that shows less of the sheet moves
+    the sheet, not the word, until the word can be seen whole (composed.css, --X and --Y)."""
     lettering = Lettering.of(night)
     _, width, cap = lettering.places(1)
+    bearing = max(0.0, _bearing(lettering))           # a letter that begins left of its place is cut out of the lines from that place on (drawn.py, _stamp)
     left, top, right, bottom = page.phone if window == "upright" and page.phone else page.wide
     room = [0.0, 0.0, float(W), float(H)]             # what every window of this kind shows of the sheet, without the room at its edge
+    widest = float(W)
     for across, down in WINDOWS[window]:
         scale = max(across / W, down / H)             # CSS pixels to one unit of the sheet
         middle = page.focus if window == "wide" else page.focus_phone
         for side, seen, whole in ((0, across / scale, W), (1, down / scale, H)):
-            begin = (whole - seen) * middle[side]
-            room[side], room[side + 2] = max(room[side], begin + EDGE[side] / scale), min(room[side + 2], begin + seen - EDGE[side] / scale)
-    size = min(W * (right - left) / width, H * (bottom - top) / 1.06, (room[2] - room[0]) / width)
-    x = max(room[0], min(W * left, room[2] - size * width))
+            if side == 0:
+                margin = (min(64, max(EDGE[0], .032 * across)) if window == "wide" else EDGE[0]) / scale   # composed.css, --edge
+                widest = min(widest, seen - 2 * margin)
+            begin, seen = ((whole - seen) * middle[side], seen) if window == "upright" else (0, whole)
+            least = EDGE[side] / scale if side or window == "upright" else .032 * W   # on a wide window the text's own edge, wherever the whole width of the sheet is seen
+            room[side], room[side + 2] = max(room[side], begin + least), min(room[side + 2], begin + seen - least)
+    size = min(W * (right - left) / width, H * (bottom - top) / 1.06, widest / width)
+    x = max(room[0] - (size * bearing if window == "wide" else 0), min(W * left, room[2] - size * width))   # its first letter is seen to begin there
     base = max(room[1] + size * cap, min(H * (top + bottom) / 2 + size * cap / 2, room[3]))
-    return Layout("left free", "by the night's file", x=x, base=base, size=size, width=size * width, cap=size * cap)
+    return Layout("left free", "by the night's file", x=x, base=base, size=size, width=size * width, cap=size * cap, bearing=bearing)
+
+
+def sheet(place: Layout, page: Composition, across: float, down: float) -> tuple[float, float, float]:
+    """Where the sheet of a drawing lies in a wide window, and its scale: as the file asks, and moved until the word is seen whole. composed.css (--X, --Y) says the same.
+    Not for the frame paper, whose sheet ends above a strip."""
+    under = min(48, max(20, .044 * down)) + 1.7 * min(19, max(15, .0094 * across)) + 3.4 * min(34, max(20, .0195 * across)) + 34   # --under: bar and sentence stand there
+    scale, edge = max(across / W, down / H), min(64, max(22, .032 * across))
+    x, y = (across - W * scale) * page.focus[0], (down - H * scale) * page.focus[1]
+    begins = place.x + place.size * place.bearing
+    x = min(max(x, edge - begins * scale), across - edge - (begins + place.width) * scale)
+    y = min(max(y, min(0, 22 - (place.base - place.cap) * scale)), down - under - place.base * scale)
+    return max(across - W * scale, min(0, x)), max(down - H * scale, y), scale
 
 
 def drawing_files(night: Night, page: Composition, drawing: engrave.Drawing) -> dict[str, bytes]:

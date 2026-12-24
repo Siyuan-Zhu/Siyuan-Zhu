@@ -1,6 +1,6 @@
 /* The page that is composed from the night's file (composed.py). It stands alone: its fonts are put before it, and page.css and space.css are not loaded.
    Words of the file on <html>: data-picture, data-frame, data-moves, data-bar, data-arrival, data-sentence, data-toward (the side of the light), data-falls (from where it falls on the word on a phone),
-   data-phone (the word at the foot of the photograph or at its head), data-lies (a word that can be read on the photograph alone).
+   data-phone (the word at the foot of the photograph or at its head), data-tablet (at its foot on an upright tablet alone, and from where the light falls there), data-lies (a word that can be read on the photograph alone).
    Numbers of the night, from its night.css: --ar the photograph's shape; --wfx, --wfy what the cut keeps in the middle, --pfx, --pfy on an upright window; --wx, --wy, --ww, --wh the word's box
    on a wide window and --px, --py, --pw, --ph on an upright one, in shares of the photograph; --wl and --cap the word's width and height of a capital in ems. */
 @property --shine{syntax:"<number>";inherits:true;initial-value:0}
@@ -131,8 +131,18 @@ footer a:hover{text-decoration-thickness:1px}footer a:active{opacity:.6}
 [data-frame="side"][data-side="left"] body{--out:-90deg;--X:calc((var(--SW) - var(--W))*var(--fx) + .115*var(--W));--left:var(--edge);--type:min(calc((var(--X) + var(--W)*(var(--bx) + var(--bw)) - var(--edge))/var(--wl)),11vw,calc(var(--SH)*.2))}
 [data-frame="side"] figure img{--mask:linear-gradient(var(--out),#000 calc(84% - 26%*var(--a,1)),#000c calc(87% - 17%*var(--a,1)),#0006 calc(90% - 8%*var(--a,1)),#0001 calc(94% - 2%*var(--a,1)),transparent 97%);-webkit-mask-image:var(--mask);mask-image:var(--mask)}
 [data-frame="side"] :is(.sound,.phrase){width:max(300px,calc(var(--type)*var(--wl)))}
-[data-frame="side"] footer{top:calc(var(--edge)*.7);transform:none}
-[data-frame="side"][data-side="left"] footer{right:auto;left:var(--edge);text-align:left}[data-frame="side"][data-side="left"] .way{justify-content:flex-start}
+@media not all and (max-aspect-ratio:1/1){   /* a square window is an upright one */
+  [data-frame="side"] footer{top:calc(var(--edge)*.7);transform:none}
+  [data-frame="side"][data-high] footer{top:calc(var(--stage) - var(--foot) - var(--small)*2.4 - 62px);transform:translateY(-100%)}   /* a word that stands high has the top for itself: there they stand over the bar */
+  [data-frame="side"][data-side="left"] footer{right:auto;left:var(--edge);text-align:left}[data-frame="side"][data-side="left"] .way{justify-content:flex-start}
+}
+
+/* where the word stands far to the right its bar has the right foot, and the credits stand at the left one */
+@media not all and (max-aspect-ratio:1/1){@media (min-height:481px){
+  [data-frame="window"][data-credits="left"] footer{right:auto;left:var(--edge);text-align:left}[data-frame="window"][data-credits="left"] .way{justify-content:flex-start}
+  [data-frame="window"][data-credits="left"][data-sentence="bar"] .phrase{width:min(calc(100vw - var(--left) - var(--edge)),30em)}
+  [data-frame="window"][data-credits="left"] .sound{width:min(max(calc(var(--type)*var(--wl)),300px),calc(100vw - var(--left) - var(--edge)))}
+}}
 
 /* light: the light that was named grows with the loudness. Only what is bright in its box grows (color-dodge); a dark orange lifts red most and blue least, and so little that nothing runs to its end: a lit door gets warmer, neither paler nor yellow. Its strength glides as a number: where opacity or
    transform glide, Safari's engine lays such a light over the photograph as a gray veil. */
@@ -150,9 +160,9 @@ figure{isolation:isolate}
 [data-photo="none"]:not([data-picture="drawing"]) .word{color:var(--beside)}[data-photo="none"][data-moves="light"] .word span{--word:var(--beside)}
 
 /* a drawing: the lines make way for the word at one place of the sheet, so it keeps this place and size on it (composed.py, seat). The photograph waits behind it and is asked for by the press. The letters are cut out of the lines. */
-/* in a very flat window the cut follows the word up, so that it is never cut off at the top (composed.js, place, does the same) */
-[data-asked="drawing"] body{--Y:max(calc((var(--SH) - var(--H))*var(--fy)),min(0px,calc(12px + var(--W)*var(--wk)*var(--cap) - var(--H)*var(--wky))));--type:calc(var(--W)*var(--wk));--left:calc(var(--X) + var(--W)*var(--wkx));--base:calc(var(--Y) + var(--H)*var(--wky))}
-@media (max-aspect-ratio:1/1){[data-asked="drawing"] body{--type:calc(var(--W)*var(--pk));--left:calc(var(--X) + var(--W)*var(--pkx));--base:calc(var(--Y) + var(--H)*var(--pky))}}
+/* a window that shows less of the sheet moves it until the word is seen whole, over the bar and its sentence. composed.js puts the lines where the word then stands. */
+[data-asked="drawing"] body{--X:max(calc(var(--SW) - var(--W)),min(0px,max(calc(var(--edge) - var(--W)*var(--wkx)),min(calc((var(--SW) - var(--W))*var(--fx)),calc(var(--SW) - var(--edge) - var(--W)*(var(--wkx) + var(--wk)*var(--wl)))))));--Y:max(calc(var(--SH) - var(--H)),min(max(calc((var(--SH) - var(--H))*var(--fy)),min(0px,calc(22px + var(--W)*var(--wk)*var(--cap) - var(--H)*var(--wky)))),calc(var(--SH) - var(--under) - var(--H)*var(--wky))));--type:calc(var(--W)*var(--wk));--left:calc(var(--X) + var(--W)*var(--wkx));--base:calc(var(--Y) + var(--H)*var(--wky))}
+@media (max-aspect-ratio:1/1){[data-asked="drawing"] body{--X:calc((var(--SW) - var(--W))*var(--fx));--Y:calc((var(--SH) - var(--H))*var(--fy));--type:calc(var(--W)*var(--pk));--left:calc(var(--X) + var(--W)*var(--pkx));--base:calc(var(--Y) + var(--H)*var(--pky))}}
 [data-picture="drawing"]:not([data-alone]) figure img{display:none}
 [data-picture="drawing"][data-alone] figure canvas{opacity:0}
 [data-picture="photograph"][data-asked="drawing"] .word{color:var(--ink)}
@@ -198,6 +208,7 @@ figure{isolation:isolate}
   [data-phone] main:not(#_){justify-content:flex-end;height:var(--stage);min-height:0;padding:0 0 calc(var(--foot) - 7px) var(--left)}
   [data-phone] .phrase:not(#_){position:absolute;left:var(--left);top:calc(var(--base) + var(--clear));margin:0;width:calc(100vw - 2*var(--edge))}
   [data-phone] .sound:not(#_){width:calc(100vw - 2*var(--edge));margin:0}
+  [data-phone] .phrase:not(#_)::before{content:none}   /* it stands on the ground there and needs no calm of its own */
   /* a drawing stands whole in the same place, without a word in its lines */
   [data-phone] figure:not(#_) canvas{inset:var(--head) 0 auto;height:var(--high);--mask:linear-gradient(#000 58%,#000c 70%,#0006 82%,#0001 92%,transparent 97%);-webkit-mask-image:var(--mask);mask-image:var(--mask)}
   [data-phone="head"] figure:not(#_) canvas{--mask:linear-gradient(transparent,#0001 2%,#0006 7%,#000c 14%,#000 20% 83%,#000c 88%,#0006 94%,#0001 98%,transparent)}

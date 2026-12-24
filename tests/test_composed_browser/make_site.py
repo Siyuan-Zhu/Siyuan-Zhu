@@ -1,5 +1,5 @@
 """Builds the composed pages whose word stands over, under or on the photograph on a phone: photographs in three frames, a word that can be read on the photograph
-alone, and three drawings. python -m tests.test_composed_browser.make_site FOLDER"""
+alone, and drawings; and on a wide window a word in a corner. python -m tests.test_composed_browser.make_site FOLDER"""
 from __future__ import annotations
 
 import copy
@@ -11,9 +11,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from src.site_publish.composition import read
-from src.sound.composed import ComposedPage, drawing_files
-from src.sound.edition import read_night
+from src.site_publish.composition import Composition, read
+from src.sound.composed import WINDOWS, ComposedPage, drawing_files, seat
+from src.sound.drawn import Lettering, _stamp
+from src.sound.edition import Night, read_night
+from src.sound.engrave import H, W
 from src.sound.listen_page import build_site
 from tests import listen_records
 from tests.test_composed import a_drawing
@@ -55,7 +57,20 @@ PAGES = {
     "drawing": night(GAUDETE, word={"phone": [.42, .18, .88, .35]}),
     "drawing, foot": night(GAUDETE, word={"phone": "foot"}),
     "drawing, head": night(GAUDETE, word={"phone": "head"}),
+    "drawing, far right": night(GAUDETE, word={"wide": [.728, .029, .978, .142]}, keep=[]),
+    "drawing, low left": night(GAUDETE, word={"wide": [.019, .62, .419, .73]}, frame={"focus": [.5, 0]}, keep=[]),
+    "side, high": on_photograph("side", "right", word={"wide": [.019, .079, .419, .271], "phone": "foot"}),
+    "far right": on_photograph("window", "left", word={"wide": [.72, .4, .97, .5], "phone": [.36, .4, .64, .5]}),
+    "far right, sentence over the bar": on_photograph("window", "left", word={"wide": [.6, .4, .95, .5], "phone": "foot"}, sentence="bar"),
 }
+
+WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil"}   # the first letter begins right of its place, and left of it
+
+
+def cut(at: Night, page: Composition) -> dict[str, list[float]]:
+    """Where the lines of a drawing make way for the first letter in each kind of window, and the word's baseline, in units of the sheet."""
+    places = {window: seat(at, page, window) for window in WINDOWS if window == "wide" or page.phone}
+    return {window: [_stamp(Lettering.of(at), place.size, place.x, place.base, (W, H)).getbbox()[0], place.base] for window, place in places.items()}
 
 
 def main(folder: Path) -> None:
@@ -65,6 +80,7 @@ def main(folder: Path) -> None:
     for step, (name, file) in enumerate(PAGES.items()):
         date = datetime.date(2030, 4, 1) + datetime.timedelta(days=step)
         record = listen_records.night("S1_BLEED", date.isoformat())
+        record = json.loads(json.dumps(record).replace('"Lantern"', json.dumps(WORDS.get(name, "Lantern"))))
         record["photo_height"] = record["photo_width"] * SIZE[1] / SIZE[0]
         picture = room((206, 202, 190) if name == "dark on bright" else (20, 21, 28))
         picture.save(folder / f"{date}.jpg", quality=92)
@@ -74,7 +90,7 @@ def main(folder: Path) -> None:
             record["plates"][theme] = hashlib.sha256(plate.read_bytes()).hexdigest()
         at, page = read_night(record), read(file)
         pages[date.isoformat()] = ComposedPage(at, page, drawing_files(at, page, a_drawing()) if page.picture == "drawing" else {})
-        names[date.isoformat()] = name
+        names[date.isoformat()] = [name, cut(at, page) if page.picture == "drawing" else None]
         records.append(record)
     build_site(records, plates, folder / "site", pages=pages)
     (folder / "nights.json").write_text(json.dumps(names), "utf-8")
