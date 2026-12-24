@@ -232,13 +232,14 @@ def test_words_from_outside_are_escaped(tmp_path, plates):  # noqa: F811
 
 def test_a_page_without_its_photograph_shows_its_word_on_the_ground():
     """The word's colour was chosen for the photograph; --beside can be read on the ground."""
-    assert '[data-photo="none"]:not([data-picture="drawing"]) .word{color:var(--beside)}' in STYLE and '[data-photo="none"][data-moves="light"] .word span{--word:var(--beside)}' in STYLE
+    assert '[data-photo="none"]:not([data-picture="drawing"]) body{--now:var(--beside)}' in STYLE
+    assert re.search(r"\.word\{[^}]*color:var\(--now\)", STYLE) and "var(--word)" not in re.search(r'\[data-moves="light"\] \.word span\{[^}]*\}', STYLE)[0]   # the plain word and the lit one both follow it
 
 
 @SHAPED
 def test_a_drawing_says_without_a_script_that_the_photograph_stands_in_for_it(tmp_path, plates):  # noqa: F811
     tag = re.search(r"<html[^>]*>", built(tmp_path, plates, GAUDETE)[2])[0]
-    assert 'data-picture="photograph"' in tag and 'data-asked="drawing"' in tag and '[data-picture="photograph"][data-asked="drawing"] .word{color:var(--ink)}' in STYLE
+    assert 'data-picture="photograph"' in tag and 'data-asked="drawing"' in tag and '[data-picture="photograph"][data-asked="drawing"] body{--now:var(--ink)}' in STYLE
 
 
 def named(tmp_path, plates):  # noqa: F811
@@ -385,9 +386,27 @@ def test_a_letter_without_light_can_still_be_read(word, least):
     assert part >= least and contrast(composed._mix(word, "#0a0800", part / 100), "#0a0800") >= 3.3
 
 
+# The words on <html> by the part that they belong to. Where: where everything stands. When: what moves, comes and answers. Look: how the letters are set. The picture is a part of its own.
+PARTS = {
+    "where": "frame phone tablet lies high credits side foot sentence toward falls over head flat long",
+    "when": "moves bar arrival touch state sound music wait begun first hand alone says",
+    "look": "upper italic",
+    "picture": "picture asked in photo",
+}
+
+
+def test_no_rule_of_the_style_names_choices_of_two_parts():
+    """What one part needs from another it reads as a number or a color with a name, so that each can be changed and tested alone."""
+    of = {word: part for part, words in PARTS.items() for word in words.split()}
+    css = STYLE + re.sub(r"/\*.*?\*/", "", (ASSETS / "touch.css").read_text("utf-8"), flags=re.S)
+    named = {rule.strip(): set(re.findall(r"\[data-([a-z]+)", rule)) for rule in re.findall(r"([^{};]+)\{[^{}]*\}", css)}
+    assert sum(map(bool, named.values())) > 100 and set().union(*named.values()) <= set(of)   # a new word is given to a part here first
+    assert not [rule for rule, words in named.items() if len({of[word] for word in words}) > 1]
+
+
 def test_the_style_never_takes_a_name_that_the_night_has_given():
     given = {name for file in (SOTTO_VOCE, GAUDETE) for name in re.findall(r"--[a-z-]+(?=:)", night_css(read_night(night()), read(copy.deepcopy(file))))}
-    assert given & set(re.findall(r"--[a-z-]+(?=:)", STYLE)) == {"--word"}   # where the word stands on the ground the style gives it the color that reads there
+    assert not given & set(re.findall(r"--[a-z-]+(?=:)", STYLE))   # which of the word's two colors holds has a name of its own (--now)
 
 
 def test_every_name_that_the_style_asks_for_is_set_somewhere():
