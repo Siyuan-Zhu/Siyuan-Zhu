@@ -37,6 +37,8 @@
 /* The credits: the common words, in one quiet line on the page's own edges. */
 [data-space] footer{grid-area:auto;justify-self:auto;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 32px;width:max(var(--block),min(var(--col),1080px));margin:calc(var(--m)*1.2) auto 0;padding-bottom:calc(var(--m)*.5);text-align:left}
 [data-space] .cred,[data-space] dl{display:contents}
+/* names that don't fit beside their label stand together on the next line, and no dot is left behind */
+[data-space="spine"] footer dl dd{display:inline-block;max-width:100%}
 [data-space] :is(.fdate,#back,.way){margin:0}
 /* Without the script the page cannot know if the music is ready: no bar, and no room for one. */
 @media (scripting:none){.sound,.music-credit{display:none!important}}

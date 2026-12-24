@@ -204,6 +204,11 @@ def test_the_upright_word_is_colored_to_its_last_letter_on_a_phone():
     assert re.search(r'html\[data-space="spine"\] \.word\{[^}]*min-width:max-content', STYLE)
 
 
+def test_the_credits_beside_the_upright_word_leave_no_dot_at_the_end_of_a_line():
+    """The column is narrow on a computer: names that don't fit beside their label go to the next line together."""
+    assert re.search(r'\[data-space="spine"\] footer dl dd\{[^}]*display:inline-block', STYLE)
+
+
 def test_a_browser_that_cannot_count_the_steps_keeps_a_plain_word_and_no_glow():
     for used in re.finditer(r"round\(var", STYLE):
         assert "@supports (opacity:round(1,1))" in STYLE[STYLE.rindex("@supports", 0, used.start()):used.start()]
