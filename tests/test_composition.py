@@ -47,6 +47,17 @@ class Read(unittest.TestCase):
         self.assertEqual(read(GAUDETE).parts, ("drawing", "window", "sky", "color", "line", "lines", "press", "on it"))
         self.assertEqual(read(SOTTO_VOCE).light, (0.425, 0.17, 0.475, 0.73))
 
+    def test_the_word_has_a_reason_for_each_window(self):
+        both = {"wide": "it ends at the tallest fir", "phone": "it begins over the lowest fir"}
+        page = read(changed(GAUDETE, "word", "on", both))
+        self.assertEqual((page.on, page.on_phone), tuple(both.values()))
+        self.assertEqual((read(GAUDETE).on, read(GAUDETE).on_phone), ("the sky over the low firs", ""))   # a file with one line for both
+        self.refused(changed(GAUDETE, "word", "on", {**both, "phone": None}), "word.on.phone says why there")
+        self.refused(changed(GAUDETE, "word", "on", {**both, "phone": " "}), "the reason for the word's place on a phone")
+        self.refused(changed(GAUDETE, "word", "on", {"wide": both["wide"]}), "word.on needs exactly: wide, phone")
+        foot = changed(changed(GAUDETE, "word", "on", {**both, "phone": None}), "word", "phone", "foot")
+        self.assertEqual(read(foot).on_phone, "")   # there the word stands with any picture
+
     def test_a_low_word_leaves_the_bar_no_room(self):
         low = [0.1, 0.7, 0.4, 0.78]
         for window in ("wide", "phone"):

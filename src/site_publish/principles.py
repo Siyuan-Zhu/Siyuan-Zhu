@@ -1,11 +1,11 @@
 """The principles that a page answers to, and the fresh eyes that look for them, read from principles.toml.
 
 loose() finds a principle that nothing carries out, and a check or a reviewer that serves none. question() puts a reviewer's question together, read_answer()
-takes the answer apart, carried() says what of tonight's sentence that does, stops() says which fault keeps a page back, and weigh() which one is mended first.
+takes the answer apart, carried() says what of tonight's sentence that does, first() and after() ask what holds a page together and whether it still does, stops() says which fault keeps a page back, and weigh() which one is mended first.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from importlib import import_module
 import inspect
 import json
@@ -141,6 +141,40 @@ def carried(data: Mapping[str, Any], field: str, said: str, tonight: Night, ask:
         if told is None or told[0]:
             return told
     return told
+
+
+def _about_the_page(data: Mapping[str, Any], which: str, said: Sequence[Any]) -> str:
+    return f"{data['held'][which]}\nAs JSON:\n{json.dumps(list(said), ensure_ascii=False)}"
+
+
+def first(data: Mapping[str, Any], said: Sequence[tuple[str, str]]) -> str:
+    """The question whether what was said of a page is so, and what in the picture it hangs on. Each sentence comes after its kind: "place", the word's, or "parts", two that answer each other."""
+    return _about_the_page(data, "first", [{"about": about, "says": says} for about, says in said])
+
+
+def read_first(text: str, many: int) -> list[dict[str, Any]]:
+    """For each sentence whether it is so, and what it hangs on. It can hold a page together only with both. Raises ValueError when the answer can't be used."""
+    return _each(text, "said", many, "so", "hangs_on")
+
+
+def after(data: Mapping[str, Any], said: Sequence[str]) -> str:
+    """The question whether what was so of a page before a change still is."""
+    return _about_the_page(data, "after", said)
+
+
+def read_after(text: str, many: int) -> list[dict[str, Any]]:
+    return _each(text, "held", many, "still", "now")
+
+
+def _each(text: str, name: str, many: int, yes: str, words: str) -> list[dict[str, Any]]:
+    """An answer with one entry for each sentence: a yes or no, and words or null."""
+    answer = _json(text)
+    if type(answer) is not dict or set(answer) != {name} or type(answer[name]) is not list or len(answer[name]) != many:
+        raise ValueError(f"{name} holds one entry for each sentence, in their order: {many}")
+    for one in answer[name]:
+        if type(one) is not dict or set(one) != {yes, words} or type(one[yes]) is not bool or one[words] is not None and type(one[words]) is not str:
+            raise ValueError(f"each entry needs exactly: {yes}, true or false, and {words}, words or null")
+    return answer[name]
 
 
 def _named(one: Any, about: Mapping[str, str], pictures: int, wrong: bool) -> dict[str, Any]:

@@ -11,9 +11,11 @@ from unittest import mock
 from src.site_publish import composition as made, parts, principles as book, standing
 from src.site_publish.art_director import UNSAID, ArtDirector, night
 from src.site_publish.answers import Broken
+from src.site_publish.director_ask import SHORT
 from src.site_publish.composer import Built, Stop, Tonight, file_of
 from src.site_publish.composition import Impossible
 from src.site_publish.quiet import Place
+from src.site_publish.refine import Lost, Refining
 
 WIDE = [Place((.42, .16, .86, .37), "dark", .01), Place((.2, .1, .5, .2), "dark", .01), Place((.6, .7, .9, .8), "light", .01)]
 PHONE = [Place((.42, .18, .88, .35), "dark", .01), Place((.6, .7, .9, .8), "light", .01)]
@@ -42,7 +44,7 @@ def tonight() -> Tonight:
 
 
 def build(composition) -> Built:
-    seen = {"says": composition.says, "verb": composition.verb, "sentence": composition.sentence, "word": composition.wide, "bar": composition.bar}
+    seen = {"says": composition.says, "verb": composition.verb, "sentence": composition.sentence, "word": composition.wide, "bar": composition.bar, "arrival": composition.arrival}
     names = {name for one in DATA["reviewer"] for name in one["pictures"]}
     return Built({name: json.dumps({**seen, "name": name}).encode() for name in names}, "f" * 64)
 
@@ -115,6 +117,15 @@ class Model:
 
     def match(self, question, pictures, _):
         return {"done": "Something is done.", "says": self.says, "lost": self.lost}
+
+    denied, gone = (), ()   # of what is said to hold a page together: what isn't so, and what is lost with a change
+
+    def first(self, question, pictures, _):
+        return {"said": [{"so": not any(one in says for one in self.denied), "hangs_on": "the firs"} for says in (one["says"] for one in json.loads(question.splitlines()[-1]))]}
+
+    def held(self, question, pictures, _):
+        lost = [any(one in says for one in self.gone) for says in json.loads(question.splitlines()[-1])]
+        return {"held": [{"still": not one, "now": "it stands elsewhere" if one else None} for one in lost]}
 
     def pictures_of(self, step):
         return sum(shown for asked, shown in zip(self.asked, self.shown) if asked == step)
@@ -200,7 +211,7 @@ class AGoodNight(unittest.TestCase):
         model = Model(pages=(COUNT, BACK, WAIT), wrong=near("count", "space", "distance", True))
         run(model)
         self.assertEqual(model.asked[1:8], ["eye meaning", "match", "eye place", "eye space", "second space", "eye movement", "eye touch"])
-        self.assertEqual((model.asked[8], sorted(model.asked[9:13])), ("answer", ["eye meaning", "eye space", "eye whole", "match"]))
+        self.assertEqual(sorted(model.asked[8:12]), ["answer", "eye meaning", "eye space", "match"])
 
     def test_one_page_first_and_then_the_others_in_one_question(self):
         model = Model(wrong=lambda seen, eye: ("edge", True) if eye == "space" and seen["sentence"] != "bar" else None)
@@ -242,22 +253,11 @@ class AGoodNight(unittest.TestCase):
         told = next(tonight_in(question) for step, question in zip(model.asked, model.questions) if step == "answer")
         self.assertEqual((len(told["your pages"]["B"]["faults"]), told["your pages"]["B"]["could be stronger"]), (1, ["It stands 9 pixels off."]))
 
-    def test_whoever_mends_a_page_hears_what_must_not_get_lost(self):
-        class Sees(Model):
-            def eye(self, question, pictures, name):
-                self.wholes = getattr(self, "wholes", 0) + (name == "whole")
-                return {**super().eye(question, pictures, name), **({"answer_each_other": f"Look {self.wholes}: the word stops where the light begins."} if name == "whole" else {})}
-        model = Sees(wrong=lambda seen, eye: ("edge", True) if (seen["verb"], eye) == ("count", "space") else None,
-                     mend=lambda told: {"sentence": "bar"} if not told["tried before"] else {"bar": "line", "moves": {"kind": "nothing", "light": None}})
-        run(model)
-        told = [page["what holds it together"] for step, question in zip(model.asked, model.questions) if step == "answer" for page in tonight_in(question)["your pages"].values()]
-        self.assertEqual(len(told[0]), 1)
-        self.assertEqual((told[1][0], len(told[1])), (told[0][0], 2))   # what was said of the first version is still told when the second one has been looked at
-
     def test_every_step_has_a_name_that_the_limits_know(self):
-        model = Model(wrong=near("count", "place", "scene", True))
+        model = Tells(pages=(HELD, BACK, WAIT), wrong=near("count", "place", "scene", True), mend=lambda told: {"arrival": "word", "sentence": "bar"})
+        model.gone = ("lowest fir",)
         run(model)
-        self.assertEqual({step.partition(" ")[0] for step in model.asked}, {"ideas", "eye", "second", "match", "same", "answer", "choose"})
+        self.assertEqual({step.partition(" ")[0] for step in model.asked}, {"ideas", "answer", *SHORT})
 
     def test_the_director_remembers(self):
         model = Model(wrong=lambda seen, eye: ("edge", True) if (seen["verb"], eye) == ("count", "space") else None,
@@ -266,8 +266,336 @@ class AGoodNight(unittest.TestCase):
         answers = [tonight_in(question) for step, question in zip(model.asked, model.questions) if step == "answer"]
         self.assertTrue(all("Four pages" in told["what earlier nights taught"][0] for told in answers))
         answers = [next(iter(told["your pages"].values())) for told in answers]
-        self.assertEqual([len(told["tried before"]) for told in answers], [0, 1, 2])
+        self.assertEqual([len(told["tried before"]) for told in answers], [0, 1])   # the third version was no stronger either, and the first one can go up: nothing is left to ask
+        self.assertEqual([told["page"]["sentence"] for told in answers], ["word", "word"])   # the change was taken back
+        self.assertEqual(answers[1]["your last change was taken back"], "it took no fault away")
         self.assertEqual(answers[1]["faults"][0]["it is still there after your last changes"], 1)
+
+
+REASON = {"wide": "it ends at the tallest fir", "phone": "it begins over the lowest fir"}
+HELD = {**COUNT, "word": {**COUNT["word"], "on": REASON}}
+
+
+class Tells(Model):
+    """Somebody who sees the whole says what ties this page together."""
+    joins, place = "The strokes run along the snow line.", ["the tallest fir", None]
+
+    def eye(self, question, pictures, name):
+        return {**super().eye(question, pictures, name), **({"answer_each_other": self.joins, "place": self.place} if name == "whole" else {})}
+
+
+class WhatHoldsAPageTogether(unittest.TestCase):
+    """A change may not pay with it. The fault is small, or it stops the page, until the sentence stands over the bar; every change also gives the page another arrival."""
+
+    def night(self, stops=False, page=HELD, mend=None, more=(), model=Tells, **has):
+        fault = near("count", "touch", "answer", True) if not stops else near("count", "space", "distance", True)
+        self.model = model(pages=(page,), more=more, wrong=fault, mend=mend or (lambda told: {"sentence": "bar", "arrival": "word"}))
+        for name, value in has.items():
+            setattr(self.model, name, value)
+        with mock.patch.object(ArtDirector, "wanted", 1):
+            self.end = run(self.model, plain=None)
+        return self.end
+
+    def asked(self, step):
+        return [question for name, question in zip(self.model.asked, self.model.questions) if name == step]
+
+    def told(self):
+        return [next(iter(tonight_in(question)["your pages"].values())) for question in self.asked("answer")]
+
+    def sentences(self, step):
+        return [json.loads(question.splitlines()[-1]) for question in self.asked(step)]
+
+    def test_what_a_stranger_saw_and_what_the_director_says_is_asked_about_after_a_change(self):
+        self.night()
+        both = ["On a computer: it ends at the tallest fir", "On a phone: it begins over the lowest fir", "On a computer the largest letters have their place from this: the tallest fir", "The strokes run along the snow line."]
+        self.assertEqual((self.sentences("held"), self.sentences("first")), ([both], []))   # nothing is gone, so nobody has to say whether it had been so
+        self.assertEqual(self.told()[0]["what holds it together"], both[2:])   # what a stranger saw; the director knows its own reasons
+        self.assertEqual(self.end.file["sentence"], "bar")   # nothing was lost, and the fault is gone
+
+    def test_only_what_is_gone_is_checked_on_the_page_before_and_the_record_keeps_both_answers(self):
+        end = self.night(gone=("snow line", "lowest fir"))
+        self.assertEqual(self.sentences("first"), [[{"about": "place", "says": "On a phone: it begins over the lowest fir"}, {"about": "parts", "says": "The strokes run along the snow line."}]])
+        held, first = [step for step in end.record["steps"] if step["step"] in ("held", "first") and "said" in step]
+        self.assertEqual([one["still"] for one in held["said"]], [True, False, True, False])
+        self.assertEqual({(one["so"], bool(one["hangs_on"])) for one in first["said"]}, {(True, True)})
+        self.assertEqual([one["about"] for one in held["said"]], ["On a computer", "On a phone", "On a computer", "two parts"])
+        self.assertEqual((held["files"], first["files"]), ("f" * 64, "f" * 64))
+
+    def test_neither_question_tells_what_was_meant_or_that_there_was_another_page(self):
+        self.night(gone=("snow line",))
+        for step in ("first", "held"):
+            [question] = self.asked(step)
+            self.assertNotIn("Gaudete", question)
+            self.assertNotIn(HELD["act"]["says"], question)
+            self.assertEqual(self.model.pictures_of(step), 1)
+
+    def test_a_small_fault_isn_t_worth_what_a_stranger_had_seen(self):
+        end = self.night(gone=("snow line",))
+        self.assertEqual((end.file["sentence"], end.file["arrival"]), ("word", "photograph"))
+        told = self.told()
+        self.assertEqual(told[1]["your last change was taken back"], "it lost what held the page together: The strokes run along the snow line.")
+        self.assertEqual(told[1]["page"], told[0]["page"])
+        self.assertEqual([one["stronger"] for one in end.record["finished"][0]["each change"]], [False])   # the same change isn't built twice
+
+    def test_a_reason_that_only_the_director_gave_is_worth_a_small_fault_and_no_heavy_one(self):
+        lost = {"gone": ("lowest fir",), "joins": None, "place": [None, None]}
+        self.assertEqual(self.night(**lost).file["sentence"], "word")
+        self.assertIn("what you had said of the page isn't so any more: On a phone: it begins over the lowest fir", self.told()[1]["your last change was taken back"])
+        self.assertEqual(self.night(stops=True, **lost).file["sentence"], "bar")
+
+    def test_what_isn_t_so_or_hangs_on_nothing_protects_nothing(self):
+        end = self.night(denied=("fir", "snow"), gone=("fir", "snow"))
+        self.assertEqual(end.file["sentence"], "bar")
+        self.assertEqual({one["is so"] for one in end.record["finished"][0]["what holds each together"][0]}, {False})
+
+        class Loose(Tells):
+            def first(self, question, pictures, _):
+                return {"said": [{"so": True, "hangs_on": None} for _ in json.loads(question.splitlines()[-1])]}
+        self.assertEqual(self.night(model=Loose, gone=("fir", "snow")).file["sentence"], "bar")
+
+    def test_when_nobody_can_check_it_what_the_stranger_saw_counts_and_the_director_s_word_doesn_t(self):
+        class Silent(Tells):
+            def first(self, *_):
+                return "I can't tell."
+        self.assertEqual(self.night(model=Silent, gone=("snow line",)).file["sentence"], "word")
+        self.assertEqual(self.night(model=Silent, gone=("lowest fir",)).file["sentence"], "bar")
+
+    def test_other_words_for_the_same_place_and_another_icon_ask_nobody(self):
+        director = ArtDirector("2026-12-16", tonight(), (), build, model := Tells(pages=(HELD,)))
+        with mock.patch.object(ArtDirector, "wanted", 1):
+            [page] = director.ideas()
+        other = {"word": {**HELD["word"], "on": {"wide": "it is calm there", "phone": "it is calm there"}, "over": {"1": "only snow"}}, "icon": {"of": [80, 240, 400, 380], "finish": "ink"}}
+        self.assertEqual(director.what_is_lost(page, director.version({**HELD, **other}, page)), Lost())
+        self.assertNotIn("held", model.asked)
+        for number, part in enumerate(("picture", "frame", "sentence", "moves", "bar", "arrival", "colours"), 1):
+            director.what_is_lost(page, replace(page, file={**page.file, part: "another"}))
+            self.assertEqual((part, model.asked.count("held")), (part, number))
+
+    def test_at_the_foot_of_a_phone_the_word_has_no_reason(self):
+        self.night(page={**HELD, "word": {**HELD["word"], "phone": "foot"}}, place=[None, "the tallest fir"])
+        self.assertEqual(self.sentences("held"), [["On a computer: it ends at the tallest fir", "The strokes run along the snow line."]])
+
+    def test_an_act_that_no_longer_does_anything_of_the_sentence_is_lost_too(self):
+        class Fades(Tells):
+            def match(self, question, pictures, _):
+                return {"done": "Something is done.", "says": None if "answer" in self.asked else "enduring joy", "lost": None}
+        end = self.night(model=Fades)
+        self.assertEqual(end.file["sentence"], "word")
+        self.assertIn("now nothing does", self.told()[1]["your last change was taken back"])
+
+    def test_an_act_that_never_did_anything_of_the_sentence_can_t_lose_it(self):
+        self.assertEqual(self.night(says=None).file["sentence"], "bar")
+
+    def test_when_nobody_could_say_whether_it_did_nothing_is_lost(self):
+        class Mumbles(Tells):
+            def match(self, question, pictures, _):
+                return "?" if ("answer" in self.asked) == self.later else {"done": "Something is done.", "says": "enduring joy" if self.later else None, "lost": None}
+        for later in (False, True):   # before the change, and after it
+            self.assertEqual(self.night(model=Mumbles, later=later).file["sentence"], "bar")
+
+    def test_what_happens_is_known_of_a_page_whose_icon_alone_was_changed(self):
+        """Nobody looks again at what happens there."""
+        class Once(Tells):
+            def eye(self, question, pictures, name):
+                return {**super().eye(question, pictures, name), **({"faults": []} if "answer" in self.asked else {})}
+        end = self.night(model=Once, mend=lambda told: {"icon": {"of": [80, 240, 400, 380], "finish": "ink"}})
+        self.assertEqual((end.file["icon"]["finish"], self.model.asked.count("eye meaning")), ("ink", 1))
+
+    def test_what_was_so_of_the_first_version_holds_for_the_third(self):
+        """Two small faults go one after the other. The second change loses what a stranger saw on the first page. What he saw on the second one hangs on nothing."""
+        class Then(Tells):
+            denied = ("stands on the bar",)
+
+            def eye(self, question, pictures, name):
+                seen = json.loads(pictures[-1])
+                answer = super().eye(question, pictures, name)
+                if name == "whole" and seen["sentence"] == "bar":
+                    answer.update(answer_each_other="The sentence stands on the bar.", place=[None, None])
+                if name == "touch" and seen["bar"] == "strokes" and seen["arrival"] != "word":
+                    answer["faults"].append({"what": "The word comes back too late.", "about": "answer", "picture": 2, "box": [600, 600, 900, 900]})
+                return answer
+
+            def held(self, question, pictures, _):
+                third = json.loads(pictures[0])["arrival"] == "word"
+                return {"held": [{"still": not (third and "snow line" in says), "now": None} for says in json.loads(question.splitlines()[-1])]}
+        steps = iter([{"sentence": "bar", "frame": {**HELD["frame"], "focus": [500, 570]}}, {"arrival": "word"}])
+        end = self.night(model=Then, mend=lambda told: next(steps))
+        [told] = end.record["finished"]
+        self.assertEqual([one["stronger"] for one in told["each change"]], [True, False])
+        self.assertIn("The strokes run along the snow line.", told["each change"][1]["why"])
+        self.assertEqual((end.file["sentence"], end.file["arrival"]), ("bar", "photograph"))
+        self.assertEqual([len(one) for one in self.sentences("held")], [4, 4])
+
+    def changes_of(self, model):
+        """The first page of a night, how it looks changed, and what each version knows of its sentences."""
+        self.director = ArtDirector("2026-12-16", tonight(), (), build, model)
+        with mock.patch.object(ArtDirector, "wanted", 1):
+            [page] = self.director.ideas()
+        return page, lambda **parts: self.director.version({**HELD, **parts}, page), lambda version: [(one.says.split(" ")[-2], one.so) for one in version.holds]
+
+    def test_what_is_known_of_a_sentence_goes_with_it_to_the_next_version(self):
+        page, changed, known = self.changes_of(model := Tells(pages=(HELD,)))
+        page.seen("The strokes run along the snow line.", "two parts")
+        for one, so in zip(page.holds, (False, True, None)):   # what was denied isn't asked about, and may be so on another page
+            one.so = so
+        self.director.what_is_lost(page, moved := changed(arrival="word"))
+        self.assertEqual(known(moved), [("snow", None), ("tallest", None), ("lowest", True)])
+        self.director.what_is_lost(page, same := changed(icon={"of": [80, 240, 400, 380], "finish": "ink"}))   # nobody has to look
+        self.assertEqual(known(same), [("snow", None), ("tallest", False), ("lowest", True)])
+        model.gone = ("snow line",)
+        self.director.what_is_lost(page, lost := changed(arrival="word"))
+        self.assertEqual((known(lost)[0], page.holds[2].so), (("snow", False), True))
+        model.held = lambda *_: "I can't tell."
+        self.assertIsNone(self.director.what_is_lost(page, silent := changed(arrival="word")))
+        self.assertEqual(known(silent), [("snow", None), ("tallest", None), ("lowest", None)])   # it isn't forgotten, for the version after this one
+
+    def test_a_reason_that_the_director_has_replaced_is_asked_about_once_and_then_goes(self):
+        page, changed, known = self.changes_of(model := Tells(pages=(HELD,)))
+        model.gone = ("tallest",)
+        page.holds[0].so = True
+        lost = self.director.what_is_lost(page, moved := changed(arrival="word", word={**HELD["word"], "on": {**HELD["word"]["on"], "wide": "it rises beside the bright door"}}))
+        self.assertEqual((lost.own, known(moved)), (("On a computer: it ends at the tallest fir",), [("bright", None), ("lowest", None)]))
+        page.seen("The bar lies low.", "two parts")
+        moved = changed(arrival="word")
+        moved.seen("The bar lies low.", "two parts")   # the same words, by somebody who sees the new page
+        self.director.what_is_lost(page, moved)
+        self.assertEqual(known(moved), [("tallest", False), ("lowest", None), ("lies", None)])
+
+    def test_of_two_sentences_about_the_same_thing_the_one_that_is_so_is_asked_about(self):
+        page, changed, known = self.changes_of(model := Tells(pages=(HELD,)))
+        model.denied, model.gone = ("lies",), ("snow line",)
+        for says in ("The strokes run along the snow line.", "The bar lies on the snow."):
+            page.seen(says, "two parts")
+        page.seen("On a phone it ends at the door", "On a phone")   # nothing else is said of that, so it needn't be so
+        self.assertEqual(self.director.what_is_lost(page, moved := changed(arrival="word")).idea, ("The strokes run along the snow line.",))
+        self.assertEqual([[one["says"] for one in json.loads(question.splitlines()[-1])] for step, question in zip(model.asked, model.questions) if step == "first"], [["The strokes run along the snow line.", "The bar lies on the snow."]])
+        self.assertNotIn("The bar lies on the snow.", [one.says for one in moved.holds])
+
+    def test_the_money_ends_before_somebody_can_say_whether_what_is_gone_was_ever_so(self):
+        page, changed, known = self.changes_of(model := Tells(pages=(HELD,)))
+        model.gone = ("tallest", "snow line")
+        page.seen("The strokes run along the snow line.", "two parts")
+        model.first = mock.Mock(side_effect=Stop("no_money"))
+        self.assertEqual(self.director.what_is_lost(page, changed(arrival="word")), Lost(idea=("The strokes run along the snow line.",)))
+
+    def test_what_was_so_is_asked_of_the_page_before_and_what_still_is_of_the_new_one(self):
+        shown = []
+        class Sees(Tells):
+            def first(self, question, pictures, step):
+                shown.append(("first", len(pictures), json.loads(pictures[0])["arrival"]))
+                return super().first(question, pictures, step)
+            def held(self, question, pictures, step):
+                shown.append(("held", len(pictures), json.loads(pictures[0])["arrival"]))
+                return super().held(question, pictures, step)
+        page, changed, known = self.changes_of(model := Sees(pages=(HELD,)))
+        model.gone = ("tallest",)
+        new = changed(arrival="word")
+        page.built, new.built = replace(page.built, files="a" * 64), replace(new.built, files="b" * 64)
+        self.director.what_is_lost(page, new)
+        self.assertEqual(shown, [("held", 1, "word"), ("first", 1, HELD["arrival"])])
+        self.assertEqual([(one["step"], one["files"]) for one in self.director.steps if "said" in one], [("held", "b" * 64), ("first", "a" * 64)])
+
+    def test_one_sentence_of_a_stranger_counts_for_each_thing(self):
+        page, _, _ = self.changes_of(Tells(pages=(HELD,)))
+        strangers = lambda: [one.says for one in page.held if not one.own]
+        for says, about in (("A", "On a computer"), ("B", "two parts"), ("C", "On a computer"), ("D", "On a phone")):
+            page.seen(says, about)
+        self.assertEqual((sorted(strangers()), len(page.held)), (["B", "C", "D"], 5))   # the director's two beside them
+        self.assertEqual(page.said_by_strangers, ["A", "B", "C", "D"])
+        page.holds[2].so = True
+        page.seen("E", "On a computer")
+        self.assertEqual((sorted(strangers()), page.rivals, page.said_by_strangers), (["A", "B", "D"], [], ["A", "B", "D"]))
+        page.holds.pop().so = page.holds[4].so = True
+        self.assertEqual(sorted(strangers()), ["B", "C", "D"])
+        page.holds[2].so = page.holds[4].so = False
+        self.assertEqual(sorted(strangers()), ["B", "D"])
+
+    def test_when_nobody_can_say_what_happens_any_more_that_is_lost_too(self):
+        director = ArtDirector("2026-12-16", tonight(), (), build, Tells(pages=(HELD,)))
+        with mock.patch.object(ArtDirector, "wanted", 1):
+            [page] = director.ideas()
+        page.happens, page.tells = "The strokes are drawn.", True
+        after = director.version({**HELD, "sentence": "bar"}, page)
+        self.assertEqual(director.what_is_lost(page, after).idea, ())
+        after.happens = ""
+        self.assertIn("now nothing does", director.what_is_lost(page, after).idea[0])
+
+    def test_nobody_answers_after_the_change(self):
+        class Silent(Tells):
+            def held(self, *_):
+                return "I can't tell."
+        self.assertEqual(self.night(model=Silent).file["sentence"], "word")
+        self.assertEqual(self.night(model=Silent, stops=True).file["sentence"], "bar")   # the old one can't go up
+
+    def test_the_money_ends_between_the_change_and_the_question(self):
+        class Ends(Tells):
+            def held(self, *_):
+                raise Stop("no_money")
+        self.assertEqual(self.night(model=Ends).file["sentence"], "word")
+        self.assertEqual(self.night(model=Ends, stops=True).file["sentence"], "bar")
+
+    def test_what_happened_on_a_page_that_was_taken_back_is_not_told_of_the_older_one(self):
+        """The proof of the act goes by what the last eye saw on this very page."""
+        class Other(Tells):
+            def eye(self, question, pictures, name):
+                seen = json.loads(pictures[-1])
+                return {**super().eye(question, pictures, name), **({"happens": "The word gets darker."} if name == "meaning" and seen["sentence"] == "bar" else {})}
+        end = self.night(model=Other)
+        self.assertEqual((end.file["sentence"], len(end.record["finished"])), ("word", 1))
+
+
+class APageThatLostItsIdea(unittest.TestCase):
+    """The fault stops the page, and every change that takes it away loses what a stranger had seen."""
+
+    class Pays(Tells):
+        gone = ("snow line",)
+        better_is = "count"
+
+        def better(self, question, pictures, _):
+            return {"better": "AB"[[json.loads(picture)["verb"] == self.better_is for picture in pictures[::2]].index(True)], "why": "It is seen at once."}
+
+    def night(self, plain=PLAIN, better="count", more=()):
+        model = self.Pays(pages=(HELD,), more=more, wrong=near("count", "touch", "answer", True), mend=lambda told: {"sentence": "bar", "arrival": "word"})
+        model.better_is = better
+        heavy = copy.deepcopy(DATA)
+        next(one for one in heavy["principle"] if one["id"] == "touch")["group"] = "first"
+        eyes = [replace_when(one) for one in heavy["reviewer"]]
+        with mock.patch.object(ArtDirector, "wanted", 1):
+            return run(model, plain=plain, data={**heavy, "reviewer": eyes}), model
+
+    def test_it_goes_up_only_when_it_is_preferred_twice_to_the_settled_page(self):
+        end, model = self.night()
+        self.assertEqual((end.file["sentence"], end.record["chosen"]["by"], model.asked.count("choose better")), ("bar", "idea lost", 2))
+        self.assertEqual(end.record["dropped"][0]["could go up but lost its idea"], {"version": 2, "faults": []})
+        end, model = self.night(better="plain")
+        self.assertEqual((end.file, end.why, model.asked.count("choose better")), (None, "no_idea", 1))
+
+    def test_when_nobody_can_be_asked_the_settled_page_goes_up(self):
+        def ends(self, question, pictures, _):
+            raise Stop("no_money")
+        with mock.patch.object(self.Pays, "better", ends):
+            self.assertIsNone(self.night()[0].file)
+
+    def test_no_settled_page_is_left(self):
+        end, model = self.night(plain=None)
+        self.assertEqual((end.file["sentence"], end.record["chosen"]["by"], model.asked.count("choose better")), ("bar", "idea lost", 0))
+
+    def test_a_finished_page_that_kept_its_idea_comes_first(self):
+        end, _ = self.night(more=(LEAN,))
+        self.assertEqual((end.file["act"]["verb"], end.record["chosen"]["by"]), ("lean in", "only"))
+
+    def test_it_gets_no_turn_when_a_finished_page_was_no_better_than_the_settled_one(self):
+        def better(self, question, pictures, _):
+            ranks = [("count", "plain", "lean in").index(json.loads(picture)["verb"]) for picture in pictures[::2]]
+            return {"better": "AB"[ranks.index(min(ranks))], "why": "It is seen at once."}
+        with mock.patch.object(self.Pays, "better", better):
+            end, model = self.night(more=(LEAN,))
+        self.assertEqual((end.file, end.why, model.asked.count("choose better")), (None, "no_idea", 2))   # both about the finished page, once in each order
+
+
+def replace_when(reviewer):
+    """Every eye looks from the first version on."""
+    return {**reviewer, "when": "every version"}
 
 
 class WhatKeepsAPageOut(unittest.TestCase):
@@ -538,13 +866,23 @@ class APoorDirector(unittest.TestCase):
 
     def test_a_photograph_on_which_nothing_can_stand_asks_nothing(self):
         model = Model()
-        self.assertEqual(ArtDirector("2026-12-11", replace(tonight(), stands={}), (), build, model, plain=None).run()[:2], (None, "no_idea"))
+        self.assertEqual(ArtDirector("2026-12-11", replace(tonight(), stands={}), (), build, model, plain=None).run()[:2], (None, "no_place"))
         self.assertEqual(model.asked, [])
+
+    def test_a_photograph_on_which_only_what_rests_can_stand_asks_nothing(self):
+        """It carries one drawing, and its color moved last night."""
+        places = {"a": {"over the bar": [standing.Stand(("foot", "head"))]}}
+        last = ("drawing", "window", "wall", "color", "line", "lines", "press", "on it")
+        for lately, by, asked in (((last,), "no_place", False), ((), "director", True)):
+            model = Model(pages=(BACK,), more=())
+            end = night(ArtDirector("2026-12-11", replace(tonight(), stands={"drawing": {"window": places}}), lately, build, model, plain=None))
+            self.assertEqual((end.why if by == "no_place" else end.by, bool(model.asked)), (by, asked))
+            self.assertIn(end.why, made.WHY)
 
     def test_a_photograph_without_a_quiet_place_asks_nothing(self):
         model = Model()
         end = ArtDirector("2026-12-11", replace(tonight(), wide=()), (), build, model, plain=None).run()
-        self.assertEqual((end[0], end[1], model.asked), (None, "no_idea", []))
+        self.assertEqual((end[0], end[1], model.asked), (None, "no_place", []))
 
     def test_three_shades_of_one_idea(self):
         end = run(Model(pages=(COUNT, copy.deepcopy(COUNT), WAIT), more=(BACK,)))
@@ -815,7 +1153,7 @@ class WhatCantBeBuilt(unittest.TestCase):
         director.keep = [(.24, .08, .38, .62)]
         first = director.version(COUNT)
         second = director.version({**COUNT, "sentence": "bar", "word": {**COUNT["word"], "over": {"1": UNSAID}}}, first)
-        on = SimpleNamespace(page=second, last=False, todo={0: None}, may_keep=lambda number: True)
+        on = SimpleNamespace(page=second, versions=[first, second], last=False, todo={0: None}, may_keep=lambda number: True)
         with self.assertRaisesRegex(Broken, "has been there before"):
             director._changed(on, {"answers": [{"fault": 0, "do": "change", "why": "The cause is the sentence."}], "change": {"sentence": "word"}})
 

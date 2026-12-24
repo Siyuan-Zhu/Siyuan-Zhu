@@ -12,7 +12,7 @@ from src.site_publish.composition import Impossible, Reason
 from src.site_publish.questions import LONGEST, MOST, Questions, kept_pages
 from tests.test_page_art_director import PLAIN, WAIT, Model, build, near, tonight
 
-USUAL = 31   # the ideas; six eyes on each of three pages, what happens there held against tonight, and whether its act was seen; one stop with its second eye, the answer and two eyes again; which of three, and the plain page
+USUAL = 32   # the ideas; six eyes on each of three pages, what happens there held against tonight, and whether its act was seen; one stop with its second eye, the answer, two eyes again and whether what held that page together is still so; which of three, and the plain page
 
 
 def made_page():

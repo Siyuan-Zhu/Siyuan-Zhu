@@ -98,7 +98,7 @@ def changed(page: Composition, sizes: Mapping[str, Any], photograph: Image.Image
     for size, saw, inside, shot, letters in _windows(sizes, seen):
         placed, rest = inside(saw["picture"]), shot("sheet")
         between = [side - round(saw["figure"][number % 2]) for number, side in enumerate(saw["picture"])]   # a side between two pixels is painted in one of three ways, and a real change shows in all
-        what = min((altered(shot("shown"), photograph, place, ground, letters, rest) for place in (placed, between, placed[:2] + between[2:])), key=len) + veiled(rest, placed, ground, letters)
+        what = min((altered(shot("shown"), photograph, place, ground, rest, letters) for place in (placed, between, placed[:2] + between[2:])), key=len) + veiled(rest, placed, ground, letters)
         found += [Reason("", one, window=NAMES[size]) for one in what]
     return found
 

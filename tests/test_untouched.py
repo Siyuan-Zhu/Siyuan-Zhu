@@ -28,8 +28,9 @@ def page(picture: Image.Image, share=None) -> Image.Image:
     return Image.fromarray((np.array(GROUND) * (1 - share[..., None]) + pixels * share[..., None]).round().astype(np.uint8))
 
 
-def faults(shown: Image.Image, letters=()) -> list[str]:
-    return altered(shown, photograph(), PLACED, GROUND, letters)
+def faults(shown: Image.Image, letters=(), share=None) -> list[str]:
+    """share is what the page's own fade leaves of the photograph: on the plain sheet that and nothing else is seen."""
+    return altered(shown, photograph(), PLACED, GROUND, page(Image.new("RGB", (900, 600), SHEET), share), letters)
 
 
 class AsTaken(unittest.TestCase):
@@ -38,15 +39,32 @@ class AsTaken(unittest.TestCase):
 
     def test_a_fade_at_the_edge_passes(self):
         across = np.broadcast_to(np.clip((960 - np.arange(1000)) / 420, 0, 1), SIZE[::-1])
-        self.assertEqual(faults(page(photograph(), across)), [])
+        self.assertEqual(faults(page(photograph(), across), share=across), [])
 
     def test_the_first_squares_of_a_fade_may_stand_by_themselves(self):
         """In a photograph full of small things a fade shows on some squares a little earlier than on their neighbors. Further away the same squares are a shade."""
         for left, found in ((544, []), (408, ["a shade lies over"])):
-            share = np.broadcast_to(np.clip((960 - np.arange(1000)) / 420, 0, 1), SIZE[::-1]).copy()
+            fade = np.broadcast_to(np.clip((960 - np.arange(1000)) / 420, 0, 1), SIZE[::-1])
+            share = fade.copy()
             for top in range(8, 688, 16):
                 share[top:top + 8, left:left + 8] = .8
-            self.assertEqual([one[:17] for one in faults(page(photograph(), share))], found, left)
+            self.assertEqual([one[:17] for one in faults(page(photograph(), share), share=fade)], found, left)
+
+    def test_a_fade_over_a_dark_foreground_with_lamps_in_it(self):
+        """The lamps show the fade from its first row on, the dark round them only a hand's breadth further down. That is one fade and no shade over the lamps.
+        A shade over the same lamps where the page has no fade is still found."""
+        size, down = (800, 640), np.arange(640)[:, None]
+        pixels = np.full((640, 800, 3), 150.0)
+        pixels[380:] = np.array(GROUND) + 11
+        share = np.interp(down, (430, 493, 564, 619, 640), (1, .8, .4, .07, 0))   # the fade of the frame paper
+        for lamps, over, found in ((np.s_[454:468, 100:700], 1, []), (np.s_[392:406, 100:700], .85, ["a shade lies over"])):
+            taken = pixels.copy()
+            taken[lamps] = 215
+            shown = taken * share[..., None] + np.array(GROUND) * (1 - share[..., None])
+            shown[lamps] = shown[lamps] * over + np.array(GROUND) * (1 - over)
+            plain = np.full((640, 800, 3), 64.0) * share[..., None] + np.array(GROUND) * (1 - share[..., None])
+            picture = lambda part: Image.fromarray(part.round().astype(np.uint8))
+            self.assertEqual([one[:17] for one in altered(picture(shown), picture(taken), (0, 0, *size), GROUND, picture(plain))], found)
 
     def test_a_photograph_that_was_packed_again_passes(self):
         """The host may pack it smaller; at 70 of 100 nobody sees it."""
@@ -58,7 +76,9 @@ class AsTaken(unittest.TestCase):
         small = photograph().resize((600, 400), Image.LANCZOS)
         shown = Image.new("RGB", (800, 600), GROUND)
         shown.paste(small, (100, 80))
-        self.assertEqual(altered(shown, photograph(), (100.3, 80.4, 700.3, 480.4), GROUND), [])
+        plain = Image.new("RGB", (800, 600), GROUND)
+        plain.paste(SHEET, (100, 80, 700, 480))
+        self.assertEqual(altered(shown, photograph(), (100.3, 80.4, 700.3, 480.4), GROUND, plain), [])
 
     def test_thin_bars_before_a_bright_sky(self):
         """A gate, on Dec 5, 2026: the browser scales it a little differently, half a pixel to the side, and nothing was done to it. A shade between the bars is still found."""
@@ -67,7 +87,7 @@ class AsTaken(unittest.TestCase):
         pixels[180:470, 366:590:19] = pixels[180:470, 367:590:19] = pixels[180:470, 368:590:19] = pixels[180:470, 369:590:19] = 40
         gate = Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8))
         whole = np.asarray(gate.resize((585, 390), Image.BILINEAR).transform((585, 390), Image.AFFINE, (1, 0, .5, 0, 1, 0), Image.BILINEAR), float)
-        paint = lambda part: altered(Image.fromarray(part.round().astype(np.uint8)), gate, (0, 0, 585, 390), GROUND)
+        paint = lambda part: altered(Image.fromarray(part.round().astype(np.uint8)), gate, (0, 0, 585, 390), GROUND, Image.new("RGB", (585, 390), SHEET))
         self.assertEqual(paint(whole), [])
         shaded = whole.copy()
         shaded[150:200, 230:300] = shaded[150:200, 230:300] * .8 + np.array(GROUND) * .2
@@ -138,7 +158,7 @@ class Altered(unittest.TestCase):
         self.assertTrue(self.changed(lambda pixels: pixels * .97))
 
     def test_a_photograph_that_is_not_there(self):
-        self.assertEqual(altered(page(photograph()), photograph(), (2000, 0, 3000, 600), GROUND), ["the photograph is not on the page"])
+        self.assertEqual(altered(page(photograph()), photograph(), (2000, 0, 3000, 600), GROUND, page(photograph())), ["the photograph is not on the page"])
 
 
 def ramp(shape=(500, 800), left=0.0, right=0.0, foot=0.0) -> np.ndarray:

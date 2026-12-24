@@ -26,7 +26,7 @@ TOUCHES = ("press", "stay", "linger", "sense")   # the word goes; the ground dra
 ARRIVALS = ("light", "word", "lines", "photograph")   # what comes first
 DOERS = ("word", "bar", "ground", "place", "light", "color", "visitor")   # what on the page does the act
 BY = ("director", "person", "nobody")
-WHY = ("settled", "no_idea", "eye_failed", "no_money", "no_time", "broken")
+WHY = ("settled", "no_place", "no_idea", "eye_failed", "no_money", "no_time", "broken")
 HAIR = 0.02      # of the photograph's width or height: nobody draws a box more exactly than that
 FOOT = 0.74      # of the photograph's height: under it stand bar, credits and sentence, except in the frame that has a strip of its own for them
 # What makes a visitor say "the same page again". How the picture stands on the page and where the words stand to it decide; typeface,
@@ -116,6 +116,7 @@ class Composition:
     because: str = ""
     at: Box | None = None       # where that thing is; None is the whole picture
     over: tuple[int, ...] = ()  # the things that must be seen on which letters may come to lie, by number: the file says why
+    on_phone: str = ""          # why the word stands where it does on a phone; on says it for a computer
     stands: str = ON_IT         # where the word stands on an upright window: in its place on the photograph, or above or under it as wide as the text, and then it has no place there
 
     @property
@@ -217,6 +218,7 @@ def read(data: Any) -> Composition:
     foot = _one_of(data["frame"]["foot"], "the foot", FEET) if type(data["frame"]) is dict and "foot" in data["frame"] else "photograph"
     frame = _keys({"phone": None} | {key: value for key, value in data["frame"].items() if key != "foot"} if type(data["frame"]) is dict else data["frame"], "frame", "kind", "focus", "phone", "shows")
     word = _keys({"over": None} | data["word"] if type(data["word"]) is dict else data["word"], "word", "place", "on", "wide", "phone", "over")
+    on = _keys({"wide": word["on"], "phone": None} if type(word["on"]) is str else word["on"], "word.on", "wide", "phone")   # a file from before there were two holds one line
     moves = _keys(data["moves"], "moves", "kind", "light")
     icon = _keys(data["icon"], "icon", "of", "finish")
     touch = _keys(data["touch"], "touch", "kind", "on", "at", "says")
@@ -249,6 +251,8 @@ def read(data: Any) -> Composition:
     if type(word["phone"]) is str and word["phone"] not in BESIDE_IT:
         raise Impossible("on a phone the word has a place on the photograph, or it is " + " or ".join(f"{name} ({where})" for name, where in BESIDE_IT.items()))
     stands = word["phone"] if type(word["phone"]) is str else ON_IT
+    if type(word["on"]) is dict and on["phone"] is None and stands == ON_IT:
+        raise Impossible("on a phone the word has a place on the photograph, and word.on.phone says why there")
     if stands != ON_IT and place == "page":
         raise Impossible("on a phone the word stands above or under a picture that runs out into the ground there: a word on the page's ground has no place beside it")
     where = [None if stands != ON_IT and window == "phone" else _box(word[window], f"the word's place on a {window} window", place != "page", "the word lies on the photograph unless its place is the page") for window in ("wide", "phone")]
@@ -286,7 +290,8 @@ def read(data: Any) -> Composition:
             raise Impossible(f"the {name} can't be read on the ground: it needs {least} to 1")
     return Composition(
         picture=kind, frame=framed, place=place, moves=moved, bar=bar, arrival=arrival, sentence=_one_of(data["sentence"], "the sentence's place", SENTENCES),
-        verb=_line(act["verb"], "the act's verb"), by=by, says=_line(act["says"], "what happens"), on=_line(word["on"], "what the word lies on"),
+        verb=_line(act["verb"], "the act's verb"), by=by, says=_line(act["says"], "what happens"), on=_line(on["wide"], "the reason for the word's place on a computer"),
+        on_phone="" if on["phone"] is None else _line(on["phone"], "the reason for the word's place on a phone"),
         wide=where[0], phone=where[1], focus=_shares(frame["focus"], "focus", 2), focus_phone=_shares(frame["focus"] if frame["phone"] is None else frame["phone"], "focus on a phone", 2), shows=shows, keep=keep,
         light=light,
         starts=_box(picture["starts"], "where the colour starts", moved == "color", "only colour that moves has one"),

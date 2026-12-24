@@ -2,7 +2,7 @@
 
 ideas      the director says what must be seen, and composes three pages, each with an act of its own
 refine     every page is built and measured, fresh eyes look at it, each from one side (principles.toml), and the director answers each of their faults: changed,
-           or kept with a reason. Then they look again, as new questions (refine.py)
+           or kept with a reason. Then they look again, as new questions, and a change that lost what held the page together is taken back (refine.py)
 choose     fresh eyes compare the finished pages in pairs; where they don't agree, the director decides or one more fresh eye does (variations.py)
            The page also has to be better than the plain one
 
@@ -22,8 +22,8 @@ from src.site_publish import answers, composition as made, parts, principles as 
 from src.site_publish.answers import Broken
 from src.site_publish.composer import CARDS, DATA, FORM, PARTS, THE_LINE, Built, Stop, Tonight, file_of
 from src.site_publish.composition import Composition, Impossible
-from src.site_publish.refine import CHANGED, KEPT, MAKERS, Answer, Entry, Finding, Refined, Refining, Reviewer, same_fault
-from src.site_publish.variations import LETTERS, WANTED, Varied, vary
+from src.site_publish.refine import CHANGED, KEPT, MAKERS, Answer, Entry, Finding, Lost, Refined, Refining, Reviewer, same_fault
+from src.site_publish.variations import LETTERS, WANTED, Choice, Varied, vary
 from src.site_publish.way_out import way_out
 from src.zeitgeist.photo_facts import _box, _shares
 
@@ -31,6 +31,9 @@ Asking = Callable[[str, str, Sequence[tuple[bytes, str]]], str]
 TRIES = 3                          # how often the director is asked for ideas until each can be built
 SAID = {"change": CHANGED, "keep": KEPT, "makers": MAKERS}
 UNSAID = "no reason was given"   # for word.over, when the director leaves letters on a thing
+HOLDING = ("picture", "frame", "word", "sentence", "moves", "bar", "arrival", "colours")   # a change of one of these can take away what holds a page together
+WINDOWS = ("On a computer", "On a phone")
+ANSWERING = "two parts"
 COMPARED = ("arrival", "loud")     # the pictures by which two pages are compared, and by which the director sees its own
 
 ASKED = f"""You are the art director of a page that is made new every night: one word, one sentence, one photograph and a piece of music. The word and the sentence stand for what people lived through that day."""
@@ -58,7 +61,7 @@ ONE_MORE = "Compose one page more. You are told which of yours are finished, and
 
 ANSWER = f"""{ASKED} These are your pages of tonight that are still on their way. The first two pictures are the photograph with its quiet places and lit places, for a computer and a phone; then come two for each page, in the order of their letters: how it arrives, and how it stands and plays. People who know nothing of you or your ideas have looked at each page, each from one side. For every page you are told each fault that they named and that is still open, with its number, its place and the principle it is about, and what was tried before. What could be stronger is no fault and needs no answer; use it when a change can take it in.
 
-Answer every fault of every page: "change", or "keep" with a reason that a visitor could see on the page, or "makers" when no part that you can choose has to do with it: the player's sign and time, the credits and their links are made once for all nights, and why tells their makers what to mend. Your intention is no reason. One that stops can't be kept, and a page that needs its makers for it can't go up tonight. Mend the cause, not the place: one change may answer several faults, and a change that makes the page say less is none. Somebody who wasn't told anything has said what holds each version of a page together, the first one first: that is what must not get lost. Your change keeps it, on a computer as on a phone, or puts something in its place that ties the word to this one photograph more closely, and why says what. A word that would stand there with any photograph has lost its place. The act stays. Don't make your pages more alike. You are told what you had chosen for the principle of each fault: look there first. When a part is there for another principle now, change holds it in serves.
+Answer every fault of every page: "change", or "keep" with a reason that a visitor could see on the page, or "makers" when no part that you can choose has to do with it: the player's sign and time, the credits and their links are made once for all nights, and why tells their makers what to mend. Your intention is no reason. One that stops can't be kept, and a page that needs its makers for it can't go up tonight. Mend the cause, not the place: one change may answer several faults, and a change that makes the page say less is none. With each page stands what holds it together: what somebody saw there who wasn't told anything. Your own reasons for the word's place count too. That must not get lost, on a computer or on a phone. After your change somebody new says whether it's still so, and a change that isn't stronger than the page before it is taken back. Where that has happened you're told what it had cost: mend the fault without that. A word that would stand there with any photograph has lost its place. The act stays. Don't make your pages more alike. You are told what you had chosen for the principle of each fault: look there first. When a part is there for another principle now, change holds it in serves.
 The line. {THE_LINE}
 {PARTS}
 {DATA}
@@ -82,18 +85,64 @@ Answer only JSON: {{"page": "A", "why": "in one sentence, what on the page decid
 
 
 @dataclass
+class Holds:
+    """One sentence on what holds a page together. about: the word's place on a computer or on a phone, or the two parts that answer each other. own: the
+    director's, not a stranger's. so: whether a fresh eye has found it true and hanging on something in the picture; None while nobody was asked."""
+
+    says: str
+    about: str
+    own: bool = False
+    so: bool | None = None
+
+    @property
+    def counts(self) -> bool:
+        """What a stranger saw counts until somebody denies it; what only the director says counts once somebody has seen it."""
+        return self.so is True or self.so is None and not self.own
+
+
+@dataclass
 class Version:
-    """One state of a page: as the director wrote it, as the file holds it, and as it was built."""
+    """One state of a page: as the director wrote it, as the file holds it, and as it was built. holds has a stranger's older sentences before the newer ones. happens is what the last
+    eye that looked says happens on it, and tells whether that does any of tonight's sentence; None while nobody knows."""
 
     asked: dict[str, Any]
     file: dict[str, Any]
     composition: Composition
     built: Built
-    before: "Version | None" = None
+    holds: list[Holds] = field(default_factory=list)
+    happens: str = ""
+    tells: bool | None = None
+
+    def __post_init__(self) -> None:
+        """The director's reasons for the word's place. At the foot or the head of a phone the word has none: it stands there with any picture."""
+        page = self.composition
+        for window, why in zip(WINDOWS, (page.on, page.on_phone if page.on_a_phone == made.ON_IT else "")):
+            if why:
+                self.holds.append(Holds(f"{window}: {why}", window, own=True))
+
+    def seen(self, says: str, about: str) -> None:
+        if not any(one.says == says for one in self.holds):
+            self.holds.append(Holds(says, about))
 
     @property
-    def past(self) -> "list[Version]":
-        return [*(self.before.past if self.before else []), self]
+    def held(self) -> list[Holds]:
+        """What is asked about after a change: nothing that was denied, and one sentence of a stranger for each thing that it can be about. Strangers say the same in
+        other words on each new version, and with every sentence more, a good change is likelier to be taken back by mistake. One that was found so goes before the
+        others, and else it's the newest."""
+        in_question = sorted((one for one in self.holds if one.so is not False), key=lambda one: one.so is True)
+        return [*{(one.own, one.about): one for one in in_question}.values()]   # the last one of each stays
+
+    @property
+    def rivals(self) -> list[Holds]:
+        """Strangers' sentences about the same thing, none of them found so yet. Which of them is asked about after a change matters: a vague one outlives almost any."""
+        settled = {one.about for one in self.holds if one.so and not one.own}
+        unsettled = [one for one in self.holds if one.so is None and not one.own and one.about not in settled]
+        return [one for one in unsettled if sum(one.about == other.about for other in unsettled) > 1]
+
+    @property
+    def said_by_strangers(self) -> list[str]:
+        """What the director is told of it: what counts now, and what may count, because nobody has settled yet which of the rivals is so."""
+        return [one.says for one in self.holds if not one.own and (one in self.held or one in self.rivals)]
 
 
 @dataclass
@@ -172,8 +221,6 @@ class ArtDirector:
         self.principles = {one["id"]: " ".join(filter(None, (one["name"], tells.get(one["id"])))) for one in self.data["principle"]}
         self.decide = [one["id"] for one in self.data["principle"] if one["group"] != "never"]
         self.eyes = [Reviewer(one["id"], frozenset(one["again_after"]), one["when"].startswith("once")) for one in self.data["reviewer"] if not one.get("waits")]   # one that waits isn't asked
-        self.happens: dict[str, str] = {}   # what the last eye that looked said happens, by the act that was meant
-        self.held: dict[str, list[str]] = {}   # which two of its parts answer each other, as somebody said who saw the whole, for each version of a page, by the act too
         self.second: dict[tuple[str, int], tuple[Version, list[Finding] | None]] = {}   # what the second eye said, and of which page
         self.keep: list[Any] = []
         self.unread: Counter[Any] = Counter()   # questions whose answers nobody could read
@@ -235,7 +282,7 @@ class ArtDirector:
             self.lost = True
             raise Impossible("this page could not be built tonight, for a reason that has nothing to do with it") from fault
         self.first = False
-        return Version(asked, file, page, built, before)
+        return Version(asked, file, page, built, **({"happens": before.happens, "tells": before.tells} if before else {}))
 
     def _not_told(self, asked: dict[str, Any]) -> list[str]:
         """What a page took that isn't listed. It explains a refusal and makes none: a place that isn't listed may hold."""
@@ -281,6 +328,12 @@ class ArtDirector:
         return most if self._open(most) else 0
 
     @property
+    def no_place(self) -> bool:
+        """Whether no layout is left for tonight's word: of every picture, frame, place and mover, on a computer and on a phone at once, none can be read on this
+        photograph or all that can rest. Then nobody is asked anything. No page is built yet whose word stands beside the photograph on a computer."""
+        return not self.tonight.wide or self.tonight.stands is not None and not self._open(self.shapes_rest)
+
+    @property
     def wanted(self) -> int:
         """How many pages the night can have that aren't shades of one."""
         return min(WANTED, self._apart(self._open(self.shapes_rest))) if self.tonight.stands is not None else WANTED
@@ -304,7 +357,7 @@ class ArtDirector:
 
     def ideas(self, dropped: Sequence[Refined[Version]] = (), finished: Sequence[Refined[Version]] = ()) -> list[Version]:
         """The first versions: three of them, or one more when some are dropped or finished. What can't be built is asked again, with the reason."""
-        if not self.tonight.wide or self.tonight.stands == {}:   # no page is built yet whose word stands beside the photograph on a computer
+        if self.no_place:
             self.steps.append({"step": "ideas", "fault": "nothing can stand on this photograph"})
             return []
         more = bool(dropped or finished)
@@ -373,20 +426,28 @@ class ArtDirector:
                  for fault in book.weigh(self.data, answer["faults"]) if fault["mistake"] or not (eye.name == "place" and page.composition.picture == "drawing")]
         # on a drawing lines run behind the word by design, so what "place" would have stronger there is left out
         if eye.name == "meaning" and step == "eye":
-            self.happens[page.composition.says] = answer["happens"] or ""
-        if eye.name == "whole" and step == "eye" and answer["answer_each_other"]:
-            self.held.setdefault(page.composition.says, []).append(answer["answer_each_other"])
+            page.happens, page.tells = answer["happens"] or "", None
+        if eye.name == "whole" and step == "eye":
+            for window, why in zip(WINDOWS, answer["place"]):
+                if why and (window == WINDOWS[0] or page.composition.on_a_phone == made.ON_IT):
+                    page.seen(f"{window} the largest letters have their place from this: {why}", window)
+            if answer["answer_each_other"]:
+                page.seen(answer["answer_each_other"], ANSWERING)
         between = self._between_the_lines(eye.name, answer, page)
         if step == "eye" and not between and ((eye.name == "meaning") or own and eye.name == "touch"):
             said = answer["happens"] if eye.name == "meaning" else answer["gave"][names.index("touch-picture") - 1]
-            between = self._of_tonight("act" if eye.name == "meaning" else "touch", one["matched"], said)
+            tells = self._of_tonight(one["matched"], said)
+            if eye.name == "meaning":
+                page.tells = tells
+            if tells is False:   # no more than a remark
+                between = [Finding("act" if eye.name == "meaning" else "touch", "nothing that happens here does what tonight's sentence says", remark=True)]
         return found + [replace(fault, eye=eye.name) for fault in between]
 
-    def _of_tonight(self, principle: str, field: str, said: str) -> list[Finding]:
-        """Whether a fresh eye without any picture finds nothing of tonight's sentence in what was seen, twice. It's no more than a remark, and when a part is done
-        nothing is said."""
+    def _of_tonight(self, field: str, said: str) -> bool | None:
+        """Whether a fresh eye without any picture finds something of tonight's sentence in what was seen: no only when it has found nothing twice, and None when it
+        gave no answer."""
         told = book.carried(self.data, field, said, (self.tonight.word, self.tonight.sentence), lambda question, read: self.asked("match", question, [], read))
-        return [Finding(principle, "nothing that happens here does what tonight's sentence says", remark=True)] if told and not told[0] else []
+        return bool(told[0]) if told else None
 
     def _between_the_lines(self, eye: str, answer: Mapping[str, Any], page: Version) -> list[Finding]:
         """What an answer says without calling it a fault."""
@@ -415,6 +476,49 @@ class ArtDirector:
             self.second[eye.name, id(page)] = page, others
         return any(same_fault(found, other) or found.principle == other.principle and found.picture != other.picture for other in others or ())
 
+    def check(self, page: Version, sentences: Sequence[Holds]) -> None:
+        """A fresh eye says which of these are so of this page, and hang on something in the picture. A sentence that has its answer isn't asked again."""
+        new = [one for one in sentences if one.so is None]
+        said = self.asked("first", book.first(self.data, [("parts" if one.about == ANSWERING else "place", one.says) for one in new]), self._as_held(page), lambda text: book.read_first(text, len(new))) if new else None
+        for one, answer in zip(new, said or ()):
+            one.so = answer["so"] and bool(answer["hangs_on"])
+        self._write_down("first", page, new, said)
+
+    def _write_down(self, step: str, page: Version, sentences: Sequence[Holds], said: Sequence[Mapping[str, Any]] | None) -> None:
+        """What a reader of these sentences was given and what the answers were, for somebody who checks these readers later. about is named more closely here than to the reader. files
+        is the fingerprint of the page whose picture the reader saw."""
+        if said:
+            self.steps.append({"step": step, "files": page.built.files, "said": [{"about": one.about, "says": one.says, **answer} for one, answer in zip(sentences, said)]})
+
+    def what_is_lost(self, old: Version, new: Version) -> Lost | None:
+        """What a changed page doesn't have any more of what held the old one together: a fresh eye that sees only the new one says of each sentence whether it's
+        still so. Whether it had ever been so of the old one is asked only of what is gone, since what never was can't be lost, and before that of sentences that say
+        different things of the same place. Mostly there is neither, and nobody has to be asked. None when nobody could say what is still so."""
+        if old.tells and (new.tells is False or not new.happens):
+            return Lost(idea=("what happens on it did something of tonight's sentence, and now nothing does",))
+        said, gone = [], []
+        known = {one.says: one.so for one in old.holds}
+        if any(old.file[part] != new.file[part] if part != "word" else {**old.file[part], "on": None, "over": None} != {**new.file[part], "on": None, "over": None} for part in HOLDING):
+            self.check(old, old.rivals)
+            held = old.held
+            said = self.asked("held", book.after(self.data, [one.says for one in held]), self._as_held(new), lambda text: book.read_after(text, len(held))) if held else []
+            self._write_down("held", new, held, said)
+            gone = [one for one, answer in zip(held, said or ()) if not answer["still"]]
+            try:
+                self.check(old, gone)
+            except Stop:
+                pass   # nobody could say whether it was ever so, and then what a stranger saw counts
+            known = {one.says: False if one in gone else one.so for one in held} if said is not None else {}   # of the new one nothing is known then
+        there = {one.says for one in new.holds}
+        # the director's stand in the file; one that isn't there any more is asked about for this change alone
+        new.holds[:0] = [Holds(one.says, one.about) for one in old.held if not one.own and one.says not in there]
+        for one in new.holds:
+            one.so = known.get(one.says, one.so)
+        return None if said is None else Lost(*(tuple(one.says for one in gone if one.counts and one.own is own) for own in (False, True)))
+
+    def _as_held(self, page: Version) -> list[bytes]:
+        return [page.built.pictures[name] for name in self.data["held"]["pictures"]]
+
     def answers(self, pages: Mapping[str, Refining[Version]]) -> dict[str, Answer[Version] | None]:
         """The director answers the open faults of all its pages at once, and changes what it says it changes. A page whose answer can't be used is asked again
         once, by itself, with the reason; the others stand."""
@@ -431,7 +535,7 @@ class ArtDirector:
                 shown += (built := getattr(fault, "pictures", ()))
                 why[letter] = {"your last answer could not be used": str(fault), **({"tried, and it holds before the build": way} if (way := getattr(fault, "way_out", "")) else {}), **({"this is how it came out, picture": len(shown)} if built else {})}
             told = {**self.told, **self._tonight(), **self._things(settled=True), "principles": self.principles, "parts can serve": self.data["serves"], "one of these serves act, by what does the act": self.data["does"], **({"what earlier nights taught": list(self.remembered)} if self.remembered else {}),
-                    "your pages": {letter: {"page": on.page.asked, "what holds it together": self.held.get(on.page.composition.says, []), "faults": _numbered(on.todo, on.page.file["serves"]), "could be stronger": [remark.says for remark in on.remarks], "tried before": [one.asked for one in on.page.past[:-1]],
+                    "your pages": {letter: {"page": on.page.asked, "what holds it together": on.page.said_by_strangers, "faults": _numbered(on.todo, on.page.file["serves"]), "could be stronger": [remark.says for remark in on.remarks], "tried before": [one.asked for one in on.versions if one is not on.page], **({"your last change was taken back": on.taken_back} if on.taken_back else {}),
                                             **({"no time is left": TOO_LATE} if on.last else {}), **why.get(letter, {})}
                                    for letter, on in left.items()}}
             answer = self.asked("answer", f"{ANSWER}\nTonight, as JSON:\n{json.dumps(told, ensure_ascii=False)}",
@@ -474,21 +578,21 @@ class ArtDirector:
             parts = {**parts, "serves": {**page.asked["serves"], **parts["serves"]}}
         if "word" not in parts and {"picture", "frame", "sentence", "moves"} & set(parts):   # letters can stand elsewhere now, so a reason why they may lie somewhere is given anew
             parts = {**parts, "word": {**page.asked["word"], "over": None}} if page.asked["word"].get("over") else parts
-        if made.without_reasons(asked := {**page.asked, **parts}) in [made.without_reasons(one.asked) for one in page.past]:
+        if made.without_reasons(asked := {**page.asked, **parts}) in [made.without_reasons(one.asked) for one in on.versions]:
             raise Broken("this page has been there before")
         new = self.version(asked, page, heard=heard)
         return Answer(new, frozenset(name for name in {*parts, "word"} if new.file[name] != page.file[name] or name == "touch" and new.file.get("sense") != page.file.get("sense")), said)
 
     def act_is_seen(self, page: Version) -> str | None:
         """The act was written down before the page was built. Somebody who sees only two sentences says whether an untold eye saw the same."""
-        pair = [page.composition.says, self.happens.get(page.composition.says, "")]
+        pair = [page.composition.says, page.happens]
         self.lot.shuffle(pair)
         if self.asked("same", f"{SAME}\n{json.dumps(pair, ensure_ascii=False)}", [], _read_same):
             return None
-        return f"somebody who wasn't told saw this happen instead: {self.happens.get(page.composition.says, 'nothing')}"
+        return f"somebody who wasn't told saw this happen instead: {page.happens or 'nothing'}"
 
     def begin(self, page: Version) -> Refining[Version]:
-        self.under_way.append(Refining(page, self.eyes, self.look, self.confirm, {"act": self.act_is_seen}))
+        self.under_way.append(Refining(page, self.eyes, self.look, self.confirm, {"act": self.act_is_seen}, self.what_is_lost))
         return self.under_way[-1]
 
     @property
@@ -506,7 +610,7 @@ class ArtDirector:
         """The director says which of its finished pages goes up, and which principle decided."""
         letters, pages = tuple(LETTERS[:len(finished)]), [one.page for one in finished]
         told = {**self.told, "principles": {name: self.principles[name] for name in self.decide}, "last pages": made.resting(self.lately, self.shapes_rest),
-                "your pages": {letter: {"act": one.page.composition.says, "could be stronger": [entry.finding.says for entry in one.entries if entry.finding.remark or entry.answer != CHANGED]} for letter, one in zip(letters, finished)}}
+                "your pages": {letter: {"act": one.page.composition.says, "what holds it together": one.page.said_by_strangers, "could be stronger": [entry.finding.says for entry in one.entries if entry.finding.remark or entry.answer != CHANGED]} for letter, one in zip(letters, finished)}}
         answer = self.asked("choose settle", f"{SETTLE}\nTonight, as JSON:\n{json.dumps(told, ensure_ascii=False)}", [page.built.pictures[name] for page in pages for name in COMPARED],
                             lambda text: _read_letter(text, "page", letters, self.decide))
         return (letters.index(answer[0]), *answer[1:]) if answer else None
@@ -523,17 +627,26 @@ class ArtDirector:
         except Stop:
             return unasked
 
+    def clearly_better(self, page: Version) -> bool:
+        """For a page that could go up but lost what held it together: it takes the plain one's place only when it is preferred twice, whichever stands first."""
+        try:
+            return self.plain is None or self.better(page.built, self.plain) == 0 and self.better(self.plain, page.built) == 1
+        except Stop:
+            return False
+
     def run(self) -> tuple[Varied[Version] | None, str]:
         ideas = self.ideas()
         if not ideas:
-            return None, "broken" if self.lost else "no_idea"
+            return None, "no_place" if self.no_place else "broken" if self.lost else "no_idea"
         varied = vary(ideas, self.begin, self.answers, self.another, self.settle)
         if varied.choice and not self.better_than_plain(varied.choice.page):   # then the next finished one that is
             rest = (one.page for one in varied.finished if one.page is not varied.choice.page)
             page = next((page for page in rest if self.better_than_plain(page, unasked=False)), None)   # where one has lost, the next has to win
             varied.choice = replace(varied.choice, page=page, by="plain") if page else None
-            return varied, varied.why if page else "no_idea"
-        return varied, varied.why
+        if not varied.choice and not varied.finished:
+            left = sorted((one.idea_lost for one in varied.dropped if one.idea_lost), key=lambda one: one.weight())[:1]   # one alone: with every other try it would grow likelier that one of them is preferred by chance
+            varied.choice = next((Choice(one.page, "idea lost") for one in left if self.clearly_better(one.page)), None)
+        return varied, varied.why if varied.choice else varied.why or "no_idea"
 
 
 def night(director: ArtDirector) -> Night:
@@ -556,8 +669,11 @@ def night(director: ArtDirector) -> Night:
 def record(director: ArtDirector, varied: Varied[Version] | None) -> dict[str, Any]:
     """The night for somebody who wasn't there: every idea with its versions, what was found and what became of it, who won and why. Private."""
     def told(refined: Refined[Version]) -> dict[str, Any]:
-        return {"act": refined.page.composition.says, "finished": refined.done, "open": refined.why, "rounds": refined.rounds, "went back": refined.went_back, "versions": [one.asked for one in refined.page.past],
-                "files": [one.built.files for one in refined.page.past],
+        return {"act": refined.page.composition.says, "finished": refined.done, "open": refined.why, "rounds": refined.rounds, "went back": refined.went_back, "versions": [one.asked for one in refined.versions],
+                "files": [one.built.files for one in refined.versions],
+                "what holds each together": [[{"says": one.says, "said by": "the director" if one.own else "a stranger", "is so": one.so} for one in version.holds] for version in refined.versions],
+                "each change": [{"version": [one is each.page for one in refined.versions].index(True) + 1, "stronger": each.stronger, "why": each.why} for each in refined.compared],
+                **({"could go up but lost its idea": {"version": [one is refined.idea_lost.page for one in refined.versions].index(True) + 1, "faults": [one.finding.says for one in refined.idea_lost.there]}} if refined.idea_lost else {}),
                 "faults": [{"principle": entry.finding.principle, "what": entry.finding.says, "seen by": entry.by, "stops": entry.finding.stops, "answer": "none needed" if entry.finding.remark else entry.answer, "why": entry.why, "came back": entry.again}
                            for entry in refined.entries]}
     out: dict[str, Any] = {**director.told, "must be seen": [list(box) for box in director.keep], "steps": director.steps}

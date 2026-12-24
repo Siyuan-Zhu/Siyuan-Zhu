@@ -2,7 +2,7 @@
 from dataclasses import replace
 import unittest
 
-from src.site_publish.refine import CHANGED, KEPT, LEFT, MAKERS, Answer, Entry, Finding, Refining, Reviewer, _file, refine
+from src.site_publish.refine import CHANGED, KEPT, LEFT, MAKERS, Answer, Entry, Finding, Look, Lost, Refining, Reviewer, _file, refine
 
 PLACE, OTHER = (0.1, 0.1, 0.3, 0.2), (0.6, 0.6, 0.9, 0.9)
 GAP = Finding("craft", "the gap under the word is wider than the others", box=PLACE)
@@ -181,7 +181,266 @@ class ItIsNot(unittest.TestCase):
         done = night.run()
         self.assertTrue(done.done and done.went_back)
         self.assertEqual(done.page, frozenset([GAP]))
-        self.assertFalse(Night([PALE], mends=False).run().went_back)   # it was never sound
+
+
+def at(number, **more):
+    """A small fault with a place of its own."""
+    return Finding("craft", f"fault {number}", box=(number / 10, 0, number / 10 + .05, .1), **more)
+
+
+class TheStrongestWins(unittest.TestCase):
+    """Versions by name, each with what one eye finds on it, and a director that hands in the next name whatever it is told."""
+
+    def run_through(self, faults, lost=None, eyes=(SPACE,), confirm=lambda *_: True, end=None):
+        names, self.told = list(faults), []
+        lost = lost or {}
+
+        def gone(old, new):
+            self.told.append((old, new))
+            if end == new:
+                raise InterruptedError
+            return lost.get(new, Lost())
+        on = Refining(names[0], eyes, lambda eye, page: faults[page] if type(faults[page]) is list else faults[page][eye.name], confirm, lost=gone)
+        self.answers = []
+        try:
+            while on.end is None:
+                on.look()
+                if on.end is None:
+                    self.answers.append((on.page, [entry.finding.says for entry in on.todo.values()], on.taken_back))
+                    new = names[len(on.versions)] if len(on.versions) < len(names) else None
+                    on.take(Answer(new, frozenset({"word"}), {number: (CHANGED, "mended") for number in on.todo}))
+        except InterruptedError:
+            on.stop()
+        return on.end
+
+    def test_one_that_lost_what_a_stranger_had_seen_never_wins(self):
+        done = self.run_through({"old": [GAP], "new": []}, {"new": Lost(idea=("the word ends at the door",))})
+        self.assertEqual((done.page, done.done, done.went_back, done.idea_lost), ("old", True, True, None))
+        self.assertEqual(self.answers[1], ("old", [GAP.says], "it lost what held the page together: the word ends at the door"))
+        self.assertEqual([(one.page, one.stronger, one.why) for one in done.compared], [("new", False, "it lost what held the page together: the word ends at the door")])
+
+    def test_one_that_stops_weighs_more_than_all_others_and_a_heavy_one_more_than_two_small(self):
+        self.assertEqual(self.run_through({"old": [PALE], "new": [EMPTY, at(3), at(4)]}).versions, ["old", "new"])
+        self.assertEqual(self.run_through({"old": [EMPTY], "new": [at(3), at(4)]}).page, "new")
+        self.assertEqual(self.run_through({"old": [at(3), at(4)], "new": [EMPTY]}).page, "old")
+
+    def test_a_heavy_fault_that_one_eye_saw_takes_no_page_back_until_a_second_one_sees_it(self):
+        asked = []
+        for seen, page in ((False, "new"), (True, "old")):
+            done = self.run_through({"old": [at(3), at(4)], "new": [EMPTY]}, confirm=lambda found, page: asked.append((found.principle, page)) or seen)
+            self.assertEqual(done.page, page)
+        self.assertEqual(asked, [(EMPTY.principle, "new")] * 2)
+        for versions in ({"old": [EMPTY, PALE], "new": [EMPTY]}, {"old": [at(3)], "new": [PALE, EMPTY]}):   # where it doesn't decide, nobody is asked
+            asked.clear()
+            self.run_through(versions, confirm=lambda found, page: asked.append((found.principle, page)) or True)
+            self.assertNotIn((EMPTY.principle, "new"), asked)
+
+    def test_a_heavy_fault_that_both_pages_have_weighs_the_same_on_both(self):
+        """Nobody but the first eye sees either of the heavy ones, so the third page is the second one with a small fault more."""
+        asked, other = [], replace(EMPTY, box=PLACE, says="the line is lost")
+        versions = {"first": [PALE, at(1)], "second": [EMPTY, at(1)], "third": [other, at(1), at(3)]}
+        done = self.run_through(versions, confirm=lambda found, page: asked.append((found.says, page)) or found.stops)
+        self.assertEqual((done.page, [one.stronger for one in done.compared]), ("second", [True, False]))
+        self.assertEqual(asked.count((EMPTY.says, "second")), 1)
+        asked.clear()   # when the new one still weighs more, the old one needs no second eye
+        self.run_through(versions, confirm=lambda found, page: asked.append((found.says, page)) or True)
+        self.assertNotIn((EMPTY.says, "second"), asked)
+
+    def test_a_second_eye_that_has_answered_isn_t_asked_again(self):
+        asked = []
+        on = Refining("old", [SPACE], lambda *_: [], lambda found, page: asked.append(page) or False)
+        two = [Entry(replace(EMPTY, principle=name), ["space"], 1) for name in ("sound", "purpose")]
+        self.assertTrue(on._stronger(Look("new", two, sound=True), Look("old", [Entry(EMPTY, ["space"], 1, seen_twice=True)], sound=True))[0])
+        self.assertEqual(asked, ["new", "new"])
+
+    def test_a_second_eye_speaks_of_the_page_that_it_was_shown(self):
+        """It denied the fault on the second page. On the third one somebody names it again, and there it is so."""
+        asked = []
+        done = self.run_through({"first": [at(1), at(2), at(3)], "second": [EMPTY, at(1)], "third": [EMPTY]}, confirm=lambda found, page: asked.append(page) or page == "third")
+        self.assertEqual((done.page, asked), ("second", ["second", "third"]))
+
+    def test_an_eye_that_was_denied_on_an_earlier_page_doesn_t_count_on_this_one(self):
+        asked, eyes = [], (SPACE, Reviewer("type", frozenset({"word"})))
+        done = self.run_through({"first": {"space": [at(1), at(2), at(3)], "type": []}, "second": {"space": [EMPTY, at(1)], "type": []}, "third": {"space": [], "type": [EMPTY]}}, eyes=eyes, confirm=lambda found, page: asked.append(page) or False)
+        self.assertEqual((done.page, asked), ("third", ["second", "third"]))
+
+    def test_what_only_the_director_said_is_worth_less_than_a_heavy_fault_and_more_than_a_small_one(self):
+        own = {"new": Lost(own=("on a phone: it ends at the door",))}
+        self.assertEqual(self.run_through({"old": [EMPTY], "new": []}, own).page, "new")
+        done = self.run_through({"old": [GAP], "new": []}, own)
+        self.assertEqual((done.page, done.compared[0].why), ("old", "what you had said of the page isn't so any more: on a phone: it ends at the door"))
+
+    def test_of_the_small_ones_what_two_eyes_named_comes_first(self):
+        both, one = {"space": [at(1)], "type": [at(1)]}, {"space": [at(3), at(4)], "type": []}
+        self.assertEqual(self.run_through({"old": both, "new": one}, eyes=(SPACE, TYPE)).page, "new")
+        self.assertEqual(self.run_through({"old": {"space": [at(1), at(2)], "type": []}, "new": {"space": [at(3)], "type": []}}, eyes=(SPACE, TYPE)).page, "new")
+
+    def test_when_all_is_the_same_the_earlier_one_stays(self):
+        done = self.run_through({"old": [GAP], "new": [at(5)]})
+        self.assertEqual((done.page, done.compared[0].why), ("old", "it took no fault away, and it brought this: fault 5"))
+
+    def test_a_small_fault_of_the_new_version_counts_although_it_asks_for_no_answer(self):
+        """Whoever looks again finds some every time, so it begins nothing anew. But a page with three new ones isn't the better one."""
+        done = self.run_through({"old": [GAP], "new": [at(3), at(4), at(5)]})
+        self.assertEqual((done.page, done.compared[0].why), ("old", "its faults weigh more than those before it, and it brought this: fault 3; fault 4; fault 5"))
+
+    def test_a_mere_remark_doesn_t_count(self):
+        self.assertEqual(self.run_through({"old": [GAP], "new": [at(3, remark=True), at(4, remark=True)]}).page, "new")
+
+    def test_what_was_kept_is_on_both(self):
+        """A reason doesn't take a fault away, so the next version may not look better for it."""
+        on = Refining("old", [SPACE], lambda eye, page: [GAP, at(5)], lambda *_: False)
+        on.look()
+        on.take(Answer("new", frozenset({"word"}), {0: (KEPT, "the empty half is the snow"), 1: (CHANGED, "mended")}))
+        on.look()
+        self.assertEqual((on.page, on.taken_back), ("old", "it took no fault away"))
+        self.assertEqual([entry.answer for entry in on.now.entries], [KEPT, None])   # and it stays settled there
+
+    def test_a_fault_left_to_the_makers_that_went_with_a_change_speaks_for_it(self):
+        other = replace(PALE, box=PLACE)
+        faults = {"old": [PALE, other], "new": [other]}
+        on = Refining("old", [SPACE], lambda eye, page: faults[page], lambda *_: True)
+        on.look()
+        on.take(Answer("new", frozenset({"word"}), {0: (MAKERS, "the credits need more room"), 1: (CHANGED, "mended")}))
+        on.look()
+        self.assertEqual((on.page, on.compared[0].stronger), ("new", True))
+
+    def test_two_changes_that_each_lose_something_both_begin_at_the_first_version(self):
+        lost = {name: Lost(idea=("the word ends at the door",)) for name in ("second", "third")}
+        done = self.run_through({"first": [GAP], "second": [], "third": []}, lost)
+        self.assertEqual((done.page, done.rounds, self.told), ("first", 3, [("first", "second"), ("first", "third")]))
+
+    def test_after_going_back_the_old_faults_are_open_again_and_the_new_ones_are_not(self):
+        self.run_through({"old": [GAP, at(5)], "new": [PALE]})
+        self.assertEqual(self.answers[1][:2], ("old", [GAP.says, "fault 5"]))
+
+    def test_after_going_back_the_eyes_look_for_what_stood_on_the_older_version(self):
+        asked, faults = [], {"old": {"space": [GAP], "type": []}, "new": {"space": [PALE], "type": [PALE]}, "newest": {"space": [], "type": []}}
+        on = Refining("old", [SPACE, TYPE], lambda eye, page: asked.append((page, eye.name)) or faults[page][eye.name], lambda *_: True)
+        for new in ("new", "newest"):
+            on.look()
+            on.take(Answer(new, frozenset({"colours"} if new == "new" else {"word"}), {number: (CHANGED, "mended") for number in on.todo}))
+        on.look()
+        self.assertEqual(asked[2:], [("new", "space"), ("new", "type"), ("newest", "space")])   # who found nothing on the old one and whose part is the same needn't look
+        self.assertEqual((on.end.page, on.end.done), ("newest", True))
+
+    def test_one_that_could_go_up_but_lost_its_idea_is_kept_in_reserve(self):
+        lost = {name: Lost(idea=("the word ends at the door",)) for name in ("second", "third")}
+        done = self.run_through({"first": [PALE], "second": [GAP], "third": []}, lost)
+        self.assertEqual((done.done, done.page, done.why, done.idea_lost.page), (False, "first", [f"{PALE.principle}: {PALE.says}"], "third"))
+        self.assertEqual(self.run_through({"first": [PALE], "second": [], "third": [GAP]}, lost).idea_lost.page, "second")
+        self.assertIsNone(self.run_through({"first": [PALE, replace(PALE, box=PLACE)], "second": [PALE]}, lost).idea_lost)   # that one can't go up either
+
+    def test_in_reserve_a_heavy_fault_weighs_more_than_a_small_one(self):
+        lost = {name: Lost(idea=("the word ends at the door",)) for name in ("second", "third")}
+        done = self.run_through({"first": [PALE], "second": [at(3), at(4)], "third": [EMPTY]}, lost)
+        self.assertEqual((done.idea_lost.page, len(done.idea_lost.there)), ("second", 2))
+
+    def test_a_fault_that_only_the_newer_version_was_asked_for_is_mended_and_not_taken_back(self):
+        """While something stops a page nobody asks what it has to show, and some eyes wait. What they find later was there all along."""
+        late = Reviewer("whole", frozenset({"word"}), late=True)
+        for proofs, eyes in (({"meaning": lambda page: "nobody sees what happens" if page == "second" else None}, (SPACE,)), (None, (SPACE, late))):
+            hidden = replace(PALE, principle="together")
+            faults = {"first": {"space": [PALE], "whole": [hidden]}, "second": {"space": [], "whole": [hidden]}, "third": {"space": [], "whole": []}}
+            names, on = iter(("second", "third")), Refining("first", eyes, lambda eye, page: faults[page][eye.name], lambda *_: True, proofs)
+            done = refine(on, lambda on: Answer(next(names), frozenset({"word"}), {number: (CHANGED, "mended") for number in on.todo}))
+            self.assertEqual((done.page, done.done, [one.stronger for one in done.compared]), ("third", True, [True, True]))
+
+    def test_one_that_can_go_up_wins_over_one_that_can_t(self):
+        """The heavy fault is new, so it asks for no answer, and by the numbers the two are the same."""
+        new = replace(EMPTY, box=PLACE)
+        self.assertEqual(self.run_through({"old": [EMPTY], "new": [new]}).page, "new")
+        self.assertEqual(self.run_through({"old": [EMPTY], "new": [new]}, {"new": Lost(own=("it ends at the door",))}).page, "new")
+        self.assertEqual(self.run_through({"old": [EMPTY], "new": [new]}, {"new": Lost(idea=("it ends at the door",))}).idea_lost.page, "new")
+
+    def test_a_heavy_fault_that_a_second_eye_doesn_t_see_is_a_small_one(self):
+        slip = replace(PALE, heavy=True, box=PLACE)
+        done = self.run_through({"old": [EMPTY], "new": [slip]}, confirm=lambda found, page: found != slip)
+        self.assertTrue(done.compared[0].stronger)
+
+    def test_one_that_can_go_up_is_never_given_away_for_one_that_can_t(self):
+        """The new version has fewer small faults, and one eye names a heavy one there. The money ends before the director can answer it."""
+        for denied, page in ((True, "new"), (False, "old")):   # what a second eye denies is small, and small faults are left
+            faults = {"old": {"space": [at(1), at(2)], "type": []}, "new": {"space": [], "type": [replace(EMPTY, stops=denied)]}}
+            on = Refining("old", [SPACE, Reviewer("type", frozenset({"word"}), late=False)], lambda eye, page: faults[page][eye.name], lambda *_: not denied)
+            on.look()
+            on.take(Answer("new", frozenset({"word"}), {number: (CHANGED, "mended") for number in on.todo}))
+            on.look()
+            if on.end is None:
+                on.stop()
+            self.assertEqual((on.end.page, on.end.done), (page, True))
+
+    def test_the_money_ends_while_a_second_eye_is_asked_and_nothing_is_half_written(self):
+        def ends(*_):
+            raise InterruptedError
+        on = Refining("old", [SPACE], lambda eye, page: [PALE, GAP], lambda found, page: found == PALE or ends())
+        on.look()
+        with self.assertRaises(InterruptedError):
+            on.take(Answer("new", frozenset({"word"}), {0: (CHANGED, "mended"), 1: (KEPT, "the empty half is the snow")}))
+        on.stop()
+        self.assertFalse(on.end.done)
+
+    def test_a_fault_where_there_was_a_mere_remark_counts(self):
+        done = self.run_through({"old": [GAP, replace(EMPTY, remark=True)], "new": [EMPTY]})
+        self.assertEqual((done.page, done.compared[0].stronger), ("old", False))
+
+    def test_a_version_that_no_longer_shows_what_it_has_to_is_taken_back(self):
+        proofs = {"meaning": lambda page: "nobody sees what happens" if page == "new" else None}
+        on = Refining("old", [SPACE], lambda eye, page: [GAP] if page == "old" else [], lambda *_: True, proofs)
+        on.look()
+        on.take(Answer("new", frozenset({"word"}), {0: (CHANGED, "mended")}))
+        on.look()
+        self.assertEqual((on.page, on.taken_back), ("old", "its faults weigh more than those before it, and it brought this: nobody sees what happens"))
+
+    def test_an_eye_that_answers_a_round_later_still_decides(self):
+        """Until then the new version is neither the best nor taken back."""
+        looks = iter([[], None, None, []])
+        on = Refining("old", [SPACE, Reviewer("type", frozenset({"word"}))], lambda eye, page: next(looks) if eye is not SPACE else [GAP] if page == "old" else [], lambda *_: True)
+        on.look()
+        on.take(Answer("new", frozenset({"word"}), {0: (CHANGED, "mended")}))
+        on.look()
+        self.assertEqual((on.page, on.compared, on.end), ("new", [], None))
+        on.take(None)
+        on.look()
+        self.assertEqual((on.end.page, on.end.done), ("new", True))
+
+    def test_what_another_eye_sees_at_the_place_that_was_mended_counts(self):
+        faults = {"old": {"space": [EMPTY], "type": [at(1)]}, "new": {"space": [], "type": [EMPTY]}}
+        done = self.run_through(faults, eyes=(SPACE, TYPE))
+        self.assertEqual([(entry.by, entry.answer, entry.finding.later) for entry in done.entries], [(["space"], CHANGED, False), (["type"], CHANGED, False), (["type"], None, True)])
+
+    def test_what_was_lost_is_asked_only_when_the_change_would_win_without_it(self):
+        self.run_through({"old": [GAP], "new": [at(5)]})
+        self.assertEqual(self.told, [])
+        self.run_through({"old": [GAP], "new": [EMPTY]})
+        self.assertEqual(self.told, [])
+        self.run_through({"old": [GAP], "new": []})
+        self.assertEqual(self.told, [("old", "new")])
+
+    def test_taken_back_in_the_last_round_to_one_that_can_t_go_up_nothing_is_asked_any_more(self):
+        self.run_through({"first": [PALE], "second": [PALE], "third": [PALE]})
+        self.assertEqual(len(self.answers), 2)
+
+    def test_who_names_a_fault_on_the_newer_version_hasn_t_named_it_on_the_older_one(self):
+        on = Refining("old", [SPACE, TYPE], lambda eye, page: [GAP] if eye is SPACE or page == "new" else [], lambda *_: True)
+        on.look()
+        on.take(Answer("new", frozenset({"colours"}), {0: (CHANGED, "mended")}))
+        on.look()
+        self.assertEqual((on.page, on.now.entries[0].by, len(on.now.entries)), ("old", ["space"], 1))
+
+    def test_nobody_could_say_what_was_lost(self):
+        self.assertEqual(self.run_through({"old": [GAP], "new": []}, {"new": None}).page, "old")
+        self.assertEqual(self.run_through({"old": [PALE], "new": []}, {"new": None}).page, "new")
+
+    def test_the_money_ends_between_the_change_and_the_question(self):
+        self.assertEqual((self.run_through({"old": [GAP], "new": []}, end="new").page), "old")
+        done = self.run_through({"old": [PALE], "new": []}, end="new")
+        self.assertEqual((done.page, done.done), ("new", True))
+
+    def test_a_version_that_somebody_has_not_seen_is_held_against_nothing(self):
+        silent = {"space": [], "type": None}
+        done = self.run_through({"old": {"space": [GAP], "type": []}, "new": silent}, eyes=(SPACE, Reviewer("type", frozenset({"word"}))))
+        self.assertEqual((self.told, done.page, done.done), ([], "old", True))
 
 
 class Fairness(unittest.TestCase):
