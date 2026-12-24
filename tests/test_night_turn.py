@@ -98,7 +98,7 @@ def test_a_part_that_cannot_write_or_cannot_look_stops_before_github_calls_it_de
     music, began = part(store, clock), clock()
     assert music.begin()
     silent(store, *[fails] if fails else [])
-    while not music.lost():
+    while not music.lost() and clock() - began < DEAD:
         clock.nap(EVERY)
         music.beat()
     assert QUIET <= clock() - began < DEAD - 2 * EVERY
