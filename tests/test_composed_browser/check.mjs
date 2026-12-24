@@ -2,7 +2,8 @@
 //   python -m tests.test_composed_browser.make_site FOLDER
 //   node tests/test_composed_browser/check.mjs FOLDER
 // Where the word stands to the photograph, its color and the side of its light; the phone's own crop; which file a drawing asks for; a word that can be read on
-// the photograph alone stays off the part that runs out; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without
+// the photograph alone stays off the part that runs out; on a wide window a word in a corner stays whole and clear of bar and credits, and in a drawing it
+// stands where the lines make way for it; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without
 // it the check says SKIP and ends with 0, but on CI it fails. Its profile is deleted at the end.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -55,8 +56,8 @@ const send = (method, params) => raw(method, params, sessionId);
 const ask = async (expression) => { const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true}); return r.result.exceptionDetails ? {error: JSON.stringify(r.result.exceptionDetails).slice(0, 300)} : r.result.result.value; };
 await send('Page.enable');
 await send('Runtime.enable');
-// What the page asks of the drawing is kept, so that its lines can be weighed.
-await send('Page.addScriptToEvaluateOnNewDocument', {source: 'let own; Object.defineProperty(window, "engraving", {configurable: true, get: () => own, set: (draw) => { own = Object.assign((canvas, given) => { window.asked = given; return draw(canvas, given); }, draw); }});'});
+// What the page asks of the drawing is kept, so that its lines can be weighed, and where it laid the sheet when it drew.
+await send('Page.addScriptToEvaluateOnNewDocument', {source: 'let own; Object.defineProperty(window, "engraving", {configurable: true, get: () => own, set: (draw) => { own = Object.assign((canvas, given) => { window.asked = given; window.laid = null; return draw(canvas, {...given, place: (w, h) => (window.laid = given.place(w, h))}); }, draw); }});'});
 
 const measure = `(async () => {
   await document.fonts.ready;
@@ -72,13 +73,16 @@ const measure = `(async () => {
   const beside = getComputedStyle(shade).color; shade.remove();
   const level = (colour) => { const c = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d'); c.fillStyle = colour; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0); };
   const unlit = getComputedStyle(kid).backgroundImage.match(/(?:oklab|rgb|color)\\([^)]*\\)/)?.[0], ground = level(getComputedStyle(document.documentElement).backgroundColor);
-  return {unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
+  const pen = document.createElement('canvas').getContext('2d'), type = getComputedStyle(word);
+  pen.font = type.fontStyle + ' ' + type.fontWeight + ' ' + type.fontSize + ' ' + type.fontFamily;
+  const first = word.getBoundingClientRect().left - pen.measureText(kid.textContent[0]).actualBoundingBoxLeft, sheet = canvas ? window.laid : null;
+  return {credits: box(document.querySelector('footer')), sheet: sheet && {left: canvas.getBoundingClientRect().left + sheet.x, top: canvas.getBoundingClientRect().top + sheet.y, scale: sheet.s}, unlit: unlit ? (level(unlit) + .05) / (ground + .05) : null, lines: window.asked && canvas ? window.asked.weight(10, canvas.offsetHeight - 2) : null, vh: innerHeight, vw: innerWidth, full: stops, word: box(kid), base: word.getBoundingClientRect().top, first, phrase: box(document.querySelector('.phrase')), bar: box(document.querySelector('.sound')), picture: box(picture), figure: box(document.querySelector('figure')),
     colour: getComputedStyle(word).color, beside, light: getComputedStyle(kid).backgroundImage.match(/^linear-gradient\\(([-0-9.a-z ]+deg|to [a-z]+)/)?.[1] ?? 'to bottom', fallback: root.dataset.fallback, main: document.querySelector('main').getBoundingClientRect().bottom,
     ground: ['content', 'display'].every((name) => getComputedStyle(document.querySelector('.phrase'), '::before')[name] !== 'none'), seen: getComputedStyle(kid).visibility + ' ' + getComputedStyle(word).opacity,
     files: performance.getEntriesByType('resource').map(({name}) => name.match(/\\/(wide|upright|flat)\\.[^/]*bin$/)?.[1]).filter(Boolean)};
 })()`;
 
-const nights = Object.fromEntries(Object.entries(names).map(([day, name]) => [name, day])), failures = [];
+const nights = Object.fromEntries(Object.entries(names).map(([day, [name]]) => [name, day])), cuts = Object.fromEntries(Object.values(names)), failures = [];
 let checks = 0;
 const check = (name, good, data) => { checks++; if (!good) { failures.push(name); console.log('FAIL ' + name + ' ' + JSON.stringify(data)); } };
 const open = async (name, width, height) => {
@@ -90,10 +94,16 @@ const open = async (name, width, height) => {
   if (m.error) { console.log('FAIL ' + name + ': the page could not be measured ' + m.error); finish(1); }
   return m;
 };
+// How far the lines' own gap is from the word, in pixels: at the first letter's ink and at the baseline.
+const inTheLines = (where, m, [left, base]) => {
+  const off = m.sheet ? [m.sheet.left + left * m.sheet.scale - m.first, m.sheet.top + base * m.sheet.scale - m.base] : [];
+  check(where + ': the word stands where the lines make way for it', off.length && off.every((pixels) => Math.abs(pixels) < 1 + m.sheet.scale), off);
+};
 for (const [width, height] of [[390, 844], [360, 640], [820, 1180]]) {
   const at = ' at ' + width + 'x' + height, phone = {};
   for (const name of Object.keys(nights)) phone[name] = await open(name, width, height);
-  for (const name of ['foot', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot']) {
+  const tablet = width >= 700, moved = tablet ? ['on it', 'drawing'] : [];   // there a word that has a place on the photograph on a phone stands at its foot
+  for (const name of ['foot', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot', ...moved]) {
     const m = phone[name];
     check(name + at + ': the word stands under what is seen in full of the picture', m.full.length && m.word.top > Math.max(...m.full) && m.picture.top < m.word.top, m);
     check(name + at + ': the sentence stands under the word and over the bar', m.phrase.top > m.word.top && m.phrase.bottom <= m.bar.top + 1, m);
@@ -102,21 +112,51 @@ for (const [width, height] of [[390, 844], [360, 640], [820, 1180]]) {
     const m = phone[name];
     check(name + at + ': word and sentence stand first, and the picture is seen in full under them', m.word.top < m.vh * .12 && m.phrase.bottom <= Math.min(...m.full) && Math.max(...m.full) <= m.bar.top, m);
   }
-  for (const name of ['foot', 'head', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot', 'drawing, head']) {
+  for (const name of ['foot', 'head', 'foot, its own crop', 'side', 'small, foot', 'drawing, foot', 'drawing, head', ...moved]) {
     const m = phone[name];
     check(name + at + ': the word has the color that reads on the ground', m.colour === m.beside && m.seen === 'visible 1', m);
     check(name + at + ': the bar ends in the first window', m.bar.bottom <= m.vh, m);
+    check(name + at + ': the credits begin at the edge of the text', Math.abs(m.credits.left - m.phrase.left) < 2 || m.credits.right > m.vw * .9, [m.credits, m.phrase]);
   }
   check('small, foot' + at + ': letters that no light has reached can be read on the ground', phone['small, foot'].unlit >= 4.5, phone['small, foot'].unlit);
-  for (const [name, whole] of [['drawing', false], ['drawing, foot', true], ['drawing, head', true]]) check(name + at + ': its lines grow thin only where the bar stands on them', (phone[name].lines === 1) === whole, phone[name].lines);
-  check('on it' + at + ': the word stands on what is seen in full of the photograph', phone['on it'].word.bottom < Math.max(...phone['on it'].full), phone['on it']);
+  for (const [name, whole] of [['drawing', tablet], ['drawing, foot', true], ['drawing, head', true]]) check(name + at + ': its lines grow thin only where the bar stands on them', (phone[name].lines === 1) === whole, phone[name].lines);
+  if (!tablet) for (const name of ['drawing', 'drawing, far right', 'drawing, low left']) inTheLines(name + at, phone[name], cuts[name].upright);
+  if (!tablet) check('on it' + at + ': the word stands on what is seen in full of the photograph', phone['on it'].word.bottom < Math.max(...phone['on it'].full), phone['on it']);
   check('its own crop' + at + ': the photograph begins at the left edge, and without it in the middle', Math.abs(phone['foot, its own crop'].picture.left) < 1 && phone.foot.picture.left < -40, [phone['foot, its own crop'].picture, phone.foot.picture]);
-  for (const [name, way] of [['foot', '90deg'], ['small, foot', '90deg'], ['head', '-90deg'], ['side', '-90deg']]) check(name + at + ': the light in the letters comes from its side', phone[name].light === way, phone[name].light);
-  for (const [name, file] of [['drawing', 'upright'], ['drawing, foot', 'flat'], ['drawing, head', 'flat']]) check(name + at + ': it is drawn from its own file', !phone[name].fallback && phone[name].files.join() === file, phone[name]);
+  for (const [name, way] of [['foot', '90deg'], ...moved.slice(0, 1).map((name) => [name, '90deg']), ['small, foot', '90deg'], ['head', '-90deg'], ['side', '-90deg']]) check(name + at + ': the light in the letters comes from its side', phone[name].light === way, phone[name].light);
+  for (const [name, file] of [['drawing', tablet ? 'flat' : 'upright'], ['drawing, foot', 'flat'], ['drawing, head', 'flat']]) check(name + at + ': it is drawn from its own file', !phone[name].fallback && phone[name].files.join() === file, phone[name]);
 }
-for (const [width, height] of [[1440, 900], [1024, 768], [390, 844], [820, 1180]]) {
+for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
   const m = await open('dark on bright', width, height);
   check('a word that reads on the photograph alone stays off the part that runs out, at ' + width + 'x' + height, m.base <= Math.max(...m.full) + 1, m);
+}
+const apart = (one, other) => one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top;
+for (const [width, height] of [[1001, 1000], [1000, 1000], [1024, 768], [1440, 900], [1920, 500], [2560, 1080]]) for (const name of ['drawing', 'drawing, far right', 'drawing, low left', 'drawing over a strip', 'side, high', 'far right', 'far right, sentence over the bar']) {
+  const m = await open(name, width, height), at = ' at ' + width + 'x' + height;
+  if (width === height && !name.startsWith('drawing')) check(name + at + ': a square window has the credits of an upright one', Math.abs(m.credits.left - m.bar.left) < 2 && m.credits.top < m.vh * 1.1, [m.credits, m.bar]);
+  check(name + at + ': the word is seen whole', m.word.left >= 0 && m.word.right <= m.vw && m.word.top >= -m.word.height * .3 && m.base <= m.vh - 14, m);
+  if (name.startsWith('drawing') && width > height) {
+    const [left, top, scale] = cuts[name][width + 'x' + height];
+    inTheLines(name + at, m, cuts[name].wide);
+    check(name + at + ': the sheet lies where composed.py says', Math.abs(m.sheet.left - left) < 2 && Math.abs(m.sheet.top - top) < 2 && Math.abs(m.sheet.scale - scale) < .001, [m.sheet, left, top, scale]);
+  }
+  for (const [one, other] of [['credits', 'word'], ['credits', 'phrase'], ['credits', 'bar'], ['phrase', 'bar'], ['word', 'bar']]) check(name + at + ': ' + one + ' and ' + other + ' stand clear of each other', apart(m[one], m[other]), [m[one], m[other]]);
+}
+for (const [from, to] of [[640, 740], [740, 640]]) {   // a narrow window that turns upright, or back, by a little height
+  await open('drawing, far right', 690, from);
+  await send('Emulation.setDeviceMetricsOverride', {width: 690, height: to, deviceScaleFactor: 1, mobile: false});
+  await wait(1500);
+  inTheLines('drawing, far right: from 690x' + from + ' to 690x' + to, await ask(measure), cuts['drawing, far right'][to > 690 ? 'upright' : 'wide']);
+}
+for (const name of ['on it', 'drawing']) {   // a tablet that is turned, and a window that is drawn smaller
+  const phones = await open(name, 390, 844), wide = await open(name, 1180, 820);
+  await open(name, 820, 1180);
+  for (const [as, width, height] of [[wide, 1180, 820], [phones, 390, 844]]) {
+    await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    await wait(name === 'drawing' ? 1500 : 300);
+    const m = await ask(measure);
+    check(name + ': turned from an upright tablet to ' + width + 'x' + height + ' it stands as if it had been opened there', ['left', 'top', 'width'].every((side) => Math.abs(m.word[side] - as.word[side]) < 2) && m.light === as.light, [m.word, as.word]);
+  }
 }
 for (const name of ['drawing', 'drawing, foot', 'foot', 'head']) {
   await open(name, 700, 1000);

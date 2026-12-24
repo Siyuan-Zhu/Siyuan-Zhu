@@ -2,6 +2,7 @@
 as it was taken."""
 import copy
 import itertools
+import json
 from dataclasses import replace
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ from src.site_publish import composition as made
 from src.site_publish.composition import Impossible, read
 from src.sound import composed, engrave
 from src.sound.composed import ComposedPage, drawing_files, night_css, over, seat, state, toward
+from src.sound.drawn import _stamp
 from src.sound.edition import contrast, read_night
 from src.sound.engrave import H, W
 from src.sound.listen_page import build_site
@@ -259,8 +261,48 @@ def test_a_word_cut_out_of_the_lines_stays_inside_the_window(window):
         page = read(file)
         place, scale = seat(read_night(night()), page, window), max(across / W, down / H)
         left, top = (across - W * scale) * page.focus[0], (down - H * scale) * page.focus[1]
+        if window == "wide":   # there the sheet gives way (composed.css does the same)
+            left, top, _ = composed.sheet(place, page, across, down)
         assert left + place.x * scale >= 20 and left + (place.x + place.width) * scale <= across - 20, (across, down)
         assert top + (place.base - place.cap) * scale > 14 and top + place.base * scale < down - 14, (across, down)
+
+
+@pytest.mark.parametrize("wide", [[.578, .079, .978, .271], [.728, .029, .978, .142], [.019, .539, .639, .671], [.3, .3, .7, .5]])
+def test_a_word_in_a_drawing_stands_where_it_was_put_on_a_wide_window(wide):
+    file = copy.deepcopy(GAUDETE)
+    file["word"]["wide"], file["keep"] = wide, []
+    place = seat(read_night(night()), read(file), "wide")
+    assert place.x / W >= wide[0] - .001 and (place.x + place.width) / W <= wide[2] + .001
+    assert place.base - place.cap / 2 == pytest.approx(H * (wide[1] + wide[3]) / 2, abs=10)   # and as far from the sheet's edge as every window asks
+
+
+@pytest.mark.parametrize("word", ["Lantern", "Orison", "Vigil"])
+def test_the_style_knows_where_the_letters_are_cut_out_of_the_lines(word):
+    """The first letter begins on, right of and left of its place."""
+    at = read_night(json.loads(json.dumps(night()).replace('"Lantern"', json.dumps(word))))
+    values = dict(re.findall(r"--(\w+):([-\d.]+);", night_css(at, read(GAUDETE))))
+    for prefix, window in (("w", "wide"), ("p", "upright")):
+        place = seat(at, read(GAUDETE), window)
+        cut = _stamp(composed.Lettering.of(at), place.size, place.x, place.base, (W, H)).getbbox()
+        assert float(values[prefix + "kx"]) * W == pytest.approx(cut[0], abs=1.5)
+
+
+def test_only_a_photograph_over_a_strip_runs_out_under_its_word():
+    dark = copy.deepcopy(GAUDETE)
+    dark["frame"]["kind"] = "paper"
+    page = replace(read(dark), colours=read(dark).colours | {"word": read(dark).colours["ground"]})
+    assert "lies" not in state(read_night(night()), page)
+    assert state(read_night(night()), replace(page, picture="photograph"))["lies"] == "photograph"
+
+
+@pytest.mark.parametrize("wide, stands_high", [([.019, .079, .419, .271], True), ([.019, .642, .419, .733], False)])
+def test_the_credits_beside_a_photograph_make_way_for_a_word_that_stands_high(wide, stands_high):
+    file = copy.deepcopy(SOTTO_VOCE)
+    file["frame"].update(kind="side", shows=None)
+    file["word"].update(wide=wide, phone="foot")
+    file["keep"] = []
+    assert ("high" in state(read_night(night()), read(file))) is stands_high
+    assert '[data-side="left"] footer' not in STYLE.split("@media not all and (max-aspect-ratio:1/1){")[0], "on a phone the credits stand on the page's own edge"
 
 
 def test_nothing_on_the_page_changes_the_photograph():
@@ -361,10 +403,19 @@ def test_a_word_at_the_foot_of_a_phone_has_no_place_on_the_photograph(tmp_path, 
     file = copy.deepcopy(SOTTO_VOCE)
     file["word"]["phone"] = "foot"
     _, _, html = built(tmp_path, plates, file)
-    assert 'data-phone="foot"' in html and 'data-phone' not in built(tmp_path, plates, SOTTO_VOCE, "other")[2]
+    assert 'data-phone="foot"' in html and 'data-tablet' not in html
+    assert not re.search("data-(phone|tablet)", built(tmp_path, plates, SOTTO_VOCE, "other")[2])
     colours = read(file).colours
     lit = int(re.search(r"--foot-lit:(\d+)%", night_css(read_night(night()), read(file)))[1])
     assert contrast(composed._mix(colours["word"], colours["ground"], lit / 100), colours["ground"]) >= 4.5   # all of it can be read before its light has come
+
+
+@pytest.mark.parametrize("light, falls", [((.7, .1, .9, .3), "right"), ((.4, .1, .6, .3), "above"), (None, "")])
+def test_a_word_on_the_photograph_on_a_phone_stands_at_its_foot_on_an_upright_tablet(light, falls):
+    """On the photograph it would be hardly larger than its sentence there."""
+    page, tonight = replace(read(SOTTO_VOCE), frame="window", light=light, phone=(.1, .5, .5, .6), focus_phone=(.5, .5)), read_night(night())
+    assert composed.state(tonight, page)["tablet"] == falls and "phone" not in composed.state(tonight, page)
+    assert "tablet" not in composed.state(tonight, replace(page, frame="small")), "a small photograph has its word on the ground in every window"
 
 
 @SHAPED

@@ -5,6 +5,13 @@
   const calm = matchMedia('(prefers-reduced-motion:reduce)'), upright = matchMedia('(max-aspect-ratio:1/1)'), flat = matchMedia('(max-height:480px) and (min-aspect-ratio:3/2)');
   const soft = (value) => { const x = Math.max(0, Math.min(1, value)); return x * x * (3 - 2 * x); };
   if (given.wide) Object.assign(state, {picture: 'drawing', in: 'wait'});
+  // A word that has a place on the photograph on a phone stands at its foot on an upright tablet, on the ground, and the light falls on it from there (data-tablet).
+  if ('tablet' in state) {
+    const tablet = matchMedia('(max-aspect-ratio:1/1) and (min-width:700px)'), falls = state.falls;
+    const stand = () => { if (tablet.matches) state.phone = 'foot'; else delete state.phone; if (falls) state.falls = tablet.matches ? state.tablet : falls; };
+    stand();
+    tablet.addEventListener('change', stand);
+  }
   const back = (why) => { if (state.picture === 'photograph') return; Object.assign(state, {picture: 'photograph', fallback: why, in: 'done'}); document.querySelectorAll('figure canvas').forEach((canvas) => canvas.remove()); };
 
   // An arrival comes once: whatever becomes of the recording later, the page keeps that its bar was there.
@@ -32,15 +39,23 @@
   document.addEventListener('reach', ({detail: {reach}}) => { if (given.from) goal = share(reach); follow(); });
 
   const draw = async (first) => {
-    const turn = ++turnOf, figure = $('figure'), style = getComputedStyle(document.body), [size, cap, base, seen, ...focus] = ['--wk', '--cap', '--wky', '--seen', '--fx', '--fy'].map((name) => Number(style.getPropertyValue(name)));
-    const file = flat.matches ? given.flat : upright.matches ? given.upright : given.wide, canvas = document.createElement('canvas'), {fontStyle, fontWeight, fontFamily} = getComputedStyle($('.word')), letters = `${fontStyle} ${fontWeight} 40px ${fontFamily.split(',')[0]}`;
+    const turn = ++turnOf, figure = $('figure'), style = getComputedStyle(document.body), [base, seen, left, size, bear, ...focus] = ['--wky', '--seen', '--wkx', '--wk', '--bear', '--fx', '--fy'].map((name) => Number(style.getPropertyValue(name)));
+    const file = flat.matches ? given.flat : upright.matches ? state.phone ? given.flat : given.upright : given.wide, canvas = document.createElement('canvas'), {fontStyle, fontWeight, fontFamily} = getComputedStyle($('.word')), letters = `${fontStyle} ${fontWeight} 40px ${fontFamily.split(',')[0]}`;
     canvas.hidden = !first;   // after a change of the window the old drawing stays until the new one is laid out (composed.css keeps the room)
     figure.append(canvas);
     // The lines grow thin toward the foot and stay under it as a trace, so that the ground is the picture's own and small letters can be read on it. A sentence under the word has a calm ground of its own
     // (composed.css), so the drawing goes on below it.
     const low = state.sentence === 'bar' ? '.phrase' : $('.sound') ? '.sound' : 'footer';
     let foot = 0;
-    const place = (w, h) => { if (flat.matches) return aside(w, h); const s = Math.max(w / 1350, h / 900), apart = state.phone && upright.matches; foot = apart ? Infinity : $(low).getBoundingClientRect().top + scrollY + h * .01; const y = (h - 900 * s) * focus[1]; return {s, x: (w - 1350 * s) * focus[0], y: upright.matches ? y : Math.max(y, Math.min(0, 12 + 1350 * s * size * cap - 900 * s * base))}; };
+    // On a wide window the style has moved the sheet until the word is seen whole, so there the lines go by the word. Its box begins --bear before its first letter.
+    const place = (w, h) => {
+      if (flat.matches) return aside(w, h);
+      const s = Math.max(w / 1350, h / 900), apart = state.phone && upright.matches;
+      foot = apart ? Infinity : $(low).getBoundingClientRect().top + scrollY + h * .01;
+      if (upright.matches) return {s, x: (w - 1350 * s) * focus[0], y: (h - 900 * s) * focus[1]};
+      const word = $('.word').getBoundingClientRect(), room = figure.getBoundingClientRect();
+      return {s, x: word.left - room.left - 1350 * s * (left - size * bear), y: word.top - room.top - 900 * s * base};
+    };
     const aside = (w, h) => { const box = w * .57, s = Math.max(box / 1350, h / 900), wide = 1350 * s, held = (value, least, most) => Math.max(least, Math.min(most, value)), y = (h - 900 * s) * focus[1]; foot = Infinity; return {s, y, x: state.flat ? held(w - box * .36 - wide * seen, w - wide, w - box) : held(box * .36 - wide * seen, box - wide, 0)}; };
     const weight = (x, y) => .1 + .9 * soft((foot - y) / (canvas.offsetHeight * .3));
     const [next] = await Promise.all([window.engraving(canvas, {file, ink: given.ink, night: given.night, from: given.from && JSON.parse(given.from), place, weight}),
@@ -105,13 +120,13 @@
     $('figure').after(button);
     if (!given.wide) return;
     drawn(true);
-    let wait = 0, seen = [innerWidth, innerHeight];
+    let wait = 0, seen = [innerWidth, innerHeight, upright.matches];
     addEventListener('resize', () => {
       clearTimeout(wait);
       wait = setTimeout(() => {
         // The address bar of a phone comes and goes; the picture does not follow it.
-        if (state.picture === 'photograph' || (innerWidth === seen[0] && Math.abs(innerHeight - seen[1]) < (innerWidth < 700 ? 120 : 1))) return;
-        seen = [innerWidth, innerHeight];
+        if (state.picture === 'photograph' || (innerWidth === seen[0] && upright.matches === seen[2] && Math.abs(innerHeight - seen[1]) < (innerWidth < 700 && upright.matches ? 120 : 1))) return;
+        seen = [innerWidth, innerHeight, upright.matches];
         drawn(false);
       }, 150);
     });
