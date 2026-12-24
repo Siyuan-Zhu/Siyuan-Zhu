@@ -19,6 +19,12 @@ START = {"TARGET_REPOSITORY": "Siyuan-Zhu/Siyuan-Zhu", "PATH": "/bin", "HOME": "
 
 HERE = [name for name, part in cloud_parts.PARTS.items() if cloud_parts.in_file((ROOT / part.file).read_text("utf-8"), part.job)]   # the director joins once its job is on main
 
+@pytest.fixture(autouse=True)
+def nobody_asks_the_store(monkeypatch):
+    """Only a test that hands in its own Turn plays whose night it is."""
+    monkeypatch.setattr(cloud_parts.cloud_night, "START_PARTS", False)
+
+
 def marked(text):
     """GitHub's marks begin with a sign that the repository allows in no test, so here an @ stands for it."""
     return text.replace("@{{", chr(36) + "{{")

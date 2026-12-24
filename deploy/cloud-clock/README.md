@@ -60,11 +60,11 @@ The repository variables of the night come from the bucket `git-readme-features-
 
 `START_PARTS` in `scripts/cloud_night.py` is off. With it on, a night whose steps all ended well also starts the music, once: a second file, `<day>.started`, is written before the start and never twice. So a start that fails isn't tried again, and the edition's log says so in its last line.
 
-GitHub's own page job starts after every night, at about 04:25. With `START_PARTS` on, it first asks whether these jobs are at work (`scripts/night_turn.py`). They write a sign of life into the private store every minute. While the last sign is younger than 15 minutes, or today's edition isn't out yet, GitHub's job does nothing. Otherwise it takes the night over, and Google's jobs then stop. When a job broke off in the middle of an upload, GitHub's job first puts the last page back.
+GitHub's own page job starts after every night, at about 04:25. With `START_PARTS` on, it first asks whether these jobs are at work (`scripts/night_turn.py`). They write a sign of life into the private store every minute. While the last sign is younger than 15 minutes, or today's edition isn't out yet, GitHub's job does nothing. The same holds once the page is up, and after an upload that ended badly: then a person looks first. Otherwise it takes the night over, and Google's jobs then stop. When a job broke off in the middle of an upload, GitHub's job first puts the last page back.
 
 Change `START_PARTS` by day only. A job that starts after the change reads the new line, so in the middle of a night both sides could be at work.
 
-One thing has to be there before they may run at night: GitHub's page job has to start a few more times in the morning, for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
+It starts four more times in the morning, from 04:50 to 07:50. While `START_PARTS` is off these starts make nothing. Each of them still starts one run of GitHub's link job, as every end of the page job does. With it on they look for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
 
 To try one page by day, name it on main in `config/page_by_day.json` and start the job:
 
@@ -79,9 +79,14 @@ Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can'
 
 ## Undo
 
-Pause both timers. The Mac's start and GitHub's own timer stay as they are.
+To give music, page and link back to GitHub: by day, with none of these jobs at work, set `START_PARTS = False` on main. The page job after GitHub's daily run then works as before, and its starts by the clock make nothing. The setup needn't run again.
+
+To stop the nightly music, on GitHub and here: put `off` in `config/music_by_itself.txt` on main. A choice that has already started still ends. A page that is built or built again after that is quiet, also when its night has a song, unless that night's choice says `"music": true`. Taking away the variable `MUSIC_MONTH_USD` stops nothing, because the code's own limit then holds.
+
+To stop the starts of the edition: pause all three timers. One that is paused already stays so. The Mac's start and GitHub's own timer stay as they are.
 
 ```
 gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1
 gcloud scheduler jobs pause zeitgeist-clock-second --location us-east1
+gcloud scheduler jobs pause zeitgeist-engine-night --location us-east1
 ```

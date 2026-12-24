@@ -49,10 +49,10 @@ def asked(store, clock):
     return look(store, DAY, clock, clock.nap)
 
 
-def test_a_night_that_google_never_started_is_githubs_without_a_wait():
+def test_a_night_that_google_never_started_is_githubs_after_five_minutes():
     store, clock = InMemoryStateStore(), Clock()
     began = clock()
-    assert asked(store, clock) == TAKEN and store.load_run_record(NOTE) and clock() == began
+    assert asked(store, clock) == TAKEN and store.load_run_record(NOTE) and clock() - began == night_turn.HANDING_OVER
     assert not part(store, clock).begin()   # and a part that comes late does nothing
 
 
@@ -61,6 +61,27 @@ def test_a_part_at_work_keeps_the_night_and_github_writes_nothing():
     assert part(store, clock).begin()
     clock.nap(DEAD - 1)
     assert asked(store, clock) == AT_WORK and store.load_run_record(NOTE) is None
+
+
+def test_a_start_between_the_edition_and_its_first_sign_leaves_the_night_to_google():
+    store, clock = InMemoryStateStore(), Clock()
+
+    def nap(seconds):
+        clock.nap(seconds)
+        part(store, clock, "edition").sign()
+    assert look(store, DAY, clock, nap) == AT_WORK and store.load_run_record(NOTE) is None
+
+
+@pytest.mark.parametrize("result, said", [("green", AT_WORK), ("recovered", AT_WORK), ("blocked", AT_WORK), ("red after an upload", AT_WORK), ("red", TAKEN), ("held", TAKEN), ("waiting", TAKEN)])
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_night_whose_page_had_its_upload_is_left_alone_and_one_without_a_page_is_taken(result, said, taken):
+    store, clock = InMemoryStateStore(), Clock()
+    part(store, clock).begin()
+    if taken:
+        store.create_run_record(NOTE, {})
+    store.save_run_record(f"site_publish:{DAY}", {"result": result.split()[0], "uploaded": "upload" in result})
+    clock.nap(DEAD)
+    assert asked(store, clock) == said
 
 
 def test_a_part_that_was_killed_loses_the_night_for_good():
@@ -189,7 +210,7 @@ def meet(seed):
     store.save_run_record(SIGN, {"part": "music", "at": -DEAD + dice.uniform(-60, 60)})
 
     def google():
-        world.wait("google", dice.uniform(0, 2))
+        world.wait("google", dice.uniform(0, 6))
         page = Google(store.through(world, "google"), DAY, "page", lambda: world.now, lambda seconds: world.wait("google", seconds))
         if page.begin():
             began = world.now
@@ -234,11 +255,18 @@ def told(monkeypatch, tmp_path):
         (tmp_path / "data").mkdir(exist_ok=True)
         (tmp_path / "data/pulse_feed.json").write_text(json.dumps({"entries": [{"date": day} for day in editions]}))
         monkeypatch.setattr(night_turn, "ROOT", tmp_path)
-        monkeypatch.setattr(night_turn.look, "__defaults__", (clock, clock.nap))
+        monkeypatch.setattr(night_turn.look, "__defaults__", (clock, clock.nap, night_turn.STOPPED))
         monkeypatch.setenv("GITHUB_OUTPUT", str(out))
         assert night_turn.main(["look"], now, lambda: store) == 0
         return out.read_text()
     return main
+
+
+def test_a_start_by_the_clock_gives_a_silent_store_up_after_a_minute(told, monkeypatch):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    store = silent(InMemoryStateStore())
+    assert told(store) == "google=\ntaken=\n"
+    assert night_turn.look.__defaults__[0].now - MORNING.timestamp() < 61
 
 
 def test_the_page_job_is_told_who_makes_the_night(told):

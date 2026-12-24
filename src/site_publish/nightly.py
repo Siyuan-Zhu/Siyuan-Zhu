@@ -405,6 +405,17 @@ def since_the_last_rollback(log: Log, day: str) -> list[dict]:
     return [r for r in rows[ends[-1] + 1 if ends else 0:] if r.get("day") == day]
 
 
+def taken_back(log: Log, day: str) -> bool:
+    """A person's rollback put another night up after an upload of this day, whatever became of that upload. rollback writes its own name as the
+    row's first step; the rollback that settled makes by itself doesn't."""
+    sent = False
+    for r in log.rows():
+        if sent and r.get("result") in ("rolled_back", "unseen") and "rollback" in r.get("steps", []) and r.get("day") != day:
+            return True
+        sent = sent or r.get("day") == day and r.get("result") == "uploading"
+    return False
+
+
 def unfinished(rows: list[dict]) -> bool:
     """An upload started and not ended green or back up: a red after an upload, or an 'uploading' line with no end after it. One that nobody could
     check is ended: the next run settles it first. A red that says
@@ -536,6 +547,8 @@ def _night(world, kept, day, alerts, upload, again, by_hand, last_try):
         row["log_broken"] = log.broken   # a cut line in the log (a crash mid-write) was skipped; the night's record says so
     if upload and not again and any(r.get("result") in ("green", "recovered") for r in (since_the_last_rollback(log, day) if by_hand else earlier)):
         return {**row, "result": "already_done"}
+    if upload and not again and not by_hand and taken_back(log, day):
+        return {**row, "result": "blocked", "why": "a person put another night back up after this one was sent: only a person sends it again"}
     if upload and unfinished(tries := since_the_last_rollback(log, day)):
         up, took_back = night_up(log, kept, day), any(step[0] == "way_back" and step[2] for r in tries for step in r.get("steps", []) if isinstance(step, list))
         if up is None or took_back or not still_whole(world, kept / up, [day + "/index.html"]):   # a page that was up and wrong is not sent again unseen

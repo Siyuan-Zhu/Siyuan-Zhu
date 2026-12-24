@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 EVERY, QUIET, DEAD = 60, 10 * 60, 15 * 60   # seconds
 STOPPED = QUIET + 60   # after so long every part that saw "taken", or could ask nobody, has stopped
 NAP = 5
+HANDING_OVER = 5 * 60   # an edition can be on main a few minutes before its job gives the first sign
 NEW_YORK = ZoneInfo("America/New_York")
 AT_WORK, ALONE = {"google": "at_work", "taken": ""}, {"google": "", "taken": ""}
 
@@ -113,19 +114,27 @@ class Google:
         self.over.set()
 
 
-def look(store, day: str, clock=time.time, nap=time.sleep) -> dict[str, str]:
-    """GitHub's side. A store that doesn't answer is asked until every part in Google that can't reach it either has stopped."""
+def look(store, day: str, clock=time.time, nap=time.sleep, patience: float = STOPPED) -> dict[str, str]:
+    """GitHub's side. A store that doesn't answer is asked until every part in Google that can't reach it either has stopped: patience, in seconds."""
     note = f"night_taken:{day}"
 
     def ask(question):
-        return insist(question, STOPPED, clock, nap)
+        return insist(question, patience, clock, nap)
+
+    def sign():
+        return ask(lambda: store.load_run_record(f"night_parts:{day}"))
 
     def alive() -> bool:
-        sign = ask(lambda: store.load_run_record(f"night_parts:{day}"))
-        return bool(sign) and clock() - float(sign["at"]) < DEAD
+        found = sign()
+        return bool(found) and clock() - float(found["at"]) < DEAD
 
     try:
+        page = ask(lambda: store.load_run_record(f"site_publish:{day}")) or {}
+        if page.get("result") in ("green", "recovered", "blocked") or page.get("uploaded"):
+            return AT_WORK   # the page is up, or an upload ended badly and a person looks first
         if ask(lambda: store.load_run_record(note)) is None:
+            if sign() is None:
+                nap(HANDING_OVER)
             if alive():
                 return AT_WORK
             ask(lambda: store.create_run_record(note, {"run_id": note, "kind": "night_taken", "date": day, "at": clock()}))
@@ -133,7 +142,7 @@ def look(store, day: str, clock=time.time, nap=time.sleep) -> dict[str, str]:
             nap(STOPPED)
         return {"google": "", "taken": day}
     except NoAnswer:
-        print("[night_turn] the store doesn't answer: GitHub goes on as without Google")
+        print("[night_turn] the store doesn't answer")
         return ALONE
 
 
@@ -164,8 +173,9 @@ def main(argv: list[str], now: datetime | None = None, opened=from_settings) -> 
         return 2
     now = now or datetime.now(timezone.utc)
     if edition_out(day := day_of(now)):
-        said = look(opened(), day)
-        print("[night_turn] " + ("Google makes this night's page" if said["google"] else "the night is GitHub's"))
+        # a start by GitHub's own clock does nothing without an answer, so it needn't hold the queue for long
+        said = look(opened(), day, **({"patience": 60} if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else {}))
+        print("[night_turn] " + ("nothing to make: Google is at work, or the page has had its upload" if said["google"] else "the night is GitHub's" if said["taken"] else "nobody could be asked"))
     else:
         from src.site_publish.nightly import LAST_TRY   # after it the page job itself says that there is no edition
         said = AT_WORK if now.astimezone(NEW_YORK).time() < LAST_TRY else ALONE

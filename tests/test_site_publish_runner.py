@@ -798,7 +798,7 @@ def block(name: str) -> str:
 
 def test_the_workflow_starts_after_the_edition_or_by_hand_only():
     on = TEXT[TEXT.index("\non:"): TEXT.index("\nconcurrency:")]
-    assert re.findall(r"^  (\w+):", on, re.M) == ["workflow_run", "workflow_dispatch"]
+    assert re.findall(r"^  (\w+):", on, re.M) == ["workflow_run", "schedule", "workflow_dispatch"] and '    - cron: "50 4-7 * * *"\n      timezone: "America/New_York"\n' in on and on.count("cron:") == 1
     assert 'workflows: ["Daily Zeitgeist Commissioning"]' in on and "types: [completed]" in on and "branches: [main]" in on
     assert re.search(r"action:\n(?:\s+\w+:.*\n)*?\s+default: rehearsal", on)
 
@@ -1240,7 +1240,7 @@ def condition(job):
 def test_music_and_page_stay_away_only_when_google_is_known_to_be_at_work():
     from scripts.cloud_parts import answer
     names = {"github.ref": "refs/heads/main", "github.event_name": "workflow_run", "github.event.workflow_run.conclusion": "success", "github.repository": "o/r",
-             "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on"}
+             "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on", "needs.turn.outputs.taken": ""}
     for job in (MUSIC_JOB, PUBLISH_JOB):
         for status in ("success", "failure"):   # the job that asks may fail or be left out
             assert answer(condition(job), names | {"needs.turn.outputs.google": ""}, status)
@@ -1251,9 +1251,21 @@ def test_music_and_page_stay_away_only_when_google_is_known_to_be_at_work():
     assert answer(condition(PUBLISH_JOB), by_hand, "success") and not answer(condition(TURN_JOB), by_hand, "success")   # a person's start never waits for it
 
 
+def test_a_start_by_the_clock_makes_nothing_unless_the_night_was_taken_from_google():
+    from scripts.cloud_parts import answer
+    names = {"github.ref": "refs/heads/main", "github.event_name": "schedule", "github.event.workflow_run.conclusion": "", "github.repository": "o/r", "inputs.action": "",
+             "github.event.workflow_run.head_repository.full_name": "", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on"}
+    assert answer(condition(TURN_JOB), names, "success")
+    for job in (MUSIC_JOB, PUBLISH_JOB):
+        for status in ("success", "failure"):   # also when nobody could be asked
+            assert not answer(condition(job), names | {"needs.turn.outputs.google": "", "needs.turn.outputs.taken": ""}, status)
+            assert answer(condition(job), names | {"needs.turn.outputs.google": "", "needs.turn.outputs.taken": "2030-01-02"}, status)
+
+
 def test_while_the_parts_are_off_the_question_costs_one_line_and_no_package():
     steps = TURN_JOB.split("\n      - ")[1:]
     assert "ref: main" in steps[0] and "id: music" in steps[1] and "python3 -I src/sound/by_itself.py" in steps[1]
+    assert "if:" not in steps[1]   # the word counts while the parts are off too
     assert "id: parts" in steps[2] and "night_turn.py asked" in steps[2]
     assert len(steps) == 6 and all("if: steps.parts.outputs.on == 'true'" in step for step in steps[3:]) and "secrets." not in TURN_JOB
     assert "contents: write" not in TURN_JOB and "environment:" not in TURN_JOB
@@ -1282,7 +1294,7 @@ def test_the_music_job_runs_only_after_a_green_edition_and_asks_its_own_switch_f
     for part in ("vars.SITE_PUBLISH == 'on'", "needs.turn.outputs.music == 'on'", "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_run'",
                  "github.event.workflow_run.conclusion == 'success'", "head_repository.full_name == github.repository"):
         assert part in job_if
-    assert "||" not in job_if and "!cancelled() &&" in job_if
+    assert job_if.count("||") == 1 and "(github.event_name == 'schedule' && needs.turn.outputs.taken != '' ||" in job_if and "!cancelled() &&" in job_if
 
 
 def test_the_music_job_waits_its_turn_behind_the_edition_and_holds_no_way_to_publish():

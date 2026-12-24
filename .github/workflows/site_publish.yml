@@ -1,5 +1,5 @@
 name: Site publish
-run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'after the edition' }}
+run-name: Site publish ${{ github.event_name == 'workflow_dispatch' && inputs.action || github.event_name == 'schedule' && 'looks after Google' || 'after the edition' }}
 
 # The night's page goes up by itself after the edition: first a canary of the night's own folder, the front only when SITE_FRONT is on.
 # Nothing is uploaded unless SITE_PUBLISH is on. The kept nights are in a private bucket; nothing goes into an artifact.
@@ -12,6 +12,9 @@ on:
     workflows: ["Daily Zeitgeist Commissioning"]
     types: [completed]
     branches: [main]
+  schedule:   # these only look whether a job in Google broke off, and take the night over then
+    - cron: "50 4-7 * * *"
+      timezone: "America/New_York"
   workflow_dispatch:
     inputs:
       action:
@@ -39,8 +42,8 @@ jobs:
   turn:
     if: >-
       vars.SITE_PUBLISH == 'on' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      (github.event_name == 'schedule' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 75   # each step has less: a step that takes too long fails this job, and the ones below go on
     outputs:
@@ -71,7 +74,7 @@ jobs:
       - name: Look for their sign of life
         id: look
         if: steps.parts.outputs.on == 'true'
-        timeout-minutes: 60   # it asks a silent store four times at most, 11 minutes each, and may have to wait 11 more
+        timeout-minutes: 60   # a store that stays silent ends it after 11 minutes; it may wait 5 for a first sign and 11 for Google's parts to stop
         env:
           STATE_STORE_BACKEND: firestore
           FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
@@ -85,8 +88,8 @@ jobs:
     if: >-
       !cancelled() && needs.turn.outputs.google != 'at_work' &&
       vars.SITE_PUBLISH == 'on' && needs.turn.outputs.music == 'on' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      (github.event_name == 'schedule' && needs.turn.outputs.taken != '' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -151,7 +154,7 @@ jobs:
     if: >-
       !cancelled() && needs.turn.outputs.google != 'at_work' && github.ref == 'refs/heads/main' &&
       (vars.SITE_PUBLISH == 'on' || inputs.action == 'rehearsal' || inputs.action == 'first copy') &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' && needs.turn.outputs.taken != '' || github.event.workflow_run.conclusion == 'success')
     environment: site-publish
     runs-on: ubuntu-24.04
     timeout-minutes: 180

@@ -667,8 +667,44 @@ def test_a_rollback_by_hand_opens_the_way_for_a_night_that_was_up_and_wrong(tmp_
     assert ("way_back", "2026-12-19", True) in go(w, kept, tmp_path)["steps"] and go(w, kept, tmp_path)["result"] == "blocked"
     assert nightly.rollback(w, kept, tmp_path / "alerts", "2026-12-19")["result"] == "rolled_back"   # its row is of the 19th
     w.uploads.clear()
-    assert go(w, kept, tmp_path)["result"] == "green" and w.uploads == ["canary", "front"]
+    assert go(w, kept, tmp_path)["result"] == "blocked" and w.uploads == []   # a start by the clock doesn't undo what a person did
+    assert go(w, kept, tmp_path, by_hand=True)["result"] == "green" and w.uploads == ["canary", "front"]
     assert go(w, kept, tmp_path)["result"] == "already_done"
+
+
+@pytest.mark.parametrize("ends", ["the runner died", "the way back failed too", "nobody could check"])
+@pytest.mark.parametrize("seen", [True, False])
+def test_however_an_upload_ended_the_clock_doesnt_send_again_what_a_person_took_back(tmp_path, kept, ends, seen):
+    w = World(tmp_path); up_now(w, kept)
+    log = nightly.Log(kept)
+    log.write({"day": "2026-12-19", "result": "green", "up": "2026-12-19"})
+    look, blind = w.live_equals, lambda *words, **more: (_ for _ in ()).throw(nightly.Unseen("no answer"))
+    if ends == "nobody could check":
+        upload = w.upload
+        w.upload = lambda folder: (upload(folder), setattr(w, "live_equals", blind))
+        assert go(w, kept, tmp_path)["result"] == "unseen"
+        w.upload = upload
+    else:
+        log.write({"day": "2026-12-20", "result": "uploading"})
+        if ends == "the way back failed too":
+            log.write({"day": "2026-12-20", "result": "red", "uploaded": True, "steps": [["way_back", "2026-12-19", False]]})
+    w.live_equals = look if seen else blind   # blind: the rollback itself goes up and can't be checked
+    assert nightly.rollback(w, kept, tmp_path / "alerts", "2026-12-19", force=True)["result"] == ("rolled_back" if seen else "unseen")
+    w.live_equals = look
+    w.uploads.clear()
+    row = go(w, kept, tmp_path)
+    assert row["result"] == "blocked" and "only a person" in row["why"] and w.uploads == []
+    assert go(w, kept, tmp_path, by_hand=True)["result"] == "green"
+    assert go(w, kept, tmp_path)["result"] == "already_done"
+
+
+def test_a_rollback_that_no_person_asked_for_or_that_sent_this_very_night_holds_nothing_up(tmp_path, kept):
+    log = nightly.Log(kept)
+    log.write({"day": "2026-12-20", "result": "uploading"})
+    log.write({"day": "2026-12-20", "result": "rolled_back", "up": "2026-12-19", "steps": ["looked again"]})
+    log.write({"day": "2026-12-20", "result": "rolled_back", "up": "2026-12-20", "steps": ["rollback"]})
+    log.write({"day": "2026-12-21", "result": "unseen", "uploaded": True, "steps": ["edition"]})   # the next night's own upload
+    assert not nightly.taken_back(log, "2026-12-20") and not nightly.taken_back(log, "2026-12-21")
 
 
 def never_sent(w, *, at):
