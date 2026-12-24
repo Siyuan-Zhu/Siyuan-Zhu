@@ -36,9 +36,11 @@
     const file = flat.matches ? given.flat : upright.matches ? given.upright : given.wide, canvas = document.createElement('canvas'), {fontStyle, fontWeight, fontFamily} = getComputedStyle($('.word')), letters = `${fontStyle} ${fontWeight} 40px ${fontFamily.split(',')[0]}`;
     canvas.hidden = !first;   // after a change of the window the old drawing stays until the new one is laid out (composed.css keeps the room)
     figure.append(canvas);
-    // The lines grow thin toward the sentence and stay under it as a trace, so that the ground is the picture's own and small letters can be read on it.
+    // The lines grow thin toward the foot and stay under it as a trace, so that the ground is the picture's own and small letters can be read on it. A sentence under the word has a calm ground of its own
+    // (composed.css), so the drawing goes on below it.
+    const low = state.sentence === 'bar' ? '.phrase' : $('.sound') ? '.sound' : 'footer';
     let foot = 0;
-    const place = (w, h) => { if (flat.matches) return aside(w, h); const s = Math.max(w / 1350, h / 900); foot = $('.phrase').getBoundingClientRect().top + scrollY + h * .01; const y = (h - 900 * s) * focus[1]; return {s, x: (w - 1350 * s) * focus[0], y: upright.matches ? y : Math.max(y, Math.min(0, 12 + 1350 * s * size * cap - 900 * s * base))}; };
+    const place = (w, h) => { if (flat.matches) return aside(w, h); const s = Math.max(w / 1350, h / 900), apart = state.phone && upright.matches; foot = apart ? Infinity : $(low).getBoundingClientRect().top + scrollY + h * .01; const y = (h - 900 * s) * focus[1]; return {s, x: (w - 1350 * s) * focus[0], y: upright.matches ? y : Math.max(y, Math.min(0, 12 + 1350 * s * size * cap - 900 * s * base))}; };
     const aside = (w, h) => { const box = w * .57, s = Math.max(box / 1350, h / 900), wide = 1350 * s, held = (value, least, most) => Math.max(least, Math.min(most, value)), y = (h - 900 * s) * focus[1]; foot = Infinity; return {s, y, x: state.flat ? held(w - box * .36 - wide * seen, w - wide, w - box) : held(box * .36 - wide * seen, box - wide, 0)}; };
     const weight = (x, y) => .1 + .9 * soft((foot - y) / (canvas.offsetHeight * .3));
     const [next] = await Promise.all([window.engraving(canvas, {file, ink: given.ink, night: given.night, from: given.from && JSON.parse(given.from), place, weight}),

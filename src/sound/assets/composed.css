@@ -1,6 +1,7 @@
 /* The page that is composed from the night's file (composed.py). It stands alone: its fonts are put before it, and page.css and space.css are not loaded.
-   Words of the file on <html>: data-picture, data-frame, data-moves, data-bar, data-arrival, data-sentence, data-toward (the side of the light).
-   Numbers of the night, from its night.css: --ar the photograph's shape; --fx, --fy what the cut keeps in the middle; --wx, --wy, --ww, --wh the word's box
+   Words of the file on <html>: data-picture, data-frame, data-moves, data-bar, data-arrival, data-sentence, data-toward (the side of the light), data-falls (from where it falls on the word on a phone),
+   data-phone (the word at the foot of the photograph or at its head), data-lies (a word that can be read on the photograph alone).
+   Numbers of the night, from its night.css: --ar the photograph's shape; --wfx, --wfy what the cut keeps in the middle, --pfx, --pfy on an upright window; --wx, --wy, --ww, --wh the word's box
    on a wide window and --px, --py, --pw, --ph on an upright one, in shares of the photograph; --wl and --cap the word's width and height of a capital in ems. */
 @property --shine{syntax:"<number>";inherits:true;initial-value:0}
 @property --near{syntax:"<number>";inherits:true;initial-value:0}
@@ -11,18 +12,24 @@ html{background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%;overflo
 html:not(:has(#end)) body>*{display:none}
 [hidden]{display:none!important}
 body{margin:0;position:relative;overflow-x:clip;min-height:100svh;font:500 16px/1.5 Corm,Georgia,serif;font-variant-numeric:lining-nums;-webkit-font-smoothing:antialiased;
-  --edge:clamp(22px,3.2vw,64px);--say:clamp(20px,1.95vw,34px);--foot:clamp(20px,4.4svh,48px);--small:clamp(15px,.94vw,19px);--margin:0px;
+  --edge:clamp(22px,3.2vw,64px);--say:clamp(20px,1.95vw,34px);--clear:max(calc(var(--say)*.95),calc(var(--type)*var(--deep) + var(--say)*.25));--foot:clamp(20px,4.4svh,48px);--small:clamp(15px,.94vw,19px);--margin:0px;
   --stage:max(100svh,360px);--SW:100vw;--SH:calc(var(--stage) - var(--margin));
   /* the photograph as large as its frame asks for, and where its top left corner lies */
   --W:max(var(--SW),calc(var(--SH)*var(--ar)));--H:calc(var(--W)/var(--ar));--X:calc((var(--SW) - var(--W))*var(--fx));--Y:calc((var(--SH) - var(--H))*var(--fy));
-  --bx:var(--wx);--by:var(--wy);--bw:var(--ww);--bh:var(--wh);
+  --bx:var(--wx);--by:var(--wy);--bw:var(--ww);--bh:var(--wh);--fx:var(--wfx);--fy:var(--wfy);
   /* the word as large as what the window shows of its place allows, so that it never slides onto what lies beside it */
   --from:max(calc(var(--X) + var(--W)*var(--bx)),var(--edge));--room:calc(min(calc(var(--X) + var(--W)*(var(--bx) + var(--bw))),calc(100vw - var(--edge))) - var(--from));
   --type:max(var(--least),min(calc(var(--room)/var(--wl)),calc(var(--H)*var(--bh)/1.06)));--least:min(34px,calc((100vw - 2*var(--edge))/var(--wl)));
-  --left:clamp(var(--edge),var(--from),calc(100vw - var(--edge) - var(--type)*var(--wl)));
+  /* and where it all but reaches the line that date, credits or bar stand on, within a twentieth of the window, it stands on that line: the right one first */
+  --free:clamp(var(--edge),var(--from),calc(100vw - var(--edge) - var(--type)*var(--wl)));--spare:calc(100vw - var(--edge) - var(--type)*var(--wl) - var(--free));--lead:calc(var(--free) - var(--edge));
+  --left:calc(var(--free) + var(--middle) + min(var(--spare),max(0px,(5vw - var(--spare))*999),var(--off)) - min(var(--lead),max(0px,(5vw - var(--lead))*999),max(0px,(var(--spare) - 5vw)*999),var(--off)));--middle:0px;--off:9999px;
   /* in a flat window the cut can carry the word's place out at the top or the foot: the word stays inside, and over the sentence and the bar */
   --base:clamp(calc(var(--edge) + var(--type)*var(--cap)),calc(var(--Y) + var(--H)*(var(--by) + var(--bh)/2) + var(--type)*var(--cap)/2),calc(var(--SH) - var(--under)));--under:calc(var(--foot) + var(--small)*1.7 + var(--say)*3.4 + 34px)}
 [data-frame="paper"] body{--under:calc(var(--say)*3.4 + var(--type)*.1)}
+[data-frame="paper"][data-sentence="bar"] body{--under:calc(var(--type)*.6)}   /* there nothing stands under the word, so it keeps to its place; only what hangs below its line needs air over the strip */
+/* a word in a color that can't be read on the ground stays on the photograph: over the part in which it runs out */
+[data-frame="paper"][data-lies="photograph"] body{--under:max(calc(var(--SH)*var(--run,.15) + var(--type)*var(--deep)),calc(var(--say)*3.4 + var(--type)*.1))}
+[data-frame="paper"][data-lies="photograph"][data-sentence="bar"] body{--under:calc(var(--SH)*var(--run,.15) + var(--type)*var(--deep))}
 /* what plays stands in the flow, at the foot of the first window: a long title grows upwards, and the sentence over it makes room */
 main{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;height:var(--stage);padding:0 0 calc(var(--foot) - 7px) var(--left)}
 figure{position:absolute;left:0;top:0;width:var(--SW);height:var(--SH);margin:0;overflow:clip;background:var(--bg)}
@@ -34,10 +41,10 @@ figure canvas[hidden]{display:block!important;visibility:hidden}
   color:var(--word);white-space:nowrap}
 .word span{display:block;width:max-content;padding:0 .12em;margin:calc(-1em*(.65 + var(--mid))) -.12em 0}
 .word[data-upper]{text-transform:uppercase}
-.phrase{position:absolute;left:var(--left);top:calc(var(--base) + var(--say)*.95);width:min(calc(100vw - var(--left) - var(--edge)),max(7em,var(--W)*var(--bw)));margin:0;text-wrap:balance;font:400 var(--say)/1.16 Corm,Georgia,serif;color:var(--ink)}
+.phrase{position:absolute;left:var(--left);top:calc(var(--base) + var(--clear));width:min(calc(100vw - var(--left) - var(--edge)),max(7em,var(--W)*var(--bw)));margin:0;text-wrap:balance;font:400 var(--say)/1.16 Corm,Georgia,serif;color:var(--ink)}
 .phrase[data-italic]{font-style:italic}
 .sound{position:relative;width:min(max(calc(var(--type)*var(--wl)),300px),calc(100vw - var(--left) - var(--edge) - var(--small)*20.8))}
-footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) + 8px);transform:translateY(-100%);width:max-content;max-width:calc(var(--small)*19.4);color:var(--ink);text-align:right;font-size:var(--small);line-height:1.5}
+footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) + var(--small)*.62 - 8.8px);transform:translateY(-100%);width:max-content;max-width:calc(var(--small)*20);color:var(--ink);text-align:right;font-size:var(--small);line-height:1.5}
 /* the sentence at the foot, over the title of the piece, on the word's left edge */
 [data-sentence="bar"] .phrase{position:relative;left:auto;top:auto;margin:0 0 calc(var(--say)*.9);width:min(calc(100vw - var(--left) - var(--edge) - var(--small)*20),30em)}
 
@@ -79,23 +86,30 @@ html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}
 .track .base{color:var(--quiet)}
 .track .played{color:var(--accent);clip-path:inset(0 calc(100% - var(--p)*100%) 0 0)}
 
+/* a drawing's lines thin out where the page has something to say: what is small is never read through them */
+[data-picture="drawing"] :is(.phrase,.sound,footer){isolation:isolate}
+[data-picture="drawing"] :is(.phrase,.sound,footer)::before{content:"";position:absolute;inset:-.5em -1em;z-index:-1;background:var(--bg);filter:blur(.8em)}
+[data-picture="drawing"] .phrase::before{inset:.6em -.6em -.3em;filter:blur(.4em)}   /* the word stands right over it and is made of those lines */
+
 /* the credits */
 footer :is(dl,.cred){margin:0;display:block}
 footer dl>div{display:block}dt,dd{display:inline;margin:0}dt{margin-right:.4em}dt:has(+.nb){margin:0}dt:has(+.nb)::after{content:" "}dd{overflow-wrap:anywhere}
 .nb{white-space:nowrap}span.nb{white-space:normal}
 .fdate{display:block}
 footer a{display:inline-block;color:inherit;padding:2px 0;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,var(--accent) 80%,transparent)}
-footer a:hover{text-decoration-thickness:1px}
+footer a:hover{text-decoration-thickness:1px}footer a:active{opacity:.6}
 .way{display:flex;gap:0 18px;justify-content:flex-end;align-items:baseline}
 #privacy{font-size:.9em}
 
 /* paper: the photograph over the whole width, and under it a margin of the page's own ground for the count and the credits */
-[data-frame="paper"] body{--margin:clamp(150px,18.7svh,190px)}
-[data-frame="paper"] main{justify-content:flex-start;height:auto;min-height:var(--stage);padding:calc(var(--SH) + var(--margin)*.17) 0 0 var(--edge)}
+[data-frame="paper"] body{--margin:clamp(150px,18.7svh,190px);--foot:clamp(14px,2.4svh,28px)}
+/* over its last seventh the photograph runs out into the strip, so nothing in it is cut off there */
+[data-frame="paper"] figure img{--end:calc(var(--SH) - var(--Y));--soft:calc(var(--SH)*var(--run,.15));--mask:linear-gradient(#000 calc(var(--end) - var(--soft)),#000c calc(var(--end) - var(--soft)*.7),#0006 calc(var(--end) - var(--soft)*.36),#0001 calc(var(--end) - var(--soft)*.1),transparent var(--end));-webkit-mask-image:var(--mask);mask-image:var(--mask)}
+[data-frame="paper"] main{justify-content:flex-start;height:auto;min-height:var(--stage);padding:calc(var(--SH) + var(--margin)*.11) 0 calc(var(--foot) - 7px) var(--edge)}
+[data-frame="paper"] .sound{margin-top:auto}   /* the bar and the last row of the credits stand on one line */
 @media (min-aspect-ratio:1/1){[data-frame="paper"][data-sentence="bar"] .phrase{width:min(calc(100vw - 2*var(--edge) - var(--small)*20),30em)}
   [data-frame="paper"][data-bar="strokes"][data-sentence="bar"] body{--margin:clamp(182px,20.5svh,208px)}}
 [data-frame="paper"] .sound{width:min(66vw,calc(100vw - 2*var(--edge) - var(--small)*20))}
-[data-frame="paper"] footer{top:calc(var(--SH) + var(--margin)*.17);transform:none}
 /* small: the photograph as high as --tall says (--ptall on an upright window), or the part of it that shows (--cl, --ct, --cw, --ch); its edges run out into the ground on both sides; what the word looks at stands beside the middle of the window */
 [data-frame="small"] body{--far:clamp(34px,5.3vw,106px);--say:clamp(20px,2.15vw,38px);--H:calc(var(--stage)*var(--tall));--W:calc(var(--H)*var(--ar));--at:.68;--X:calc(100vw*var(--at) - var(--W)*var(--fx));--Y:calc(var(--stage)*.70 - var(--H)*var(--foot-at));
   /* the word is as large as the window asks, and its letter next to the light stands at the edge of its place, so it may begin outside the photograph */
@@ -131,10 +145,10 @@ figure{isolation:isolate}
 /* what has sounded stays lit, after the end as well, until the next press on Play */
 [data-moves="light"]{--near:var(--reach,0)}
 @media (forced-colors:active){.light{display:none}[data-moves="light"] .word span{background:none;color:CanvasText}}
-
 /* without its photograph a word stands on the ground, in a colour that can be read there */
 [data-photo="none"] figure img{visibility:hidden}
 [data-photo="none"]:not([data-picture="drawing"]) .word{color:var(--beside)}[data-photo="none"][data-moves="light"] .word span{--word:var(--beside)}
+
 /* a drawing: the lines make way for the word at one place of the sheet, so it keeps this place and size on it (composed.py, seat). The photograph waits behind it and is asked for by the press. The letters are cut out of the lines. */
 /* in a very flat window the cut follows the word up, so that it is never cut off at the top (composed.js, place, does the same) */
 [data-asked="drawing"] body{--Y:max(calc((var(--SH) - var(--H))*var(--fy)),min(0px,calc(12px + var(--W)*var(--wk)*var(--cap) - var(--H)*var(--wky))));--type:calc(var(--W)*var(--wk));--left:calc(var(--X) + var(--W)*var(--wkx));--base:calc(var(--Y) + var(--H)*var(--wky))}
@@ -149,10 +163,10 @@ figure{isolation:isolate}
 .alone{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .alone:focus-visible{outline:2px solid var(--ink);outline-offset:-6px}
 .phrase,.word{pointer-events:none}
-[data-alone] :is(.word,.phrase){opacity:0}
+[data-alone] .word,[data-alone]:not([data-frame="paper"][data-sentence="bar"]) .phrase{opacity:0}   /* a sentence on the strip stays: it lies on nothing */
 
 @media (max-aspect-ratio:1/1){
-  body{--bx:var(--px);--by:var(--py);--bw:var(--pw);--bh:var(--ph);--say:clamp(22px,6vw,34px);--foot:24px;--small:17px}
+  body{--fx:var(--pfx);--fy:var(--pfy);--bx:var(--px);--by:var(--py);--bw:var(--pw);--bh:var(--ph);--say:clamp(22px,6vw,34px);--foot:24px;--small:17px}
   [data-frame="small"] .phrase{width:calc(100vw - 2*var(--edge))}
   main{padding-left:var(--edge)}
   .sound,[data-frame="paper"] .sound{width:calc(100vw - 2*var(--edge))}
@@ -160,20 +174,41 @@ figure{isolation:isolate}
   footer,[data-frame="paper"] footer{position:relative;inset:auto;transform:none;width:auto;max-width:none;margin:0 var(--edge);padding:6px 0 22px;text-align:left}
   [data-frame="paper"] footer{padding-top:16px}
   footer a{padding:5px 0}
+  [data-frame="paper"] .title{font-size:min(calc(var(--small)*1.27),calc(var(--say)*.95))}   /* the piece never speaks louder than the sentence */
   .way{justify-content:flex-start}
   [data-sentence="bar"] .phrase{width:calc(100vw - 2*var(--edge))}
-  [data-frame="paper"] body{--margin:270px}   /* so that the count and the credits stand in the first window */
+  /* a word that stands all but in the middle stands in the middle, and the photograph takes a sixth to run out */
+  [data-frame="paper"] body{--run:.167;--halfway:calc(50vw - var(--type)*var(--wl)/2 - var(--free));--away:max(var(--halfway),-1*var(--halfway));--near-it:max(0px,(5vw - var(--away))*999);--middle:clamp(-1*var(--near-it),var(--halfway),var(--near-it));--off:max(0px,(var(--away) - 5vw)*999)}
+  [data-frame="paper"] body{--margin:270px;--say:clamp(18px,min(6vw,calc(var(--type)/1.7)),34px)}   /* the word stays well larger than its sentence, and the strip is so high that the count and the credits stand in the first window */
   [data-frame="small"] body{--say:clamp(22px,6vw,34px);--H:calc(var(--stage)*var(--ptall));--at:.70;--Y:calc(var(--stage)*.64 - var(--H)*var(--foot-at));--type:min(calc((100vw - 2*var(--edge))/var(--wl)),17vw);--left:var(--edge);--base:calc(var(--stage)*.735)}
-  [data-frame="small"][data-toward="left"] body{--at:.30}
+  [data-frame="small"][data-toward="left"] body{--at:.30;--type:min(calc((100vw - 2*var(--edge))/var(--wl)),17vw);--left:var(--edge)}
   [data-over] body{--base:calc(var(--stage)*.2);--Y:calc(var(--stage)*.37 - var(--H)*var(--keep-at))}   /* the word and its sentence first, and what they look at under them */
 }
 @media (max-aspect-ratio:1/1){
-  [data-frame="side"] body:not(#_){--out:180deg;--H:calc(var(--stage)*.68);--W:max(calc(var(--H)*var(--ar)),100vw);--X:calc((var(--SW) - var(--W))*var(--fx));--Y:0px;--left:var(--edge);--type:min(calc((100vw - 2*var(--edge))/var(--wl)),24vw);--base:calc(var(--stage)*.71)}
-  [data-frame="side"] :is(.sound,.phrase){width:calc(100vw - 2*var(--edge))}
+  /* a phone on which the word stands on the ground, as wide as the text, with the photograph over it (foot) or under it (head). Foot: the photograph has two thirds of the first window and runs out over its
+     last third, and the word stands where it is gone. So stands every page beside whose photograph the word has a column of its own, and each whose file says so. Head: the word and its sentence come first,
+     and the photograph comes out of the ground under them and runs out over the bar. The bar stands at the foot of the first window, and the credits follow. --high from --head is what is seen of the photograph. */
+  [data-phone] body:not(#_){--margin:0px;--small:15px;--say:clamp(20px,5.7vw,34px);--plays:76px;--left:var(--edge);--type:min(calc((100vw - 2*var(--edge))/var(--wl)),24vw,calc(var(--stage)*.15));
+    --base:min(calc(var(--stage)*.735),calc(var(--stage) - var(--foot) - var(--plays) - var(--say)*3.5));--head:0px;--high:calc(var(--base)*.96);
+    --W:max(calc(var(--high)*var(--ar)),100vw);--H:calc(var(--W)/var(--ar));--X:calc((var(--SW) - var(--W))*var(--fx));--Y:calc(var(--head) + (var(--high) - var(--H))*var(--fy))}
+  [data-phone="head"] body:not(#_){--base:calc(var(--stage)*.05 + var(--type)*var(--cap));--head:calc(var(--base) + var(--clear) + var(--say)*2.5);--high:calc(var(--stage) - var(--foot) - var(--plays) - var(--head))}
+  [data-phone][data-bar="strokes"] body:not(#_){--plays:100px}
+  [data-phone] figure:not(#_) img{--on:calc(var(--head) - var(--Y));--mask:linear-gradient(#000 calc(var(--on) + var(--high)*.58),#000c calc(var(--on) + var(--high)*.7),#0006 calc(var(--on) + var(--high)*.82),#0001 calc(var(--on) + var(--high)*.92),transparent calc(var(--on) + var(--high)*.97));-webkit-mask-image:var(--mask);mask-image:var(--mask)}
+  [data-phone="head"] figure:not(#_) img{--mask:linear-gradient(transparent var(--on),#0001 calc(var(--on) + var(--high)*.02),#0006 calc(var(--on) + var(--high)*.07),#000c calc(var(--on) + var(--high)*.14),#000 calc(var(--on) + var(--high)*.2) calc(var(--on) + var(--high)*.83),#000c calc(var(--on) + var(--high)*.88),#0006 calc(var(--on) + var(--high)*.94),#0001 calc(var(--on) + var(--high)*.98),transparent calc(var(--on) + var(--high)))}
+  [data-phone] main:not(#_){justify-content:flex-end;height:var(--stage);min-height:0;padding:0 0 calc(var(--foot) - 7px) var(--left)}
+  [data-phone] .phrase:not(#_){position:absolute;left:var(--left);top:calc(var(--base) + var(--clear));margin:0;width:calc(100vw - 2*var(--edge))}
+  [data-phone] .sound:not(#_){width:calc(100vw - 2*var(--edge));margin:0}
+  /* a drawing stands whole in the same place, without a word in its lines */
+  [data-phone] figure:not(#_) canvas{inset:var(--head) 0 auto;height:var(--high);--mask:linear-gradient(#000 58%,#000c 70%,#0006 82%,#0001 92%,transparent 97%);-webkit-mask-image:var(--mask);mask-image:var(--mask)}
+  [data-phone="head"] figure:not(#_) canvas{--mask:linear-gradient(transparent,#0001 2%,#0006 7%,#000c 14%,#000 20% 83%,#000c 88%,#0006 94%,#0001 98%,transparent)}
+  [data-phone] .word{color:var(--beside)}[data-phone][data-moves="light"] .word span{--word:var(--beside);--dim:color-mix(in oklab,var(--word) var(--foot-lit),var(--bg))}
+  /* the light falls on the word from where it stands in what a phone shows of the photograph */
+  [data-moves="light"][data-falls="left"]{--way:-90deg}[data-moves="light"][data-falls="right"]{--way:90deg}[data-moves="light"][data-falls="above"]{--way:0deg}[data-moves="light"][data-falls="below"]{--way:180deg}
   [data-foot="ground"] body{--low:calc(var(--foot) + var(--small)*2.6 + 44px)}[data-foot="ground"][data-sentence="bar"] body{--low:calc(var(--foot) + var(--small)*2.6 + 44px + var(--say)*3.6)}
 }
 @media (max-aspect-ratio:1/1) and (max-width:699px){
   [data-frame="paper"] body{--margin:clamp(300px,38svh,330px)}
+  [data-phone][data-bar="strokes"] body:not(#_){--plays:164px}
 }
 @media (max-height:480px) and (min-aspect-ratio:1/1){
   [data-frame="paper"] body{--margin:128px}
@@ -194,7 +229,7 @@ figure{isolation:isolate}
     padding:20px calc(var(--box) + 10px) 12px var(--edge)}
   main:not(#_){height:auto;min-height:0;padding:0;justify-content:flex-start}
   .word:not(#_){position:relative;left:calc(var(--type)*var(--bear,0)*-1);top:0;margin-top:calc(var(--type)*var(--cap));color:var(--beside)}
-  .phrase:not(#_){position:relative;left:auto;top:auto;width:100%;margin:calc(var(--say)*.95 + var(--type)*.05) 0 0}
+  .phrase:not(#_){position:relative;left:auto;top:auto;width:100%;margin:max(calc(var(--say)*.95 + var(--type)*.05),calc(var(--type)*var(--deep) + var(--say)*.5)) 0 0}
   .sound:not(#_){width:100%;margin-top:auto;padding-top:10px}
   footer:not(#_){position:relative;inset:auto;transform:none;width:auto;max-width:none;margin:0;padding:0;text-align:left;line-height:1.3}
   footer:not(#_) .way{justify-content:flex-start}
@@ -209,8 +244,9 @@ figure{isolation:isolate}
 @media print{
   html{background:#fff!important;color:#000}.sound,.music-credit,.alone,canvas,.light{display:none!important}
   figure,.word,.phrase,footer{position:static!important;transform:none!important;width:auto;height:auto;color:#000!important;text-align:left}
-  figure img{position:static;display:block!important;width:min(100%,150mm);height:auto;mask:none}
-  main{height:auto;padding:0}.word{font-size:40px;line-height:1.3}.word span{margin:0;background:none!important;color:#000!important}footer{padding:0!important;margin:0!important}
+  figure:not(#_):not(#_) img{position:static;display:block!important;width:min(100%,150mm);height:auto;-webkit-mask-image:none;mask-image:none}
+  [data-picture="drawing"] :is(.phrase,.sound,footer)::before{display:none}
+  main:not(#_):not(#_){display:block;height:auto;min-height:0;padding:0}.word{font-size:40px;line-height:1.3}.word span{margin:0;background:none!important;color:#000!important}footer{padding:0!important;margin:0!important}
 }
 
 @media screen and (prefers-reduced-motion:no-preference){

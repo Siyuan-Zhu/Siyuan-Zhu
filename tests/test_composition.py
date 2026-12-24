@@ -52,6 +52,22 @@ class Read(unittest.TestCase):
         self.refused(changed(SOTTO_VOCE, "word", "wide", low), "the bar has no room")
         read(changed(SOTTO_VOCE, "word", "phone", low))   # there a small photograph has the word under it
 
+    def test_on_a_phone_the_word_may_stand_over_or_under_the_photograph(self):
+        self.assertEqual(read(SOTTO_VOCE).stands, "on it")
+        for stands in ("foot", "head"):
+            page = read(changed(SOTTO_VOCE, "word", "phone", stands))
+            self.assertEqual((page.phone, page.stands, page.wide), (None, stands, read(SOTTO_VOCE).wide))
+            self.assertEqual(read(changed(GAUDETE, "word", "phone", stands)).stands, stands)   # a drawing stands whole there, without the word in its lines
+            self.refused(changed(SOTTO_VOCE, "word", {"place": "page", "on": "the dark", "wide": None, "phone": stands}), "has no place")
+        self.refused(changed(SOTTO_VOCE, "word", "phone", "middle"), "foot (at the photograph's foot) or head (above the photograph)")
+
+    def test_a_phone_may_have_a_crop_of_its_own(self):
+        self.assertEqual(read(SOTTO_VOCE).focus_phone, read(SOTTO_VOCE).focus)
+        page = read(changed(SOTTO_VOCE, "frame", "phone", [.2, .6]))
+        self.assertEqual((page.focus_phone, page.focus), ((.2, .6), read(SOTTO_VOCE).focus))
+        for wrong in ([.2, 1.6], [.2], "left"):
+            self.refused(changed(SOTTO_VOCE, "frame", "phone", wrong), "focus on a phone")
+
     def test_what_a_hand_can_do(self):
         stay = {"kind": "stay", "on": "the dark room", "at": None, "says": "Whoever waits at the door sees the room."}
         page = read(changed(SOTTO_VOCE, "touch", stay))

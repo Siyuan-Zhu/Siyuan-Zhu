@@ -15,6 +15,7 @@ from src.sound.scene import LARGE_CONTRAST
 PICTURES = ("photograph", "drawing")
 FRAMES = ("window", "side", "small", "paper")   # fills the window; fades to one side; small, fades all round; full width over the page's ground
 FADED = ("side", "small")   # the frames in which the photograph runs out into the ground
+ON_IT, BESIDE_IT = "on it", {"foot": "at the photograph's foot", "head": "above the photograph"}   # where the word stands on an upright window
 FEET = ("photograph", "ground")   # what bar and credits stand on where the photograph fills the window: on it, or on the ground, into which it fades there
 PLACES = ("sky", "wall", "table", "floor", "water", "cloth", "dark", "page")   # what the word lies on; page is the ground beside the photograph
 MOVES = ("light", "color", "strokes", "nothing")   # a light that is lit in the photograph; the colours of a drawing; strokes that count
@@ -51,6 +52,7 @@ class Composition:
     wide: Box | None     # where the word lies; None when it stands on the page's ground
     phone: Box | None
     focus: tuple[float, float]
+    focus_phone: tuple[float, float]   # the same for an upright window
     shows: Box | None    # the part of the photograph that is seen where its edges fade; None is all of it
     keep: tuple[Box, ...]
     light: Box | None    # the light that follows the piece
@@ -64,6 +66,7 @@ class Composition:
     touched: str = ""           # the thing under the hand, and what the touch has to do with this night
     because: str = ""
     at: Box | None = None       # where that thing is; None is the whole picture
+    stands: str = ON_IT         # where the word stands on an upright window: in its place on the photograph, or above or under it as wide as the text, and then it has no place there
 
 
 def _keys(value: Any, name: str, *keys: str) -> Mapping[str, Any]:
@@ -113,7 +116,7 @@ def read(data: Any) -> Composition:
     act = _keys(data["act"], "act", "verb", "by", "says")
     picture = _keys(data["picture"], "picture", "kind", "starts")
     foot = _one_of(data["frame"]["foot"], "the foot", FEET) if type(data["frame"]) is dict and "foot" in data["frame"] else "photograph"
-    frame = _keys({key: value for key, value in data["frame"].items() if key != "foot"} if type(data["frame"]) is dict else data["frame"], "frame", "kind", "focus", "shows")
+    frame = _keys({"phone": None} | {key: value for key, value in data["frame"].items() if key != "foot"} if type(data["frame"]) is dict else data["frame"], "frame", "kind", "focus", "phone", "shows")
     word = _keys(data["word"], "word", "place", "on", "wide", "phone")
     moves = _keys(data["moves"], "moves", "kind", "light")
     icon = _keys(data["icon"], "icon", "of", "finish")
@@ -144,7 +147,12 @@ def read(data: Any) -> Composition:
     shows = None if frame["shows"] is None else _shares(frame["shows"], "the part that shows", 4)
     if shows and framed not in FADED:
         raise Impossible(f"only a frame that fades ({' or '.join(FADED)}) can show a part of the photograph")
-    where = [_box(word[window], f"the word's place on a {window} window", place != "page", "the word lies on the photograph unless its place is the page") for window in ("wide", "phone")]
+    if type(word["phone"]) is str and word["phone"] not in BESIDE_IT:
+        raise Impossible("on a phone the word has a place on the photograph, or it is " + " or ".join(f"{name} ({where})" for name, where in BESIDE_IT.items()))
+    stands = word["phone"] if type(word["phone"]) is str else ON_IT
+    if stands != ON_IT and place == "page":
+        raise Impossible("on a phone the word stands above or under a picture that runs out into the ground there: a word on the page's ground has no place beside it")
+    where = [None if stands != ON_IT and window == "phone" else _box(word[window], f"the word's place on a {window} window", place != "page", "the word lies on the photograph unless its place is the page") for window in ("wide", "phone")]
     for window, box in zip(("wide", "phone"), where):
         if box and any(lies_on(box, part) for part in keep):
             raise Impossible(f"on a {window} window the word lies on something that must be seen")
@@ -176,9 +184,9 @@ def read(data: Any) -> Composition:
     return Composition(
         picture=kind, frame=framed, place=place, moves=moved, bar=bar, arrival=arrival, sentence=_one_of(data["sentence"], "the sentence's place", SENTENCES),
         verb=_line(act["verb"], "the act's verb"), by=by, says=_line(act["says"], "what happens"), on=_line(word["on"], "what the word lies on"),
-        wide=where[0], phone=where[1], focus=_shares(frame["focus"], "focus", 2), shows=shows, keep=keep,
+        wide=where[0], phone=where[1], focus=_shares(frame["focus"], "focus", 2), focus_phone=_shares(frame["focus"] if frame["phone"] is None else frame["phone"], "focus on a phone", 2), shows=shows, keep=keep,
         light=light,
         starts=_box(picture["starts"], "where the colour starts", moved == "color", "only colour that moves has one"),
         colours={name: colour["is"] for name, colour in given.items()}, of={name: _line(colour["of"], f"what the {name}'s colour comes from") for name, colour in given.items()},
         icon=_shares(icon["of"], "icon", 4), finish=_one_of(icon["finish"], "the icon's finish", ("color", "ink")),
-        touch=touched, touched=_line(touch["on"], "what is touched") if own else "", because=_line(touch["says"], "what the touch has to do with this night") if own else "", at=at, foot=foot)
+        touch=touched, touched=_line(touch["on"], "what is touched") if own else "", because=_line(touch["says"], "what the touch has to do with this night") if own else "", at=at, foot=foot, stands=stands)

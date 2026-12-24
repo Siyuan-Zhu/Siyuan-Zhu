@@ -324,3 +324,53 @@ def test_a_word_that_was_chosen_for_a_bright_sky_takes_the_ink_where_it_stands_o
 def test_a_letter_without_light_can_still_be_read(word, least):
     part = composed._least_lit(word, "#0a0800")
     assert part >= least and contrast(composed._mix(word, "#0a0800", part / 100), "#0a0800") >= 3.3
+
+
+def test_the_style_never_takes_a_name_that_the_night_has_given():
+    given = {name for file in (SOTTO_VOCE, GAUDETE) for name in re.findall(r"--[a-z-]+(?=:)", night_css(read_night(night()), read(copy.deepcopy(file))))}
+    assert given & set(re.findall(r"--[a-z-]+(?=:)", STYLE)) == {"--word"}   # where the word stands on the ground the style gives it the color that reads there
+
+
+def test_every_name_that_the_style_asks_for_is_set_somewhere():
+    given = {name for file in (SOTTO_VOCE, GAUDETE) for name in re.findall(r"--[a-z-]+(?=:)", night_css(read_night(night()), read(copy.deepcopy(file))), re.I)}
+    named = given | set(re.findall(r"--[a-z-]+(?=:)", STYLE, re.I)) | set(re.findall(r"@property (--[a-z-]+)", STYLE))
+    scripts = "".join((ASSETS / name).read_text("utf-8") for name in ("composed.js", "bar.js", "page.css"))
+    assert {name for name in re.findall(r"var\((--[a-z-]+)\)", STYLE, re.I) if name not in named and name not in scripts} == {"--keep-at"}   # given to a night whose word stands over the small photograph
+    assert not {name for name in re.findall(r"--[a-z-]+(?=:)", STYLE, re.I) if name not in re.findall(r"var\((--[a-z-]+)", STYLE + scripts, re.I)}   # and nothing is set that nobody asks for
+
+
+@SHAPED
+def test_a_word_over_the_photograph_and_a_phone_with_its_own_crop(tmp_path, plates):  # noqa: F811
+    file = copy.deepcopy(SOTTO_VOCE)
+    file["word"]["phone"], file["frame"]["phone"] = "head", [.2, .6]
+    _, folder, html = built(tmp_path, plates, file)
+    assert 'data-phone="head"' in html
+    style = night_css(read_night(night()), read(file))
+    assert "--pfx:0.2;--pfy:0.6;" in style and "--wfx:0.2;" not in style
+
+
+@pytest.mark.parametrize("stands, light, crop, falls", [
+    ("foot", (.7, .1, .9, .3), .5, "right"), ("foot", (.1, .1, .3, .3), .5, "left"), ("foot", (.5, .1, .7, .3), .8, "above"), ("head", (.4, .3, .6, .5), .5, "below"),
+    ("on it", (.7, .1, .9, .3), .5, "right"), ("on it", (.1, .1, .5, .3), .5, "left")])
+def test_the_light_falls_on_a_word_from_where_a_phone_shows_it(stands, light, crop, falls):
+    page = replace(read(SOTTO_VOCE), frame="window", light=light, stands=stands, phone=(.1, .5, .5, .6) if stands == "on it" else None, focus_phone=(crop, .5))
+    assert composed.light_from(read_night(night()), page) == falls
+
+
+def test_a_word_at_the_foot_of_a_phone_has_no_place_on_the_photograph(tmp_path, plates):  # noqa: F811
+    file = copy.deepcopy(SOTTO_VOCE)
+    file["word"]["phone"] = "foot"
+    _, _, html = built(tmp_path, plates, file)
+    assert 'data-phone="foot"' in html and 'data-phone' not in built(tmp_path, plates, SOTTO_VOCE, "other")[2]
+    colours = read(file).colours
+    lit = int(re.search(r"--foot-lit:(\d+)%", night_css(read_night(night()), read(file)))[1])
+    assert contrast(composed._mix(colours["word"], colours["ground"], lit / 100), colours["ground"]) >= 4.5   # all of it can be read before its light has come
+
+
+@SHAPED
+def test_a_word_in_the_lines_keeps_inside_what_a_phone_with_its_own_crop_shows():
+    file = copy.deepcopy(GAUDETE)
+    middle = seat(read_night(night()), read(file), "upright")
+    file["frame"]["phone"] = [.75, .5]
+    crop = seat(read_night(night()), read(file), "upright")
+    assert crop != middle and seat(read_night(night()), read(file), "wide") == seat(read_night(night()), read(GAUDETE), "wide")
