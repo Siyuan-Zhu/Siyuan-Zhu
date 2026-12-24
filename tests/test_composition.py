@@ -5,7 +5,7 @@ import random
 from types import SimpleNamespace
 import unittest
 
-from src.site_publish.composition import ARRIVALS, BARS, FRAMES, MOVES, PICTURES, PLACES, Impossible, read, read_settled, repeats, resting
+from src.site_publish.composition import ARRIVALS, BARS, FRAMES, MOVES, PICTURES, PLACES, Impossible, Reason, only_covers, read, read_settled, repeats, resting
 
 GAUDETE = {
     "act": {"verb": "come back", "by": "color", "says": "The evening's rose comes back into the wintry wood."},
@@ -130,6 +130,12 @@ class Read(unittest.TestCase):
 
     def test_at_most_three_things_must_be_seen(self):
         self.refused(changed(GAUDETE, "keep", [[0, 0.9, 0.1, 1]] * 4), "at most 3")
+
+    def test_a_page_with_another_fault_than_letters_on_a_thing_is_not_let_through(self):
+        letters, other = Reason("the word", "moves onto thing 1 that must be seen", over=1), Reason("the bar", "can't be read")
+        self.assertTrue(only_covers([letters, letters]))
+        for wrong in ([], [other], [letters, other], [other, letters], [letters, "the bar can't be read"]):
+            self.assertFalse(only_covers(wrong), wrong)
 
     def test_letters_may_lie_on_a_thing_when_the_file_says_why(self):
         with_a_reason = lambda over: {**GAUDETE, "keep": [[0, 0.9, 0.1, 1]], "word": {**GAUDETE["word"], "over": over}}
