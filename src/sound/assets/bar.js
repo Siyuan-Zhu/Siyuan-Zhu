@@ -311,7 +311,7 @@
   let waited = false;
   const settled = () => waited || !drawing() || root.dataset.in === 'done' || root.dataset.fallback !== undefined || root.dataset.frozen !== undefined;
   let due = false;
-  const open = () => { due = true; if (settled()) requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.sound = 'here'; }); };
+  const open = () => { due = true; if (settled()) requestAnimationFrame(() => { if (root.dataset.sound === 'here' || root.dataset.music === 'gone') return; root.dataset.begun = ''; root.dataset.sound = 'here'; }); };   // begun stays, whatever becomes of the recording: an arrival comes once
   if (drawn) new MutationObserver(() => { if (due) open(); }).observe(root, {attributeFilter: ['data-in', 'data-fallback', 'data-frozen', 'data-layout', 'data-picture']});
   if (drawn) setTimeout(() => { waited = true; open(); }, 20000);
   const pictures = [...document.images].filter((image) => !image.complete && !(drawn && image.closest('figure')) && image.getBoundingClientRect().top < innerHeight);

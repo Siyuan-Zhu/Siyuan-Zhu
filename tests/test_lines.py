@@ -6,7 +6,7 @@ from PIL import Image
 import pytest
 
 from src.site_publish.composition import Impossible, read
-from src.site_publish.lines import upside_down
+from src.site_publish.lines import colourless, upside_down
 from src.site_publish.night_page import page_of
 from src.sound import engrave
 from src.sound.edition import read_night
@@ -34,6 +34,14 @@ def drawings():
 def test_light_and_dark_never_change_places(drawings):
     assert upside_down(drawings["pale"], PALE, DARK) is None and upside_down(drawings["dark"], DARK, PALE) is None
     assert "this one is pale" in upside_down(drawings["pale"], DARK, PALE) and "this one is dark" in upside_down(drawings["dark"], PALE, DARK)
+
+
+def test_colour_moves_only_where_the_photograph_has_some():
+    plain = Image.open(io.BytesIO(photograph(20, 230))).convert("L").convert("RGB")
+    out = io.BytesIO()
+    plain.save(out, "PNG")
+    assert colourless(engrave.draw_photograph(photograph(20, 230)), DARK, "#e4e7e8") is None
+    assert "hardly any" in colourless(engrave.draw_photograph(out.getvalue()), DARK, "#e4e4e4")
 
 
 def gray() -> bytes:

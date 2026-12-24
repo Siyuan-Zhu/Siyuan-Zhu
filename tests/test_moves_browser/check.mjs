@@ -20,9 +20,12 @@ const RATE = 8000, SECONDS = 223, sound = Buffer.alloc(44 + RATE * SECONDS, 128)
 sound.write('RIFF', 0); sound.writeUInt32LE(sound.length - 8, 4); sound.write('WAVEfmt ', 8); sound.writeUInt32LE(16, 16); sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22);
 sound.writeUInt32LE(RATE, 24); sound.writeUInt32LE(RATE, 28); sound.writeUInt16LE(1, 32); sound.writeUInt16LE(8, 34); sound.write('data', 36); sound.writeUInt32LE(sound.length - 44, 40);
 let late = 0;   // milliseconds that the photograph takes
+let recording = 'there';   // 'missing' answers with an error, 'late' after four seconds
 const server = http.createServer((request, response) => {
   const address = request.url.split('?')[0], give = (data, kind, code = 200, more = {}) => { response.writeHead(code, {'content-type': kind, 'content-length': data.length, 'content-security-policy': policy, ...more}); response.end(data); };
   if (address === '/sound') {
+    if (recording === 'missing') return give(Buffer.from('no'), 'text/plain', 404);
+    if (recording === 'late' && !request.waited) { request.waited = true; return setTimeout(() => server.emit('request', request, response), 4000); }
     const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || ''), from = range ? Number(range[1]) : 0, to = range && range[2] ? Math.min(Number(range[2]), sound.length - 1) : sound.length - 1;
     return give(sound.subarray(from, to + 1), 'audio/wav', range ? 206 : 200, {'accept-ranges': 'bytes', ...(range && {'content-range': `bytes ${from}-${to}/${sound.length}`})});
   }
@@ -113,6 +116,20 @@ const slow = async (date, space) => {
   check(space + ': a photograph that comes after 3 s still arrives', Math.max(0, ...left) > 500, left);
   late = 0;
   await page.close();
+};
+// A recording that answers with an error takes the bar and the credit of its music with it. One that is only slow takes nothing.
+const silent = async (date, space) => {
+  const shown = "(() => { const seen = (name) => { const one = document.querySelector(name); return !!one?.getClientRects().length && getComputedStyle(one).visibility === 'visible'; }; return {bar: seen('.sound'), credit: seen('.music-credit'), word: seen('.word')}; })()";
+  for (const [answer, stays] of [['missing', false], ['late', true]]) {
+    recording = answer;
+    const page = await tab(390, 844);
+    await page.go(`/${date}/`); await page.until("document.querySelector('figure img')?.complete"); await wait(2500);
+    const first = await page.ask(shown); await wait(4000);
+    const then = await page.ask(shown);
+    check(`${space}: with a recording that is ${answer} the bar and the credit ${stays ? 'stay' : 'go, and nothing else'}`, [first, then].every((now) => now.word && now.bar === stays && now.credit === stays), {first, then});
+    await page.close();
+  }
+  recording = 'there';
 };
 const back = async (date, space) => {
   const page = await tab(390, 844);
@@ -244,6 +261,7 @@ const beside = async (date, width, height, stays = [0, 1]) => {
   check(name + 'sentence, bar and credits are painted over the photograph', painted.every((most) => most > 60), painted);
   await page.close();
 };
+if (!process.env.PART || process.env.PART === 'silent') await silent(...Object.entries(nights)[0]);
 if (!process.env.PART || process.env.PART === 'song') for (const [date, one] of Object.entries(songs)) await Promise.all([song(date, one, 390, 844), song(date, one, 1440, 900)]);
 if (!process.env.PART || process.env.PART === 'line') for (const [date, look] of Object.entries({...nights, ...lines})) for (const [width, height] of [[390, 844], [1440, 900]]) await Promise.all([1, 2, 3].map((density) => centred(date, look, density, width, height)));
 if (!process.env.PART || process.env.PART === 'light') for (const [date, space] of Object.entries(nights)) {

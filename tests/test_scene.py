@@ -12,7 +12,7 @@ from src.sound import compose
 from src.sound.edition import read_night
 from src.sound.listen_page import ASSETS, build_site, night_css, night_html
 from src.sound.scene import LETTERS, SCENES, phone_letters, read_dress, reads_on, takes_scene, warmed, worn
-from src.sound.space import ACROSS, APART, BESIDE, PhotoFacts, apart, arrangement_of, longest_part, pick_space
+from src.sound.space import ACROSS, APART, BESIDE, PhotoFacts, apart, arrangement_of, composition_of, longest_part, pick_space
 from tests.test_engrave import encoded
 from tests.test_listen_page import Files, Page, night, plates  # noqa: F401
 
@@ -354,6 +354,17 @@ def test_the_two_columns_are_one_arrangement_and_none_of_the_three_is_in_the_mid
     assert all('data-bar="3"' in page and "data-phone" not in page for page in pages)
 
 
+@pytest.mark.parametrize("marks,said", [
+    ('data-space="whole" data-place="under" data-side="centre"', "whole, words under it"), ('data-space="whole" data-place="above" data-side="left"', "whole, words under it"),
+    ('data-space="light" data-place="under" data-side="centre"', "whole, words under it"), ('data-space="whole" data-drawing="under"', "whole, words under it"),
+    ('data-space="whole" data-place="on" data-side="left"', "whole, words in it"), ('data-drawing="sky"', "whole, words in it"),
+    ('data-space="edge" data-place="under" data-side="left"', "window, words under it"), ('data-space="edge" data-place="on" data-side="left"', "window, words in it"),
+    ('data-space="window" data-place="under" data-side="left"', "window, words in it"), ('data-space="aside"', "beside"), ('data-space="facing"', "beside"),
+    ('data-space="across"', "across"), ('data-space="corner"', "corner"), ('data-space="spine"', "spine"), ("", None)])
+def test_what_a_visitor_would_call_the_same_page_is_one_composition(marks, said):
+    assert composition_of(f"<!doctype html><html lang=en {marks}><body>") == said
+
+
 def test_only_a_choice_takes_the_words_apart_from_the_photograph(tmp_path):
     """The owner on 22 December 2026, asked whether the job may take such a page by itself: not yet."""
     at, photograph, named = read_night(night()), picture(120), {f"space: {space}" for space in APART}
@@ -403,4 +414,4 @@ def test_a_choice_that_cannot_be_built_as_it_was_made_is_refused_with_a_code(tmp
 
 @pytest.mark.parametrize("space", [*APART, "corner"])
 def test_a_page_that_is_not_the_layout_that_was_picked_is_known(space):
-    assert compose._fell_back(f"space: {space}", {"space": "whole"}) and not compose._fell_back(f"space: {space}", {"space": space})
+    assert compose.fell_back(f"space: {space}", {"space": "whole"}) and not compose.fell_back(f"space: {space}", {"space": space})

@@ -34,6 +34,7 @@ body{margin:0;position:relative;overflow-x:clip;min-height:100svh;font:500 16px/
 main{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;height:var(--stage);padding:0 0 calc(var(--foot) - 7px) var(--left)}
 figure{position:absolute;left:0;top:0;width:var(--SW);height:var(--SH);margin:0;overflow:clip;background:var(--bg)}
 figure img{position:absolute;left:var(--X);top:var(--Y);width:var(--W);height:var(--H);max-width:none;display:block}
+figure .blank{display:none}
 figure canvas{position:absolute;inset:0;width:100%;height:100%;background:var(--bg);color:var(--ink)}
 figure canvas[hidden]{display:block!important;visibility:hidden}
 /* the word stands on its baseline: a box of no height, and its line moved up by the type's own place in it */
@@ -90,12 +91,14 @@ html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}
 /* a drawing's lines thin out where the page has something to say: what is small is never read through them */
 [data-picture="drawing"] :is(.phrase,.sound,footer){isolation:isolate}
 [data-picture="drawing"] :is(.phrase,.sound,footer)::before{content:"";position:absolute;inset:-.5em -1em;z-index:-1;background:var(--bg);filter:blur(.8em)}
+[data-picture="drawing"][data-frame="paper"] :is(.sound,footer)::before,[data-picture="drawing"][data-frame="paper"][data-sentence="bar"] .phrase::before{content:none}   /* on the strip there are no lines to calm */
 [data-picture="drawing"] .phrase{max-width:max-content}   /* no wider than its words, or its calm wipes out what is drawn beside them */
 [data-picture="drawing"] .phrase::before{inset:.6em -.6em -.3em;filter:blur(.4em)}   /* the word stands right over it */
 
 /* the credits: the height of a line is the footer's, so a line without a link stands as far from the next as one with a link, and a link is pressed over all of it */
 footer :is(dl,.cred){margin:0;display:block}
-footer dl>div{display:block}dt,dd{display:inline;margin:0}dt{margin-right:.4em}dt:has(+.nb){margin:0}dt:has(+.nb)::after{content:" "}dd{overflow-wrap:anywhere}
+footer dl>div{display:block}dt,dd{display:inline;margin:0}dt::after{content:" ";word-spacing:.13em}dd{overflow-wrap:anywhere}   /* a space, so that a label that ends its line stands at the edge */
+footer dl dd{display:inline-block;max-width:100%}   /* names that don't fit beside their label stand together on the next line, and no dot is left behind */
 .nb{white-space:nowrap}span.nb{white-space:normal}
 .fdate{display:block}
 footer a{display:inline-block;color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,var(--accent) 80%,transparent)}
@@ -105,8 +108,9 @@ footer a:hover{text-decoration-thickness:1px}footer a:active{opacity:.6}
 
 /* paper: the photograph over the whole width, and under it a margin of the page's own ground for the count and the credits */
 [data-frame="paper"] body{--margin:clamp(150px,18.7svh,190px);--foot:clamp(14px,2.4svh,28px)}
-/* over its last seventh the photograph runs out into the strip, so nothing in it is cut off there */
-[data-frame="paper"] figure img{--end:calc(var(--SH) - var(--Y));--soft:calc(var(--SH)*var(--run,.15));--mask:linear-gradient(#000 calc(var(--end) - var(--soft)),#000c calc(var(--end) - var(--soft)*.7),#0006 calc(var(--end) - var(--soft)*.36),#0001 calc(var(--end) - var(--soft)*.1),transparent var(--end));-webkit-mask-image:var(--mask);mask-image:var(--mask)}
+/* over its foot the picture runs out into the strip, so nothing in it is cut off there: a drawing over its last seventh. A photograph on a wide window takes twice as long, or its dark parts turn into a gray smudge in a short band */
+@media not all and (max-aspect-ratio:1/1){[data-frame="paper"]:not([data-asked="drawing"]) body{--run:.28}}
+[data-frame="paper"] figure :is(img,.dawn){--end:calc(var(--SH) - var(--Y));--soft:calc(var(--SH)*var(--run,.15));--mask:linear-gradient(#000 calc(var(--end) - var(--soft)),#000c calc(var(--end) - var(--soft)*.7),#0006 calc(var(--end) - var(--soft)*.36),#0001 calc(var(--end) - var(--soft)*.1),transparent var(--end));-webkit-mask-image:var(--mask);mask-image:var(--mask)}
 [data-frame="paper"] figure canvas{--soft:calc(100%*var(--run,.15));--mask:linear-gradient(#000 calc(100% - var(--soft)),#000c calc(100% - var(--soft)*.7),#0006 calc(100% - var(--soft)*.36),#0001 calc(100% - var(--soft)*.1),transparent);-webkit-mask-image:var(--mask);mask-image:var(--mask)}
 [data-frame="paper"] main{justify-content:flex-start;height:auto;min-height:var(--stage);padding:calc(var(--SH) + var(--margin)*.11) 0 calc(var(--foot) - 7px) var(--edge)}
 [data-frame="paper"] .sound{margin-top:auto}   /* the bar and the last row of the credits stand on one line */
@@ -119,12 +123,12 @@ footer a:hover{text-decoration-thickness:1px}footer a:active{opacity:.6}
   --type:min(var(--far),calc((100vw*var(--at) - var(--edge))/var(--wl)));--left:max(var(--edge),min(calc(var(--X) + var(--W)*(var(--bx) + var(--bw)) - var(--type)*var(--wl)),calc(100vw - var(--edge) - var(--type)*var(--wl))))}
 [data-frame="small"] .phrase{width:max(10.6em,var(--type)*var(--wl)*1.12)}
 [data-frame="small"][data-toward="left"] body{--at:.32;--left:min(calc(100vw - var(--edge) - var(--type)*var(--wl)),calc(var(--X) + var(--W)*var(--bx)));--type:min(var(--far),calc((100vw*.68 - var(--edge))/var(--wl)))}
-[data-frame="small"] figure img{-webkit-mask-image:linear-gradient(90deg,transparent var(--cl,0%),#000 calc(var(--cl,0%) + .16*var(--cw,100%)) calc(var(--cl,0%) + .84*var(--cw,100%)),transparent calc(var(--cl,0%) + var(--cw,100%))),linear-gradient(transparent var(--ct,0%),#000 calc(var(--ct,0%) + .12*var(--ch,100%)) calc(var(--ct,0%) + .88*var(--ch,100%)),transparent calc(var(--ct,0%) + var(--ch,100%)));-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent var(--cl,0%),#000 calc(var(--cl,0%) + .16*var(--cw,100%)) calc(var(--cl,0%) + .84*var(--cw,100%)),transparent calc(var(--cl,0%) + var(--cw,100%))),linear-gradient(transparent var(--ct,0%),#000 calc(var(--ct,0%) + .12*var(--ch,100%)) calc(var(--ct,0%) + .88*var(--ch,100%)),transparent calc(var(--ct,0%) + var(--ch,100%)));mask-composite:intersect}
+[data-frame="small"] figure :is(img,.dawn){-webkit-mask-image:linear-gradient(90deg,transparent var(--cl,0%),#000 calc(var(--cl,0%) + .16*var(--cw,100%)) calc(var(--cl,0%) + .84*var(--cw,100%)),transparent calc(var(--cl,0%) + var(--cw,100%))),linear-gradient(transparent var(--ct,0%),#000 calc(var(--ct,0%) + .12*var(--ch,100%)) calc(var(--ct,0%) + .88*var(--ch,100%)),transparent calc(var(--ct,0%) + var(--ch,100%)));-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent var(--cl,0%),#000 calc(var(--cl,0%) + .16*var(--cw,100%)) calc(var(--cl,0%) + .84*var(--cw,100%)),transparent calc(var(--cl,0%) + var(--cw,100%))),linear-gradient(transparent var(--ct,0%),#000 calc(var(--ct,0%) + .12*var(--ch,100%)) calc(var(--ct,0%) + .88*var(--ch,100%)),transparent calc(var(--ct,0%) + var(--ch,100%)));mask-composite:intersect}
 
 /* foot: where nothing can be read on the foot of a photograph that fills the window, it runs out into the ground there, only as high as the bar, the credits and a sentence over them need */
 [data-foot="ground"] body{--low:calc(var(--foot) + var(--small)*6.6)}
 [data-foot="ground"][data-sentence="bar"] body{--low:calc(var(--foot) + var(--small)*2.2 + 40px + var(--say)*3.6)}
-[data-foot="ground"] figure img{--end:calc(var(--SH) - var(--Y) - var(--low)*.86*var(--e,1));--tall-fade:calc((var(--low)*.35 + 17svh)*(.4 + .6*var(--a,1)));
+[data-foot="ground"] figure :is(img,.dawn){--end:calc(var(--SH) - var(--Y) - var(--low)*.86*var(--e,1));--tall-fade:calc((var(--low)*.35 + 17svh)*(.4 + .6*var(--a,1)));
   --mask:linear-gradient(#000 calc(var(--end) - var(--tall-fade)),#000c calc(var(--end) - var(--tall-fade)*.7),#0006 calc(var(--end) - var(--tall-fade)*.36),#0001 calc(var(--end) - var(--tall-fade)*.1),transparent var(--end));
   -webkit-mask-image:var(--mask);mask-image:var(--mask)}
 
@@ -132,7 +136,7 @@ footer a:hover{text-decoration-thickness:1px}footer a:active{opacity:.6}
    On an upright window it fades downwards, and the words stand under what is seen of it. */
 [data-frame="side"] body{--out:90deg;--X:calc((var(--SW) - var(--W))*var(--fx) - .115*var(--W));--left:calc(var(--X) + var(--W)*var(--bx));--type:min(calc((100vw - var(--edge) - var(--left))/var(--wl)),11vw,calc(var(--SH)*.2))}
 [data-frame="side"][data-side="left"] body{--out:-90deg;--X:calc((var(--SW) - var(--W))*var(--fx) + .115*var(--W));--left:var(--edge);--type:min(calc((var(--X) + var(--W)*(var(--bx) + var(--bw)) - var(--edge))/var(--wl)),11vw,calc(var(--SH)*.2))}
-[data-frame="side"] figure img{--mask:linear-gradient(var(--out),#000 calc(84% - 26%*var(--a,1)),#000c calc(87% - 17%*var(--a,1)),#0006 calc(90% - 8%*var(--a,1)),#0001 calc(94% - 2%*var(--a,1)),transparent 97%);-webkit-mask-image:var(--mask);mask-image:var(--mask)}
+[data-frame="side"] figure :is(img,.dawn){--mask:linear-gradient(var(--out),#000 calc(84% - 26%*var(--a,1)),#000c calc(87% - 17%*var(--a,1)),#0006 calc(90% - 8%*var(--a,1)),#0001 calc(94% - 2%*var(--a,1)),transparent 97%);-webkit-mask-image:var(--mask);mask-image:var(--mask)}
 [data-frame="side"] :is(.sound,.phrase){width:max(300px,calc(var(--type)*var(--wl)))}
 @media not all and (max-aspect-ratio:1/1){   /* a square window is an upright one */
   [data-frame="side"] footer{top:calc(var(--edge)*.7);transform:none}
@@ -206,10 +210,11 @@ figure{isolation:isolate}
     --W:max(calc(var(--high)*var(--ar)),100vw);--H:calc(var(--W)/var(--ar));--X:calc((var(--SW) - var(--W))*var(--fx));--Y:calc(var(--head) + (var(--high) - var(--H))*var(--fy))}
   [data-phone="head"] body:not(#_){--base:calc(var(--stage)*.05 + var(--type)*var(--cap));--head:calc(var(--base) + var(--clear) + var(--say)*2.5);--high:calc(var(--stage) - var(--foot) - var(--plays) - var(--head))}
   [data-phone][data-bar="strokes"] body:not(#_){--plays:100px}
-  [data-phone] figure:not(#_) img{--on:calc(var(--head) - var(--Y));--mask:linear-gradient(#000 calc(var(--on) + var(--high)*.58),#000c calc(var(--on) + var(--high)*.7),#0006 calc(var(--on) + var(--high)*.82),#0001 calc(var(--on) + var(--high)*.92),transparent calc(var(--on) + var(--high)*.97));-webkit-mask-image:var(--mask);mask-image:var(--mask)}
-  [data-phone="head"] figure:not(#_) img{--mask:linear-gradient(transparent var(--on),#0001 calc(var(--on) + var(--high)*.02),#0006 calc(var(--on) + var(--high)*.07),#000c calc(var(--on) + var(--high)*.14),#000 calc(var(--on) + var(--high)*.2) calc(var(--on) + var(--high)*.83),#000c calc(var(--on) + var(--high)*.88),#0006 calc(var(--on) + var(--high)*.94),#0001 calc(var(--on) + var(--high)*.98),transparent calc(var(--on) + var(--high)))}
+  [data-phone] figure:not(#_) :is(img,.dawn){--on:calc(var(--head) - var(--Y));--mask:linear-gradient(#000 calc(var(--on) + var(--high)*.58),#000c calc(var(--on) + var(--high)*.7),#0006 calc(var(--on) + var(--high)*.82),#0001 calc(var(--on) + var(--high)*.92),transparent calc(var(--on) + var(--high)*.97));-webkit-mask-image:var(--mask);mask-image:var(--mask)}
+  [data-phone="head"] figure:not(#_) :is(img,.dawn){--mask:linear-gradient(transparent var(--on),#0001 calc(var(--on) + var(--high)*.02),#0006 calc(var(--on) + var(--high)*.07),#000c calc(var(--on) + var(--high)*.14),#000 calc(var(--on) + var(--high)*.2) calc(var(--on) + var(--high)*.83),#000c calc(var(--on) + var(--high)*.88),#0006 calc(var(--on) + var(--high)*.94),#0001 calc(var(--on) + var(--high)*.98),transparent calc(var(--on) + var(--high)))}
   [data-phone] main:not(#_){justify-content:flex-end;height:var(--stage);min-height:0;padding:0 0 calc(var(--foot) - 7px) var(--left)}
   [data-phone] .phrase:not(#_){position:absolute;left:var(--left);top:calc(var(--base) + var(--clear));margin:0;width:calc(100vw - 2*var(--edge))}
+  [data-phone][data-alone] .phrase:not(#_){opacity:0}   /* it stands under the word there, and without the word over an empty band */
   [data-phone] .sound:not(#_){width:calc(100vw - 2*var(--edge));margin:0}
   [data-phone] .phrase:not(#_)::before{content:none}   /* it stands on the ground there and needs no calm of its own */
   /* a drawing stands whole in the same place, without a word in its lines */
@@ -247,7 +252,7 @@ figure{isolation:isolate}
   .sound:not(#_){width:100%;margin-top:auto;padding-top:10px}
   footer:not(#_){position:relative;inset:auto;transform:none;width:auto;max-width:none;margin:0;padding:0;text-align:left;line-height:calc(1.3em + 4px)}
   footer:not(#_) .way{justify-content:flex-start}
-  figure:not(#_) :is(img,canvas){--end:min(var(--reach-out),var(--W));--clear:calc(var(--box)*(.14 + .2*var(--a,1)));
+  figure:not(#_) :is(img,.dawn,canvas){--end:min(var(--reach-out),var(--W));--clear:calc(var(--box)*(.14 + .2*var(--a,1)));
     --mask:linear-gradient(var(--out),#000 calc(var(--end) - var(--clear)),#000c calc(var(--end) - var(--clear)*.72),#0006 calc(var(--end) - var(--clear)*.4),#0001 calc(var(--end) - var(--clear)*.12),transparent var(--end));-webkit-mask-image:var(--mask);-webkit-mask-composite:source-over;mask-image:var(--mask);mask-composite:add}
   figure:not(#_):not(#_) canvas{--end:calc(100vw - (100vw - var(--box))*var(--e,1))}
   figure:not(#_)::after{display:none}

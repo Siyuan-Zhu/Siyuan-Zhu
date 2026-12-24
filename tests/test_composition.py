@@ -1,8 +1,11 @@
-"""The night's file: what can be built is read, and what can't be is refused with a sentence."""
+"""The night's file: what can be built is read, what can't be is refused with a sentence, and a page that a visitor has just seen is known."""
 import copy
+import itertools
+import random
+from types import SimpleNamespace
 import unittest
 
-from src.site_publish.composition import Impossible, read
+from src.site_publish.composition import ARRIVALS, BARS, FRAMES, MOVES, PICTURES, PLACES, Impossible, read, read_settled, repeats, resting
 
 GAUDETE = {
     "act": {"verb": "come back", "by": "color", "says": "The evening's rose comes back into the wintry wood."},
@@ -21,6 +24,7 @@ SOTTO_VOCE = {
     "colours": {"ground": {"is": "#010101", "of": "the dark room"}, "ink": {"is": "#d6c4b0", "of": "the door"}, "accent": {"is": "#dea664", "of": "its frame"},
                 "word": {"is": "#ffe8c8", "of": "the light in the gap"}},
     "icon": {"of": [0.4, 0.15, 0.5, 0.75], "finish": "color"}}
+THE_ROOM = ("photograph", "side", "dark", "light", "line", "light")
 
 
 def changed(night, *steps):
@@ -40,8 +44,7 @@ class Read(unittest.TestCase):
         self.assertIn(part, str(caught.exception))
 
     def test_the_nights_composed_by_hand(self):
-        page = read(GAUDETE)
-        self.assertEqual((page.picture, page.frame, page.place, page.moves, page.bar, page.arrival, page.touch), ("drawing", "window", "sky", "color", "line", "lines", "press"))
+        self.assertEqual(read(GAUDETE).parts, ("drawing", "window", "sky", "color", "line", "lines", "press", "on it"))
         self.assertEqual(read(SOTTO_VOCE).light, (0.425, 0.17, 0.475, 0.73))
 
     def test_a_low_word_leaves_the_bar_no_room(self):
@@ -52,11 +55,11 @@ class Read(unittest.TestCase):
         self.refused(changed(SOTTO_VOCE, "word", "wide", low), "the bar has no room")
         read(changed(SOTTO_VOCE, "word", "phone", low))   # there a small photograph has the word under it
 
-    def test_on_a_phone_the_word_may_stand_over_or_under_the_photograph(self):
-        self.assertEqual(read(SOTTO_VOCE).stands, "on it")
+    def test_on_a_phone_the_word_may_stand_at_the_foot_of_a_photograph(self):
+        page = read(changed(SOTTO_VOCE, "word", "phone", "foot"))
+        self.assertEqual((page.phone, page.at_foot, page.wide), (None, True, read(SOTTO_VOCE).wide))
+        self.assertFalse(read(SOTTO_VOCE).at_foot)
         for stands in ("foot", "head"):
-            page = read(changed(SOTTO_VOCE, "word", "phone", stands))
-            self.assertEqual((page.phone, page.stands, page.wide), (None, stands, read(SOTTO_VOCE).wide))
             self.assertEqual(read(changed(GAUDETE, "word", "phone", stands)).stands, stands)   # a drawing stands whole there, without the word in its lines
             self.refused(changed(SOTTO_VOCE, "word", {"place": "page", "on": "the dark", "wide": None, "phone": stands}), "has no place")
         self.refused(changed(SOTTO_VOCE, "word", "phone", "middle"), "foot (at the photograph's foot) or head (above the photograph)")
@@ -84,10 +87,15 @@ class Read(unittest.TestCase):
         whole = changed(changed(changed(SOTTO_VOCE, "frame", {"kind": "window", "focus": [0.45, 0.45], "shows": None}), "word", "phone", [0.1, 0.5, 0.4, 0.56]), "keep", [])
         self.refused(changed(whole, "touch", touch), "opens what the page hides")   # nothing is hidden there
         self.assertEqual(read(changed(changed(whole, "frame", "foot", "ground"), "touch", touch)).touch, "stay")
-        for kind in ("linger", "again", "hour"):
-            self.assertEqual(read(changed(SOTTO_VOCE, "touch", {**touch, "kind": kind})).touch, kind)
-            still = changed(changed(changed(SOTTO_VOCE, "moves", {"kind": "nothing", "light": None}), "arrival", "photograph"), "act", "by", "visitor")
-            self.refused(changed(still, "touch", {**touch, "kind": kind}), "moves has to be light")
+        still = changed(changed(changed(SOTTO_VOCE, "moves", {"kind": "nothing", "light": None}), "arrival", "photograph"), "act", "by", "visitor")
+        self.assertEqual(read(changed(SOTTO_VOCE, "touch", {**touch, "kind": "linger"})).touch, "linger")
+        self.refused(changed(still, "touch", {**touch, "kind": "linger"}), "moves has to be light")
+        asks = changed(still, "touch", {**touch, "kind": "sense"})
+        self.assertEqual(read(asks | {"sense": "under the voice: said low"}).sense, "under the voice: said low")
+        for wrong in (asks, still | {"sense": "under the voice"}):
+            self.refused(wrong, "stands only with it")
+        self.refused(asks | {"sense": "x" * 61}, "at most 60 letters")
+        self.refused(changed(GAUDETE, "touch", {**touch, "kind": "sense"}) | {"sense": "rejoice, all of you"}, "over a photograph")
 
     def test_the_photograph_takes_no_colour(self):
         self.refused(changed(changed(GAUDETE, "picture", "kind", "photograph"), "arrival", "word"), "as it was taken")
@@ -145,12 +153,6 @@ class Read(unittest.TestCase):
         self.refused(changed(GAUDETE, "colours", "accent", "of", " "), "comes from")
         self.refused(changed(GAUDETE, "colours", "ink", "is", "#3a2a28"), "can't be read")
 
-    def test_a_colour_is_six_digits_and_nothing_after_them(self):
-        """It goes into the page's style as it stands."""
-        for shade in ("#ffe8c8;}", "#ffe8c8\n", "red", "#fff", "#FFE8C8", "url(x)", 7, None):
-            for part in ("ground", "ink", "accent", "word"):
-                self.refused(changed(GAUDETE, "colours", part, "is", shade), "#rrggbb")
-
     def test_places_that_are_none(self):
         for value in ([0.4, 0.2, 0.3, 0.4], [0, 0, 1], [0, 0, 1, 1.2], [0, 0, 1, float("nan")], [0, 0, 1, True], "sky", None):
             with self.assertRaises(Impossible, msg=value):
@@ -167,6 +169,133 @@ class Read(unittest.TestCase):
             for value in (None, [], "x", 7, {"kind": []}):
                 with self.assertRaises(Impossible, msg=f"{name}: {value}"):
                     read(changed(GAUDETE, name, value) if name != "keep" or value != [] else {})
+
+    def test_a_colour_is_six_digits_and_nothing_after_them(self):
+        """It goes into the page's style as it stands."""
+        for shade in ("#ffe8c8;}", "#ffe8c8\n", "red", "#fff", "#FFE8C8", "url(x)", 7, None):
+            for part in ("ground", "ink", "accent", "word"):
+                self.refused(changed(GAUDETE, "colours", part, "is", shade), "#rrggbb")
+
+
+class Settled(unittest.TestCase):
+    def test_a_settled_page_has_its_fingerprint(self):
+        print_ = "a" * 64
+        self.assertEqual(read_settled({"by": "director", "why": "settled", "files": print_})["by"], "director")
+        self.assertEqual(read_settled({"by": "nobody", "why": "broken", "files": None})["why"], "broken")
+        for by, why, files in (("nobody", "settled", print_), ("director", "no_time", None), ("director", "settled", None), ("nobody", "no_time", print_),
+                               ("Ann", "settled", print_), ("person", "liked it", print_), ("director", "settled", "abc")):
+            with self.assertRaises(Impossible, msg=(by, why)):
+                read_settled({"by": by, "why": why, "files": files})
+
+
+def pages(picture=PICTURES, frame=FRAMES, place=PLACES, moves=MOVES):
+    """Every page of these parts that can be built, in the order of the lists: a lazy director takes the first that is let through."""
+    for parts in itertools.product(picture, frame, place, moves, BARS, ARRIVALS):
+        drawn, moved = parts[0] == "drawing", parts[3]
+        if (moved == "strokes") == (parts[4] == "strokes") and moved != ("light" if drawn else "color") and parts[5] != ("photograph" if drawn else "lines") \
+                and (parts[5] != "light" or moved == "light") and not (drawn and parts[1] == "small"):
+            yield parts
+
+
+def nights(offered, many=60) -> list:
+    """What goes up when a director wants the first page of the list every night. Ends early when none is let through."""
+    offered, up = list(offered), []
+    while len(up) < many and (page := next((page for page in offered if not repeats(SimpleNamespace(parts=page), up[::-1])), None)):
+        up.append(page)
+    return up
+
+
+class Repeats(unittest.TestCase):
+    def after(self, page, *lately):
+        return repeats(read(page), lately)
+
+    def test_the_same_shape_rests_for_two_nights(self):
+        other = ("drawing", "paper", "page", "nothing", "line", "word")
+        self.assertIn("1 night ago again: the picture fills the window, with the word on it", self.after(GAUDETE, THE_ROOM))   # one drawn, one a photograph
+        self.assertIn("2 nights ago", self.after(GAUDETE, other, THE_ROOM))
+        self.assertIsNone(self.after(GAUDETE, other, other, THE_ROOM))
+        self.assertIsNone(self.after(GAUDETE))
+
+    def test_another_name_is_no_other_page(self):
+        for place, bar, arrival in (("wall", "line", "word"), ("cloth", "loudness", "word")):
+            self.assertTrue(self.after(GAUDETE, ("photograph", "window", place, "nothing", bar, arrival)))
+        for frame in ("window", "side"):   # a word in the dark beside a photograph that fades is taken for one on a dark wall
+            self.assertTrue(self.after(GAUDETE, ("photograph", frame, "page", "nothing", "line", "word")))
+        self.assertIsNone(self.after(GAUDETE, ("photograph", "paper", "page", "nothing", "line", "word")))
+
+    def test_the_same_thing_does_not_move_two_nights_running(self):
+        lit = ("photograph", "paper", "page", "light", "line", "word")
+        self.assertIn("light moves, as on", self.after(SOTTO_VOCE, lit))
+        self.assertIsNone(self.after(SOTTO_VOCE, ("drawing", "paper", "page", "color", "line", "word"), lit))
+
+    def test_a_whole_page_rests_for_five(self):
+        page, other = read(SOTTO_VOCE).parts, ("drawing", "paper", "page", "nothing", "line", "word")
+        self.assertIn("in all that a visitor remembers", self.after(SOTTO_VOCE, *[other] * 4, page))
+        self.assertIsNone(self.after(SOTTO_VOCE, *[other] * 5, page))
+
+    def test_a_touch_of_its_own_rests_for_three_nights_and_the_press_on_the_word_for_none(self):
+        page = SimpleNamespace(parts=("photograph", "small", "wall", "nothing", "line", "word", "stay"))
+        other = ("drawing", "paper", "page", "nothing", "line", "word", "press")
+        self.assertIn("the visitor's hand does the same as on the page of 3 nights ago", repeats(page, [other, other, ("photograph", "paper", "page", "nothing", "line", "word", "stay")]))
+        self.assertIsNone(repeats(page, [other, other, other, ("photograph", "paper", "page", "nothing", "line", "word", "stay")]))
+        self.assertIsNone(repeats(SimpleNamespace(parts=other), [("photograph", "window", "page", "nothing", "line", "word", "press")]))
+        self.assertEqual(resting([page.parts, other])["touches"], ["stay"])
+
+    def test_on_a_phone_the_same_arrangement_does_not_come_two_nights_running(self):
+        foot, head = (read(changed(SOTTO_VOCE, "word", "phone", stands)) for stands in ("foot", "head"))
+        before = ("photograph", "paper", "table", "nothing", "line", "photograph", "press", "foot")
+        self.assertIn("on a phone it's the page of 1 night ago again, with the word at the photograph's foot: head, or a wide place", repeats(foot, [before]))
+        self.assertIsNone(repeats(head, [before]))
+        self.assertIsNone(repeats(foot, [("photograph", "paper", "table", "nothing", "line", "photograph", "press")] + [before]))   # one night between them is enough, and a page from before had no such choice
+        self.assertEqual(resting([before])["on a phone"], "the word at the photograph's foot")
+        self.assertNotIn("on a phone", resting([before[:7]]))
+        self.assertEqual(read(changed(changed(SOTTO_VOCE, "frame", {"kind": "side", "focus": [.4, .45], "shows": None}), "word", "phone", [.1, .6, .4, .66])).parts[-1], "foot")   # there it stands under the photograph by itself
+        with self.assertRaises(ValueError):
+            resting([before[:5]])
+
+    def test_a_photograph_that_fades_has_its_words_beside_it_on_a_phone(self):
+        before = ("photograph", "paper", "table", "nothing", "line", "photograph", "press", "foot")
+        self.assertEqual(read(SOTTO_VOCE).on_a_phone, "foot")
+        self.assertIn("on a phone it's", repeats(read(SOTTO_VOCE), [before]))
+        over = changed(changed(SOTTO_VOCE, "word", "phone", [.1, .02, .9, .12]), "keep", [[.42, .17, .48, .6]])
+        self.assertEqual(read(over).on_a_phone, "head")
+
+    def test_a_night_with_one_frame_lets_its_shape_come_back_sooner(self):
+        paper, other = ("photograph", "paper", "table", "nothing", "line", "photograph", "press"), ("photograph", "window", "dark", "nothing", "line", "photograph", "press")
+        page = read(changed(changed(SOTTO_VOCE, "frame", {"kind": "paper", "focus": [.45, .45], "shows": None}), "word", "phone", "head"))
+        self.assertIn("2 nights ago again", repeats(page, [other, paper]))
+        self.assertIsNone(repeats(page, [other, paper], 1))
+        self.assertIsNotNone(repeats(page, [paper, other], 1))
+        self.assertEqual(resting([other, paper], 1)["shapes"], ["the picture fills the window, with the word on it (frame window or side)"])
+
+    def test_what_the_director_is_told_is_what_is_refused(self):
+        told = resting([THE_ROOM, read(SOTTO_VOCE).parts, read(GAUDETE).parts])
+        self.assertEqual(told["shapes"], ["the picture fills the window, with the word on it (frame window or side)", "the picture stands small in the ground, with the word on it (frame small)"])
+        beside = resting([("photograph", "small", "page", "light", "line", "photograph", "press")])["shapes"]
+        self.assertEqual(beside, ["the picture stands small in the ground, with the word beside it"])   # the frame small is free, with the word on it
+        self.assertEqual(told["what moves"], ["light moves"])
+        self.assertEqual(told["shape, picture and what moves together"], ["the picture fills the window, with the word on it, a drawing, color moves"])
+
+    def test_a_photograph_that_fills_the_window_is_never_there_two_nights_of_three(self):
+        self.assertEqual(len(nights(pages(["photograph"], ["window", "side"], ["dark", "wall", "cloth"]))), 1)
+        full = [page[1] in ("window", "side") for page in nights(pages())]
+        self.assertTrue(all(sum(full[night:night + 3]) <= 1 for night in range(58)), full)
+
+    def test_a_lazy_director_gets_sixty_different_enough_nights_and_is_never_stuck(self):
+        for offered in ({}, {"moves": ["nothing", "strokes", "color"]}, {"place": ["page"]}, {"place": ["page"], "moves": ["nothing", "strokes", "color"]}, {"picture": ["photograph"]}):
+            up = nights(pages(**offered))
+            self.assertEqual(len(up), 60, offered)
+            week = [tuple((page[0], page[1].replace("side", "window"), page[2] == "page" and page[1] not in ("window", "side"), page[3]) for page in up[night:night + 6]) for night in range(55)]
+            self.assertTrue(all(len({page for page in six if page[3] != "nothing"}) == sum(page[3] != "nothing" for page in six) for six in week), offered)
+
+    def test_some_page_is_left_after_any_last_nights(self):
+        """The hardest night has no lit place and no quiet one, and the frames as they stand."""
+        still, frames = ["nothing", "strokes", "color"], ["window", "small", "paper"]
+        for offered in ({"frame": frames, "place": ["page"], "moves": still}, {"frame": frames, "place": ["dark"], "moves": still}, {"picture": ["photograph"], "frame": frames, "place": ["dark"]}):
+            offered, lot = list(pages(**offered)), random.Random(5)
+            for _ in range(40):
+                lot.shuffle(offered)
+                self.assertEqual(len(nights(offered, 30)), 30)
 
 
 if __name__ == "__main__":

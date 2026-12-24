@@ -258,7 +258,7 @@ def test_the_style_and_the_rule_count_with_the_same_frames():
 
 
 def test_the_ground_under_letters_that_stand_on_the_photograph_is_only_as_strong_as_they_need():
-    photo, dark = edition("S1_FRAME"), PhotoFacts(tones=(0.0, 0.05, 0.3))
+    photo, dark = edition("S1_FRAME"), PhotoFacts(tones=(0.0, 0.05, 0.3), dark=True)
     strength = {space: [float(value) for value in re.findall(r"--(?:veil|foot):([\d.]+)", night_css(photo, space, dark))] for space in ("edge", "window")}
     assert max(strength["edge"]) <= 0.3 < 0.6 <= min(strength["window"])
 

@@ -235,6 +235,39 @@ def read_photograph(path: Path, date: str) -> bytes:
     return data
 
 
+def marks_of(path: Path | None, date: str, photograph: bytes) -> tuple[PhotoFacts | None, Dress | None]:
+    """What somebody saw in the photograph and the dress that they chose, from the night's file; a light that the pixels do not bear out is dropped."""
+    facts, dress = (read_facts(path), dress_beside(path)) if path else (None, None)
+    if facts and facts.moves:
+        facts = replace(facts, lift=lift(photograph))
+    if facts and hasattr(facts.moves, "kind") and (why := not_there(photograph, facts.moves)):
+        print(f"{date}: the {facts.moves.kind} that was named is not in the photograph ({why}): what is bright follows the piece", file=sys.stderr)
+        facts = replace(facts, moves=BRIGHT)
+    return facts, dress
+
+
+def take(composed: Composed, date: str, night: Night, pick: Candidate, photograph: bytes, facts: PhotoFacts | None, dress: Dress | None) -> None:
+    """Put one candidate into composed as the page of its night: what build_site needs for it."""
+    if pick.files:
+        if (given := read_drawn(date, pick.files)) is None:
+            raise ValueError(f"{date}: the drawing of {pick.name} cannot be read")
+        composed.drawings[date] = given
+        composed.facts[date] = facts or UNSEEN
+    else:
+        composed.spaces[date] = pick.name.removeprefix("space: ")
+        if composed.spaces[date] == LIGHT:
+            try:
+                composed.casts[date] = cast(photograph, night.colours["dark"])
+            except ValueError as fault:  # build_site gives such a night the whole photograph
+                print(f"no light for {date}: {fault}", file=sys.stderr)
+        if facts:
+            composed.facts[date] = facts
+        if composed.spaces[date] in (*APART, "edge"):
+            composed.facts[date] = replace(facts or UNSEEN, dark=is_night(photograph))
+        if dress:
+            composed.dresses[date] = dress
+
+
 def compose_nights(records: Iterable[object], plates: Path, photographs: Path, fact_folder: Path | None, work: Path, asked: Iterable[str] = (),
                    window_first: bool = False, with_light: bool = False, before: str | None = None) -> Composed:
     """Make the candidates of every night that has a photograph in photographs (DATE.jpg, DATE.jpeg or DATE.webp) and pick one for each. A night
@@ -259,14 +292,8 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
             print(f"no photograph for {date}: its page stays the photograph page", file=sys.stderr)
             continue
         seen.add(date)
-        facts = read_facts(fact_folder / f"{date}.json") if fact_folder else None
-        dress = dress_beside(fact_folder / f"{date}.json") if fact_folder else None
         photograph = read_photograph(path, date)
-        if facts and facts.moves:
-            facts = replace(facts, lift=lift(photograph))
-        if facts and hasattr(facts.moves, "kind") and (why := not_there(photograph, facts.moves)):
-            print(f"{date}: the {facts.moves.kind} that was named is not in the photograph ({why}): what is bright follows the piece", file=sys.stderr)
-            facts = replace(facts, moves=BRIGHT)
+        facts, dress = marks_of(fact_folder / f"{date}.json" if fact_folder else None, date, photograph)
         try:
             found = candidates(night, photograph, facts, work / date, with_light, dress)
         except OSError as fault:
@@ -283,24 +310,7 @@ def compose_nights(records: Iterable[object], plates: Path, photographs: Path, f
             if dress and name.removeprefix("space: ") not in SCENES:
                 raise refused("dress_without_scene", f"{date}: only a scene wears a dress, and {name!r} is none")
             why = f"named by --pick: {pick.reason}"
-        if pick.files:
-            if (given := read_drawn(date, pick.files)) is None:
-                raise ValueError(f"{date}: the drawing of {pick.name} cannot be read")
-            composed.drawings[date] = given
-            composed.facts[date] = facts or UNSEEN
-        else:
-            composed.spaces[date] = pick.name.removeprefix("space: ")
-            if composed.spaces[date] == LIGHT:
-                try:
-                    composed.casts[date] = cast(photograph, night.colours["dark"])
-                except ValueError as fault:  # build_site gives such a night the whole photograph
-                    print(f"no light for {date}: {fault}", file=sys.stderr)
-            if facts:
-                composed.facts[date] = facts
-            if composed.spaces[date] in APART:
-                composed.facts[date] = replace(facts or UNSEEN, dark=is_night(photograph))
-            if dress:
-                composed.dresses[date] = dress
+        take(composed, date, night, pick, photograph, facts, dress)
         composed.icons[date], said = _icons(night, photograph, facts, dress, fact_folder / f"{date}.json" if fact_folder else None)
         composed.choices[date] = record_of(found, pick, why) | {"icon": said}
     if every is not None and not used:
@@ -335,7 +345,7 @@ def refused(code: str, why: str) -> ValueError:
     return error
 
 
-def _fell_back(pick: str, page: Mapping[str, object]) -> bool:
+def fell_back(pick: str, page: Mapping[str, object]) -> bool:
     """Whether the built page is the whole photograph in place of the drawing or the layout that was picked."""
     if (space := pick.removeprefix("space: ")) in (LIGHT, *OFF_MIDDLE):
         return page.get("space") != space
@@ -351,7 +361,7 @@ def write_choices(folder: Path, choices: dict[str, dict[str, object]], report: S
         if date not in choices:
             continue
         kept[date] = dict(choices[date])
-        if _fell_back(str(kept[date]["pick"]), report.pictures.get(date, {})):
+        if fell_back(str(kept[date]["pick"]), report.pictures.get(date, {})):
             kept[date]["fell back"] = True
     folder.mkdir(parents=True, exist_ok=True)
     handle, name = tempfile.mkstemp(prefix=".choices-", suffix=".tmp", dir=folder)
