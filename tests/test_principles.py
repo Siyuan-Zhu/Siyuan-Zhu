@@ -7,7 +7,7 @@ import json
 import pytest
 
 from src.site_publish import composition, principles as book
-from src.site_publish.principles import APPLE, GROUPS, LOOKED, checks, load, loose, question, match, carried, read_answer, read_match, stops, weigh
+from src.site_publish.principles import APPLE, GROUPS, LOOKED, after, checks, first, read_after, read_first, load, loose, question, match, carried, read_answer, read_match, stops, weigh
 
 DATA = load()
 THERE = checks(map(book._module, LOOKED))
@@ -117,6 +117,29 @@ def test_what_stops_a_page_and_what_is_mended_first() -> None:
 
 
 TONIGHT = ("Ingathering", "The seasonal harvest of gratitude and assembly.")
+
+
+SAID = ["On a computer: it ends at the lamp", "The bar runs along the table."]
+
+
+def test_what_holds_a_page_together_is_asked_in_the_sentences_as_they_were_said() -> None:
+    kinds = [{"about": "place", "says": SAID[0]}, {"about": "parts", "says": SAID[1]}]
+    for asked, sentences in ((first(DATA, [("place", SAID[0]), ("parts", SAID[1])]), kinds), (after(DATA, SAID), SAID)):
+        assert json.loads(asked.splitlines()[-1]) == sentences and "said.json" not in asked
+    assert set(DATA["held"]["pictures"]) <= {name for one in DATA["reviewer"] for name in one["pictures"]}
+
+
+def test_both_answers_come_whole() -> None:
+    told = [{"so": True, "hangs_on": "the lamp"}, {"so": True, "hangs_on": None}, {"so": False, "hangs_on": "the lamp"}, {"so": True, "hangs_on": ""}]
+    assert read_first(json.dumps({"said": told}), 4) == told
+    after_it = [{"still": True, "now": None}, {"still": False, "now": "it ends at the door"}]
+    assert read_after(json.dumps({"held": after_it}), 2) == after_it
+
+
+@pytest.mark.parametrize("wrong", [{"held": []}, {"said": [{"so": True, "hangs_on": None}]}, {"said": [{"so": "yes", "hangs_on": None}] * 2}, {"said": [{"so": True}] * 2}, {"said": [{"so": True, "hangs_on": 1}] * 2}, []])
+def test_an_answer_about_other_sentences_is_refused(wrong) -> None:
+    with pytest.raises(ValueError):
+        read_first(json.dumps(wrong), 2)
 
 
 def test_the_second_eye_gets_the_words_and_no_picture() -> None:

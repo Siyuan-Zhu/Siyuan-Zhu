@@ -22,7 +22,8 @@ Settle = Callable[[Sequence[Refined[Page]]], tuple[int, str, str] | None]
 @dataclass
 class Choice(Generic[Page]):
     """by is "director" when it said which page and by which principle, "only" for a single page and "first" when it couldn't be asked any more: the one with the
-    least that could be stronger. "plain" is said by whoever compares with the night's plain page: the chosen one was no better than that, and this one is."""
+    least that could be stronger. "plain" is said by whoever compares with the night's plain page: the chosen one was no better than that, and this one is.
+    "idea lost" is a page that could go up but lost what held it together, when there is no other."""
 
     page: Page
     by: str

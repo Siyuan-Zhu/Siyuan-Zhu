@@ -9,7 +9,7 @@ from PIL import Image, ImageOps
 MODEL = "gemini-4-hydrogen"   # the edition's own Director. The smaller model's answers may not be long enough for the second question.
 MOST_TOKENS = 6000            # of an answer, its thinking included; the policy allows no more
 FEW_TOKENS = 2000             # for a fresh eye and for a choice between pages: a short answer. The guard holds the highest price of a question until its receipt is there
-SHORT = ("eye", "second", "same", "match", "choose")   # the first word of these steps
+SHORT = ("eye", "second", "same", "match", "first", "held", "choose")   # the first word of these steps
 
 MOST_SIDE = 1600              # pixels; for guard_genai_client(max_input_image_side=...)
 MOST_BYTES = 180_000          # of a picture: eight of them and the longest question stay under the 2 MB that the guard lets one call weigh
