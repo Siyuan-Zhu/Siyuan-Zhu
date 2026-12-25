@@ -19,6 +19,7 @@ from __future__ import annotations
 from contextlib import suppress
 from datetime import datetime, timezone
 from functools import partial
+import http.client
 import json
 import os
 from pathlib import Path
@@ -298,7 +299,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
             value_of(value, later)
         whole = clock() + 60 * int(head["timeout-minutes"])
         limits = [60 * int(step.get("timeout-minutes", head["timeout-minutes"])) for step in plan]
-    except (Unknown, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as fault:
+    except (Unknown, KeyError, TypeError, ValueError, OSError, http.client.HTTPException, subprocess.CalledProcessError) as fault:
         print(f"[cloud_parts] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         with suppress(Exception):
             if night is not None and not by_day and (turn := turn_of(argv[0], night, now)):

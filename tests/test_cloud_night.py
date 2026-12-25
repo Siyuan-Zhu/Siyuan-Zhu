@@ -1,6 +1,7 @@
 """The night in Google Cloud: the steps come from the nightly workflow file, the keys stay where they belong. Fakes only: no network, no store, no paid call."""
 import base64
 from datetime import datetime, timedelta, timezone
+import http.client
 import io
 import json
 from pathlib import Path
@@ -592,3 +593,22 @@ def test_past_nights_are_drawn_from_what_is_public_and_give_a_line_for_each_plan
     first = list(islice(draw_past_nights.lines(1), 3))
     assert first[0].startswith("letter shaping: ") and all(re.fullmatch(r"\d{4}-\d\d-\d\d S1_\w+ \w+ [0-9a-f]{16} [0-9a-f]{16}", line) for line in first[1:])
     assert draw_past_nights.main([]) == 2
+
+
+@pytest.mark.parametrize("program, words", [(cloud_night, "night"), (cloud_night, "rehearse"), (cloud_night, "check"), (cloud_parts, "music"), (cloud_parts, "page"), (cloud_parts, "link")])
+@pytest.mark.parametrize("fault", [urllib.error.HTTPError("an address", 404, "", {}, None), TimeoutError("an address"), http.client.IncompleteRead(b"half a key"), KeyError("payload"), TypeError("an address")])
+def test_a_missing_key_or_a_silent_key_store_stops_before_the_first_step_and_says_no_more_than_that(capsys, monkeypatch, program, words, fault):
+    asked, ran = [], []
+
+    def secret(project, name, token):
+        asked.append(name)
+        raise fault
+    monkeypatch.setattr(cloud_identity, "job_token", lambda: ("a-token", 0))
+    monkeypatch.setattr(cloud_identity, "secret", secret)
+    env = START | {"SWITCHES_BUCKET": "a-bucket", "ENGINE_GITHUB_TOKEN": "a-github-token"}
+    switches = {"SITE_PUBLISH": "on", "LISTENING_LINK": "on"}
+    more = {} if program is cloud_night else {"switches": lambda bucket, now: switches, "turn_of": lambda *given: None, "starts": lambda root: True}
+    code = program.main([words], env, run=lambda *given: ran.append(given) or "success", now=NOW, **more)
+    said = capsys.readouterr().out
+    assert asked and (code, ran) == (2, []) and f"refused before the first step: {type(fault).__name__}" in said
+    assert "an address" not in said and "half a key" not in said

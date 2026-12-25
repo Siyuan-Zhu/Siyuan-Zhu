@@ -19,6 +19,7 @@ With START_PARTS on, a night whose steps all ended well also starts the music, o
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import http.client
 import io
 import json
 import os
@@ -259,7 +260,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         if not plan:
             raise Unknown("a job without steps")
         paths = kept_paths(steps) if argv[0] != "check" else []
-    except (Unknown, KeyError, ValueError, OSError, subprocess.CalledProcessError) as fault:
+    except (Unknown, KeyError, TypeError, ValueError, OSError, http.client.HTTPException, subprocess.CalledProcessError) as fault:
         print(f"[cloud_night] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         return 2
     print(f"[cloud_night] run {base['GITHUB_RUN_ID']} of {base.get('CLOUD_RUN_EXECUTION', 'no execution')}", flush=True)   # the holds carry the first name, the claim the second
