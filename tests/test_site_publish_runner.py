@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import re
+import sys
 from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
@@ -101,6 +102,15 @@ def _site(root: Path) -> Path:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text)
     return root
+
+
+def test_a_helper_in_google_cloud_knows_that_it_runs_there_and_sees_no_key(monkeypatch):
+    monkeypatch.setenv("CLOUD_RUN_JOB", "zeitgeist-page")
+    monkeypatch.setenv("HOSTINGER_API_TOKEN", "a-key")
+    asked = "import os; from src.cloud_identity import in_cloud_job; print(in_cloud_job(os.environ), 'HOSTINGER_API_TOKEN' in os.environ)"
+    assert runner.run(sys.executable, "-c", asked, cwd=ROOT).stdout.split() == ["True", "False"]
+    monkeypatch.delenv("CLOUD_RUN_JOB")   # as on GitHub, where the key file of the sign-in counts
+    assert runner.run(sys.executable, "-c", asked, cwd=ROOT).stdout.split() == ["False", "False"]
 
 
 def test_switches_read_only_the_word_on(monkeypatch):
