@@ -56,17 +56,17 @@ It pauses `zeitgeist-clock-first` and starts the timer `zeitgeist-engine-night`.
 
 ## Music, page and link
 
-The jobs `zeitgeist-music`, `zeitgeist-director`, `zeitgeist-page` and `zeitgeist-link` run the steps of `site_publish.yml` and `listening_link.yml` in this project. The setup makes them and nothing starts them yet. Each has its own account and its own keys, fetches main when it starts, and starts the next one when it ends, whatever became of it. The art director's job has no steps in the workflow file yet. Until it has, `zeitgeist-director` does nothing but start the page.
+The jobs `zeitgeist-music`, `zeitgeist-director`, `zeitgeist-page` and `zeitgeist-link` run the steps of `site_publish.yml` and `listening_link.yml` in this project. The edition's job starts the first one. Each has its own account and its own keys, fetches main when it starts, and starts the next one when it ends, whatever became of it. The art director's job has no steps in the workflow file yet. Until it has, `zeitgeist-director` does nothing but start the page.
 
 The repository variables of the night come from the bucket `git-readme-features-night-switches`, a file for each New York day. The edition's job writes it after its last step, and only that job may write there. Without that file a part stops before its first step.
 
-`START_PARTS` in `scripts/cloud_night.py` is off. With it on, a night whose steps all ended well also starts the music, once: a second file, `<day>.started`, is written before the start and never twice. So a start that fails isn't tried again, and the edition's log says so in its last line.
+`START_PARTS` in `scripts/cloud_night.py` is on: a night whose steps all ended well also starts the music, once: a second file, `<day>.started`, is written before the start and never twice. So a start that fails isn't tried again, and the edition's log says so in its last line.
 
-GitHub's own page job starts after every night, at about 04:25. With `START_PARTS` on, it first asks whether these jobs are at work (`scripts/night_turn.py`). They write a sign of life into the private store every minute. While the last sign is younger than 15 minutes, or today's edition isn't out yet, GitHub's job does nothing. The same holds once the page is up, and after an upload that ended badly: then a person looks first. Otherwise it takes the night over, and Google's jobs then stop. When a job broke off in the middle of an upload, GitHub's job first puts the last page back.
+GitHub's own page job starts after every night, at about 04:25. It first asks whether these jobs are at work (`scripts/night_turn.py`). They write a sign of life into the private store every minute. While the last sign is younger than 15 minutes, or today's edition isn't out yet, GitHub's job does nothing. The same holds once the page is up, and after an upload that ended badly: then a person looks first. Otherwise it takes the night over, and Google's jobs then stop. When a job broke off in the middle of an upload, GitHub's job first puts the last page back.
 
 Change `START_PARTS` by day only. A job that starts after the change reads the new line, so in the middle of a night both sides could be at work.
 
-It starts four more times in the morning, from 04:50 to 07:50. While `START_PARTS` is off these starts make nothing. Each of them still starts one run of GitHub's link job, as every end of the page job does. With it on they look for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
+It looks again four times in the morning, from 04:50 to 07:50, for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
 
 To try one page by day, name it on main in `config/page_by_day.json` and start the job:
 
@@ -81,7 +81,7 @@ Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can'
 
 ## Undo
 
-To give music, page and link back to GitHub: by day, with none of these jobs at work, set `START_PARTS = False` on main. The page job after GitHub's daily run then works as before, and its starts by the clock make nothing. The setup needn't run again.
+To give music, page and link back to GitHub: by day, with none of these jobs at work, set `START_PARTS = False` on main (`test_the_parts_are_on` changes with it). The page job after GitHub's daily run then works as before, and its starts by the clock make nothing. The setup needn't run again.
 
 To stop the nightly music, on GitHub and here: put `off` in `config/music_by_itself.txt` on main. A choice that has already started still ends. A page that is built or built again after that is quiet, also when its night has a song, unless that night's choice says `"music": true`. Taking away the variable `MUSIC_MONTH_USD` stops nothing, because the code's own limit then holds.
 

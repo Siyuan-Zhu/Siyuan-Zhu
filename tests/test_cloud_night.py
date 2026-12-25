@@ -279,8 +279,8 @@ def test_githubs_page_job_gets_a_sign_before_the_music_starts_and_a_lost_sign_st
     assert signs == [0]   # started before, or not at all: no part is at work because of this
 
 
-def test_the_parts_are_off_until_the_owner_says_yes():
-    assert cloud_night.START_PARTS is False
+def test_the_parts_are_on():
+    assert cloud_night.START_PARTS is True
 
 
 @pytest.mark.parametrize("on, outcomes, words, wanted", [

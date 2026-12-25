@@ -53,9 +53,9 @@ WITHOUT = ("APIFY_API_TOKEN", "GCP_PROJECT_ID", "GOOGLE_CLOUD_PROJECT", "FIRESTO
 MACHINE = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION")
 SECONDS = 14 * 60   # GitHub gives the job 15 minutes; the last steps need a little of them
 LAST_STEPS = 60
-# Off: GitHub makes the music, the page and the link. On needs the owner's yes. GitHub's page job reads this line (site_publish.yml, turn); with it on, it
-# asks scripts/night_turn.py whether these parts are at work, because the clock at 4:20 starts it on every night.
-START_PARTS = False
+# On: the edition's job starts the music, the page and the link here. Off: GitHub makes them. GitHub's page job reads this line (site_publish.yml, turn);
+# with it on, it asks scripts/night_turn.py whether these parts are at work, because the clock at 4:20 starts it on every night.
+START_PARTS = True
 SWITCHES_BUCKET = f"{PROJECT}-night-switches"   # deploy/cloud-clock/terraform/parts.tf
 MUSIC_JOB = f"projects/{PROJECT}/locations/us-east1/jobs/zeitgeist-music"
 
