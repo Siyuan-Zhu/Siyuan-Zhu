@@ -1,4 +1,6 @@
 """The owner's lines for the move to Google Cloud: deploy/cloud-clock/move.sh, run whole against a stand-in for gcloud, curl, date and sleep."""
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -123,7 +125,7 @@ THE_PAGE = {"night": [{"log": [SWITCHES]}], "music": [{"log": ["[cloud_parts] Ch
 
 @pytest.fixture
 def move(tmp_path):
-    def go(word, plan=None, runs=(), **world):
+    def go(word, plan=None, runs=(), windows=1, **world):
         tools = tmp_path / "tools"
         tools.mkdir(exist_ok=True)
         for name, text in {"gcloud": GCLOUD, "curl": CURL, "date": DATE, "sleep": ""}.items():
@@ -132,8 +134,14 @@ def move(tmp_path):
         kept = tmp_path / "world.json"
         kept.write_text(json.dumps({"plan": plan or {}, "runs": list(runs), "calls": [], "hour": 10, "edition": "2030-01-02", "chosen after": 99, "music": "on",
                                     "timers": {"zeitgeist-clock-first": "ENABLED", "zeitgeist-clock-second": "ENABLED", "zeitgeist-engine-night": "PAUSED"}} | world))
-        done = subprocess.run(["bash", SCRIPT, *([word] if word else [])], input="what the owner types ahead", capture_output=True, text=True, timeout=100,
-                              env=os.environ | {"PATH": str(tools) + os.pathsep + os.environ["PATH"], "WORLD": str(kept)})
+        def window():
+            return subprocess.run(["bash", SCRIPT, *([word] if word else [])], input="what the owner types ahead", capture_output=True, text=True, timeout=100,
+                                  env=os.environ | {"PATH": str(tools) + os.pathsep + os.environ["PATH"], "WORLD": str(kept), "HOME": str(tmp_path)})
+        if windows > 1:
+            with ThreadPoolExecutor() as pool:
+                return [(done.returncode, done.stdout) for done in pool.map(lambda _: window(), range(windows))], json.loads(kept.read_text())
+        done = window()
+        assert "Traceback" not in done.stderr, done.stderr   # the stand-in's own fault
         after = json.loads(kept.read_text())
         assert "wrong" not in after, after["wrong"]
         return done.returncode, [run["kind"] for run in after["runs"][len(runs):]], done.stdout, after
@@ -204,9 +212,10 @@ def test_a_page_that_ends_badly_is_told_and_does_not_hold_up_the_rehearsals(move
     assert code == 0 and started.count("rehearse") == 2 and "The page did not end well." in said and "The link's job ended without a fault." in said
 
 
-@pytest.mark.parametrize("bad", [{"log": ["[engine] stopped at the token: ValueError\t"], "ok": False}, {"log": ["[cloud_night] the parts were not handed their night: HTTPError 403\t"]}])
+@pytest.mark.parametrize("bad", [{"log": ["[engine] stopped at the token: ValueError\t"], "ok": False}, {"log": ["[cloud_night] the parts were not handed their night: HTTPError 403\t"]},
+                                 {"log": [SWITCHES], "ok": False}])
 def test_without_the_days_switches_no_song_is_started(move, bad):
-    code, started, said, after = move("prove", {"check": [check()] * 2, "rehearse": [night()] * 2, "night": [bad]} | {"music": THE_PAGE["music"]}, **{"chosen after": 0})
+    code, started, said, after = move("prove", {"check": [check()] * 2, "rehearse": [night()] * 2} | json.loads(json.dumps(THE_PAGE)) | {"night": [bad]}, **{"chosen after": 0})
     assert "music" not in started and started.count("rehearse") == 2 and "did not end well" in said
     assert not any("--freshness" in call and "--order" in call for call in after["calls"])   # gcloud leaves the first out when both are there
 
@@ -229,6 +238,33 @@ def test_a_rehearsal_that_another_window_starts_during_the_check_is_counted(move
     other = dict(night(), slow=3)
     code, started, _, _ = move("prove", {"check": [check(starts=["rehearse"]), check()], "rehearse": [other, night(), night()]})
     assert code == 0 and started.count("rehearse") == 2
+    code, started, _, _ = move("prove", {"check": [check(starts=["rehearse", "rehearse"]), check()], "rehearse": [night(), night(), night()]})
+    assert (code, started) == (0, ["check", "rehearse", "rehearse"])   # those two were enough
+
+
+def test_of_two_windows_only_one_works_and_the_way_back_never_waits(move, tmp_path):
+    plan = {"check": [check(slow=3)] * 4, "rehearse": [night(slow=3)] * 4} | json.loads(json.dumps(THE_PAGE | {"night": THE_PAGE["night"] * 2, "music": THE_PAGE["music"] * 2}))
+    ends, after = move("prove", plan, windows=2, **{"chosen after": 0})
+    assert sorted(code for code, _ in ends) == [0, 1] and sum("already running in another window" in said for _, said in ends) == 1
+    kinds = [run["kind"] for run in after["runs"]]
+    assert kinds.count("rehearse") == 2 and kinds.count("music") == 1
+    with open(tmp_path / ".zeitgeist-move", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert move("prove", plan)[:2] == (1, []) and move("switch", runs=[ran(name="a"), ran(name="b")])[0] == 1
+        assert move("back", timers={"zeitgeist-clock-first": "PAUSED", "zeitgeist-clock-second": "ENABLED", "zeitgeist-engine-night": "ENABLED"})[0] == 0
+
+
+def test_a_song_that_somebody_starts_meanwhile_is_not_started_again(move):
+    plan = {"check": [check()] * 2, "rehearse": [night()] * 2, "night": [{"log": [SWITCHES], "starts": ["music"]}], "music": THE_PAGE["music"] * 2, "page": THE_PAGE["page"], "link": THE_PAGE["link"]}
+    code, started, _, _ = move("prove", json.loads(json.dumps(plan)), **{"chosen after": 0})
+    assert code == 0 and started.count("music") == 1
+
+
+def test_a_rehearsal_that_google_refuses_ends_it_and_is_not_counted(move):
+    refused = {"log": ["[rehearsal] not prepared: another rehearsal is still at work\t"], "ok": False}
+    code, started, said, after = move("prove", {"check": [check()] * 2, "rehearse": [refused, night()]})
+    assert (code, started) == (1, ["check", "rehearse"]) and "still at work" in said
+    assert move("prove", {"check": [check()] * 2, "rehearse": [night()] * 2}, after["runs"])[:2] == (0, ["check", "rehearse"] * 2)
 
 
 def test_no_answer_is_not_a_bad_end(move):
@@ -273,6 +309,7 @@ def test_the_way_back_and_a_timer_that_does_not_move(move):
     for word in ("switch", "back"):   # after such a stop the same line, or the way back, goes through
         code, _, _, after = move(word, runs=[ran(name="a"), ran(name="b")], timers=after["timers"] | {"zeitgeist-clock-first": "PAUSED", "zeitgeist-engine-night": "PAUSED"})
         assert code == 0 and after["timers"]["zeitgeist-engine-night"] == ("ENABLED" if word == "switch" else "PAUSED")
+        assert sum(" jobs pause " in call for call in after["calls"]) == 0   # one that is paused isn't asked again: Google refuses that
 
 
 def test_half_a_download_and_an_unknown_word_do_nothing(move, tmp_path):

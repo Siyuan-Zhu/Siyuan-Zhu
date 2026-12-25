@@ -28,7 +28,7 @@ START = {"SWITCHES": json.dumps(SWITCHES), "TARGET_REPOSITORY": "Siyuan-Zhu/Siyu
          "CLOUD_RUN_JOB": "zeitgeist-engine", "RECOVERY_BUCKET": "a-bucket", "SOMETHING_ELSE": "stays out"}
 
 
-def night(outcomes=None, words=("night",), env=START, publish="true", hand_over=lambda *given: "", **more):
+def night(outcomes=None, words=("night",), env=START, publish="true", hand_over=lambda *given: "", over=lambda *given: None, **more):
     """Runs the program with steps that only say how they end; gives its exit code and each step's script and env."""
     ran, kept = [], []
 
@@ -38,7 +38,7 @@ def night(outcomes=None, words=("night",), env=START, publish="true", hand_over=
             Path(given["GITHUB_OUTPUT"]).write_text(f"publish_required=false\npublish_required={publish}\n")
         return next((how for part, how in (outcomes or {}).items() if part in script), "success")
 
-    code = cloud_night.main(list(words), env, run=run, now=NOW, keep=lambda *given: kept.append(given) or 1, keys=lambda: KEYS, hand_over=hand_over, **more)
+    code = cloud_night.main(list(words), env, run=run, now=NOW, keep=lambda *given: kept.append(given) or 1, keys=lambda: KEYS, hand_over=hand_over, over=over, **more)
     return code, ran, kept
 
 
@@ -537,6 +537,65 @@ def test_a_refused_rehearsal_changes_nothing(profile, capsys):
     assert rehearsal.main({"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_20300102084701_"}, root=profile, now=NOW, ledger=lambda now: record(charge=True)) == 1
     assert "a charge of an earlier night is still open" in capsys.readouterr().out
     assert sh(profile, "rev-parse", "HEAD") == before and sh(place, "for-each-ref") == ""
+
+
+class Pages(state_store.InMemoryStateStore):
+    """The real store, as a rehearsal reads it."""
+    collection_prefix = ""
+
+
+def test_three_rehearsals_run_at_most_and_never_two_at_once(profile, monkeypatch, capsys):
+    from scripts import prepare_cloud_rehearsal as rehearsal
+    place = profile.parent / "published.git"
+    sh(profile.parent, "init", "--quiet", "--bare", str(place))
+    sh(profile, "remote", "add", "origin", str(place))
+    monkeypatch.setattr(rehearsal, "fill", lambda root, store, real: 900)
+    real = Pages()
+
+    def begin(execution, minutes, store=real):
+        env = {"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_20300102084701_", "CLOUD_RUN_EXECUTION": execution}
+        code = rehearsal.main(env, root=profile, now=NOW + timedelta(minutes=minutes), ledger=lambda now: record(), open_store=lambda prefix: store)
+        return code, capsys.readouterr().out.strip().rpartition(", " if code == 0 else ": ")[2]
+    assert begin("a", 0) == (0, "number 1 of 3")
+    assert begin("b", 34) == (1, "another rehearsal is still at work")
+    rehearsal.give_back(real, "a")
+    assert begin("b", 34) == (0, "number 2 of 3")
+    assert begin("c", 34 + 36) == (0, "number 3 of 3")   # the one before was killed and wrote no end
+    rehearsal.give_back(real, "c")
+    for later in (200, 60 * 24 * 40):
+        assert begin("d", later) == (1, "3 rehearsals have run, and no more may")
+
+    class Late(Pages):   # both looked before either wrote
+        def create_run_record(self, name, document):
+            super().create_run_record(name, {"execution": "the other one"})
+            return super().create_run_record(name, document)
+    assert begin("e", 0, Late()) == (1, "another rehearsal began at the same moment")
+
+    class Silent(Pages):
+        def load_run_record(self, name):
+            raise OSError
+    assert begin("f", 0, Silent()) == (1, "OSError")
+
+
+def test_the_end_of_a_rehearsal_is_written_where_its_number_was_taken(monkeypatch):
+    from scripts import night_turn
+    real, opened = Pages(), []
+    real.save_run_record("cloud_rehearsal:1", {"at": 1, "execution": "a"})
+    monkeypatch.setattr(night_turn, "store_of", lambda switches: opened.append(switches) or real)
+    cloud_night.rehearsal_over({"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_20300102084701_", "FIRESTORE_DATABASE_ID": "other"}, "a")
+    assert opened == [{"FIRESTORE_COLLECTION_PREFIX": "", "FIRESTORE_DATABASE_ID": "other"}] and real.load_run_record("cloud_rehearsal:1")["over"] is True
+
+
+def test_a_rehearsal_says_when_it_is_over_and_a_night_does_not(capsys):
+    said = []
+    code, _, _ = night(words=("rehearse",), over=lambda switches, execution: said.append(execution))
+    assert code == 0 and len(said) == 1
+
+    def lost(*given):
+        raise OSError
+    assert night(words=("rehearse",), over=lost)[0] == 0 and "was not written: OSError" in capsys.readouterr().out
+    night(words=("night",), over=lost)
+    assert "was not written" not in capsys.readouterr().out
 
 
 def test_the_rehearsals_store_makes_the_night_due_and_the_real_one_is_only_read(monkeypatch):

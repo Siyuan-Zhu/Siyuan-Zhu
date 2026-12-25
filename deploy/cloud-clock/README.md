@@ -42,7 +42,7 @@ Try it first, in Cloud Shell and by day, once that day's edition is out:
 bash <(curl -fsSL https://raw.githubusercontent.com/Siyuan-Zhu/Siyuan-Zhu/main/deploy/cloud-clock/move.sh) prove
 ```
 
-It runs the free check and a rehearsal, twice, and stops at the first thing that isn't good. A rehearsal is a whole paid night, about as dear as a real one, which stays inside the container and in a store of its own. It also makes that day's song, page and link here, once. Started again, it goes on where it stopped. After a repair, use the word `again` in place of `prove`. There are never more than three rehearsals in all. The song, the page and the link wait until the page is chosen and `config/music_by_itself.txt` says `on`.
+It runs the free check and a rehearsal, twice, and stops at the first thing that isn't good. A rehearsal is a whole paid night, about as dear as a real one, which stays inside the container and in a store of its own. It also makes that day's song, page and link here, once. Started again, it goes on where it stopped. After a repair, use the word `again` in place of `prove`. There are never more than three rehearsals in all, whatever is started from where: each takes a number in the private store before it may pay (`MOST` in `scripts/prepare_cloud_rehearsal.py`). A second window does nothing while the first is at work. The song, the page and the link wait until the page is chosen and `config/music_by_itself.txt` says `on`.
 
 Then switch, between 5 in the morning and 2 at night in New York. It refuses without two good rehearsals:
 

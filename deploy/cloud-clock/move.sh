@@ -15,7 +15,7 @@ REGION=us-east1
 RAW=https://raw.githubusercontent.com/Siyuan-Zhu/Siyuan-Zhu/main
 WORDS='^\[(engine|rehearsal|cloud_night|parts|cloud_parts|night-music)\]|[;[:space:]]status=(ready|blocked)'
 ENDS='[;[:space:]]status=(ready|blocked)|rehearsed on stored|made no edition|not prepared|have their switches|music is started|not handed|stopped at|refused|off:'
-MOST=3   # rehearsals; each pays about as much as a night
+MOST=3   # rehearsals; each pays about as much as a night. Google keeps the count too (scripts/prepare_cloud_rehearsal.py)
 GOOD=2   # rehearsals that the switch needs
 KEPT=30d # how long Google keeps a log, so how far back an earlier rehearsal is found
 name="" said=""
@@ -24,6 +24,9 @@ g() { gcloud "$@" --project "$PROJECT" --quiet </dev/null; }
 new_york() { TZ=America/New_York date "$1"; }
 stop() { printf '\nSTOPPED: %s\nSend us everything this window shows.\n' "$1"; exit 1; }
 
+alone() {   # all windows of one Cloud Shell share the home folder
+  exec 9>"$HOME/.zeitgeist-move" && flock -n 9 || stop "This is already running in another window. Go on there. If that window is closed, wait a minute and start this again."
+}
 start() {   # job, and what the engine is to do. Leaves the new start's name in $name, empty when Google didn't say that it began
   name="$(g run jobs execute "zeitgeist-$1" --region "$REGION" ${2:+--args "$2"} --format 'value(name)')" || true
 }
@@ -108,11 +111,13 @@ page_due() {   # the page is chosen and the music may start. Not when Google can
   curl -fsSo /dev/null "$RAW/data/page_choice/$day.json" 2>/dev/null && [ "$(curl -fsS "$RAW/config/music_by_itself.txt" 2>/dev/null)" = on ]
 }
 page() {   # the edition is out, so the engine makes and pays nothing: it leaves the day's switches, which song, page and link need
+  local before
   printf '\n== Song, page and link of %s\n' "$day"
   start engine night
   [ -n "$name" ] || return 1
   watch "$name" "$ENDS"
   grep -q 'have their switches' <<<"$said" && well "$name" || return 1
+  before="$(newest music)" && [ -z "$before" ] || return 1   # nobody has started the song meanwhile
   start music
   [ -n "$name" ] || return 1
   watch "$name" 'music: (success|failure|skipped|cancelled)|stopped at|refused|: off'
@@ -178,8 +183,11 @@ turn() {   # the timer to pause, the timer to start
 
 main() {
   case "${1:-}" in
-    prove | again) prove "$1" ;;
+    prove | again)
+      alone
+      prove "$1" ;;
     switch)
+      alone
       count
       [ "$good" -ge "$GOOD" ] && [ "$newest_good" = yes ] || stop "Two good rehearsals are not there yet. Nothing was changed."
       turn zeitgeist-clock-first zeitgeist-engine-night
