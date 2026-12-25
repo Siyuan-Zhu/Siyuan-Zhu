@@ -1,0 +1,213 @@
+# Never for main. It lies on a branch of its own and runs when that branch is pushed. It has no key and starts nothing.
+# The question: does GitHub read the conditions of site_publish.yml as its tests do? The first jobs stand for the job turn, the others for music and publish.
+name: Trial of the page job's conditions
+on:
+  push:
+    branches: [trial/page-conditions]
+permissions:
+  contents: read
+jobs:
+  new_edition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      make: ${{ steps.look.outputs.make || steps.parts.outputs.make }}
+      music: ${{ steps.music.outputs.starts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: echo on > config/music_by_itself.txt
+      - id: music
+        run: python3 -I src/sound/by_itself.py
+      - id: parts
+        env:
+          RUN_EVENT: workflow_dispatch
+          RUN_STARTED_AT: "2030-01-01T00:00:00Z"
+        run: python3 scripts/night_turn.py asked
+  new_edition_music:
+    needs: [new_edition]
+    if: >-
+      !cancelled() && needs.new_edition.result == 'success' && needs.new_edition.outputs.make == 'yes' && needs.new_edition.outputs.music == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "right, this one runs"
+  new_edition_page:
+    needs: [new_edition, new_edition_music]
+    if: >-
+      !cancelled() && needs.new_edition.result == 'success' && needs.new_edition.outputs.make == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "right, this one runs"
+  late_timer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      make: ${{ steps.look.outputs.make || steps.parts.outputs.make }}
+      music: ${{ steps.music.outputs.starts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: echo on > config/music_by_itself.txt
+      - id: music
+        run: python3 -I src/sound/by_itself.py
+      - id: parts
+        env:
+          RUN_EVENT: schedule
+          RUN_STARTED_AT: "2030-01-01T00:00:00Z"
+        run: python3 scripts/night_turn.py asked
+  late_timer_music:
+    needs: [late_timer]
+    if: >-
+      !cancelled() && needs.late_timer.result == 'success' && needs.late_timer.outputs.make == 'yes' && needs.late_timer.outputs.music == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+  late_timer_page:
+    needs: [late_timer, late_timer_music]
+    if: >-
+      !cancelled() && needs.late_timer.result == 'success' && needs.late_timer.outputs.make == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+  music_off:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      make: ${{ steps.look.outputs.make || steps.parts.outputs.make }}
+      music: ${{ steps.music.outputs.starts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: music
+        run: python3 -I src/sound/by_itself.py
+      - id: parts
+        env:
+          RUN_EVENT: workflow_dispatch
+          RUN_STARTED_AT: "2030-01-01T00:00:00Z"
+        run: python3 scripts/night_turn.py asked
+  music_off_music:
+    needs: [music_off]
+    if: >-
+      !cancelled() && needs.music_off.result == 'success' && needs.music_off.outputs.make == 'yes' && needs.music_off.outputs.music == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+  music_off_page:
+    needs: [music_off, music_off_music]
+    if: >-
+      !cancelled() && needs.music_off.result == 'success' && needs.music_off.outputs.make == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "right, this one runs"
+  taken:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      make: ${{ steps.look.outputs.make || steps.parts.outputs.make }}
+      music: ${{ steps.music.outputs.starts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: echo on > config/music_by_itself.txt
+      - id: music
+        run: python3 -I src/sound/by_itself.py
+      - run: sed -i 's/^START_PARTS = False/START_PARTS = True/' scripts/cloud_night.py
+      - id: parts
+        env:
+          RUN_EVENT: ""
+          RUN_STARTED_AT: ""
+        run: python3 scripts/night_turn.py asked
+      - id: look
+        if: steps.parts.outputs.on == 'true'
+        run: echo make=yes >> "$GITHUB_OUTPUT"
+  taken_music:
+    needs: [taken]
+    if: >-
+      !cancelled() && needs.taken.result == 'success' && needs.taken.outputs.make == 'yes' && needs.taken.outputs.music == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "right, this one runs"
+  taken_page:
+    needs: [taken, taken_music]
+    if: >-
+      !cancelled() && needs.taken.result == 'success' && needs.taken.outputs.make == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "right, this one runs"
+  taken_then_red:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      make: ${{ steps.look.outputs.make || steps.parts.outputs.make }}
+      music: ${{ steps.music.outputs.starts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: echo on > config/music_by_itself.txt
+      - id: music
+        run: python3 -I src/sound/by_itself.py
+      - run: sed -i 's/^START_PARTS = False/START_PARTS = True/' scripts/cloud_night.py
+      - id: parts
+        env:
+          RUN_EVENT: ""
+          RUN_STARTED_AT: ""
+        run: python3 scripts/night_turn.py asked
+      - id: look
+        if: steps.parts.outputs.on == 'true'
+        run: echo make=yes >> "$GITHUB_OUTPUT"
+      - run: exit 1
+  taken_then_red_music:
+    needs: [taken_then_red]
+    if: >-
+      !cancelled() && needs.taken_then_red.result == 'success' && needs.taken_then_red.outputs.make == 'yes' && needs.taken_then_red.outputs.music == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+  taken_then_red_page:
+    needs: [taken_then_red, taken_then_red_music]
+    if: >-
+      !cancelled() && needs.taken_then_red.result == 'success' && needs.taken_then_red.outputs.make == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+  no_answer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      make: ${{ steps.look.outputs.make || steps.parts.outputs.make }}
+      music: ${{ steps.music.outputs.starts }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: echo on > config/music_by_itself.txt
+      - id: music
+        run: python3 -I src/sound/by_itself.py
+      - run: exit 1
+  no_answer_music:
+    needs: [no_answer]
+    if: >-
+      !cancelled() && needs.no_answer.result == 'success' && needs.no_answer.outputs.make == 'yes' && needs.no_answer.outputs.music == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+  no_answer_page:
+    needs: [no_answer, no_answer_music]
+    if: >-
+      !cancelled() && needs.no_answer.result == 'success' && needs.no_answer.outputs.make == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+  # Two of the first jobs end red on purpose, so the run is red as a whole. This job alone says whether GitHub reads the conditions as we do.
+  verdict:
+    needs: [new_edition_music, new_edition_page, late_timer_music, late_timer_page, music_off_music, music_off_page, taken_music, taken_page, taken_then_red_music, taken_then_red_page, no_answer_music, no_answer_page]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.new_edition_music.result }} ${{ needs.new_edition_page.result }} ${{ needs.late_timer_music.result }} ${{ needs.late_timer_page.result }} ${{ needs.music_off_music.result }} ${{ needs.music_off_page.result }} ${{ needs.taken_music.result }} ${{ needs.taken_page.result }} ${{ needs.taken_then_red_music.result }} ${{ needs.taken_then_red_page.result }} ${{ needs.no_answer_music.result }} ${{ needs.no_answer_page.result }}" = "success success skipped skipped skipped success success success skipped skipped skipped skipped"
