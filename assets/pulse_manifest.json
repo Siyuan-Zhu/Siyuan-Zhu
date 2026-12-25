@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-24",
-  "word": "Organon",
-  "gloss": "A new instrument of proof remaking pure reason.",
-  "archetype": "S1_SLEEVE",
+  "date": "2026-12-25",
+  "word": "Vorfreude",
+  "gloss": "Joyful anticipation on the eve of celebration.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "d43f208647baf127df01e024d5d05aee11255eb0693bb7a06e8038c94aa86c2e",
-    "assets/daily_pulse_dark.webp": "77cc3d980e16642c5cb1785de3c036035002a51f7e47d78c55c1848e43399677",
-    "assets/daily_pulse.svg": "2a76db2cf0c459451e495a90dec2d3774a22a9f8a1ecb4f2af6d533ddba80ee1",
-    "assets/pulse/2026-12-24.webp": "a658932fd4230184d6ffaaa49441588eafd82728c1406975294da1206623bda5"
+    "assets/daily_pulse_light.webp": "65fc572d95828c730c88dc568dbbc8685527341d1a86cec405ba121c0b36fd9a",
+    "assets/daily_pulse_dark.webp": "e4094d49fe05e7bb861b4cf56bc4c3ab2eafd2124ed6b10b58d83de54ee3fba3",
+    "assets/daily_pulse.svg": "610191a497c1267f4b19590a7ee283add52ca1ea11b5f9657997209a57d1f029",
+    "assets/pulse/2026-12-25.webp": "ea8f8229a452e118b90e905d29292d3d6dc10a32f09e69a022ee690b2a76e22f"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "8XJIx_Vuqw0",
-    "source_url": "https://unsplash.com/photos/8XJIx_Vuqw0",
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON D600",
+    "asset_id": "INPGC6ntYZU",
+    "source_url": "https://unsplash.com/photos/INPGC6ntYZU",
+    "camera_make": "SONY",
+    "camera_model": "ILCE-7M3",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "40deb6b98372d530b33f"
+  "publication_id": "036d928bf18b62160a34"
 }
