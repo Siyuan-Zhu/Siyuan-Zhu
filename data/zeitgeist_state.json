@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Vorfreude",
   "media_provenance": {
-    "version": 1,
-    "source_url": "https://unsplash.com/photos/INPGC6ntYZU",
-    "camera_make": "SONY",
-    "basis": "camera_reported",
-    "source_statement_sha256": "",
-    "source_claim": {
-      "process": "unknown",
-      "kind": "none",
-      "statement": ""
-    },
     "classification": "PHOTOGRAPHY",
     "provider": "unsplash",
+    "version": 1,
+    "source_statement_sha256": "",
+    "asset_id": "INPGC6ntYZU",
+    "source_url": "https://unsplash.com/photos/INPGC6ntYZU",
     "camera_model": "ILCE-7M3",
+    "camera_make": "SONY",
+    "basis": "camera_reported",
     "allowance_exception": false,
-    "asset_id": "INPGC6ntYZU"
+    "source_claim": {
+      "statement": "",
+      "kind": "none",
+      "process": "unknown"
+    }
   },
   "analysis": {
     "arousal": 54.2,
@@ -78,8 +78,8 @@
     ],
     "commissioned_thesis": "Today's climate is defined less by the arrival of the holiday itself than by the affectionate, playful thrill of standing just outside its door. Across personal orbits, the dominant pulse is a chorus of warm greetings, lighthearted countdowns, and small cherished moments gathered on the eve of celebration. Vorfreude\u2014the distinct, bright pleasure of looking forward to a beloved occasion\u2014captures this suspended, glowing threshold where expectation itself becomes part of the feast.",
     "critic_scores": {
-      "semantic_alignment": 0.88,
-      "composite": 0.856
+      "composite": 0.856,
+      "semantic_alignment": 0.88
     },
     "date": "2026-12-25",
     "fallback_webp_path": "assets/pulse/2026-12-25.webp",
@@ -123,21 +123,25 @@
     "window_hours": 96,
     "word": "Vorfreude",
     "media_provenance": {
+      "asset_id": "INPGC6ntYZU",
       "camera_model": "ILCE-7M3",
-      "allowance_exception": false,
-      "version": 1,
-      "camera_make": "SONY",
+      "provider": "unsplash",
       "basis": "camera_reported",
+      "version": 1,
+      "source_statement_sha256": "",
       "source_claim": {
-        "process": "unknown",
+        "kind": "none",
         "statement": "",
-        "kind": "none"
+        "process": "unknown"
       },
       "classification": "PHOTOGRAPHY",
-      "provider": "unsplash",
+      "camera_make": "SONY",
       "source_url": "https://unsplash.com/photos/INPGC6ntYZU",
-      "asset_id": "INPGC6ntYZU",
-      "source_statement_sha256": ""
+      "allowance_exception": false
     }
+  },
+  "listening_page": {
+    "date": "2026-12-25",
+    "verified_at": "2026-12-25T17:59:55+00:00"
   }
 }
