@@ -5,9 +5,9 @@
   night_music.py list      renews the list of titles when it is a week old (free): the choice refuses a list of more than 14 days
   night_music.py choose    the measured choice and its panel for that night (scripts/replay_by_measure.py), within MUSIC_MONTH_USD
 
-due says no when today's edition is not on main, from 22:00 New York time, and when the night has paid for a choice: each night pays once, however
-often the workflow starts. MUSIC_MONTH_USD is the owner's amount for the nights of one month, limits.MONTH_USD at most; the tests of the music have a
-purse of their own. No night holds more than limits.NIGHT_USD. A run warns when the month's money will not last at the pace of its nights so far.
+due says no while the music doesn't start by itself (src/sound/by_itself.py), when today's edition is not on main, from 22:00 New York time, and when
+the night has paid for a choice: each night pays once, however often the workflow starts. MUSIC_MONTH_USD is the owner's amount for the nights of one
+month, limits.MONTH_USD at most, and when none is set that limit itself; the tests of the music have a purse of their own. No night holds more than limits.NIGHT_USD. A run warns when the month's money will not last at the pace of its nights so far.
 With MUSIC_VOTE on, a piece needs four in five of the panel's readers or the night has no music (src/sound/panel.py), and a run says when the panel
 left more than one night in five without a piece.
 Exit 0 done or nothing to do, 1 stopped (the money or the month), 2 a missing setting, 3 a fault.
@@ -30,6 +30,7 @@ if str(ROOT) not in sys.path:
 
 from scripts import replay_by_measure  # noqa: E402
 from src.sound import jamendo, limits, roles  # noqa: E402
+from src.sound.by_itself import starts  # noqa: E402
 from src.zeitgeist import run_record  # noqa: E402
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -54,7 +55,9 @@ def tell(**values: str) -> None:
 def due(now: datetime.datetime, store_of=replay_by_measure._firestore, root: Path = ROOT) -> int:
     today = now.astimezone(NEW_YORK)
     day, why = today.date().isoformat(), None
-    if today.hour >= LAST_HOUR:
+    if not starts(root):
+        why = "the music doesn't start by itself"
+    elif today.hour >= LAST_HOUR:
         why = "it is too late in the day"
     elif newest_edition(root) != day:
         why = "today's edition is not on main"
@@ -117,10 +120,11 @@ def know_again(store, day: str, client_of=jamendo.client_from_environment, print
 
 def choose(day: str, cap_text: str, now: datetime.datetime, store_of=replay_by_measure._firestore, run=replay_by_measure.main, vote: bool = False) -> int:
     try:
-        month = replay_by_measure._cap(cap_text, limits.MONTH_USD)
+        month = replay_by_measure._cap(cap_text, limits.MONTH_USD) if cap_text else limits.MONTH_USD
     except replay_by_measure.old.Refused:
         print(LINE + "MUSIC_MONTH_USD is not an amount that the code allows: nothing chosen")
         return 2
+    print(LINE + "the month's amount: " + ("the owner's" if cap_text else "the code's own, none is set"))
     store = store_of()
     if replay_by_measure._dead(store.load_run_record(replay_by_measure.LOCK_ID), now):   # its run was killed; it would stop every later night
         store.delete_run_record(replay_by_measure.LOCK_ID)

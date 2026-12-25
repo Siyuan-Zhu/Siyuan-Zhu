@@ -138,6 +138,25 @@ def test_rejected_push_fetches_and_renders_again_without_force_or_replaying_vote
     assert (remote/'concurrent-source.txt').read_text()=='newest queued change'
 
 
+@pytest.mark.parametrize('lost, published', [(1, True), (2, True), (3, False)])
+def test_a_failed_fetch_counts_as_one_failed_try(queued, monkeypatch, lost, published):
+    root, remote, origin, store, client, _ = queued
+    before, authority, real, fetches, waits = git(remote, 'rev-parse', 'HEAD'), copy.deepcopy(client.docs), subprocess.run, [], []
+
+    def run(command, **kwargs):
+        if command[:2] == ['git', 'fetch']:
+            fetches.append(command)
+            if len(fetches) <= lost:
+                return subprocess.CompletedProcess(command, 128)
+        return real(command, **kwargs)
+    monkeypatch.setattr(state.subprocess, 'run', run)
+    assert state.git_commit_and_push_with_retry('GitHub is away for a moment', repo_root=root, store=store, sleep_fn=waits.append) is published
+    monkeypatch.undo()
+    head = git(remote, 'ls-remote', str(origin), 'refs/heads/main').split()[0]
+    assert (head != before) is published and client.docs == authority
+    assert waits == [2.0, 5.0][:lost] and len(fetches) == min(lost + 1, 3)
+
+
 def test_missing_matching_art_fails_without_pushing_or_inference(queued,monkeypatch):
     root,remote,origin,store,client,_=queued
     (root/'assets/pulse_manifest.json').unlink()

@@ -4,6 +4,9 @@
 Runs only in the engine's container (deploy/engine/start.py rehearse), where origin is a repository inside the container. The code stays the newest one;
 only the files that the last edition wrote go back. The store gets what those files hold and, from the real records, what a night reads: the roster, the
 accounts, the realms, the director's calibration and the posts of the last nights. They stay in the same private database. Prints counts, never contents.
+
+A rehearsal pays, so the last thing before it may begin is a numbered place in the real store: cloud_rehearsal:1 to MOST, taken only when nobody has it. That
+holds however many windows or starts there are.
 """
 from __future__ import annotations
 
@@ -24,6 +27,8 @@ sys.path.insert(0, str(ROOT))
 MANIFEST = "assets/pulse_manifest.json"
 CODE = ("src/", "scripts/", "tests/", "tools/", "deploy/", ".github/")
 NIGHT_USD = Decimal("0.60")   # kept free for each real night still to come this month, and for the rehearsal. One costs about 0.43
+MOST = 3   # rehearsals in all, since each pays like a real night. For more this number has to go up
+AT_WORK = 35 * 60   # seconds: longer than its job may run (deploy/cloud-clock/terraform/engine.tf)
 PREFIX = re.compile(r"staging_cloud_[0-9]{14}_\Z")
 
 
@@ -119,8 +124,31 @@ def month_record(now: datetime) -> dict:
     return found.to_dict()
 
 
-def main(env=os.environ, root: Path = ROOT, now: datetime | None = None, ledger=month_record) -> int:
+def take_place(real, now: datetime, execution: str) -> int:
+    """The number of this rehearsal. Two starts that meet here can't both have it."""
+    for number in range(1, MOST + 1):
+        name = f"cloud_rehearsal:{number}"
+        taken = real.load_run_record(name)
+        if taken is None:
+            if not real.create_run_record(name, {"run_id": name, "kind": "cloud_rehearsal", "at": now.timestamp(), "execution": execution}):
+                raise Refused("another rehearsal began at the same moment")
+            return number
+        if not taken.get("over") and now.timestamp() - float(taken["at"]) < AT_WORK:
+            raise Refused("another rehearsal is still at work")
+    raise Refused(f"{MOST} rehearsals have run, and no more may")
+
+
+def give_back(real, execution: str) -> None:
+    """Says that this rehearsal is over, so that the next one needn't wait. Its number stays used."""
+    for number in range(1, MOST + 1):
+        name = f"cloud_rehearsal:{number}"
+        if (taken := real.load_run_record(name)) and taken.get("execution") == execution:
+            real.save_run_record(name, {**taken, "run_id": name, "over": True})
+
+
+def main(env=os.environ, root: Path = ROOT, now: datetime | None = None, ledger=month_record, open_store=None) -> int:
     from src.state_store import get_state_store
+    open_store = open_store or (lambda prefix: get_state_store(repo_root=root, backend="firestore", collection_prefix=prefix))
     try:
         if "://" in (origin := git(root, "remote", "get-url", "origin").strip()) or not Path(origin).is_dir():
             raise Refused("origin is not a repository in this container")
@@ -130,12 +158,13 @@ def main(env=os.environ, root: Path = ROOT, now: datetime | None = None, ledger=
         files = night_before(root, now.date())
         git(root, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/main")
         git(root, "fetch", "--quiet", "origin", "main")
-        documents = fill(root, get_state_store(repo_root=root, backend="firestore", collection_prefix=env.get("FIRESTORE_COLLECTION_PREFIX", "")),
-                         get_state_store(repo_root=root, backend="firestore", collection_prefix=""))
+        real = open_store("")
+        documents = fill(root, open_store(env.get("FIRESTORE_COLLECTION_PREFIX", "")), real)
+        number = take_place(real, now, env.get("CLOUD_RUN_EXECUTION", ""))
     except Exception as fault:
         print(f"[rehearsal] not prepared: {fault if isinstance(fault, Refused) else type(fault).__name__}")
         return 1
-    print(f"[rehearsal] ready: {files} files of the last edition put back, {documents} documents in a store of its own")
+    print(f"[rehearsal] ready: {files} files of the last edition put back, {documents} documents in a store of its own, number {number} of {MOST}")
     return 0
 
 

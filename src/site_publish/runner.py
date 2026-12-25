@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from src.site_publish import first_copy, look
 from src.site_publish.look import ROUNDS
 from src.site_publish.nightly import TAKEN, Built, Red, Unread, Unseen, Unsent, playing, served
+from src.sound.by_itself import starts
 from src.sound.space import arrangement_of
 from src.sound.tab_icon import same_picture
 
@@ -39,7 +40,8 @@ FIRST_PAGE = "2026-12-19"   # the first night with a listening page
 PASSED = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "RUNNER_TEMP", "GITHUB_WORKSPACE", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE",
           "STATE_STORE_BACKEND", "GCP_PROJECT_ID", "GOOGLE_CLOUD_PROJECT", "FIRESTORE_PROJECT_ID", "FIRESTORE_DATABASE_ID",
           "FIRESTORE_COLLECTION_PREFIX", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
-          "GOOGLE_GHA_CREDS_PATH", "CLOUDSDK_CORE_PROJECT", "CLOUDSDK_PROJECT")
+          "GOOGLE_GHA_CREDS_PATH", "CLOUDSDK_CORE_PROJECT", "CLOUDSDK_PROJECT",
+          "CLOUD_RUN_JOB")   # in Google Cloud a helper signs in to the store as its job does (src/cloud_identity.py)
 
 
 def tool_env(extra: dict | None = None) -> dict:
@@ -378,7 +380,7 @@ class RunnerWorld:
     def piece(self, day, folder: Path) -> list:
         """The night's piece as the words that make_first build takes, or none. listen asks Jamendo for its licence and its sound. music says what
         came of it, for a public log: never which piece, only its licence."""
-        if not switch("SITE_MUSIC") and self.choice_file(day).get("music") is not True:   # one named night may play while the switch is off
+        if not starts(TREE) and self.choice_file(day).get("music") is not True:   # one named night may play while the music doesn't start by itself
             self.music = "off"
             return []
         try:

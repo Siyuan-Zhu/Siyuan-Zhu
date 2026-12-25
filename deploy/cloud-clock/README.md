@@ -36,21 +36,23 @@ Running it again is safe. Terraform's state is kept in the private bucket `git-r
 
 ## Move the night to the engine
 
-Try it first. `check` pays nothing and writes nothing. `rehearse` makes a whole paid night, about as dear as a real one, which stays inside the container and in a store of its own.
+Try it first, in Cloud Shell and by day, once that day's edition is out:
 
 ```
-gcloud run jobs execute zeitgeist-engine --region us-east1 --args check --wait
-gcloud run jobs execute zeitgeist-engine --region us-east1 --args rehearse --wait
+bash <(curl -fsSL https://raw.githubusercontent.com/Siyuan-Zhu/Siyuan-Zhu/main/deploy/cloud-clock/move.sh) prove
 ```
 
-Then switch, in this order, outside the hour around the edition:
+It runs the free check and a rehearsal, twice, and stops at the first thing that isn't good. A rehearsal is a whole paid night, about as dear as a real one, which stays inside the container and in a store of its own. It also makes that day's song, page and link here, once. Started again, it goes on where it stopped. After a repair, use the word `again` in place of `prove`. There are never more than three rehearsals in all, whatever is started from where: each takes a number in the private store before it may pay (`MOST` in `scripts/prepare_cloud_rehearsal.py`). A second window does nothing while the first is at work. The song, the page and the link wait until the page is chosen and `config/music_by_itself.txt` says `on`.
+
+Then switch, between 5 in the morning and 2 at night in New York. It refuses without two good rehearsals:
 
 ```
-gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1
-gcloud scheduler jobs resume zeitgeist-engine-night --location us-east1
+bash <(curl -fsSL https://raw.githubusercontent.com/Siyuan-Zhu/Siyuan-Zhu/main/deploy/cloud-clock/move.sh) switch
 ```
 
-`zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine stopped before it paid for anything, that run makes the edition. When it stopped later, that run stops too: somebody has to look, and the last edition and the last page stay up. So look at 04:25 after the first nights. When the edition is out, the run pays nothing, and its green end starts the night's page. The way back is the same two lines with `pause` and `resume` changed over.
+It pauses `zeitgeist-clock-first` and starts the timer `zeitgeist-engine-night`. The way back is the same line with `back`.
+
+`zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine stopped before it paid for anything, that run makes the edition. When it stopped later, that run stops too: somebody has to look, and the last edition and the last page stay up. So look at 04:25 after the first nights. When the edition is out, the run pays nothing, and its green end starts the night's page.
 
 ## Music, page and link
 
@@ -60,11 +62,11 @@ The repository variables of the night come from the bucket `git-readme-features-
 
 `START_PARTS` in `scripts/cloud_night.py` is off. With it on, a night whose steps all ended well also starts the music, once: a second file, `<day>.started`, is written before the start and never twice. So a start that fails isn't tried again, and the edition's log says so in its last line.
 
-GitHub's own page job starts after every night, at about 04:25. With `START_PARTS` on, it first asks whether these jobs are at work (`scripts/night_turn.py`). They write a sign of life into the private store every minute. While the last sign is younger than 15 minutes, or today's edition isn't out yet, GitHub's job does nothing. Otherwise it takes the night over, and Google's jobs then stop. When a job broke off in the middle of an upload, GitHub's job first puts the last page back.
+GitHub's own page job starts after every night, at about 04:25. With `START_PARTS` on, it first asks whether these jobs are at work (`scripts/night_turn.py`). They write a sign of life into the private store every minute. While the last sign is younger than 15 minutes, or today's edition isn't out yet, GitHub's job does nothing. The same holds once the page is up, and after an upload that ended badly: then a person looks first. Otherwise it takes the night over, and Google's jobs then stop. When a job broke off in the middle of an upload, GitHub's job first puts the last page back.
 
 Change `START_PARTS` by day only. A job that starts after the change reads the new line, so in the middle of a night both sides could be at work.
 
-One thing has to be there before they may run at night: GitHub's page job has to start a few more times in the morning, for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
+It starts four more times in the morning, from 04:50 to 07:50. While `START_PARTS` is off these starts make nothing. Each of them still starts one run of GitHub's link job, as every end of the page job does. With it on they look for a job that broke off after 04:25 and for a music start that failed. GitHub's own link job, which also runs every hour, needs no lock beside the link job here (tests/test_cloud_clashes.py).
 
 To try one page by day, name it on main in `config/page_by_day.json` and start the job:
 
@@ -73,15 +75,20 @@ To try one page by day, name it on main in `config/page_by_day.json` and start t
 gcloud run jobs execute zeitgeist-page --region us-east1 --project git-readme-features --wait
 ```
 
-This sends the kept page of that night again and checks it; it is the same page unless something on it was taken down since. `rehearsal` without a night builds the newest page and uploads nothing; `tonight` with a night makes the page that is up again. The line counts on its `date` from 12:00 to 22:00 in New York, and it needs that day's file in the switches' bucket, which the edition from Google writes. Afterwards the job starts `zeitgeist-link`, as every night. Put `{}` back when it's done.
+This sends the kept page of that night again and checks it; it is the same page unless something on it was taken down since. `rehearsal` without a night builds the newest page and uploads nothing; `tonight` with a night makes the page that is up again. The line counts on its `date` from 09:00 to 22:00 in New York, and it needs that day's file in the switches' bucket, which the edition from Google writes. Afterwards the job starts `zeitgeist-link`, as every night. Put `{}` back when it's done.
 
 Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can't put the last page back, as GitHub's job does.
 
 ## Undo
 
-Pause both timers. The Mac's start and GitHub's own timer stay as they are.
+To give music, page and link back to GitHub: by day, with none of these jobs at work, set `START_PARTS = False` on main. The page job after GitHub's daily run then works as before, and its starts by the clock make nothing. The setup needn't run again.
+
+To stop the nightly music, on GitHub and here: put `off` in `config/music_by_itself.txt` on main. A choice that has already started still ends. A page that is built or built again after that is quiet, also when its night has a song, unless that night's choice says `"music": true`. Taking away the variable `MUSIC_MONTH_USD` stops nothing, because the code's own limit then holds.
+
+To stop the starts of the edition: pause all three timers. One that is paused already stays so. The Mac's start and GitHub's own timer stay as they are.
 
 ```
 gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1
 gcloud scheduler jobs pause zeitgeist-clock-second --location us-east1
+gcloud scheduler jobs pause zeitgeist-engine-night --location us-east1
 ```

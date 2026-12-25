@@ -387,7 +387,7 @@ def new_edition(night):
     return {}
 
 
-def test_a_failed_push_leaves_the_saved_edition_waiting_and_nothing_replays_it(night):
+def test_a_saved_edition_whose_push_failed_and_whose_pictures_are_gone_waits_and_nothing_is_paid_again(night):
     error, commands, _ = night.run(lambda: new_edition(night))
     assert error is None and commands == [MAINTENANCE, GENERATION, README]
     assert night.push_fails() == 1
@@ -397,6 +397,7 @@ def test_a_failed_push_leaves_the_saved_edition_waiting_and_nothing_replays_it(n
         'requires_reconciliation', 'committed', 'failed', 'reconcile_retained_publication')
     assert (night.claim['stage'], night.claim['publication_id']) == ('publication', night.pulse['publication_id'])
     assert night.alerts == [('owner-approve', 'publication')]
-    # A later run stops before it reaches the claim: the private edition is newer than the public page.
+    # This night kept no pictures, so a later run can't push it. It stops before it reaches the claim: the private edition is newer than the
+    # public page. With the pictures the next run pushes it: tests/test_stored_edition.py.
     assert_no_later_run_tries_again(night, message='Current pulse date does not match publication manifest',
                                     alert=('owner-approve', 'saved-edition-not-public'))

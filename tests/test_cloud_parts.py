@@ -10,14 +10,21 @@ import pytest
 
 from scripts import cloud_parts
 from scripts.cloud_parts import Unknown
+from src.state_store import InMemoryStateStore
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2030, 1, 2, 8, 57, 1, tzinfo=timezone.utc)
-SWITCHES = {"SITE_PUBLISH": "on", "SITE_MUSIC": "on", "SITE_FRONT": "on", "LISTENING_LINK": "on", "MUSIC_MONTH_USD": "7.75", "SITE_KEPT_BUCKET": "gs://b"}
+SWITCHES = {"SITE_PUBLISH": "on", "SITE_FRONT": "on", "LISTENING_LINK": "on", "SITE_KEPT_BUCKET": "gs://b"}
 START = {"TARGET_REPOSITORY": "Siyuan-Zhu/Siyuan-Zhu", "PATH": "/bin", "HOME": "/home/engine", "CLOUD_RUN_JOB": "zeitgeist-x", "CLOUD_RUN_EXECUTION": "zeitgeist-x-1",
          "ENGINE_GITHUB_TOKEN": "a-github-token", "SOMETHING_ELSE": "stays out", "SWITCHES_BUCKET": "a-bucket"}
 
 HERE = [name for name, part in cloud_parts.PARTS.items() if cloud_parts.in_file((ROOT / part.file).read_text("utf-8"), part.job)]   # the director joins once its job is on main
+
+@pytest.fixture(autouse=True)
+def nobody_asks_the_store(monkeypatch):
+    """Only a test that hands in its own Turn plays whose night it is."""
+    monkeypatch.setattr(cloud_parts.cloud_night, "START_PARTS", False)
+
 
 def marked(text):
     """GitHub's marks begin with a sign that the repository allows in no test, so here an @ stands for it."""
@@ -36,7 +43,7 @@ def part(name, outcomes=None, outputs=None, switches=SWITCHES, clock=time.monoto
         return next((how for words, how in (outcomes or {}).items() if words in script), "success")
 
     code = cloud_parts.main([name], START | env, run=run, now=NOW, clock=clock, switches=lambda bucket, now: switches,
-                            keys=lambda wanted: {key: f"value-of-{key}" for key in wanted})
+                            keys=lambda wanted: {key: f"value-of-{key}" for key in wanted}, starts=lambda root: True)
     return code, ran
 
 
@@ -48,6 +55,7 @@ class Turn:
 
     def __call__(self, name, night, now):
         self.asked = (name, night, now)
+        self.store, self.day, self.part = InMemoryStateStore(), "2030-01-02", name
         return self
 
     def begin(self):
@@ -130,9 +138,10 @@ ASKED = {"date": "2030-01-02", "action": "rollback", "night": "2030-01-02"}
 def test_a_page_asked_for_by_day_is_made_as_from_the_form_and_takes_no_night(by_day):
     assert by_day(ASKED) == (0, [("rollback", "2030-01-02", "workflow_dispatch", "2")], [])
     assert by_day({"date": "2030-01-02", "action": "rehearsal"}, switches=SWITCHES | {"SITE_PUBLISH": ""})[1] == [("rehearsal", "", "workflow_dispatch", "2")]
+    assert by_day(ASKED, DAY.replace(hour=14))[1:] == by_day(ASKED)[1:]   # from 09:00 on
 
 
-@pytest.mark.parametrize("line, hour", [({}, 19), (ASKED | {"date": "2030-01-01"}, 19), (ASKED, 9), (ASKED, 16), ("", 9), ("[]", 9)])   # 04:00 and 11:00 in New York
+@pytest.mark.parametrize("line, hour", [({}, 19), (ASKED | {"date": "2030-01-01"}, 19), (ASKED, 9), (ASKED, 13), (ASKED, 3), ("", 9), ("[]", 9)])   # 04:00, 08:00 and 22:00 in New York
 def test_a_line_that_was_left_there_never_takes_the_place_of_the_nights_page(by_day, line, hour):
     assert by_day(line, DAY.replace(hour=hour)) == (0, [("", "", "workflow_run", "1")], ["begin", "keep on", "end"])
 
@@ -160,7 +169,7 @@ def test_a_night_with_a_piece_runs_the_music_steps_in_their_order():
     assert code == 0
     assert [text.split(" --")[0] for text in words(ran)] == ["scripts/night_music.py due", "scripts/night_music.py list", "scripts/maintain_spend_control.py", "scripts/night_music.py choose"]
     choose = ran[-1][1]
-    assert choose["NIGHT"] == "2030-01-02" and choose["MUSIC_MONTH_USD"] == "7.75" and choose["GEMINI_API_KEY"] == "value-of-GEMINI_API_KEY"
+    assert choose["NIGHT"] == "2030-01-02" and choose["MUSIC_MONTH_USD"] == "" and choose["GEMINI_API_KEY"] == "value-of-GEMINI_API_KEY"
 
 
 def test_a_night_that_has_its_piece_asks_nothing_more():
@@ -232,13 +241,13 @@ def test_a_step_sees_the_machine_and_what_the_file_lists_and_no_key_of_another_p
 def test_each_part_asks_for_its_own_keys_and_no_other():
     asked = {}
     for name in ("music", "page", "link"):
-        cloud_parts.main([name], START, run=lambda *given: "success", now=NOW, switches=lambda *_: SWITCHES, keys=lambda wanted, name=name: asked.setdefault(name, set(wanted)) and dict.fromkeys(wanted, "x"))
+        cloud_parts.main([name], START, run=lambda *given: "success", now=NOW, switches=lambda *_: SWITCHES, keys=lambda wanted, name=name: asked.setdefault(name, set(wanted)) and dict.fromkeys(wanted, "x"), starts=lambda root: True)
     assert asked == {"music": {"GEMINI_API_KEY", "BFL_API_KEY", "UNSPLASH_ACCESS_KEY", "APIFY_TOKEN", "JAMENDO_CLIENT_ID"},
                      "page": {"HOSTINGER_API_TOKEN", "SITE_HIDDEN_PATH", "PRIVATE_WORDS", "JAMENDO_CLIENT_ID", "UNSPLASH_ACCESS_KEY"},
                      "link": {"PULSE_VOTE_SALT"}}
 
 
-@pytest.mark.parametrize("name, off", [("music", "SITE_MUSIC"), ("music", "SITE_PUBLISH"), ("page", "SITE_PUBLISH")])
+@pytest.mark.parametrize("name, off", [("music", "SITE_PUBLISH"), ("page", "SITE_PUBLISH")])
 def test_a_part_that_is_switched_off_does_nothing_and_is_not_red(name, off):
     code, ran = part(name, switches=SWITCHES | {off: "off"})
     assert code == 0 and ran == []

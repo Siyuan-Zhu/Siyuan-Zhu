@@ -76,7 +76,7 @@ jobs:
             --env TARGET_REPOSITORY=Siyuan-Zhu/Siyuan-Zhu --env SWITCHES_BUCKET=none parts -c "
           import sys
           from scripts import cloud_parts
-          sys.exit(max(cloud_parts.main([part], switches=lambda *_: {'SITE_PUBLISH': 'off'}) for part in ('music', 'page')))" > said.txt
+          sys.exit(max(cloud_parts.main([part], switches=lambda *_: {'SITE_PUBLISH': 'off'}, turn_of=lambda *_: None) for part in ('music', 'page')))" > said.txt
           cat said.txt
           grep -Fx "[cloud_parts] music: off" said.txt
           grep -Fx "[cloud_parts] page: off" said.txt

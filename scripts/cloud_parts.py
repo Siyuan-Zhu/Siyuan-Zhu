@@ -16,8 +16,10 @@ GitHub, because the night's pick lands there after the edition. A step sees only
 """
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import datetime, timezone
 from functools import partial
+import http.client
 import json
 import os
 from pathlib import Path
@@ -33,9 +35,10 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts import cloud_night
+from scripts import cloud_night, night_rows
 from scripts.cloud_night import Unknown, outputs_in, run_step
 from src import cloud_identity
+from src.sound.by_itself import starts
 
 
 class Part(NamedTuple):
@@ -225,9 +228,9 @@ def keys_from_secrets(wanted: set[str]) -> dict[str, str]:
 
 def asked_by_day(now: datetime) -> dict[str, str]:
     """What the form of site_publish.yml would say, when BY_DAY names today: {"date": today, "action": ..., "night": the form's date}. Empty on any
-    other day. From 22:00 to noon the file isn't even read: nothing that was left in it may touch the night's own page, however late that is."""
+    other day. From 22:00 to 09:00 the file isn't even read, because GitHub starts the night's own page for the last time at 07:50."""
     there = now.astimezone(ZoneInfo("America/New_York"))
-    if not 12 <= there.hour < 22:
+    if not 9 <= there.hour < 22:
         return {}
     asked = json.loads((ROOT / BY_DAY).read_text("utf-8"))
     if not isinstance(asked, dict):
@@ -250,12 +253,19 @@ def turn_of(part: str, night: Mapping[str, str], now: datetime):
     return night_turn.Google(night_turn.store_of(dict(night)), night_turn.day_of(now), part)
 
 
-def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, switches=tonights_switches, keys=keys_from_secrets, turn_of=turn_of) -> int:
+def row_of(turn, commit: str, env: Mapping[str, str]) -> night_rows.Row:
+    """What this part tells those who can't read its log here."""
+    row = night_rows.Row(turn.store, turn.day, turn.part, commit, env.get("CLOUD_RUN_EXECUTION", ""))
+    row.begin()
+    return row
+
+
+def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, switches=tonights_switches, keys=keys_from_secrets, turn_of=turn_of, starts=starts) -> int:
     env = dict(os.environ if env is None else env)
     if len(argv) != 1 or argv[0] not in PARTS:
         print("[cloud_parts] refused: music, director, page or link")
         return 2
-    part = PARTS[argv[0]]
+    part, night, by_day, commit = PARTS[argv[0]], None, {}, ""
     try:
         text = (ROOT / part.file).read_text("utf-8")
         if part.planned and not in_file(text, part.job):
@@ -264,21 +274,21 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
         workflow = re.search(r"(?m)^name: (.+)", text)[1]
         now = now or datetime.now(timezone.utc)
+        by_day = asked_by_day(now) if argv[0] == "page" else {}
+        night = switches(env["SWITCHES_BUCKET"], now)   # ahead of the file, so that a refusal can be told: they name the store
         base = cloud_night.machine(env, now, commit) | {
             "GITHUB_WORKFLOW": workflow, "GITHUB_WORKFLOW_REF": f"{env['TARGET_REPOSITORY']}/{part.file}@refs/heads/main"}
         head, plan = job_head(text, part.job), steps_to_run(text, part)
         said = [head["env"], *(step["env"] for step in plan)]
         asked = {name for values in said for value in values.values() for name in re.findall(r"secrets\.([A-Z0-9_]+)", value)} & set(KEYS)
         names = {"github.ref": "refs/heads/main", "github.repository": env["TARGET_REPOSITORY"], "github.event_name": "workflow_run",
-                 "needs.turn.outputs.google": "", "needs.turn.outputs.taken": "",   # what GitHub's job asks before it takes a night
+                 "needs.turn.result": "success", "needs.turn.outputs.make": "yes", "needs.turn.outputs.taken": "", "needs.turn.outputs.music": "on" * starts(ROOT),   # what GitHub's job asks before it takes a night
                  "github.event.workflow_run.conclusion": "success", "github.event.workflow_run.head_repository.full_name": env["TARGET_REPOSITORY"]}
         if token := env.get("ENGINE_GITHUB_TOKEN"):   # the link's job alone has it
             names |= {"github.token": token, "secrets.GITHUB_TOKEN": token}
-        by_day = asked_by_day(now) if argv[0] == "page" else {}
         names |= by_day
         # The night's jobs hold the upload's lock as attempt 1, and GitHub may take it from them (scripts/site_publish.py, stopped_in_google). Not from this one.
         base |= {"GITHUB_EVENT_NAME": names["github.event_name"]} | ({"GITHUB_RUN_ATTEMPT": "2"} if by_day else {})
-        night = switches(env["SWITCHES_BUCKET"], now)
         names |= {f"vars.{name}": value for name, value in night.items()} | {f"secrets.{name}": "" for name in WITHOUT}
         wanted = holds(head.get("if"), names, "success")
         names |= {f"secrets.{name}": value for name, value in (keys(asked) if wanted else dict.fromkeys(asked, "")).items()}
@@ -289,8 +299,11 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
             value_of(value, later)
         whole = clock() + 60 * int(head["timeout-minutes"])
         limits = [60 * int(step.get("timeout-minutes", head["timeout-minutes"])) for step in plan]
-    except (Unknown, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as fault:
+    except (Unknown, KeyError, TypeError, ValueError, OSError, http.client.HTTPException, subprocess.CalledProcessError) as fault:
         print(f"[cloud_parts] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
+        with suppress(Exception):
+            if night is not None and not by_day and (turn := turn_of(argv[0], night, now)):
+                row_of(turn, commit, env).end(night_rows.Result.REFUSED)
         return 2
     if by_day:
         print(f"[cloud_parts] page, asked for by day: {by_day['inputs.action']} {by_day['inputs.date']}".rstrip())
@@ -299,9 +312,10 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         if not turn.begin():
             print(f"[cloud_parts] {argv[0]}: not started, the night is GitHub's or the store doesn't answer")
             return 0
+        row = row_of(turn, commit, env)
         turn.keep_on()
         run = partial(run, lost=turn.lost)
-    status = "success"
+    status, stopped_at = "success", None
     if not wanted:
         print(f"[cloud_parts] {argv[0]}: off")
     with tempfile.TemporaryDirectory() as folder:
@@ -321,12 +335,14 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
                     outcome = "failure"   # GitHub calls a step that used up its own time failed, and a job that did cancelled
                 names |= {f"steps.{step.get('id')}.outputs.{key}": value for key, value in outputs_in(told).items()}
                 if outcome != "success" and status == "success" and "continue-on-error" not in step:
-                    status = outcome
+                    status, stopped_at = outcome, night_rows.STEPS.get(step.get("name"), night_rows.Why.OTHER)
             names[f"steps.{step.get('id')}.outcome"] = outcome
             print(f"[cloud_parts] {name}: {outcome}", flush=True)
     if turn:
         turn.end()
-        if turn.lost():   # nothing more is touched, not even to put a page back: GitHub does that
+        result, lost = night_rows.Result, turn.lost()   # asked once: the row may wait for the store, and no sign is given any more
+        row.end(result.LOST if lost else result.OFF if not wanted else {"success": result.DONE, "cancelled": result.OUT_OF_TIME}.get(status, result.FAILED), stopped_at)
+        if lost:   # nothing more is touched, not even to put a page back: GitHub does that
             print(f"[cloud_parts] {argv[0]}: stopped, no sign of life got through or the night is GitHub's", flush=True)
             return 1
     return 0 if status == "success" else 1

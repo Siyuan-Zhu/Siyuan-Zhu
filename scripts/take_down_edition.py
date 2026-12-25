@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
 from src.sound import withdrawn
 from src.state_store import _commit_documents, _normalize_mood_tally, get_state_store, git_commit_and_push_with_retry
 from src.zeitgeist.edition_execution import taken_down_id
+from src.zeitgeist.edition_pictures import pushed_id
 from src.zeitgeist.public_schema import EDITION_METADATA_FIELDS
 from src.zeitgeist.publication_commit import PublicationWorkspace
 
@@ -104,8 +105,10 @@ def take_down(root: Path, store, date: str, publication_id: str, *, apply: bool 
     rest = [item for item in envelope["entries"] if item is not entry]
     if not rest:
         raise Refused("it is the only edition, and the README needs one to show")
-    claim = read("editorial_executions", date)
-    if not unfinished and date == utc_now().astimezone(EASTERN).date().isoformat() and not (claim.exists and claim.to_dict().get("stage") == "published"):
+    claim, pushed = read("editorial_executions", date), read("run_records", pushed_id(date))
+    published = (claim.exists and claim.to_dict().get("stage") == "published"
+                 or pushed.exists and pushed.to_dict().get("publication_id") == publication_id)   # by a start after the one that made it
+    if not unfinished and date == utc_now().astimezone(EASTERN).date().isoformat() and not published:
         raise Refused("today's run is not marked as published, so the nightly run would make it again")
 
     newest = entry is not None and str(existing.get("date"))[:10] == date

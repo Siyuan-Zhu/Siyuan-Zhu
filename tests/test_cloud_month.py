@@ -76,7 +76,7 @@ class Month:
                 self.paid += 1
             return self.maintain(given, now, capsys) if "maintain_spend_control.py --apply" in script else "success"
         return cloud_parts.main(["music"], parts.START, run=run, now=now, switches=lambda bucket, at: parts.SWITCHES, keys=lambda wanted: dict.fromkeys(wanted, "k"),
-                                turn_of=lambda *given: None)
+                                turn_of=lambda *given: None, starts=lambda root: True)
 
 
 @pytest.fixture

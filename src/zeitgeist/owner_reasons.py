@@ -128,7 +128,7 @@ REASONS = {
         'Open the run log for the failed readiness check and fix that setting before tomorrow\'s run.'),
     'cat_publication': _r('owner-approve', 'The edition is saved privately but did not reach the public profile',
         'Today\'s edition is kept. Do not generate another one; the saved edition has not reached the public page.',
-        'Look at the saved edition and the run log for the failed push. Nothing replays the push by itself; ask for it in a build session.'),
+        'Nothing to do yet. If its pictures were kept, the next run pushes the saved edition by itself and pays nothing for it. If that run fails too, ask for the push in a build session.'),
     'cat_unknown': _r('watch-on-it', 'Something unexpected stopped the engine',
         'The edition did not finish. The morning watch is looking into it.',
         'Nothing to do yet. You will hear from the watch if it needs you.'),
@@ -162,7 +162,7 @@ REASONS = {
         'Look at the pending publication in a build session. Nothing finishes it by itself.'),
     'fresh_unpublished': _r('owner-approve', 'The saved edition and the public page have different dates',
         'The engine will not generate another edition until the two agree. The likely cause is an edition that was saved but never pushed.',
-        'Compare the two dates, then look for a failed push in the run log of the saved edition. Nothing replays the push by itself; ask for it in a build session.'),
+        'This run tried to push the saved edition and could not. The line stored_edition in its log says why. Ask for the push in a build session.'),
     'fresh_identity': _r('owner-approve', 'The private and public editions do not match',
         'The engine stopped rather than guess which edition is right. Nothing new was generated.',
         'Compare the private and public editions in a build session. Nothing fixes this by itself.'),
@@ -227,6 +227,7 @@ FRESHNESS_MESSAGES = {
     'Future publication date; refuse regeneration': 'future-publication-date',
     'Execution is published but public state is stale; reconcile before generation': 'published-state-stale',
     'Current pulse date does not match publication manifest': 'saved-edition-not-public',
+    'Current pulse provenance mismatch': 'saved-photograph-not-public',  # the same, when one of the two shows a photograph
 }
 _FRESH_KEY = {
     'claim-needs-reconciliation': 'fresh_reconcile',
@@ -240,6 +241,7 @@ _FRESH_KEY = {
     'future-publication-date': 'fresh_future',
     'published-state-stale': 'fresh_stale',
     'saved-edition-not-public': 'fresh_unpublished',
+    'saved-photograph-not-public': 'fresh_unpublished',
 }
 
 _CATEGORY_KEY = {c: 'cat_' + c for c in (

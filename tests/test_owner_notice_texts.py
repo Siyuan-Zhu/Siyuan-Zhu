@@ -34,9 +34,12 @@ def test_part_way_through_paid_work_is_not_stated_as_fact():
     assert 'part way through paid work' not in words(R.REASONS['fresh_reconcile'])
 
 
-def test_the_refusal_after_a_failed_push_is_in_the_table():
-    code, reason = R.resolve(stage='freshness', message=MANIFEST_REFUSAL)
-    assert code == 'saved-edition-not-public' and reason.cls == 'owner-approve'
+@pytest.mark.parametrize('message, name', [(MANIFEST_REFUSAL, 'saved-edition-not-public'),
+                                           ('Current pulse provenance mismatch', 'saved-photograph-not-public')])
+def test_the_refusal_after_a_failed_push_is_in_the_table(message, name):
+    """The second one comes first when the edition or the one before it shows a photograph."""
+    code, reason = R.resolve(stage='freshness', message=message)
+    assert code == name and reason.cls == 'owner-approve'
     assert 'will not generate another' in reason.tonight
     # Any date mismatch raises this refusal, so a failed push may only be named as the likely cause.
     assert 'did not reach the public page' not in words(reason) and 'likely' in words(reason)

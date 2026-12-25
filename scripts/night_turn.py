@@ -8,10 +8,12 @@ Both write first and look afterwards. Google gives its sign, then looks for "tak
 is DEAD seconds old, then looks for a new one. If a sign came in that moment, it waits until that part has stopped. So never both, and never neither.
 A part that couldn't give a sign, or couldn't look, for QUIET seconds stops by itself, before GitHub calls it dead.
 
-  night_turn.py asked   for GitHub's page job: sets on=true when START_PARTS is on (scripts/cloud_night.py). Needs no package. While it is off, nothing else here runs
-  night_turn.py look    sets google=at_work when the page job has nothing to do, and taken to the night's date when the night is GitHub's
+  night_turn.py asked   for GitHub's page job. While START_PARTS is off (scripts/cloud_night.py) it sets make=yes, except after a start of GitHub's own timer
+                        that made no edition; with it on it sets on=true, and look decides. Needs no package
+  night_turn.py look    sets make=yes and taken to the night's date only when it has written that the night is GitHub's. It fails, and nothing is made, when the
+                        store doesn't answer, when the page ended badly, or when no edition came
 
-Before the edition is out there is nothing to take: GitHub's page job would write its note, find no edition, and Google's parts would then refuse the night.
+Before the edition is out there is nothing to take: with a note written then, Google's parts would refuse the night.
 """
 from __future__ import annotations
 
@@ -29,8 +31,12 @@ sys.path.insert(0, str(ROOT))
 EVERY, QUIET, DEAD = 60, 10 * 60, 15 * 60   # seconds
 STOPPED = QUIET + 60   # after so long every part that saw "taken", or could ask nobody, has stopped
 NAP = 5
+HANDING_OVER = 5 * 60   # an edition can be on main a few minutes before its job gives the first sign
 NEW_YORK = ZoneInfo("America/New_York")
-AT_WORK, ALONE = {"google": "at_work", "taken": ""}, {"google": "", "taken": ""}
+FINE = ("green", "recovered")   # what a night's record says of a page that is up and was checked
+GITHUB, GOOGLE, BADLY, NOBODY = "github", "google", "badly", "nobody"   # whose night it is, the page ended badly, nobody could be asked
+SAID = {GITHUB: "the night is GitHub's", GOOGLE: "nothing to make: Google is at work, or the page is up",
+        BADLY: "nothing is made: an upload did not end well, so a person looks first", NOBODY: "nothing is made: the store doesn't answer. The next look asks again"}
 
 
 class NoAnswer(Exception):
@@ -113,33 +119,57 @@ class Google:
         self.over.set()
 
 
-def look(store, day: str, clock=time.time, nap=time.sleep) -> dict[str, str]:
-    """GitHub's side. A store that doesn't answer is asked until every part in Google that can't reach it either has stopped."""
+def look(store, day: str, clock=time.time, nap=time.sleep, patience: float = STOPPED) -> str:
+    """GitHub's side. A store that doesn't answer is asked until every part in Google that can't reach it either has stopped: patience, in seconds."""
     note = f"night_taken:{day}"
 
     def ask(question):
-        return insist(question, STOPPED, clock, nap)
+        return insist(question, patience, clock, nap)
+
+    def sign():
+        return ask(lambda: store.load_run_record(f"night_parts:{day}"))
 
     def alive() -> bool:
-        sign = ask(lambda: store.load_run_record(f"night_parts:{day}"))
-        return bool(sign) and clock() - float(sign["at"]) < DEAD
+        found = sign()
+        return bool(found) and clock() - float(found["at"]) < DEAD
 
     try:
+        page = ask(lambda: store.load_run_record(f"site_publish:{day}")) or {}
+        if page.get("result") in FINE:
+            return GOOGLE
+        if page.get("result") == "blocked" or page.get("uploaded"):
+            return BADLY
         if ask(lambda: store.load_run_record(note)) is None:
+            if sign() is None:
+                nap(HANDING_OVER)
             if alive():
-                return AT_WORK
+                return GOOGLE
             ask(lambda: store.create_run_record(note, {"run_id": note, "kind": "night_taken", "date": day, "at": clock()}))
         if alive():
             nap(STOPPED)
-        return {"google": "", "taken": day}
+        return GITHUB
     except NoAnswer:
-        print("[night_turn] the store doesn't answer: GitHub goes on as without Google")
-        return ALONE
+        return NOBODY
+
+
+def editions() -> list[dict]:
+    return json.loads((ROOT / "data/pulse_feed.json").read_text("utf-8")).get("entries", [])
 
 
 def edition_out(day: str) -> bool:
-    feed = json.loads((ROOT / "data/pulse_feed.json").read_text("utf-8"))
-    return any(entry.get("date") == day for entry in feed.get("entries", []))
+    return any(entry.get("date") == day for entry in editions())
+
+
+def made_nothing(event: str, began: str) -> bool:
+    """Whether the run before this one was a start of GitHub's own timer that made no edition. Those come hours late, into a night that somebody else has made."""
+    if event != "schedule":
+        return False
+    try:
+        newest = max(datetime.fromisoformat(entry["published_at"].replace("Z", "+00:00")) for entry in editions())
+        return newest < datetime.fromisoformat(began.replace("Z", "+00:00"))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        print("[night_turn] nobody can say whether the timer's run made an edition, so the page is made as after any edition")
+        return False
 
 
 def tell(**values: str) -> None:
@@ -154,24 +184,34 @@ def from_settings():
 
 
 def main(argv: list[str], now: datetime | None = None, opened=from_settings) -> int:
+    event = os.environ.get("GITHUB_EVENT_NAME")
     if argv == ["asked"]:
         # the setting itself, whatever stands behind it in its line
         lines = (ROOT / "scripts/cloud_night.py").read_text("utf-8").splitlines()
-        tell(on="true" if any(line.split("#")[0].strip() == "START_PARTS = True" for line in lines) else "")
+        on = any(line.split("#")[0].strip() == "START_PARTS = True" for line in lines)
+        make = not on and event != "schedule" and not made_nothing(os.environ.get("RUN_EVENT", ""), os.environ.get("RUN_STARTED_AT", ""))
+        if not (on or make):
+            print("[night_turn] nothing to make: this start brought no edition")
+        tell(on="true" if on else "", make="yes" if make else "")
         return 0
     if argv != ["look"]:
         print("[night_turn] refused: asked or look")
         return 2
     now = now or datetime.now(timezone.utc)
+    store = None
     if edition_out(day := day_of(now)):
-        said = look(opened(), day)
-        print("[night_turn] " + ("Google makes this night's page" if said["google"] else "the night is GitHub's"))
+        # a start by GitHub's own clock does nothing without an answer, so it needn't hold the queue for long
+        whose = look(store := opened(), day, **({"patience": 60} if event == "schedule" else {}))
+        print(f"[night_turn] {SAID[whose]}")
     else:
-        from src.site_publish.nightly import LAST_TRY   # after it the page job itself says that there is no edition
-        said = AT_WORK if now.astimezone(NEW_YORK).time() < LAST_TRY else ALONE
-        print("[night_turn] no edition on main yet")
-    tell(**said)
-    return 0
+        from src.site_publish.nightly import LAST_TRY
+        whose = GOOGLE if now.astimezone(NEW_YORK).time() < LAST_TRY else NOBODY
+        print("[night_turn] no edition on main" + (" yet" if whose == GOOGLE else f" by {LAST_TRY:%H:%M}: nothing is made"))
+    tell(make="yes" if whose == GITHUB else "", taken=day if whose == GITHUB else "")
+    if store is not None:   # after the answer, so that nothing here can hold it up
+        from scripts import night_rows
+        night_rows.show(store, day, now.timestamp())
+    return 1 if whose in (BADLY, NOBODY) else 0
 
 
 if __name__ == "__main__":

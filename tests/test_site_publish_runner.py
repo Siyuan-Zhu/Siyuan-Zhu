@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import re
+import sys
 from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
@@ -13,7 +14,7 @@ import pytest
 from scripts import site_publish
 from src.site_publish import composition, look, nightly, runner
 from src.site_publish.shared_lock import Held
-from src.sound import compose, listen_page, withdrawn
+from src.sound import by_itself, compose, listen_page, withdrawn
 from src.sound.scene import SCENES
 from src.zeitgeist.soundtrack import LICENCES
 
@@ -101,6 +102,15 @@ def _site(root: Path) -> Path:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text)
     return root
+
+
+def test_a_helper_in_google_cloud_knows_that_it_runs_there_and_sees_no_key(monkeypatch):
+    monkeypatch.setenv("CLOUD_RUN_JOB", "zeitgeist-page")
+    monkeypatch.setenv("HOSTINGER_API_TOKEN", "a-key")
+    asked = "import os; from src.cloud_identity import in_cloud_job; print(in_cloud_job(os.environ), 'HOSTINGER_API_TOKEN' in os.environ)"
+    assert runner.run(sys.executable, "-c", asked, cwd=ROOT).stdout.split() == ["True", "False"]
+    monkeypatch.delenv("CLOUD_RUN_JOB")   # as on GitHub, where the key file of the sign-in counts
+    assert runner.run(sys.executable, "-c", asked, cwd=ROOT).stdout.split() == ["False", "False"]
 
 
 def test_switches_read_only_the_word_on(monkeypatch):
@@ -798,7 +808,7 @@ def block(name: str) -> str:
 
 def test_the_workflow_starts_after_the_edition_or_by_hand_only():
     on = TEXT[TEXT.index("\non:"): TEXT.index("\nconcurrency:")]
-    assert re.findall(r"^  (\w+):", on, re.M) == ["workflow_run", "workflow_dispatch"]
+    assert re.findall(r"^  (\w+):", on, re.M) == ["workflow_run", "schedule", "workflow_dispatch"] and '    - cron: "50 4-7 * * *"\n      timezone: "America/New_York"\n' in on and on.count("cron:") == 1
     assert 'workflows: ["Daily Zeitgeist Commissioning"]' in on and "types: [completed]" in on and "branches: [main]" in on
     assert re.search(r"action:\n(?:\s+\w+:.*\n)*?\s+default: rehearsal", on)
 
@@ -813,7 +823,7 @@ def test_the_workflow_runs_from_main_in_its_environment_one_at_a_time():
     assert publish + stop <= job <= 180   # the after-stop step always has time left to run
     job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
     assert "!cancelled()" in job_if and "    needs: [turn, music]\n" in TEXT   # a music job that is off, or red, never holds the page back
-    assert "github.ref == 'refs/heads/main'" in job_if and "conclusion == 'success'" in job_if
+    assert "github.ref == 'refs/heads/main'" in job_if and "needs.turn.result == 'success' && needs.turn.outputs.make == 'yes'" in job_if
 
 
 def test_the_workflow_checks_out_main_with_history_for_the_seal():
@@ -1051,8 +1061,9 @@ def tools(monkeypatch, said="music: 1000001", files=True):
         return runner.subprocess.CompletedProcess(words, 0, "", "")
 
     monkeypatch.setattr(runner, "run", fake_run)
-    for name, value in (("SITE_HIDDEN_PATH", HIDDEN), ("PRIVATE_WORDS", "a private word"), ("SITE_MUSIC", "on"), ("JAMENDO_CLIENT_ID", "invented-id")):
+    for name, value in (("SITE_HIDDEN_PATH", HIDDEN), ("PRIVATE_WORDS", "a private word"), ("JAMENDO_CLIENT_ID", "invented-id")):
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(runner, "starts", lambda tree: True)
     return calls
 
 
@@ -1093,9 +1104,20 @@ def test_a_night_without_a_piece_says_why_in_words_of_ours(tmp_path, monkeypatch
     assert world.piece("2026-12-19", tmp_path / "music") == [] and world.music == told
 
 
+def test_the_page_reads_the_word_from_mains_own_files(tmp_path, monkeypatch):
+    tools(monkeypatch)
+    monkeypatch.setattr(runner, "starts", by_itself.starts)
+    monkeypatch.setattr(runner, "TREE", tmp_path)
+    (tmp_path / "config").mkdir()
+    for word, said in (("on", "yes, licence not read"), ("off", "off")):
+        (tmp_path / by_itself.FILE).write_text(word + "\n")
+        world = runner.RunnerWorld()
+        assert bool(world.piece("2026-12-19", tmp_path / word)) is (word == "on") and world.music == said
+
+
 def test_the_music_switched_off_asks_nobody(tmp_path, monkeypatch):
     calls = tools(monkeypatch)
-    monkeypatch.setenv("SITE_MUSIC", "off")
+    monkeypatch.setattr(runner, "starts", lambda tree: False)
     world = runner.RunnerWorld()
     assert world.piece("2026-12-19", tmp_path / "music") == [] and world.music == "off"
     assert not any(words[2:3] == ["listen"] for words, _ in calls)
@@ -1114,7 +1136,7 @@ def test_the_public_log_names_the_licence_of_the_piece_and_nothing_else_of_it(tm
                                          ('[true]', False), ("not json", False)])
 def test_one_named_night_may_play_its_piece_while_the_switch_is_off(tmp_path, monkeypatch, text, plays):
     calls = tools(monkeypatch)
-    monkeypatch.setenv("SITE_MUSIC", "off")
+    monkeypatch.setattr(runner, "starts", lambda tree: False)
     monkeypatch.setattr(runner, "TREE", tmp_path)
     (tmp_path / "data/page_choice").mkdir(parents=True)
     (tmp_path / "data/page_choice/2026-12-19.json").write_text(text)
@@ -1225,49 +1247,67 @@ def condition(job):
     return re.search(r"    if: >-\n(.*?)\n    [a-z]", job, re.S)[1]
 
 
-def test_music_and_page_stay_away_only_when_google_is_known_to_be_at_work():
+TOLD = {"github.ref": "refs/heads/main", "github.event_name": "workflow_run", "github.event.workflow_run.conclusion": "success", "github.repository": "o/r", "inputs.action": "",
+        "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on", "needs.turn.result": "success"}
+
+
+@pytest.mark.parametrize("event", ["workflow_run", "schedule"])
+def test_music_and_page_are_made_only_after_a_question_that_ended_well_and_said_so(event):
     from scripts.cloud_parts import answer
-    names = {"github.ref": "refs/heads/main", "github.event_name": "workflow_run", "github.event.workflow_run.conclusion": "success", "github.repository": "o/r",
-             "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "vars.SITE_MUSIC": "on"}
+    names = TOLD | {"github.event_name": event}
     for job in (MUSIC_JOB, PUBLISH_JOB):
-        for status in ("success", "failure"):   # the job that asks may fail or be left out
-            assert answer(condition(job), names | {"needs.turn.outputs.google": ""}, status)
-            assert not answer(condition(job), names | {"needs.turn.outputs.google": "at_work"}, status)
-    by_hand = names | {"github.event_name": "workflow_dispatch", "needs.turn.outputs.google": "", "inputs.action": "rollback"}
-    assert answer(condition(PUBLISH_JOB), by_hand, "success") and not answer(condition(TURN_JOB), by_hand, "success")   # a person's start never waits for it
+        for status in ("success", "failure"):   # the job before may fail or be left out
+            assert answer(condition(job), names | {"needs.turn.outputs.make": "yes"}, status)
+            for ended, make in (("success", ""), ("failure", ""), ("failure", "yes"), ("skipped", ""), ("cancelled", "yes")):
+                assert not answer(condition(job), names | {"needs.turn.result": ended, "needs.turn.outputs.make": make}, status)
+    off = names | {"needs.turn.outputs.make": "yes", "needs.turn.outputs.music": ""}
+    assert not answer(condition(MUSIC_JOB), off, "success") and answer(condition(PUBLISH_JOB), off, "success")   # the page doesn't wait for music that isn't on
+
+
+def test_the_question_is_asked_after_a_green_edition_of_this_repository_and_by_the_clock_and_never_for_a_person():
+    from scripts.cloud_parts import answer
+    turn = condition(TURN_JOB)
+    assert answer(turn, TOLD, "success") and answer(turn, TOLD | {"github.event_name": "schedule", "github.event.workflow_run.conclusion": ""}, "success")
+    for wrong in ({"github.event.workflow_run.conclusion": "failure"}, {"github.event.workflow_run.head_repository.full_name": "another/r"}, {"github.ref": "refs/heads/other"}, {"vars.SITE_PUBLISH": ""}):
+        assert not answer(turn, TOLD | wrong, "success")
+    by_hand = TOLD | {"github.event_name": "workflow_dispatch", "needs.turn.result": "skipped", "needs.turn.outputs.make": "", "needs.turn.outputs.music": "", "inputs.action": "rollback"}
+    assert answer(condition(PUBLISH_JOB), by_hand, "success") and not answer(turn, by_hand, "success") and not answer(condition(MUSIC_JOB), by_hand, "success")
 
 
 def test_while_the_parts_are_off_the_question_costs_one_line_and_no_package():
     steps = TURN_JOB.split("\n      - ")[1:]
-    assert "ref: main" in steps[0] and "id: parts" in steps[1] and "night_turn.py asked" in steps[1]
-    assert len(steps) == 5 and all("if: steps.parts.outputs.on == 'true'" in step for step in steps[2:]) and "secrets." not in TURN_JOB
+    assert "ref: main" in steps[0] and "id: music" in steps[1] and "python3 -I src/sound/by_itself.py" in steps[1]
+    assert "if:" not in steps[1]   # the word counts while the parts are off too
+    assert "id: parts" in steps[2] and "night_turn.py asked" in steps[2]
+    assert len(steps) == 6 and all("if: steps.parts.outputs.on == 'true'" in step for step in steps[3:]) and "secrets." not in TURN_JOB
     assert "contents: write" not in TURN_JOB and "environment:" not in TURN_JOB
 
 
 def test_no_step_of_the_question_can_use_up_the_jobs_time():
-    """A step that takes too long fails the job, and the page is made. Whether a job that is ended by its own time counts as cancelled below, GitHub doesn't say."""
+    """A step that takes too long fails the job, and that is told. Whether a job that is ended by its own time counts as cancelled below, GitHub doesn't say."""
     job, *steps = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TURN_JOB))
-    assert len(steps) == 5 and sum(steps) < job and sum(steps[:2]) < 5
+    assert len(steps) == 6 and sum(steps) < job and sum(steps[:3]) <= 5
 
 
 def test_what_the_question_finds_reaches_the_jobs_below():
     value = lambda name: chr(36) + "{{ " + name + " }}"
-    assert f"google: {value('steps.look.outputs.google')}\n      taken: {value('steps.look.outputs.taken')}\n" in TURN_JOB
+    assert f"make: {value('steps.look.outputs.make || steps.parts.outputs.make')}\n      taken: {value('steps.look.outputs.taken')}\n      music: {value('steps.music.outputs.starts')}\n" in TURN_JOB
     last = TURN_JOB.split("\n      - ")[-1]
     assert "id: look" in last and "night_turn.py look" in last and "NIGHT_TAKEN: " + value("needs.turn.outputs.taken") in block("Publish the night")
     for name in ("GCP_WIF_PROVIDER", "FIRESTORE_COLLECTION_PREFIX"):
         assert name in last
+    for name, asked in {"RUN_EVENT": "event", "RUN_STARTED_AT": "run_started_at"}.items():
+        assert f"{name}: {value('github.event.workflow_run.' + asked)}\n" in TURN_JOB
 
 
 # the job that chooses the music
 
 
-def test_the_music_job_runs_only_after_a_green_edition_with_both_switches_on():
+def test_the_music_job_runs_only_after_a_green_edition_and_asks_its_own_switch_first():
     job_if = MUSIC_JOB[MUSIC_JOB.index("    if: >-"): MUSIC_JOB.index("    runs-on:")]
-    for part in ("vars.SITE_PUBLISH == 'on'", "vars.SITE_MUSIC == 'on'", "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_run'",
-                 "github.event.workflow_run.conclusion == 'success'", "head_repository.full_name == github.repository"):
+    for part in ("vars.SITE_PUBLISH == 'on'", "needs.turn.outputs.music == 'on'", "github.ref == 'refs/heads/main'", "needs.turn.result == 'success'", "needs.turn.outputs.make == 'yes'"):
         assert part in job_if
-    assert "||" not in job_if and "!cancelled() &&" in job_if
+    assert "||" not in job_if   # whether the edition is green and from here is asked before (condition of turn)
 
 
 def test_the_music_job_waits_its_turn_behind_the_edition_and_holds_no_way_to_publish():
@@ -1282,7 +1322,7 @@ def test_every_paid_step_of_the_music_job_runs_only_when_a_choice_is_due_and_wit
         if "secrets." in step:
             assert "if: steps.due.outputs.due == 'true'" in step, step.splitlines()[0]
     chosen = [step for step in steps if "night_music.py choose" in step]
-    assert len(chosen) == 1 and "MUSIC_MONTH_USD: " + chr(36) + "{{ vars.MUSIC_MONTH_USD }}" in chosen[0]
+    assert len(chosen) == 1 and "MUSIC_MONTH_USD: " + chr(36) + "{{ vars.MUSIC_MONTH_USD }}\n" in chosen[0]   # when none is set, the code's own limit: no second number stands here
     assert "MUSIC_VOTE: " + chr(36) + "{{ vars.MUSIC_VOTE }}" in chosen[0]
     assert [step.splitlines()[0] for step in steps if "GEMINI_API_KEY" in step] == ["name: Refresh the spend ledger", "name: Choose the night's music"]
 

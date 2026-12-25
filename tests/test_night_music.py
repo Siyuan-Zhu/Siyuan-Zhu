@@ -7,6 +7,9 @@ from pathlib import Path
 import pytest
 
 from scripts import night_music, replay_by_measure
+from src.sound import by_itself, limits, roles
+from src.zeitgeist import run_record
+from tests import test_replay_by_measure as measure
 
 DAY = "2026-12-22"
 MORNING = datetime.datetime(2026, 12, 22, 9, 5, tzinfo=datetime.timezone.utc)   # 04:05 in New York
@@ -34,6 +37,8 @@ def night(day=DAY, **fields):
 def root(tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "data/pulse_feed.json").write_text(json.dumps({"entries": [{"date": DAY}, {"date": "2026-12-21"}]}))
+    (tmp_path / "config").mkdir()
+    (tmp_path / by_itself.FILE).write_text("on\n")
     return tmp_path
 
 
@@ -47,6 +52,13 @@ def output(tmp_path, monkeypatch):
 def test_a_night_with_no_record_is_due(root, output, capsys):
     assert night_music.due(MORNING, lambda: Store(night("2026-12-21")), root) == 0
     assert output() == {"due": "true", "date": DAY} and capsys.readouterr().out == f"[night-music] {DAY} due\n"
+
+
+@pytest.mark.parametrize("word", ["off\n", "", "ON\n"])
+def test_while_the_music_does_not_start_by_itself_nothing_is_due_and_nobody_is_asked(root, output, capsys, word):
+    (root / by_itself.FILE).write_text(word)
+    assert night_music.due(MORNING, lambda: pytest.fail("the store is not asked"), root) == 0
+    assert output() == {"due": "false", "date": DAY} and "nothing to choose: the music doesn't start by itself" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("record", [night(), night(reason="none_fits"), {**night(reason="started"), "seconds": None}])
@@ -83,6 +95,8 @@ def test_nothing_is_chosen_late_or_before_the_edition_and_the_store_is_not_asked
 
 
 def test_a_feed_that_cannot_be_read_is_no_edition(tmp_path, output):
+    (tmp_path / "config").mkdir()
+    (tmp_path / by_itself.FILE).write_text("on\n")
     assert night_music.due(MORNING, lambda: pytest.fail("the store is not asked"), tmp_path) == 0 and output()["due"] == "false"
 
 
@@ -125,8 +139,56 @@ def test_the_warning_is_printed_and_a_fault_in_it_does_not_fail_the_choice(monke
     assert "the month's money not counted: ZeroDivisionError" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("amount", ["", "0", "-1", "abc", "NaN", "Infinity", "7.76", "1e9"])
-def test_without_an_amount_that_the_code_allows_nothing_is_asked(amount):
+def test_when_no_amount_is_set_the_codes_own_limit_holds_and_the_log_says_so(capsys):
+    assert choose(Store(), "") == [["run", "--month-usd", str(limits.MONTH_USD), DAY]]
+    assert "[night-music] the month's amount: the code's own, none is set\n" in capsys.readouterr().out
+    choose(Store(), "6.00")
+    assert "[night-music] the month's amount: the owner's\n" in capsys.readouterr().out
+
+
+class Money:
+    """The real choice behind the start, with stand-ins for the store and the model. spent: what the whole month has paid."""
+
+    def __init__(self, monkeypatch, spent="0", price="0.02", paid=None):
+        monkeypatch.setattr(replay_by_measure.old, "month_reading", lambda guard, today: (Decimal(spent), Decimal("30")))
+        self.store, self.deps, self.stopped = measure.filled(), measure.fakes(price=price), None
+        if paid:
+            run_record.write_run_record(self.store, replay_by_measure.replay_id("2026-12-01"), {"kind": replay_by_measure.KIND, "date": "2026-12-01", "paid_from": "month", "held_usd": [paid]})
+
+    def night(self):
+        def run(words):
+            assert words == ["run", "--month-usd", str(limits.MONTH_USD), measure.D1]
+            self.stopped = measure.replay(self.store, self.deps, [measure.D1], cap=words[2], by_month=True)["stopped"]
+            return 0
+        night_music.choose(measure.D1, "", measure.NOON, lambda: self.store, run)
+        return [Decimal(cost) for cost in (self.store.load_run_record(replay_by_measure.replay_id(measure.D1)) or {}).get("held_usd", [])]
+
+
+def test_without_an_amount_the_money_kept_for_the_editions_is_kept(monkeypatch):
+    old = replay_by_measure.old
+    most = old.month_ceiling(measure.NOON, Decimal("30"))
+    assert most <= 30 - old.CEILING_HEADROOM == Decimal("28.50")
+    assert Money(monkeypatch, spent=str(most - limits.NIGHT_USD)).night()
+    late = Money(monkeypatch, spent=str(most - limits.NIGHT_USD + Decimal("0.01")))
+    assert late.night() == [] and late.stopped == old.STOP_MONTH
+
+
+def test_without_an_amount_a_night_still_pays_at_most_75_cents(monkeypatch):
+    assert limits.NIGHT_USD == Decimal("0.75")
+    paid = Money(monkeypatch, price="0.05").night()
+    assert paid and sum(paid) <= limits.NIGHT_USD
+
+
+def test_without_an_amount_a_month_pays_at_most_what_the_code_allows(monkeypatch):
+    before = limits.MONTH_USD - roles.NIGHT_USD   # what a choice must find in the month before it starts
+    last = Money(monkeypatch, price="0.05", paid=str(before)).night()
+    assert last and before + sum(last) <= limits.MONTH_USD == Decimal("7.75")
+    late = Money(monkeypatch, paid=str(before + Decimal("0.01")))
+    assert late.night() == [] and late.stopped == replay_by_measure.old.STOP_CAP
+
+
+@pytest.mark.parametrize("amount", [" ", "0", "-1", "abc", "NaN", "Infinity", "7.76", "1e9"])
+def test_an_amount_that_is_set_and_that_the_code_does_not_allow_stops_the_choice(amount):
     assert night_music.choose(DAY, amount, MORNING, lambda: pytest.fail("no store"), run=lambda words: pytest.fail("no choice")) == 2
 
 

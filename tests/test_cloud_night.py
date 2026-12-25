@@ -1,6 +1,7 @@
 """The night in Google Cloud: the steps come from the nightly workflow file, the keys stay where they belong. Fakes only: no network, no store, no paid call."""
 import base64
 from datetime import datetime, timedelta, timezone
+import http.client
 import io
 import json
 from pathlib import Path
@@ -27,7 +28,7 @@ START = {"SWITCHES": json.dumps(SWITCHES), "TARGET_REPOSITORY": "Siyuan-Zhu/Siyu
          "CLOUD_RUN_JOB": "zeitgeist-engine", "RECOVERY_BUCKET": "a-bucket", "SOMETHING_ELSE": "stays out"}
 
 
-def night(outcomes=None, words=("night",), env=START, publish="true", hand_over=lambda *given: "", **more):
+def night(outcomes=None, words=("night",), env=START, publish="true", hand_over=lambda *given: "", over=lambda *given: None, **more):
     """Runs the program with steps that only say how they end; gives its exit code and each step's script and env."""
     ran, kept = [], []
 
@@ -37,7 +38,7 @@ def night(outcomes=None, words=("night",), env=START, publish="true", hand_over=
             Path(given["GITHUB_OUTPUT"]).write_text(f"publish_required=false\npublish_required={publish}\n")
         return next((how for part, how in (outcomes or {}).items() if part in script), "success")
 
-    code = cloud_night.main(list(words), env, run=run, now=NOW, keep=lambda *given: kept.append(given) or 1, keys=lambda: KEYS, hand_over=hand_over, **more)
+    code = cloud_night.main(list(words), env, run=run, now=NOW, keep=lambda *given: kept.append(given) or 1, keys=lambda: KEYS, hand_over=hand_over, over=over, **more)
     return code, ran, kept
 
 
@@ -538,6 +539,65 @@ def test_a_refused_rehearsal_changes_nothing(profile, capsys):
     assert sh(profile, "rev-parse", "HEAD") == before and sh(place, "for-each-ref") == ""
 
 
+class Pages(state_store.InMemoryStateStore):
+    """The real store, as a rehearsal reads it."""
+    collection_prefix = ""
+
+
+def test_three_rehearsals_run_at_most_and_never_two_at_once(profile, monkeypatch, capsys):
+    from scripts import prepare_cloud_rehearsal as rehearsal
+    place = profile.parent / "published.git"
+    sh(profile.parent, "init", "--quiet", "--bare", str(place))
+    sh(profile, "remote", "add", "origin", str(place))
+    monkeypatch.setattr(rehearsal, "fill", lambda root, store, real: 900)
+    real = Pages()
+
+    def begin(execution, minutes, store=real):
+        env = {"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_20300102084701_", "CLOUD_RUN_EXECUTION": execution}
+        code = rehearsal.main(env, root=profile, now=NOW + timedelta(minutes=minutes), ledger=lambda now: record(), open_store=lambda prefix: store)
+        return code, capsys.readouterr().out.strip().rpartition(", " if code == 0 else ": ")[2]
+    assert begin("a", 0) == (0, "number 1 of 3")
+    assert begin("b", 34) == (1, "another rehearsal is still at work")
+    rehearsal.give_back(real, "a")
+    assert begin("b", 34) == (0, "number 2 of 3")
+    assert begin("c", 34 + 36) == (0, "number 3 of 3")   # the one before was killed and wrote no end
+    rehearsal.give_back(real, "c")
+    for later in (200, 60 * 24 * 40):
+        assert begin("d", later) == (1, "3 rehearsals have run, and no more may")
+
+    class Late(Pages):   # both looked before either wrote
+        def create_run_record(self, name, document):
+            super().create_run_record(name, {"execution": "the other one"})
+            return super().create_run_record(name, document)
+    assert begin("e", 0, Late()) == (1, "another rehearsal began at the same moment")
+
+    class Silent(Pages):
+        def load_run_record(self, name):
+            raise OSError
+    assert begin("f", 0, Silent()) == (1, "OSError")
+
+
+def test_the_end_of_a_rehearsal_is_written_where_its_number_was_taken(monkeypatch):
+    from scripts import night_turn
+    real, opened = Pages(), []
+    real.save_run_record("cloud_rehearsal:1", {"at": 1, "execution": "a"})
+    monkeypatch.setattr(night_turn, "store_of", lambda switches: opened.append(switches) or real)
+    cloud_night.rehearsal_over({"FIRESTORE_COLLECTION_PREFIX": "staging_cloud_20300102084701_", "FIRESTORE_DATABASE_ID": "other"}, "a")
+    assert opened == [{"FIRESTORE_COLLECTION_PREFIX": "", "FIRESTORE_DATABASE_ID": "other"}] and real.load_run_record("cloud_rehearsal:1")["over"] is True
+
+
+def test_a_rehearsal_says_when_it_is_over_and_a_night_does_not(capsys):
+    said = []
+    code, _, _ = night(words=("rehearse",), over=lambda switches, execution: said.append(execution))
+    assert code == 0 and len(said) == 1
+
+    def lost(*given):
+        raise OSError
+    assert night(words=("rehearse",), over=lost)[0] == 0 and "was not written: OSError" in capsys.readouterr().out
+    night(words=("night",), over=lost)
+    assert "was not written" not in capsys.readouterr().out
+
+
 def test_the_rehearsals_store_makes_the_night_due_and_the_real_one_is_only_read(monkeypatch):
     from datetime import date, timedelta
     from scripts import migrate_release_state, prepare_cloud_rehearsal as rehearsal
@@ -592,3 +652,22 @@ def test_past_nights_are_drawn_from_what_is_public_and_give_a_line_for_each_plan
     first = list(islice(draw_past_nights.lines(1), 3))
     assert first[0].startswith("letter shaping: ") and all(re.fullmatch(r"\d{4}-\d\d-\d\d S1_\w+ \w+ [0-9a-f]{16} [0-9a-f]{16}", line) for line in first[1:])
     assert draw_past_nights.main([]) == 2
+
+
+@pytest.mark.parametrize("program, words", [(cloud_night, "night"), (cloud_night, "rehearse"), (cloud_night, "check"), (cloud_parts, "music"), (cloud_parts, "page"), (cloud_parts, "link")])
+@pytest.mark.parametrize("fault", [urllib.error.HTTPError("an address", 404, "", {}, None), TimeoutError("an address"), http.client.IncompleteRead(b"half a key"), KeyError("payload"), TypeError("an address")])
+def test_a_missing_key_or_a_silent_key_store_stops_before_the_first_step_and_says_no_more_than_that(capsys, monkeypatch, program, words, fault):
+    asked, ran = [], []
+
+    def secret(project, name, token):
+        asked.append(name)
+        raise fault
+    monkeypatch.setattr(cloud_identity, "job_token", lambda: ("a-token", 0))
+    monkeypatch.setattr(cloud_identity, "secret", secret)
+    env = START | {"SWITCHES_BUCKET": "a-bucket", "ENGINE_GITHUB_TOKEN": "a-github-token"}
+    switches = {"SITE_PUBLISH": "on", "LISTENING_LINK": "on"}
+    more = {} if program is cloud_night else {"switches": lambda bucket, now: switches, "turn_of": lambda *given: None, "starts": lambda root: True}
+    code = program.main([words], env, run=lambda *given: ran.append(given) or "success", now=NOW, **more)
+    said = capsys.readouterr().out
+    assert asked and (code, ran) == (2, []) and f"refused before the first step: {type(fault).__name__}" in said
+    assert "an address" not in said and "half a key" not in said

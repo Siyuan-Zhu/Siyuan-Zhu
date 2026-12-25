@@ -19,6 +19,7 @@ With START_PARTS on, a night whose steps all ended well also starts the music, o
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import http.client
 import io
 import json
 import os
@@ -230,7 +231,12 @@ def machine(env: dict[str, str], now: datetime, commit: str) -> dict[str, str]:
                    "GITHUB_WORKFLOW": "Daily Zeitgeist Commissioning", "GITHUB_WORKFLOW_REF": f"{env['TARGET_REPOSITORY']}/{WORKFLOW}@refs/heads/main"}
 
 
-def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, keep=keep, keys=keys_from_secrets, hand_over=hand_over) -> int:
+def rehearsal_over(switches: dict[str, str], execution: str) -> None:
+    from scripts import night_turn, prepare_cloud_rehearsal
+    prepare_cloud_rehearsal.give_back(night_turn.store_of(switches | {"FIRESTORE_COLLECTION_PREFIX": ""}), execution)
+
+
+def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monotonic, keep=keep, keys=keys_from_secrets, hand_over=hand_over, over=rehearsal_over) -> int:
     env = dict(os.environ if env is None else env)
     if len(argv) != 1 or argv[0] not in JOBS:
         print("[cloud_night] refused: check, night or rehearse")
@@ -259,7 +265,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         if not plan:
             raise Unknown("a job without steps")
         paths = kept_paths(steps) if argv[0] != "check" else []
-    except (Unknown, KeyError, ValueError, OSError, subprocess.CalledProcessError) as fault:
+    except (Unknown, KeyError, TypeError, ValueError, OSError, http.client.HTTPException, subprocess.CalledProcessError) as fault:
         print(f"[cloud_night] refused before the first step: {fault if isinstance(fault, Unknown) else type(fault).__name__}")
         return 2
     print(f"[cloud_night] run {base['GITHUB_RUN_ID']} of {base.get('CLOUD_RUN_EXECUTION', 'no execution')}", flush=True)   # the holds carry the first name, the claim the second
@@ -283,6 +289,11 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
             print(f"[cloud_night] kept for a repair: {keep(paths, base['GITHUB_RUN_ID'] + '.tar.gz', env['RECOVERY_BUCKET'])} files", flush=True)
         except Exception as fault:   # the night is out or not, whatever happens to its receipt
             print(f"[cloud_night] the recovery files were not kept: {type(fault).__name__}", flush=True)
+    if argv[0] == "rehearse":
+        try:
+            over(switches, base.get("CLOUD_RUN_EXECUTION", ""))
+        except Exception as fault:   # the next one then waits until this one's time is over
+            print(f"[cloud_night] the end of the rehearsal was not written: {type(fault).__name__}", flush=True)
     if argv[0] == "rehearse" and state["outputs"].get("digest", {}).get("publish_required") != "true":
         print("[cloud_night] the rehearsal made no edition", flush=True)
         return 1

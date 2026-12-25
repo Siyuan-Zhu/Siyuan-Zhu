@@ -169,6 +169,21 @@ def test_an_edition_of_today_that_is_marked_as_published_can_go(world, monkeypat
     assert tool.take_down(root, store, THIRD, ids[THIRD], apply=True)["shown"] == SECOND
 
 
+def test_an_edition_of_today_that_a_later_start_pushed_can_go_and_is_not_made_again(world, tmp_path, monkeypatch):
+    """The run that made it died before its push, so its claim never says published. The start that pushed it left a record."""
+    root, client, _, ids = world
+    client.docs[f"editorial_executions/{THIRD}"] = {"stage": "publication", "owner": "the run that died"}
+    monkeypatch.setattr(tool, "utc_now", lambda: datetime(2026, 10, 31, 12, tzinfo=timezone.utc))
+    refuse(world, tmp_path, THIRD, ids[THIRD], "make it again")
+    client.docs[f"run_records/edition_pushed:{THIRD}"] = {"publication_id": "0" * 20}
+    refuse(world, tmp_path, THIRD, ids[THIRD], "make it again")
+    client.docs[f"run_records/edition_pushed:{THIRD}"] = {"publication_id": ids[THIRD]}
+    commands, run = start(world, tmp_path, monkeypatch, datetime(2026, 10, 31, 16, tzinfo=timezone.utc))
+    with pytest.raises(RuntimeError, match="not new inference"):
+        run()
+    assert not [command for command in commands if isinstance(command, list)]
+
+
 def test_missing_pictures_of_the_edition_before_stop_it_before_any_write(world, tmp_path, monkeypatch):
     monkeypatch.setattr(tool, "bundle_from_history", lambda root, publication_id: None)
     refuse(world, tmp_path, THIRD, world[3][THIRD], "pictures")
