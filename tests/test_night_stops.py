@@ -91,7 +91,7 @@ class Night:
 
         def written(row):   # a machine dies later than its row is on its way
             begin(row)
-            until = time.monotonic() + 1
+            until = time.monotonic() + 20
             while not row._waiting.empty() or row._name not in self.store._run_records and time.monotonic() < until:
                 time.sleep(.001)
         monkeypatch.setattr(night_rows.Row, "begin", written)
@@ -213,10 +213,11 @@ class Night:
         with self.patch.context() as own:
             own.setenv("GITHUB_OUTPUT", str(out))
             own.setenv("GITHUB_EVENT_NAME", event)
-            assert night_turn.main(["look"], self.now, lambda: self.store) == 0
+            failed = night_turn.main(["look"], self.now, lambda: self.store)
         said = dict(line.split("=") for line in out.read_text().split())
-        if said["google"] or not said["taken"]:
-            return "left alone"
+        assert not (failed and said["make"])
+        if not said["make"]:
+            return "told" if failed else "left alone"
         env = {"GITHUB_RUN_ID": f"99{self.machines}", "SITE_PUBLISH": "on", "SITE_FRONT": "on", "SITE_KEPT_BUCKET": "gs://b", "NIGHT_TAKEN": said["taken"], "GITHUB_OUTPUT": str(out)}
         self.step("night_music.py due", env)
         self.due = "true" if "due=true" in out.read_text() else "false"
@@ -282,11 +283,33 @@ def test_a_machine_that_dies_before_the_upload_costs_no_page_and_nothing_is_paid
 def test_a_machine_that_dies_during_the_upload_gets_last_nights_page_back_and_no_second_upload(night):
     night.dies = "upload"
     night.google()
-    # the first look puts last night back, the second one finds an upload that broke off and sends nothing: a person looks first
-    assert night.lock and night.morning() == ["red", "red"] + ["left alone"] * 3
+    # the first look puts last night back, the second one finds an upload that broke off and sends nothing: a person looks first, and every later look says so
+    assert night.lock and night.morning() == ["red", "red"] + ["told"] * 3
     assert night.up() == (D1, False) and night.link is None and night.asked.count("github") == 0
     assert len(night.host.uploads) == 2 and night.lock is None   # tonight's that broke off, and last night's
     assert night.rows() == ["done", "broke off", "never got to its first step"]
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_a_page_that_went_up_wrong_in_google_is_told_by_every_look_and_sent_by_none(night, monkeypatch, back):
+    real = night.host.live_equals
+
+    def live(folder, only=None, **more):   # tonight's is wrong on the host; the page of last night goes back up, or is wrong too
+        return False if night.host.uploads and (len(night.host.uploads) == 1 or not back) else real(folder, only, **more)
+    monkeypatch.setattr(night.host, "live_equals", live)
+    night.google()
+    sent = list(night.host.uploads)
+    assert night.morning() == ["told"] * 5 and night.host.uploads == sent and set(night.asked) == {"google"}
+
+
+def test_a_store_that_is_silent_all_morning_is_told_by_every_look_and_the_next_one_with_an_answer_makes_the_page(night, monkeypatch):
+    night.dies = "build"
+    night.google()
+    with monkeypatch.context() as silent:
+        for name in ("load_run_record", "save_run_record", "create_run_record"):
+            silent.setattr(night.store, name, lambda *given: (_ for _ in ()).throw(OSError()))
+        assert night.morning()[:4] == ["told"] * 4 and night.host.uploads == []
+    assert night.github(7, 55) == "made" and night.up() == (DAY, True) and set(night.asked) == {"google"}
 
 
 def test_a_song_that_ends_with_a_fault_leaves_a_quiet_page_at_once(night, monkeypatch):

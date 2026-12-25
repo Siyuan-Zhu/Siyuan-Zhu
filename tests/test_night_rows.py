@@ -325,7 +325,7 @@ def test_the_look_gives_its_answer_before_it_reads_a_row(monkeypatch, tmp_path, 
         return real(name)
     store.load_run_record = load
     assert night_turn.main(["look"], datetime.fromtimestamp(NOW, timezone.utc), lambda: store) == 0
-    assert seen and set(seen) == {f"google=\ntaken={DAY}\n"} and "music: failed, the books, 4 min\n" in capsys.readouterr().out
+    assert seen and set(seen) == {f"make=yes\ntaken={DAY}\n"} and "music: failed, the books, 4 min\n" in capsys.readouterr().out
 
 
 def test_reading_alone_changes_nothing(monkeypatch, capsys):

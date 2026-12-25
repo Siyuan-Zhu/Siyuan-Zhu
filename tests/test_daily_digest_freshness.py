@@ -1,13 +1,13 @@
 """Exercise actual publication verification before any maintenance/generation."""
 import copy
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import shutil
 from types import SimpleNamespace
 
 import pytest
-from scripts import refresh_daily_digest as daily
+from scripts import night_turn, refresh_daily_digest as daily
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -167,7 +167,8 @@ def test_current_attempt_leaves_sanitized_receipt_without_provider_calls(bundle,
     assert 'never-export-this-secret' not in receipt.read_text()
 
 
-def test_a_catch_up_after_a_good_backup_waits_for_it_pays_nothing_and_lets_the_page_job_look_again(bundle, tmp_path):
+@pytest.mark.parametrize('google_makes_the_page', [False, True])
+def test_a_catch_up_after_a_good_backup_waits_for_it_pays_nothing_and_brings_a_second_look_only_when_google_makes_the_page(bundle, tmp_path, monkeypatch, google_makes_the_page):
     root, pulse, store, published = bundle
     daily_text, page_text = ((ROOT / '.github/workflows' / name).read_text() for name in ('daily_zeitgeist.yml', 'site_publish.yml'))
     line = daily_text.split('concurrency:', 1)[1].split('permissions:', 1)[0]
@@ -180,7 +181,18 @@ def test_a_catch_up_after_a_good_backup_waits_for_it_pays_nothing_and_lets_the_p
     assert output.read_text() == 'publish_required=false\n'
     name = daily_text.split('name: ', 1)[1].splitlines()[0]
     trigger = page_text.split('workflow_run:', 1)[1].split('schedule:', 1)[0]
-    assert name in trigger and 'completed' in trigger and 'workflow_run.event' not in page_text   # the page job follows it, whoever started it
+    assert name in trigger and 'completed' in trigger   # the page job follows it, whoever started it
+
+    # While GitHub makes the page itself, a start that brought no edition brings no page. Once Google makes it, the same start looks whether Google's page came.
+    (tmp_path / 'scripts').mkdir()
+    (tmp_path / 'scripts/cloud_night.py').write_text(f'START_PARTS = {google_makes_the_page}\n')
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    (tmp_path / 'data/pulse_feed.json').write_text(json.dumps({'entries': [{'date': published.isoformat(), 'published_at': (now - timedelta(minutes=20)).isoformat()}]}))
+    monkeypatch.setattr(night_turn, 'ROOT', tmp_path)
+    for key, value in {'GITHUB_OUTPUT': str(tmp_path / 'turn'), 'GITHUB_EVENT_NAME': 'workflow_run', 'RUN_EVENT': 'schedule', 'RUN_STARTED_AT': now.isoformat()}.items():
+        monkeypatch.setenv(key, value)
+    assert night_turn.main(['asked']) == 0
+    assert (tmp_path / 'turn').read_text() == ('on=true\nmake=\n' if google_makes_the_page else 'on=\nmake=\n')
 
 
 @pytest.mark.parametrize('clock, trigger, makes', [

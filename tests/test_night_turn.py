@@ -11,11 +11,10 @@ import time
 import pytest
 
 from scripts import night_turn
-from scripts.night_turn import ALONE, AT_WORK, DEAD, EVERY, QUIET, Google, look
+from scripts.night_turn import BADLY, DEAD, EVERY, GITHUB, GOOGLE, NOBODY, QUIET, Google, look
 from src.state_store import InMemoryStateStore
 
 DAY = "2030-01-02"
-TAKEN = {"google": "", "taken": DAY}
 SIGN, NOTE = f"night_parts:{DAY}", f"night_taken:{DAY}"
 
 
@@ -52,7 +51,7 @@ def asked(store, clock):
 def test_a_night_that_google_never_started_is_githubs_after_five_minutes():
     store, clock = InMemoryStateStore(), Clock()
     began = clock()
-    assert asked(store, clock) == TAKEN and store.load_run_record(NOTE) and clock() - began == night_turn.HANDING_OVER
+    assert asked(store, clock) == GITHUB and store.load_run_record(NOTE) and clock() - began == night_turn.HANDING_OVER
     assert not part(store, clock).begin()   # and a part that comes late does nothing
 
 
@@ -60,7 +59,7 @@ def test_a_part_at_work_keeps_the_night_and_github_writes_nothing():
     store, clock = InMemoryStateStore(), Clock()
     assert part(store, clock).begin()
     clock.nap(DEAD - 1)
-    assert asked(store, clock) == AT_WORK and store.load_run_record(NOTE) is None
+    assert asked(store, clock) == GOOGLE and store.load_run_record(NOTE) is None
 
 
 def test_a_start_between_the_edition_and_its_first_sign_leaves_the_night_to_google():
@@ -69,12 +68,12 @@ def test_a_start_between_the_edition_and_its_first_sign_leaves_the_night_to_goog
     def nap(seconds):
         clock.nap(seconds)
         part(store, clock, "edition").sign()
-    assert look(store, DAY, clock, nap) == AT_WORK and store.load_run_record(NOTE) is None
+    assert look(store, DAY, clock, nap) == GOOGLE and store.load_run_record(NOTE) is None
 
 
-@pytest.mark.parametrize("result, said", [("green", AT_WORK), ("recovered", AT_WORK), ("blocked", AT_WORK), ("red after an upload", AT_WORK), ("red", TAKEN), ("held", TAKEN), ("waiting", TAKEN)])
+@pytest.mark.parametrize("result, said", [("green", GOOGLE), ("recovered", GOOGLE), ("blocked", BADLY), ("red after an upload", BADLY), ("unseen after an upload", BADLY), ("red", GITHUB), ("held", GITHUB), ("waiting", GITHUB)])
 @pytest.mark.parametrize("taken", [False, True])
-def test_a_night_whose_page_had_its_upload_is_left_alone_and_one_without_a_page_is_taken(result, said, taken):
+def test_a_page_that_is_up_is_left_alone_one_that_ended_badly_is_told_and_a_night_without_one_is_taken(result, said, taken):
     store, clock = InMemoryStateStore(), Clock()
     part(store, clock).begin()
     if taken:
@@ -88,9 +87,9 @@ def test_a_part_that_was_killed_loses_the_night_for_good():
     store, clock = InMemoryStateStore(), Clock()
     assert part(store, clock).begin()
     clock.nap(DEAD)
-    assert asked(store, clock) == TAKEN
+    assert asked(store, clock) == GITHUB
     clock.nap(3600)
-    assert asked(store, clock) == TAKEN   # GitHub's next start finds its own note and goes on
+    assert asked(store, clock) == GITHUB   # GitHub's next start finds its own note and goes on
 
 
 def test_a_part_that_broke_off_is_found_after_the_link_that_came_after_it_has_ended():
@@ -101,7 +100,7 @@ def test_a_part_that_broke_off_is_found_after_the_link_that_came_after_it_has_en
     assert page.lost() and link.begin()
     link.end()
     clock.nap(DEAD)
-    assert asked(store, clock) == TAKEN
+    assert asked(store, clock) == GITHUB
 
 
 def test_github_waits_until_a_part_that_may_still_be_at_work_has_stopped():
@@ -110,7 +109,7 @@ def test_github_waits_until_a_part_that_may_still_be_at_work_has_stopped():
     assert page.begin()
     store.create_run_record(NOTE, {})
     began = clock()
-    assert asked(store, clock) == TAKEN and clock() - began > QUIET and page.lost()
+    assert asked(store, clock) == GITHUB and clock() - began > QUIET and page.lost()
 
 
 @pytest.mark.parametrize("fails", ["save_run_record", "load_run_record", ""])
@@ -139,15 +138,14 @@ def test_a_store_that_is_silent_for_some_minutes_puts_nobody_beside_a_part_at_wo
     assert part(store, clock).begin()
     answer, back = store.load_run_record, clock() + 300
     store.load_run_record = lambda name: answer(name) if clock() >= back else refuse()
-    assert asked(store, clock) == AT_WORK
+    assert asked(store, clock) == GOOGLE
 
 
 @pytest.mark.parametrize("fails", ["create_run_record", "load_run_record", ""])
-def test_github_goes_on_alone_only_when_a_part_with_the_same_trouble_has_stopped(fails, capsys):
+def test_github_never_takes_a_night_without_an_answer(fails):
     store, clock = InMemoryStateStore(), Clock()
     began = clock()
-    assert asked(silent(store, *[fails] if fails else []), clock) == ALONE and clock() - began >= QUIET
-    assert "doesn't answer" in capsys.readouterr().out
+    assert asked(silent(store, *[fails] if fails else []), clock) == NOBODY and clock() - began >= QUIET
 
 
 class World:
@@ -223,9 +221,9 @@ def meet(seed):
         for start in (dice.uniform(0, 2), 3600):
             world.wait("github", max(0, start - world.now))
             said = look(store.through(world, "github"), DAY, lambda: world.now, lambda seconds: world.wait("github", seconds))
-            if said["google"]:
+            if said == GOOGLE:
                 left.append(world.now)
-            elif not any(end for who, _, _, end in worked if who == "google"):
+            elif said == GITHUB and not any(end for who, _, _, end in worked if who == "google"):
                 worked.append(("github", world.now, world.now + 900, True))
                 return
     world.play(google=google, github=github)
@@ -249,7 +247,7 @@ MORNING = datetime(2030, 1, 2, 9, 25, tzinfo=timezone.utc)
 
 @pytest.fixture
 def told(monkeypatch, tmp_path):
-    def main(store, now=MORNING, editions=(DAY,)):
+    def main(store, now=MORNING, editions=(DAY,), code=0):
         clock, out = Clock(now.timestamp()), tmp_path / "out"
         out.unlink(missing_ok=True)
         (tmp_path / "data").mkdir(exist_ok=True)
@@ -257,32 +255,39 @@ def told(monkeypatch, tmp_path):
         monkeypatch.setattr(night_turn, "ROOT", tmp_path)
         monkeypatch.setattr(night_turn.look, "__defaults__", (clock, clock.nap, night_turn.STOPPED))
         monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-        assert night_turn.main(["look"], now, lambda: store) == 0
+        assert night_turn.main(["look"], now, lambda: store) == code
         return out.read_text()
     return main
 
 
-def test_a_start_by_the_clock_gives_a_silent_store_up_after_a_minute(told, monkeypatch):
+def test_a_start_by_the_clock_gives_a_silent_store_up_after_a_minute_and_fails(told, monkeypatch):
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
     store = silent(InMemoryStateStore())
-    assert told(store) == "google=\ntaken=\n"
+    assert told(store, code=1) == "make=\ntaken=\n"
     assert night_turn.look.__defaults__[0].now - MORNING.timestamp() < 61
 
 
 def test_the_page_job_is_told_who_makes_the_night(told):
     store = InMemoryStateStore()
     part(store, Clock(MORNING.timestamp() - 60)).begin()
-    assert told(store) == "google=at_work\ntaken=\n"
-    assert told(InMemoryStateStore()) == f"google=\ntaken={DAY}\n"
+    assert told(store) == "make=\ntaken=\n"
+    assert told(InMemoryStateStore()) == f"make=yes\ntaken={DAY}\n"
     assert night_turn.main(["take"]) == 2
+
+
+@pytest.mark.parametrize("record", [{"result": "blocked"}, {"result": "red", "uploaded": True}, {"result": "unseen", "uploaded": True}])
+def test_a_page_that_ended_badly_fails_the_look_and_nothing_is_made(told, capsys, record):
+    store = InMemoryStateStore()
+    store.save_run_record(f"site_publish:{DAY}", record)
+    assert told(store, code=1) == "make=\ntaken=\n" and "a person looks first" in capsys.readouterr().out and store.load_run_record(NOTE) is None
 
 
 def test_a_start_before_the_edition_leaves_the_night_to_whoever_makes_it(told):
     """Any green run of the daily workflow starts the page job, also one at half past midnight."""
     store, early = InMemoryStateStore(), MORNING.replace(hour=5)
-    assert told(store, early, ["2030-01-01"]) == "google=at_work\ntaken=\n" and store.load_run_record(NOTE) is None
+    assert told(store, early, ["2030-01-01"]) == "make=\ntaken=\n" and store.load_run_record(NOTE) is None
     assert part(store, Clock(early.timestamp() + 14_000)).begin()
-    assert told(InMemoryStateStore(), MORNING.replace(hour=13), ["2030-01-01"]) == "google=\ntaken=\n"   # the page job then says that the edition is missing
+    assert told(InMemoryStateStore(), MORNING.replace(hour=13), ["2030-01-01"], code=1) == "make=\ntaken=\n"   # after 7:13 a missing edition is told
 
 
 def test_the_store_of_the_parts_is_the_one_the_nights_switches_name():
@@ -312,11 +317,36 @@ def test_the_page_job_reads_the_switch_without_a_package(tmp_path, line, on):
     (tmp_path / "scripts/cloud_night.py").write_text(f"import httpx\n{line}\n")
     (tmp_path / "scripts/night_turn.py").write_text(Path(night_turn.__file__).read_text("utf-8"))
     done = subprocess.run([sys.executable, "-I", "-S", str(tmp_path / "scripts/night_turn.py"), "asked"], env={"GITHUB_OUTPUT": str(tmp_path / "out")}, check=True)
-    assert done.returncode == 0 and (tmp_path / "out").read_text() == f"on={on}\n"
+    assert done.returncode == 0 and (tmp_path / "out").read_text() == f"on={on}\nmake={'' if on else 'yes'}\n"
 
 
 def test_both_sides_read_the_same_switch(monkeypatch, tmp_path):
     from scripts import cloud_night
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
     assert night_turn.main(["asked"]) == 0
-    assert ((tmp_path / "out").read_text() == "on=true\n") is cloud_night.START_PARTS
+    assert ("on=true\n" in (tmp_path / "out").read_text()) is cloud_night.START_PARTS
+
+
+@pytest.mark.parametrize("edition, made", [("2030-01-02T14:40:00.5Z", "yes"), ("2030-01-02T08:55:00Z", ""), ("not a time", "yes"), (None, "yes")])
+@pytest.mark.parametrize("on", [False, True])
+def test_a_late_timer_of_github_that_made_no_edition_brings_no_page_while_the_parts_are_off(monkeypatch, tmp_path, capsys, edition, made, on):
+    """Its edition says "already current" and ends green. On a day when a person holds the page, or when Google is to make it, that start must not send one."""
+    def asked(**env):
+        (tmp_path / "out").unlink(missing_ok=True)
+        for name in ("GITHUB_EVENT_NAME", "RUN_EVENT", "RUN_STARTED_AT"):
+            monkeypatch.setenv(name, env.get(name, ""))
+        assert night_turn.main(["asked"]) == 0
+        return dict(line.split("=") for line in (tmp_path / "out").read_text().split())
+    for name, text in {"scripts/cloud_night.py": f"START_PARTS = {on}\n",
+                       "data/pulse_feed.json": json.dumps({"entries": [{"date": DAY} | ({"published_at": edition} if edition else {}), {"date": "2030-01-01", "published_at": "2030-01-01T09:00:00Z"}]})}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    monkeypatch.setattr(night_turn, "ROOT", tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
+    started = {"GITHUB_EVENT_NAME": "workflow_run", "RUN_STARTED_AT": "2030-01-02T14:35:11Z"}
+    said = {"on": "true", "make": ""} if on else None
+    assert asked(RUN_EVENT="schedule", **started) == (said or {"on": "", "make": made})
+    assert ("nobody can say" in capsys.readouterr().out) == (not on and edition in (None, "not a time"))
+    assert asked(RUN_EVENT="workflow_dispatch", **started) == (said or {"on": "", "make": "yes"})   # the night's own start, its backup and a person's
+    assert asked(RUN_EVENT="schedule", GITHUB_EVENT_NAME="workflow_run") == (said or {"on": "", "make": "yes"})   # no time: as after any edition
+    assert asked(GITHUB_EVENT_NAME="schedule") == (said or {"on": "", "make": ""})   # the four looks have nothing to look for

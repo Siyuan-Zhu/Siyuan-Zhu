@@ -823,7 +823,7 @@ def test_the_workflow_runs_from_main_in_its_environment_one_at_a_time():
     assert publish + stop <= job <= 180   # the after-stop step always has time left to run
     job_if = TEXT[TEXT.index("    if: >-"): TEXT.index("    environment:")]
     assert "!cancelled()" in job_if and "    needs: [turn, music]\n" in TEXT   # a music job that is off, or red, never holds the page back
-    assert "github.ref == 'refs/heads/main'" in job_if and "conclusion == 'success'" in job_if
+    assert "github.ref == 'refs/heads/main'" in job_if and "needs.turn.result == 'success' && needs.turn.outputs.make == 'yes'" in job_if
 
 
 def test_the_workflow_checks_out_main_with_history_for_the_seal():
@@ -1247,29 +1247,31 @@ def condition(job):
     return re.search(r"    if: >-\n(.*?)\n    [a-z]", job, re.S)[1]
 
 
-def test_music_and_page_stay_away_only_when_google_is_known_to_be_at_work():
-    from scripts.cloud_parts import answer
-    names = {"github.ref": "refs/heads/main", "github.event_name": "workflow_run", "github.event.workflow_run.conclusion": "success", "github.repository": "o/r",
-             "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on", "needs.turn.outputs.taken": ""}
-    for job in (MUSIC_JOB, PUBLISH_JOB):
-        for status in ("success", "failure"):   # the job that asks may fail or be left out
-            assert answer(condition(job), names | {"needs.turn.outputs.google": ""}, status)
-            assert not answer(condition(job), names | {"needs.turn.outputs.google": "at_work"}, status)
-        off = names | {"needs.turn.outputs.google": "", "needs.turn.outputs.music": ""}
-        assert not answer(condition(MUSIC_JOB), off, status) and answer(condition(PUBLISH_JOB), off, status)   # the page doesn't wait for music that isn't on
-    by_hand = names | {"github.event_name": "workflow_dispatch", "needs.turn.outputs.google": "", "inputs.action": "rollback"}
-    assert answer(condition(PUBLISH_JOB), by_hand, "success") and not answer(condition(TURN_JOB), by_hand, "success")   # a person's start never waits for it
+TOLD = {"github.ref": "refs/heads/main", "github.event_name": "workflow_run", "github.event.workflow_run.conclusion": "success", "github.repository": "o/r", "inputs.action": "",
+        "github.event.workflow_run.head_repository.full_name": "o/r", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on", "needs.turn.result": "success"}
 
 
-def test_a_start_by_the_clock_makes_nothing_unless_the_night_was_taken_from_google():
+@pytest.mark.parametrize("event", ["workflow_run", "schedule"])
+def test_music_and_page_are_made_only_after_a_question_that_ended_well_and_said_so(event):
     from scripts.cloud_parts import answer
-    names = {"github.ref": "refs/heads/main", "github.event_name": "schedule", "github.event.workflow_run.conclusion": "", "github.repository": "o/r", "inputs.action": "",
-             "github.event.workflow_run.head_repository.full_name": "", "vars.SITE_PUBLISH": "on", "needs.turn.outputs.music": "on"}
-    assert answer(condition(TURN_JOB), names, "success")
+    names = TOLD | {"github.event_name": event}
     for job in (MUSIC_JOB, PUBLISH_JOB):
-        for status in ("success", "failure"):   # also when nobody could be asked
-            assert not answer(condition(job), names | {"needs.turn.outputs.google": "", "needs.turn.outputs.taken": ""}, status)
-            assert answer(condition(job), names | {"needs.turn.outputs.google": "", "needs.turn.outputs.taken": "2030-01-02"}, status)
+        for status in ("success", "failure"):   # the job before may fail or be left out
+            assert answer(condition(job), names | {"needs.turn.outputs.make": "yes"}, status)
+            for ended, make in (("success", ""), ("failure", ""), ("failure", "yes"), ("skipped", ""), ("cancelled", "yes")):
+                assert not answer(condition(job), names | {"needs.turn.result": ended, "needs.turn.outputs.make": make}, status)
+    off = names | {"needs.turn.outputs.make": "yes", "needs.turn.outputs.music": ""}
+    assert not answer(condition(MUSIC_JOB), off, "success") and answer(condition(PUBLISH_JOB), off, "success")   # the page doesn't wait for music that isn't on
+
+
+def test_the_question_is_asked_after_a_green_edition_of_this_repository_and_by_the_clock_and_never_for_a_person():
+    from scripts.cloud_parts import answer
+    turn = condition(TURN_JOB)
+    assert answer(turn, TOLD, "success") and answer(turn, TOLD | {"github.event_name": "schedule", "github.event.workflow_run.conclusion": ""}, "success")
+    for wrong in ({"github.event.workflow_run.conclusion": "failure"}, {"github.event.workflow_run.head_repository.full_name": "another/r"}, {"github.ref": "refs/heads/other"}, {"vars.SITE_PUBLISH": ""}):
+        assert not answer(turn, TOLD | wrong, "success")
+    by_hand = TOLD | {"github.event_name": "workflow_dispatch", "needs.turn.result": "skipped", "needs.turn.outputs.make": "", "needs.turn.outputs.music": "", "inputs.action": "rollback"}
+    assert answer(condition(PUBLISH_JOB), by_hand, "success") and not answer(turn, by_hand, "success") and not answer(condition(MUSIC_JOB), by_hand, "success")
 
 
 def test_while_the_parts_are_off_the_question_costs_one_line_and_no_package():
@@ -1282,18 +1284,20 @@ def test_while_the_parts_are_off_the_question_costs_one_line_and_no_package():
 
 
 def test_no_step_of_the_question_can_use_up_the_jobs_time():
-    """A step that takes too long fails the job, and the page is made. Whether a job that is ended by its own time counts as cancelled below, GitHub doesn't say."""
+    """A step that takes too long fails the job, and that is told. Whether a job that is ended by its own time counts as cancelled below, GitHub doesn't say."""
     job, *steps = (int(n) for n in re.findall(r"timeout-minutes: (\d+)", TURN_JOB))
     assert len(steps) == 6 and sum(steps) < job and sum(steps[:3]) <= 5
 
 
 def test_what_the_question_finds_reaches_the_jobs_below():
     value = lambda name: chr(36) + "{{ " + name + " }}"
-    assert f"google: {value('steps.look.outputs.google')}\n      taken: {value('steps.look.outputs.taken')}\n      music: {value('steps.music.outputs.starts')}\n" in TURN_JOB
+    assert f"make: {value('steps.look.outputs.make || steps.parts.outputs.make')}\n      taken: {value('steps.look.outputs.taken')}\n      music: {value('steps.music.outputs.starts')}\n" in TURN_JOB
     last = TURN_JOB.split("\n      - ")[-1]
     assert "id: look" in last and "night_turn.py look" in last and "NIGHT_TAKEN: " + value("needs.turn.outputs.taken") in block("Publish the night")
     for name in ("GCP_WIF_PROVIDER", "FIRESTORE_COLLECTION_PREFIX"):
         assert name in last
+    for name, asked in {"RUN_EVENT": "event", "RUN_STARTED_AT": "run_started_at"}.items():
+        assert f"{name}: {value('github.event.workflow_run.' + asked)}\n" in TURN_JOB
 
 
 # the job that chooses the music
@@ -1301,10 +1305,9 @@ def test_what_the_question_finds_reaches_the_jobs_below():
 
 def test_the_music_job_runs_only_after_a_green_edition_and_asks_its_own_switch_first():
     job_if = MUSIC_JOB[MUSIC_JOB.index("    if: >-"): MUSIC_JOB.index("    runs-on:")]
-    for part in ("vars.SITE_PUBLISH == 'on'", "needs.turn.outputs.music == 'on'", "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_run'",
-                 "github.event.workflow_run.conclusion == 'success'", "head_repository.full_name == github.repository"):
+    for part in ("vars.SITE_PUBLISH == 'on'", "needs.turn.outputs.music == 'on'", "github.ref == 'refs/heads/main'", "needs.turn.result == 'success'", "needs.turn.outputs.make == 'yes'"):
         assert part in job_if
-    assert job_if.count("||") == 1 and "(github.event_name == 'schedule' && needs.turn.outputs.taken != '' ||" in job_if and "!cancelled() &&" in job_if
+    assert "||" not in job_if   # whether the edition is green and from here is asked before (condition of turn)
 
 
 def test_the_music_job_waits_its_turn_behind_the_edition_and_holds_no_way_to_publish():

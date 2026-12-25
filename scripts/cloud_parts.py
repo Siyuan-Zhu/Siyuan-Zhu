@@ -282,7 +282,7 @@ def main(argv: list[str], env=None, *, run=run_step, now=None, clock=time.monoto
         said = [head["env"], *(step["env"] for step in plan)]
         asked = {name for values in said for value in values.values() for name in re.findall(r"secrets\.([A-Z0-9_]+)", value)} & set(KEYS)
         names = {"github.ref": "refs/heads/main", "github.repository": env["TARGET_REPOSITORY"], "github.event_name": "workflow_run",
-                 "needs.turn.outputs.google": "", "needs.turn.outputs.taken": "", "needs.turn.outputs.music": "on" * starts(ROOT),   # what GitHub's job asks before it takes a night
+                 "needs.turn.result": "success", "needs.turn.outputs.make": "yes", "needs.turn.outputs.taken": "", "needs.turn.outputs.music": "on" * starts(ROOT),   # what GitHub's job asks before it takes a night
                  "github.event.workflow_run.conclusion": "success", "github.event.workflow_run.head_repository.full_name": env["TARGET_REPOSITORY"]}
         if token := env.get("ENGINE_GITHUB_TOKEN"):   # the link's job alone has it
             names |= {"github.token": token, "secrets.GITHUB_TOKEN": token}
