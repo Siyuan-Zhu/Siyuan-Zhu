@@ -613,5 +613,5 @@ def test_no_switch_file_leaves_the_bar_unasked(tmp_path) -> None:
 def test_shipped_switch_turns_the_director_on() -> None:
     switch = json.loads((Path(__file__).resolve().parents[1] / "assets" / "edition_look.json").read_text())
     assert switch["look"] == "s1" and switch["director"] is True
-    assert "bar" not in switch                                    # one more paid call a night, so it waits for the owner's word
+    assert "bar" not in switch                                    # one more paid call a night, so it is switched on separately
     assert switch.get("lettering", "v1") in L.LETTERINGS

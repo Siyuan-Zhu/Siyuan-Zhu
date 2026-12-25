@@ -1,4 +1,4 @@
-"""Re-render an accepted S1 Plate edition with today's typography (owner request, 29 Nov 2026).
+"""Re-render an accepted S1 Plate edition with today's typography.
 
 The word, the photograph and everything above the gloss stay as published; only the gloss is redrawn.
 """

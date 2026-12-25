@@ -586,13 +586,13 @@ def check_music(page: dict[str, bytes], quiet: dict[str, bytes], record: dict) -
                 raise Refused(f"the page without music still holds: {gone}")
 
 
-# The privacy page's lines, one after another, with and without music (the owner approved them on 20 Dec 2026).
+# The privacy page's lines, one after another, with and without music.
 NOTES = {True: "Page · Hostinger Photograph · Unsplash Music · Jamendo Each sees your IP address. The site counts nothing.",
          False: "Page · Hostinger Photograph · Unsplash Each sees your IP address. The site counts nothing."}
 
 
 def note_on(found: dict[str, bytes], day: str, music: bool) -> bool:
-    """A page with music links to /privacy/ (the owner, 19 Dec 2026, 18:12; Jamendo API terms 3.1), and that page says the note that is true for it."""
+    """A page with music links to /privacy/ (Jamendo API terms 3.1), and that page says the note that is true for it."""
     from html import unescape
     notes = [NOTES[True], NOTES[False]]
     said = " ".join(unescape(re.sub(r"<[^>]+>", " ", found.get("privacy/index.html", b"").decode("utf-8"))).split())

@@ -64,7 +64,7 @@ def refresh(ledger,policy,observation,now=NOW):
     return auto.prepare_refresh(ledger,policy,observation,expected_policy_sha=auto.digest(policy),now=now)['after']
 
 
-# David, 2026-11-28: a 30 USD policy ceiling, matching Google's 30 USD monthly auto-charge limit.
+# The policy's ceiling of 30 USD, matching Google's 30 USD monthly auto-charge limit.
 RELOAD_CEILING = '30.00'
 
 

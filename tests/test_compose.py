@@ -227,7 +227,7 @@ def test_the_record_names_every_candidate_and_the_pick_and_no_path():
 
 @SHAPED
 def test_with_no_facts_the_night_of_19_december_is_the_whole_photograph_or_a_drawing_never_the_edge(tmp_path):
-    # The owner's pick for 19 December was the edge. That page needs the photograph's facts, and until the model's facts have passed
+    # The edge would suit this night. That page needs the photograph's facts, and until the model's facts have passed
     # their trial there are none: the edge is a taste pair for the gallery, not what the night composes to.
     found = candidates(night(), encoded(crowded()), None, tmp_path)
     assert EDGE not in names(found) and WINDOW not in names(found) and WHOLE in names(found)

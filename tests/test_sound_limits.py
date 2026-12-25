@@ -21,7 +21,7 @@ def test_month_room_is_the_limit_less_the_holds_of_this_month_only():
 
 
 def test_the_night_room_is_0_75_the_month_stays_7_75_and_the_three_calls_fit_the_night():
-    # Set by the owner's spending decision, 20 Dec: the night's room rises from 0.25 to 0.75.
+    # A night's limit covers the choice and its panel, and the month still ends it.
     assert limits.NIGHT_USD == D("0.75") and limits.MONTH_USD == D("7.75")
     assert limits.CALL_USD == (D("0.0504"), D("0.0454"), D("0.0504"))
     assert sum(limits.CALL_USD) <= limits.NIGHT_USD

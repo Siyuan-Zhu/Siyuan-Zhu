@@ -158,7 +158,7 @@ DRAWN = TemplateKind(name="drawing.bin", version=1, longest=400 * 1024, seal="DR
 TEMPLATE_KINDS: Mapping[str, TemplateKind] = {template: DRAWN for template in BARS}
 # The layouts of the drawn page, as drawn.py names them, and their names in the page. The numbers are in units of the sheet, with their greatest value.
 DRAWN_LAYOUTS = {"under": "under", "inside": "inside", "left free": "free", "in the sky": "sky"}
-# The largest word under a drawing on a narrow screen, as the owner chose it: on paper a share of the width of the window, on the dark ground a size.
+# The largest word under a drawing on a narrow screen: on paper a share of the width of the window, on the dark ground a size.
 WORD_UNDER = {"paper": "17vw", "night": "84px"}
 # A phone of the usual width, the part of the sheet that stands in it between the margins when all of the sheet is as wide as the screen, and the
 # lowest capital in which a word in a picture is still read before its sentence.
@@ -505,7 +505,7 @@ NEAR = 24   # letters: so long a name stands on one line with "Unsplash", under 
 
 def _credits_html(night: Night, privacy_link: bool | None = None, narrow: bool = False, icon: str | None = None, shown: str = "Photograph:") -> str:
     music = f'<div class="music-credit"><dt class="caps">Music:</dt><dd>{_music_credit(night.piece)}</dd></div>' if night.piece else ""
-    # On a night with music, by the owner's word (19 Dec 2026, 18:12), for Jamendo's API terms 3.1; the privacy page is always on the site.
+    # On a night with music, for Jamendo's API terms 3.1; the privacy page is always on the site.
     # The link carries the night and the mark of its icon, so that the privacy page can lead back to it and show the same icon (privacy.js).
     mark = f"&amp;icon={icon.split('.')[-2]}" if icon else ""
     privacy = f'<a id="privacy" href="{PRIVACY_PATH}?from={night.date}{mark}">Privacy</a>' if (bool(night.piece) if privacy_link is None else privacy_link) else ""

@@ -1,7 +1,7 @@
 """A Flash reply whose prompt tokens exceed the admitted count settles when its cost is inside the hold.
 
 Synthetic data only. The rule that settles a Hydrogen prompt overage inside its hold covers every priced
-generate_content model (owner, 2026-11-22). Every other freeze stays: a cost above the hold, output above
+generate_content model. Every other freeze stays: a cost above the hold, output above
 the cap, a reply that is not text-only or has no responseId, a billed prompt above the input ceiling or an
 operation without an integer ceiling, and an unpinned model version.
 """

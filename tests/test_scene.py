@@ -523,7 +523,7 @@ def test_what_a_visitor_would_call_the_same_page_is_one_composition(marks, said)
 
 
 def test_only_a_choice_takes_the_words_apart_from_the_photograph(tmp_path):
-    """The owner on 22 December 2026, asked whether the job may take such a page by itself: not yet."""
+    """The job never takes such a page by itself."""
     at, photograph, named = read_night(night()), picture(120), {f"space: {space}" for space in APART}
     without, found = (compose.candidates(at, photograph, None, tmp_path / str(asked), asked) for asked in (False, True))
     assert not named & {each.name for each in without} and named <= {each.name for each in found}

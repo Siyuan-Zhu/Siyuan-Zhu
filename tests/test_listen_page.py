@@ -455,7 +455,7 @@ LICENCE = "https://creativecommons.org/licenses/by/3.0/"
 
 def expected_links(music, date="2030-02-03"):
     """Every link of a page, in order, the same on every template. Only a night with music has a link to a recording's source or a licence,
-    and to the privacy page (the owner, 19 Dec 2026, 18:12: "Show on music nights", for Jamendo's API terms 3.1)."""
+    and to the privacy page (for Jamendo's API terms 3.1)."""
     return [PROFILE, PHOTO_PAGE] + ([TRACK, LICENCE] if music else []) + [EDITION_LINK] + ([f"/privacy/?from={date}"] if music else [])
 
 
@@ -1223,7 +1223,7 @@ def test_on_paper_the_lettering_that_stood_on_the_photograph_stands_below_it():
     assert '[data-layout="photo"] .word,[data-layout="photo"] .phrase{position:static!important' in paper
 
 
-# The bar and the credits as the owner chose them (the drawn pages)
+# The bar and the credits (the drawn pages)
 
 def test_the_bar_is_as_tall_as_the_chosen_one_and_stands_8_px_below_its_title():
     outside, _ = _split_media(STYLE)
@@ -1269,7 +1269,7 @@ PRIVACY_WITH_MUSIC = " ".join(PRIVACY_LINES_WITH_MUSIC)
 PRIVACY_WITHOUT_MUSIC = " ".join(PRIVACY_LINES_WITHOUT_MUSIC)
 
 
-# Set as a night page without its picture (the owner's pick, 20 Dec 2026, 22:36: "P3: night page, no picture"): the companies stand as the credits,
+# Set as a night page without its picture: the companies stand as the credits,
 # one item each, and what they see as the phrase, one piece for each sentence.
 @pytest.mark.parametrize("music", [True, False])
 def test_the_privacy_text_is_one_line_for_each_company_and_one_for_what_they_see(music, tmp_path, plates):
@@ -1486,7 +1486,7 @@ def _contrast(one, two):
 
 
 def test_the_privacy_link_is_set_quieter_than_the_rest_of_the_footer_and_stays_easy_to_press():
-    # The owner, 19 Dec 2026, 18:40: the privacy notice quieter and subtler, in the same family.
+    # The privacy notice is quieter than the credits and of the same family: it is there for whoever looks for it.
     css = (ASSETS / "page.css").read_text("utf-8")
     footer = next(rule for rule in re.findall(r"(?:^|\n)footer\{([^}]*)\}", css) if "font:" in rule)
     link = _css_rule(css, "footer #privacy")

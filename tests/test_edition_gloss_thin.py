@@ -1,4 +1,4 @@
-"""The gloss in every type system is Cormorant at regular weight (David, 29 Nov 2026: a thinner phrase)."""
+"""The gloss in every type system is Cormorant at regular weight, so that the phrase stays thin."""
 
 from __future__ import annotations
 

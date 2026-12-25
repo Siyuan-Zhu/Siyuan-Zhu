@@ -178,7 +178,7 @@ def test_a_quiet_night_without_a_link_is_green_only_while_the_switch_is_off(caps
 
 
 def test_a_quiet_night_is_linked_like_a_music_night(capsys):
-    """David, 20 Dec: the picture opens the night's page every night it answers, music or not (PR 228)."""
+    """The picture opens the night's page every night it answers, music or not."""
     code, line = run(capsys, readme(), QUIET)
     assert code == 0 and line.endswith(" · green") and "link to readmeproject.app/2026-12-20/" in line
 

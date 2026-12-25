@@ -203,7 +203,7 @@ def test_a_night_without_music_gives_quiet_and_hidden_quiet_and_asks_nobody(worl
     for name, seal in facts["seals"].items():
         assert verify(out, name, seal).returncode == 0
     assert "<audio" not in text_of(out / "QUIET") and "jamendo" not in text_of(out / "QUIET").casefold()
-    # Without music no outside terms ask for the privacy link, so its absence (the owner hid it, 19 Dec 2026) is no reason to stop.
+    # Without music no outside terms ask for the privacy link, so its absence is no reason to stop.
     assert "privacy" not in done.stdout, done.stdout
 
 
@@ -733,7 +733,7 @@ def test_the_note_is_looked_for_at_privacy():
     assert note_on(site(notes[0]), DAY, True) and note_on(site(notes[1]), DAY, False)
     assert not note_on(site(notes[1]), DAY, True) and not note_on(site(notes[0]), DAY, False)
     assert not note_on(site(notes[0], "<a>Privacy</a>"), DAY, True) and not note_on({f"{DAY}/index.html": b'<a href="/privacy/">'}, DAY, True)
-    # The owner, 19 Dec 2026, 18:12: the link shows on a night with music (Jamendo API terms 3.1); a night without needs none, but its note.
+    # The link shows on a night with music (Jamendo API terms 3.1); a night without needs none, but its note.
     assert note_on(site(notes[1], ""), DAY, False) and not note_on(site(notes[0], ""), DAY, True)
 
 
@@ -1211,7 +1211,7 @@ def test_a_dot_path_is_not_served(made, host):
 
 
 def test_a_cookie_is_named(made, host):
-    """The host may set a cookie of its own. The line names it and is no fault (decision of the lead, 19 December 2026); its value is never shown."""
+    """The host may set a cookie of its own. The line names it and is no fault; its value is never shown."""
     site, others = host
     assert "cookie=none" in live(made, "PAGE", site, others)[1]
     for name in ("PAGE", "HIDDEN-QUIET"):

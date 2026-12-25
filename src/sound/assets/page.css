@@ -70,7 +70,7 @@ a.pcredit:hover{color:var(--ink)}
 .sound{grid-area:sound;display:flex;font-size:var(--t)}
 footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(var(--phrase)*2.618)}
 /* the bar */
-/* The bar as the owner chose it (the drawn pages): the title, 8 px below it a row of 20 px with the mark, the recording's shape and the time. */
+/* The bar (the drawn pages): the title, 8 px below it a row of 20 px with the mark, the recording's shape and the time. */
 .bar{position:relative;display:inline-grid;grid-template:"title title title" auto "mark track time" 20px/auto minmax(0,1fr) auto;align-items:end;column-gap:max(.6em,18px);row-gap:8px;max-width:100%;min-width:min(100%,15em)}
 /* Press areas are 44 x 44 and none lies over another: the mark's area is wider than its glyph, so the track starts beyond it. */
 .title{grid-area:title;margin:0;min-width:0;overflow-wrap:anywhere;font:400 1em/1.22 Corm,Georgia,serif;text-wrap:balance;pointer-events:none}
@@ -110,7 +110,7 @@ footer{grid-area:credits;width:var(--plw);justify-self:center;margin-top:calc(va
 @media (prefers-reduced-motion:no-preference){[data-bar="2"][data-state=plays] .lv{animation:lv 1.1s ease-in-out infinite alternate}[data-bar="2"] .lv:nth-child(2){animation-delay:-.4s}[data-bar="2"] .lv:nth-child(3){animation-delay:-.75s}}
 @keyframes lv{from{transform:scaleY(.45)}to{transform:scaleY(1)}}
 /* credits */
-/* The credits as the owner chose them (the drawn pages): 13 px small capitals, one line of words each: "Photograph: NAME · Unsplash", "Music: MAKER · Jamendo · LICENCE". */
+/* The credits (the drawn pages): 13 px small capitals, one line of words each: "Photograph: NAME · Unsplash", "Music: MAKER · Jamendo · LICENCE". */
 footer{display:flex;justify-content:space-between;align-items:end;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px);flex-wrap:wrap;color:var(--quiet);font:500 13px/1.5 Darker,system-ui,sans-serif;font-feature-settings:"lnum";letter-spacing:.07em;text-transform:uppercase}
 .cred{display:flex;flex-wrap:wrap;align-items:last baseline;gap:0 clamp(18px,2.2vw,40px)}
 .caps{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit}
@@ -132,7 +132,7 @@ dt,dd{display:inline;margin:0}
 dt{margin-right:.4em}
 footer a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent);padding-block:4px}
 footer a:hover{color:var(--ink)}
-/* The privacy link is the quietest word in the footer (the owner, 19 Dec 2026): smaller, lighter and with a fainter rule, in the footer's own quiet colour. */
+/* The privacy link is the quietest word in the footer: smaller, lighter and with a fainter rule, in the footer's own quiet colour. */
 footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent)}
 /* Credits on a centred page meet on the page's centre line. */
 [data-credits="centre"] footer{display:block;text-align:center}
@@ -343,7 +343,7 @@ footer #privacy{font-size:11.5px;font-weight:400;letter-spacing:.1em;text-decora
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer a{min-height:24px;min-width:0;padding-block:0;line-height:1.6;text-decoration-thickness:.5px;text-underline-offset:.2em;text-decoration-color:color-mix(in srgb,currentColor 55%,transparent)}
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .way:not(#_){display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:baseline;gap:0 1.4em;min-height:0;margin:calc(var(--phrase)*.618) 0 0}
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer .way a{display:inline-flex;min-height:24px;font-size:15px;letter-spacing:0;white-space:nowrap}
-  /* privacy stays the quietest word (the owner, 19 Dec): smaller, the lighter weight, a fainter rule, and 44 px to press */
+  /* privacy stays the quietest word: smaller, the lighter weight, a fainter rule, and 44 px to press */
   :root[lang][data-phone="label"]:is([data-template],[data-layout="drawn"]) footer #privacy{min-height:44px;align-items:center;font-size:13px;font-weight:400;letter-spacing:0;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent)}
 
   /* a centred page (word and phrase on the centre line): every line of the label is centred on that line, with the same hierarchy;

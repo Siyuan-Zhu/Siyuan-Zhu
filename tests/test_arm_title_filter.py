@@ -386,7 +386,7 @@ def test_the_dates_reach_the_command_through_the_environment_not_inline():
 
 
 def test_it_refuses_only_during_the_edition_window_with_the_free_gate_of_the_music_run_s_title_list():
-    # Owner-ordered rule change: a free step refuses only from 02:45 to 08:00 in New York, and no longer waits for today's edition.
+    # A free step refuses only from 02:45 to 08:00 in New York, and no longer waits for today's edition.
     def step(source):
         part = source.split("    steps:\n", 1)[1]
         return next(p for p in re.split(r"(?m)^      - ", part) if p.startswith("name: Refuse during the edition window"))
