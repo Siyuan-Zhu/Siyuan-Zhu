@@ -3,10 +3,8 @@ run-name: Zeitgeist ${{ inputs.schedule_event_id || github.run_id }}
 
 on:
   schedule:
-    - cron: "0 2 * * *"
-      timezone: "America/New_York"
-    # At most two catch-ups; canonical/public freshness is checked before spending.
-    - cron: "37 2,3 * * *"
+    # Two catch-ups behind the night's own start (03:47) and its backup (04:20), which Google's timer starts. Freshness is checked before spending.
+    - cron: "40 4,5 * * *"
       timezone: "America/New_York"
   workflow_dispatch:
     inputs:

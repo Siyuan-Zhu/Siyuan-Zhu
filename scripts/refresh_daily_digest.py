@@ -6,7 +6,7 @@ An ambiguous publication fails closed; catch-up never regenerates over it.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 import json
 import os
 from pathlib import Path
@@ -15,6 +15,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+CATCH_UP_FROM = time(4, 30)   # in New York. A timer of GitHub's comes up to twenty hours late, so after midnight it is yesterday's
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -76,7 +77,8 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         raise ValueError('An aware clock is required')
-    target_date = now.astimezone(ZoneInfo('America/New_York')).date()
+    here = now.astimezone(ZoneInfo('America/New_York'))
+    target_date = here.date()
     outcome = new_outcome(env, now, target_date)
     receipt = receipt_path(root, env)
     save_outcome(receipt, outcome)
@@ -90,6 +92,12 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
                        git_publication='not_required', recovery_action='none')
         save_outcome(receipt, outcome)
         print(json.dumps({'status': 'held_for_review', 'date': str(target_date), 'generation_calls': 0}))
+        return False
+    if env.get('DAILY_TRIGGER_SCHEDULE') and here.time() < CATCH_UP_FROM:
+        outcome.update(status='already_current', canonical_commit='not_required',
+                       git_publication='not_required', recovery_action='none')
+        save_outcome(receipt, outcome)
+        print(json.dumps({'status': 'too_early_for_a_catch_up', 'date': str(target_date), 'generation_calls': 0}))
         return False
     notify(stage='freshness', cls_override='heartbeat', code='heartbeat', env=env, now=now)
     execution = None
