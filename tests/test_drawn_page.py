@@ -125,7 +125,7 @@ def test_the_credits_of_a_drawn_night_hold_the_date_and_the_name_for_both_pages(
     record = night(template)
     _, html, _ = built(tmp_path, plates, record, drawn(record))
     body = html[html.index("<main>"):].replace("<br>", " ")
-    credits, whole = "".join(Page(body[body.index("<footer>"):]).text), "".join(Page(body).text)
+    credits, whole = "".join(Page(body[body.index("<footer>"):]).text).replace("\u00a0", " "), "".join(Page(body).text)
     assert credits.count("3 February 2030") == 1 and whole.count("3 February 2030") == 1
     assert "Photograph:Avery Example · Unsplash" in credits and "Music:Sample Ensemble · Jamendo · CC BY 3.0" in credits
     assert "Drawing" not in credits and "drawn" not in credits

@@ -233,13 +233,29 @@ const joined = async (date, look) => {
   check(look + ', a phone held sideways: the ground of the credits joins the words and is as wide as the window', credits.left <= .5 && credits.right >= 843.5 && credits.top - words.bottom <= .5, {words, credits});
   await page.close();
 };
+// Whatever lies uppermost in the middle of the word is pressed, as a finger would.
+const answers = async (page, name) => {
+  const pressed = async () => { await page.ask(`(() => { const box = document.querySelector('.word').getBoundingClientRect(); document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2).dispatchEvent(new MouseEvent('click', {bubbles: true})); })()`); return page.ask("document.documentElement.hasAttribute('data-alone')"); };
+  const alone = [await pressed(), await pressed()];
+  check(name + 'a press on the word takes it away and the next brings it back', alone.join() === 'true,false', alone);
+};
+// A phone held sideways shows the page with the upright word as a laptop does: the whole photograph, off the left edge with all that stands on it, and the word answers there too.
+const sideways = async (date, width, height) => {
+  const page = await tab(width, height, [{name: 'prefers-reduced-motion', value: 'reduce'}]), name = `spine ${width}x${height}: `;
+  await page.go(`/${date}/`); await page.until(ready); await page.until(still);
+  const figure = await box(page, 'figure'), word = await box(page, '.word');
+  check(name + 'the whole photograph shows, with ground at both sides', Math.abs(figure.top) <= .5 && Math.abs(figure.bottom - height) <= .5 && figure.left > 0 && figure.right < width, figure);
+  check(name + 'the word stands whole in its left side', word.right > figure.left && word.right < figure.left + (figure.right - figure.left) * .2 && word.top >= 0 && word.bottom <= height, word);
+  await answers(page, name);
+  await page.close();
+};
 // Beside the upright word: the photograph is as high as the window, sentence, bar and credits begin on one line, and all of them are painted over the
-// photograph, also when nothing moves: a sentence without a place of its own lies behind it there. The photograph reaches the right edge of every window, and
-// of its height all that must be seen stays (--stay-from, --stay-to), also in a window so wide that its left side runs out under the word.
-const beside = async (date, width, height, stays = [0, 1]) => {
+// photograph, also when nothing moves: a sentence without a place of its own lies behind it there. A window wider than the photograph shows some ground at both
+// sides, more of it at the right, and cuts nothing off the photograph.
+const beside = async (date, width, height) => {
   const page = await tab(width, height, [{name: 'prefers-reduced-motion', value: 'reduce'}]), name = `spine ${width}x${height}: `;
   await page.go(`/${date}/`); await page.until(ready);
-  await page.ask(`(() => { const style = document.documentElement.style; style.setProperty('--stay-from', '${stays[0]}'); style.setProperty('--stay-to', '${stays[1]}'); })()`); await page.until(still);
+  await page.until(still);
   const figure = await box(page, 'figure'), texts = [], painted = [];
   for (const part of ['.phrase', '.sound', 'footer']) {
     const at = await box(page, part), shown = await compared(page);
@@ -249,15 +265,13 @@ const beside = async (date, width, height, stays = [0, 1]) => {
     texts.push(at);
   }
   check(name + 'the photograph is as high as the window', figure.top <= .5 && figure.bottom >= height - .5, figure);
-  const high = figure.bottom - figure.top, word = await box(page, '.word');
-  check(name + 'the photograph reaches the right edge', figure.right >= width - .5, figure);
-  check(name + 'what must be seen stays in the window', figure.top + stays[0] * high >= -.5 && figure.top + stays[1] * high <= height + .5, [figure, stays]);
-  check(name + 'the word stands whole at the left edge', word.left >= -word.right * .25 && word.left < width * .03 && word.top >= 0 && word.bottom <= height, word);
+  const word = await box(page, '.word');
+  const wide = width > 1.6 * height + 1;
+  if (wide) check(name + 'the ground shows at both sides, more of it at the right', figure.left > 0 && width - figure.right > figure.left && figure.top >= -.5 && figure.bottom <= height + .5, figure);
+  else check(name + 'the photograph begins at the left edge of the window', Math.abs(figure.left) <= .5, figure);
+  check(name + 'the word stands whole at the left edge of the photograph', word.left - figure.left >= -(word.right - word.left) * .25 && word.left - figure.left < height * .08 && word.right < texts[0].left && word.top >= 0 && word.bottom <= height, word);
   check(name + 'sentence, bar and credits begin on one line, inside the window', texts.every((one) => Math.abs(one.left - texts[0].left) <= .5 && one.right <= width), texts);
-  // Whatever lies uppermost in the middle of the word is pressed, as a finger would.
-  const pressed = async () => { await page.ask(`(() => { const box = document.querySelector('.word').getBoundingClientRect(); document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2).dispatchEvent(new MouseEvent('click', {bubbles: true})); })()`); return page.ask("document.documentElement.hasAttribute('data-alone')"); };
-  const alone = [await pressed(), await pressed()];
-  check(name + 'a press on the word takes it away and the next brings it back', alone.join() === 'true,false', alone);
+  await answers(page, name);
   check(name + 'sentence, bar and credits are painted over the photograph', painted.every((most) => most > 60), painted);
   await page.close();
 };
@@ -269,7 +283,8 @@ if (!process.env.PART || process.env.PART === 'light') for (const [date, space] 
   await slow(date, space); await reach(date, space);
   await Promise.all([back(date, space), calm(date, space)]);
   if (space === 'spine') await Promise.all([[1440, 900], [1920, 950], [1024, 768]].map(([width, height]) => beside(date, width, height)));
-  if (space === 'spine') await Promise.all([[1554, 796], [2560, 1080], [3440, 1300]].map(([width, height]) => beside(date, width, height, [.19, .93])));
+  if (space === 'spine') await Promise.all([[1554, 796], [2560, 1080], [3440, 1300]].map(([width, height]) => beside(date, width, height)));
+  if (space === 'spine') await Promise.all([[844, 390], [932, 430]].map(([width, height]) => sideways(date, width, height)));
 }
 if (!process.env.PART || process.env.PART === 'fill') {
   const windows = Object.keys(songs).filter((date) => songs[date].space === 'window' && songs[date].light === 'dark');

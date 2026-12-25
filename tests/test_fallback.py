@@ -61,7 +61,7 @@ def test_two_nights_that_allow_only_the_plain_page_get_it_once():
 def test_the_one_away_longest_comes_and_of_several_the_word_in_the_picture_first():
     lately = [None] * 4 + [seen("space: spine"), seen("space: room")]
     assert took(["space: spine", "space: room"], lately) == "space: room"
-    assert took(["space: spine", "space: room", "space: corner"], lately) == "space: corner"
+    assert took(["space: spine", "space: room", "space: edge"], lately) == "space: edge"
     assert took(["space: whole", "drawn: in the sky"]) == "drawn: in the sky"
     assert took([]) is None
 

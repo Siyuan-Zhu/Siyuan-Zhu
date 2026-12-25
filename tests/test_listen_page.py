@@ -129,10 +129,15 @@ def test_the_music_credit_names_the_maker_the_source_and_the_licence_and_not_the
     assert " ".join(re.sub(r"<[^>]+>", " ", credit).split()) == "Music: Sample Ensemble · Jamendo · CC BY 3.0"
 
 
-def test_in_a_narrow_column_no_line_of_the_credits_starts_with_a_dot():
-    """The first dot stays with the name before it, and what follows it goes to the next line as one piece."""
-    credits = _credits_html(read_night(night()), narrow=True)
-    assert credits.count("\u00a0· <span class=\"end\"><a") == 2 and ">·" not in credits
+def test_no_line_of_the_credits_ends_with_a_dot():
+    """A dot at the end of a line stands alone there: it goes to the next line with what follows it."""
+    for narrow in (True, False):
+        credits = _credits_html(read_night(night()), narrow=narrow)
+        assert credits.count(" ·\u00a0") + credits.count(">·\u00a0") == credits.count("·") == 3
+    assert credits.count('<span class="end"><span class="dot">·\u00a0</span><a') == 1 and '<span class="end">·\u00a0<a' in _credits_html(read_night(night()), narrow=True)
+    # On a phone the source and its licence may have a line of their own: then no dot stands before them.
+    style = (ASSETS / "page.css").read_text("utf-8")
+    assert '[data-phone="entry"] #credits dd .dot{display:none}' in style and "footer .end>a:first-of-type{margin-inline-end:.6em}" in style
 
 
 def test_the_finished_plate_gives_a_listener_the_night_s_alt_text():

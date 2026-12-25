@@ -179,7 +179,7 @@ def test_the_whole_photograph_leaves_room_for_the_sentence_in_the_first_window()
 def test_the_title_of_the_piece_grows_with_the_sentence():
     # A reader of past nights, 22 Dec 2026: beside a sentence of 29 px and more a title of 16 px was called tiny.
     def size(name, window):
-        least, share, most = map(float, re.search(name + r"clamp\(([\d.]+)px,([\d.]+)vw,([\d.]+)px\)", STYLE).groups())
+        least, share, most = map(float, re.search(name + r"clamp\(([\d.]+)px,([\d.]+)vw,([\d.]+)\*var\(--unit\)\)", STYLE).groups())
         return min(max(least, share * window / 100), most)
 
     for window in (1280, 1440, 1920):
@@ -188,6 +188,42 @@ def test_the_title_of_the_piece_grows_with_the_sentence():
     # The time beside the title grows with it, in each way that a bar is drawn.
     times = re.findall(r"\.time\{[^}]*?font(?:-size)?:([^;}]+)", (ASSETS / "page.css").read_text("utf-8"))
     assert len(times) == 5 and all("em" in each for each in times), times
+
+
+def test_no_size_stops_growing_on_a_large_screen():
+    # A page keeps its proportions. The word grew with the window once, while the sentence and the credits stood still.
+    assert re.search(r":root\{--unit:1px;--fine:0px\}.*?@media screen and \(min-height:1081px\) and \(min-aspect-ratio:1/1\)\{:root\{--unit:calc\(100svh/1080\)", STYLE, re.S)
+    wide, small, depth = [], None, 0
+    for piece in re.findall(r"[^{}]*[{}]", re.sub(r"/\*.*?\*/", "", STYLE, flags=re.S)):   # without the blocks for phones, low windows and upright ones
+        depth += 1 if piece[-1] == "{" else -1
+        if small is None and re.search(r"@media[^{]*(?:portrait|max-)", piece):
+            small = depth
+        elif small is None:
+            wide.append(piece)
+        elif depth < small:
+            small = None
+    stops = [(who, what) for who, rule in re.findall(r"([^{}]+)\{([^{}]*)\}", "".join(wide)) for what in re.findall(r"[\w-]+:clamp\([^;]*,[1-9][\d.]*px\)", rule)]
+    assert not [each for each in stops if not re.search(r'data-space="(?:aside|facing|across)"', each[0])]
+
+
+def test_what_follows_the_song_reads_the_place_that_the_script_sets():
+    assert "root.style.setProperty('--reach'" in (ASSETS / "bar.js").read_text("utf-8")
+    assert "{--step:round(var(--reach,0),.02)}" in STYLE and "{--fill:round(var(--reach,0),.004)" in STYLE
+    assert not re.search(r"--reach:", STYLE)          # no layout gives that name to a length of its own
+
+
+def test_what_the_whole_page_is_given_has_a_name_of_its_own():
+    # A name given to the whole page reaches every rule that reads it, and takes the place of the value that the rule falls back on. "--px" was once the size of
+    # a pixel here, and the place of the photograph for the light over it: the light widened the page.
+    given = set(re.findall(r"--([\w-]+):", " ".join(re.findall(r":root\{([^}]*)\}", STYLE))))
+    assert given == {"unit", "fine", "press-in"}
+    others = "".join((ASSETS / name).read_text("utf-8") for name in ("page.css", "drawn.css", "touch.css"))
+    pages = "".join(path.read_text("utf-8") for path in ASSETS.parent.glob("*.py"))
+    for name in given:
+        assert not re.search(rf"--{name}\b", others) and f'"{name}":' not in pages, name
+    lights = " ".join(re.findall(r"[^{}]*\.glow[^{}]*\{([^}]*)\}", STYLE))
+    set_here = set(re.findall(r"--([\w-]+):", STYLE)) - set(re.findall(r"--([\w-]+):", lights))
+    assert not set(re.findall(r"var\(--([\w-]+),", lights)) & set_here
 
 
 def test_from_edge_to_edge_the_photograph_takes_the_height_that_is_left_and_not_its_own_shape():

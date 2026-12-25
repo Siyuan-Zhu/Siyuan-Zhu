@@ -4,8 +4,14 @@
    aside and facing (the words in a column beside the photograph), across (the word over the whole width).
    html[data-place]: the plate has its word under the photograph, above it or on it. html[data-side]: its letters stand in the centre, at the left, or apart.
    The window sets the sizes; type, colours, side and order come from the plate. First what is plain, also on paper; then the screen. */
+/* --unit: one pixel up to a window 1080 high. In a taller one that is wider than high it grows with the height, and with it every size that would stop.
+   --press-in lets the sign to press begin where the sentence does, however large it is. --fine is the size of the credits, at least the share of the window's
+   height that they have on a laptop; "Privacy" stays a little smaller beside them. */
+:root{--unit:1px;--fine:0px}
+@media screen and (min-width:1101px) and (min-aspect-ratio:1/1){:root{--fine:1.56svh}[data-space] footer{font-size:max(13px,var(--fine)*.93)}[data-space] #privacy{font-size:.885em}}
+@media screen and (min-height:1081px) and (min-aspect-ratio:1/1){:root{--unit:calc(100svh/1080);--press-in:calc((.74em - 44px)/2)}}
 [data-space]{overflow-x:clip}
-[data-space] body{--m:clamp(20px,3vw,52px);--phrase:max(17px,calc(clamp(22px,2vw,38px)*var(--pf,46)/46));--t:clamp(16px,1.25vw,22px);--sound:calc(var(--t)*1.22 + 28px);--rise:calc(var(--phrase)*1.8);
+[data-space] body{--m:clamp(20px,3vw,52*var(--unit));--phrase:max(17px,calc(clamp(22px,2vw,38*var(--unit))*var(--pf,46)/46));--t:clamp(16px,1.25vw,22*var(--unit));--sound:calc(var(--t)*1.22 + 28px);--rise:calc(var(--phrase)*1.8);
   --col:calc(100vw - 2*var(--m));--big:1.15;--tail:1.07;--face:calc(var(--phrase)*var(--wr,2)*var(--big));
   /* the height that the first window keeps for the words, line by line, and for the bar */
   --lines:calc(var(--phrase)*(.72 + (var(--pl,1) - 1)*1.28));--below:calc(var(--phrase)*(1.2 + var(--tail)) + var(--face)*.72 + var(--lines) + var(--rise) + var(--sound) + var(--m)*.25);
@@ -123,7 +129,7 @@
 
   /* In the light. night.css names the picture of the light (--cast), which cast.py lays out in widths of the photograph: 3 across, .35 over it and .85 under it.
      A WebP cannot hold the ground to the last shade, so the lower end of the picture fades out. The words that stand in it have the ink. While the piece plays the light follows its loudness, a little and slowly. */
-  [data-space="light"] body{overflow:clip;--top:clamp(14px,4svh,44px);--one:clamp(20px,5svh,48px);--two:clamp(16px,3.2svh,30px);--three:clamp(18px,4svh,40px);--high:53svh;
+  [data-space="light"] body{overflow:clip;--top:clamp(14px,4svh,44*var(--unit));--one:clamp(20px,5svh,48*var(--unit));--two:clamp(16px,3.2svh,30*var(--unit));--three:clamp(18px,4svh,40*var(--unit));--high:53svh;
     /* what the first window keeps under the photograph: the air, the word at its largest, the sentence and the bar */
     --under:calc(var(--top) + var(--one) + 9.2svh + var(--two) + var(--lines) + var(--three) + var(--sound) + 12px);
     --W:min(var(--col),940px,var(--high)*var(--ar),max(120px,100svh - var(--under))*var(--ar));--block:max(var(--W),min(var(--col),calc(var(--phrase)*24)));min-height:100svh;display:flex;flex-direction:column}
@@ -134,12 +140,12 @@
   [data-space="light"] figure::before{content:"";position:absolute;left:-100%;top:calc(var(--W)*-.35);width:300%;height:calc(var(--W)*(1.2 + 1/var(--ar)));background:var(--cast) center/100% 100% no-repeat;
     mask:linear-gradient(#000 60%,#0000);opacity:.86;pointer-events:none}
   [data-space="light"] :is(.word,.phrase,.sound,footer){position:relative;z-index:1}
-  [data-space="light"] .word{font-size:min(10.5svh,19vw,104px,calc(var(--W)*1.06/var(--wl,6)));white-space:nowrap;margin-block:var(--one) 0}
+  [data-space="light"] .word{font-size:min(10.5svh,19vw,104*var(--unit),calc(var(--W)*1.06/var(--wl,6)));white-space:nowrap;margin-block:var(--one) 0}
   [data-space="light"] .phrase{margin-top:var(--two)}
   /* small letters may reach under their line */
   [data-space="light"] .word:not([data-upper])~.phrase{margin-top:calc(var(--two) + 1.6svh)}
   [data-space="light"] .sound{--quiet:var(--ink);--accent:var(--ink);margin-top:var(--three)}
-  [data-space="light"] footer{margin-top:auto;padding-top:clamp(16px,5svh,52px)}
+  [data-space="light"] footer{margin-top:auto;padding-top:clamp(16px,5svh,52*var(--unit))}
 
   /* the whole window */
   [data-space="window"] body{--narrow:0.66;--wide:2.6;--block:var(--col);--gap:calc(var(--m)*.6);--big:4.236;--face:min(calc(var(--phrase)*4.236),14svh);
@@ -157,7 +163,7 @@
 /* The scenes of scene.py: one ground for every reader, letters at the left. night.css gives the word's true width (--wl) and where the light of the
    photograph is (--lx, --ly). */
 @media screen{
-  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) body{--edge:clamp(20px,4.2vw,88px);--say:clamp(21px,3.3svh,34px);position:relative;display:block;min-height:100svh;overflow:clip}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) body{--edge:clamp(20px,4.2vw,88*var(--unit));--say:clamp(21px,3.3svh,34*var(--unit));position:relative;display:block;min-height:100svh;overflow:clip}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .plate-in{display:block;width:auto;min-height:0;margin:0;padding:0;text-align:left}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .word{margin:0;line-height:1;white-space:nowrap;max-width:none}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .phrase{margin:0;padding:0;font-size:var(--say);line-height:1.24}
@@ -165,80 +171,98 @@
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .sound{margin:0;width:100%;min-width:0;max-width:none}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar{display:grid;align-items:center;width:100%;min-width:0;font-size:max(17px,calc(var(--say)*.64))}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar>:is(.mark,.title,.track,.time){position:relative;inset:auto;margin:0;align-self:center;transform:none}
-  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .mark{color:var(--ink);margin-inline-start:-15px}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .mark{color:var(--ink);margin-inline-start:var(--press-in,-15px)}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .mark svg{top:0}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;font-size:1.06em;color:var(--ink);text-align:left}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar .time{font-size:.86em;color:var(--quiet)}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .track .line{background:color-mix(in srgb,var(--accent) 58%,var(--bg))}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .track .line::before{--side:50%}
   /* the credits: one plain line for each */
-  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:2px;margin:0;padding:0;text-align:left;text-transform:none;letter-spacing:.02em;font-size:14px}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:2px;margin:0;padding:0;text-align:left;text-transform:none;letter-spacing:.02em;font-size:max(14px,var(--fine))}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer :is(dt,.caps){text-transform:none;letter-spacing:inherit}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer :is(.cred,dl){display:contents}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer dl>div{display:block;max-width:100%}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer dt{margin:0 .4em 0 0}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer a{min-height:24px;min-width:0;white-space:nowrap}
+  html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) #credits dd{display:inline-block;max-width:100%}   /* too long for the line, it goes under "Music:" in one piece */
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) footer .way{display:flex;flex-wrap:wrap;gap:0 1.4em;margin:0}
 
   /* corner: the photograph runs off the top right corner. The word starts in the ground and runs over its lower left part; under it the sentence at the
-     left and the bar at the right, and the credits at the top left. --foot is what the first window keeps under the photograph. */
-  html[data-space="corner"] body{--foot:clamp(136px,19svh,212px);--W:min(78vw,max(230px,100svh - var(--foot))*var(--ar));--H:calc(var(--W)/var(--ar));
-    --type:min(calc(64vw/var(--wl)),calc(var(--H)*.36));min-height:max(100svh,calc(var(--H) + var(--foot)))}
+     left and the bar at the right, and the credits at the top left. --foot is what the first window keeps under the photograph. --lead is where the words
+     begin: in a wide window they come in from the edge, so that a quarter of the word still runs over the photograph. */
+  html[data-space="corner"] body{--foot:clamp(136px,19svh,212*var(--unit));--lead:var(--edge);--W:min(78vw,max(230px,100svh - var(--foot))*var(--ar));--H:calc(var(--W)/var(--ar));
+    --type:min(calc(64vw/var(--wl)),calc(var(--H)*.36),calc(104svh/var(--wl)));min-height:max(100svh,calc(var(--H) + var(--foot)))}
+  @media (min-height:561px){html[data-space="corner"] body{--lead:max(var(--edge),100vw - var(--W) - var(--type)*var(--wl)*.75)}}
   html[data-space="corner"] figure{position:absolute;top:0;right:0;width:var(--W)}
   html[data-space="corner"] figure::after{content:"";position:absolute;inset:56% 24% 0 0;background:radial-gradient(farthest-side at 34% 100%,color-mix(in srgb,var(--bg) 34%,transparent) 30%,transparent);pointer-events:none}
   html[data-space="corner"] :is(.word,.phrase,.sound,footer){position:absolute}
-  html[data-space="corner"] .word{left:var(--edge);top:calc(var(--H) - var(--type)*.6);font-size:var(--type)}
-  html[data-space="corner"] :is(.phrase,.sound){bottom:clamp(20px,4.4svh,50px)}
-  html[data-space="corner"] .phrase{left:calc(var(--edge) + 3px);max-width:calc(100vw - 2*var(--edge) - min(41vw,600px) - 27px)}
-  html[data-space="corner"] .sound{right:var(--edge);width:min(41vw,600px)}
+  html[data-space="corner"] .word{left:var(--lead);top:calc(var(--H) - var(--type)*.6);font-size:var(--type)}
+  html[data-space="corner"] :is(.phrase,.sound){bottom:clamp(20px,4.4svh,50*var(--unit))}
+  html[data-space="corner"] .phrase{left:calc(var(--lead) + 3px);max-width:calc(100vw - var(--lead) - var(--edge) - min(41vw,600*var(--unit)) - 27px)}
+  html[data-space="corner"] .sound{right:var(--edge);width:min(41vw,600*var(--unit))}
   html:is([data-space="corner"],[data-space="spine"],[data-space="room"]) .bar{grid-template:"mark title track time" 44px/auto minmax(0,auto) minmax(72px,1fr) auto;column-gap:14px}
-  html[data-space="corner"] footer{left:var(--edge);top:clamp(14px,3.8svh,40px);width:calc(100vw - var(--W) - var(--edge)*1.5)}
+  html[data-space="corner"] footer{left:var(--lead);top:clamp(14px,3.8svh,40*var(--unit));width:calc(100vw - var(--W) - var(--lead) - var(--edge)*.5)}
 
-  /* spine: the photograph fills the window, and the word stands upright at the left edge, in its dark side, from the foot up. The sentence, the bar and
-     the credits lie on the photograph's lower right part. In a wider window it grows and loses some of its top and its foot, as long as what must be
-     seen stays, with air round it (--stay-from and --stay-to, in shares of its height). In a window that is wider still it keeps to the right edge, and
-     its dark left side runs out into the ground on which the word stands: --out is the part of its width in which it does. Where the window is narrower
-     than the photograph, as on a tablet, it cuts the empty right side. --high is what the window shows of its height, and --air the ground over and under a photograph lower than the window. */
-  html[data-space="spine"] body{--H:max(min(122vw/var(--ar),100svh),min(100vw/var(--ar),100svh/(var(--stay-to,1) - var(--stay-from,0))));--W:calc(var(--H)*var(--ar));--high:min(var(--H),100svh);--air:calc((100svh - var(--high))/2);
-    --top:calc(var(--air) + min(0px,max(100svh - var(--H),50svh - var(--H)*(var(--stay-from,0) + var(--stay-to,1))/2)));--left:max(0px,100vw - var(--W));--type:min(calc(var(--W)*.124),calc(var(--high)*.93/var(--wl)));--say:clamp(20px,min(var(--W)*.028,4.7svh),42px);
+  /* spine: the photograph is as high as the window, and the word stands upright in its dark side, from the foot up. The sentence, the bar and the credits lie
+     on its lower right part. In a wider window all of it keeps its size and its distances and moves in as one, by half of the room that is left over (--more:
+     what the window has beyond 1.6 times its height, at a photograph of 3 to 2). The photograph runs out into the ground at both sides (--out-left, --out-right),
+     not further than what must be seen (--stay-right). Where the window is narrower, as on a tablet, it cuts the empty right side. --high is what the window
+     shows of the photograph's height, and --air the ground over and under a photograph lower than the window. */
+  html[data-space="spine"] body{--H:min(122vw/var(--ar),100svh);--W:calc(var(--H)*var(--ar));--more:max(0px,100vw - var(--W) - 10svh);
+    --left:calc(var(--more)*.5);--high:min(var(--H),100svh);--air:calc((100svh - var(--high))/2);
+    --type:min(calc(var(--W)*.124),calc(var(--high)*.93/var(--wl)));--say:clamp(20px,min(var(--W)*.028,4.7svh),42*var(--unit));
+    --out-left:min(var(--left)*4,14svh);--out-right:min(max(0px,100vw - var(--W))*3.6,36svh,var(--W)*(1 - var(--stay-right,.65)));
     display:grid;grid-template:1fr auto/minmax(0,1fr);min-height:max(100svh,calc(var(--say)*5 + 240px));--begin:calc(var(--left) + var(--W)*.47);--end:max(100vw - var(--left) - var(--W)*.965,var(--edge));padding:0 var(--end) calc(var(--air) + var(--high)*.04) var(--begin)}
   html[data-space="spine"] :is(main,.plate){display:contents}
   html[data-space="spine"] .plate-in{align-self:end}
-  html[data-space="spine"] figure{position:absolute;left:var(--left);top:var(--top);width:var(--W);--out:clamp(0px,var(--left)*99,var(--W)*.16);
-    --dusk:linear-gradient(270deg,#000 calc(100% - var(--out)),rgb(0 0 0/.94) calc(100% - var(--out)*.84),rgb(0 0 0/.72) calc(100% - var(--out)*.62),rgb(0 0 0/.4) calc(100% - var(--out)*.38),rgb(0 0 0/.13) calc(100% - var(--out)*.16),transparent);-webkit-mask-image:var(--dusk);mask-image:var(--dusk)}
-  html[data-space="spine"] .word{position:absolute;min-width:max-content;left:calc(var(--W)*.012 - var(--type)*.2);top:calc(100svh - var(--air) - var(--high)*.035);padding-block:.2em .1em;font-size:var(--type);line-height:1;transform-origin:0 0;transform:rotate(-90deg)}
+  html[data-space="spine"] figure{position:absolute;left:var(--left);top:var(--air);width:var(--W);
+    --dusk:linear-gradient(90deg,transparent,rgb(0 0 0/.03) calc(var(--out-left)*.06),rgb(0 0 0/.13) calc(var(--out-left)*.16),rgb(0 0 0/.4) calc(var(--out-left)*.38),rgb(0 0 0/.72) calc(var(--out-left)*.62),rgb(0 0 0/.94) calc(var(--out-left)*.84),#000 var(--out-left),
+      #000 calc(100% - var(--out-right)),rgb(0 0 0/.94) calc(100% - var(--out-right)*.84),rgb(0 0 0/.72) calc(100% - var(--out-right)*.62),rgb(0 0 0/.4) calc(100% - var(--out-right)*.38),rgb(0 0 0/.13) calc(100% - var(--out-right)*.16),rgb(0 0 0/.03) calc(100% - var(--out-right)*.06),transparent);-webkit-mask-image:var(--dusk);mask-image:var(--dusk)}
+  html[data-space="spine"] .word{position:absolute;min-width:max-content;left:calc(var(--left) + var(--W)*.012 - var(--type)*.2);top:calc(100svh - var(--air) - var(--high)*.035);padding-block:.2em .1em;font-size:var(--type);line-height:1;transform-origin:0 0;transform:rotate(-90deg)}
   html[data-space="spine"] .phrase{position:relative;line-height:1.16}
   html[data-space="spine"] .phrase .part{display:block;text-wrap:balance}
-  html[data-space="spine"][data-side] .sound{max-width:max(600px,var(--W)*.4);justify-self:start;margin-top:clamp(14px,3.4svh,34px)}
+  html[data-space="spine"][data-side] .sound{max-width:max(600*var(--unit),var(--W)*.4);justify-self:start;margin-top:clamp(14px,3.4svh,34*var(--unit))}
   html[data-space="spine"] .bar{grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto}
-  html[data-space="spine"] footer{width:auto;margin-top:clamp(10px,2.4svh,26px)}
-  /* in a low window the credits stand under the photograph */
+  html[data-space="spine"] footer{width:auto;margin-top:clamp(10px,2.4svh,26*var(--unit))}
+  /* A large window more than twice as wide as high: a photograph that ends in a straight fade at both sides would stand in it like a panel. So over the next fifth of its height (--past) its light
+     turns to end in a round (--pool), as a lamp's does, that reaches the photograph's own right end. The dark at the left takes 18 in 100 of the window
+     at most, and the bar goes on to the end of the light. */
+  @media (min-aspect-ratio:2/1) and (min-height:561px){html[data-space="spine"] body{--past:clamp(0px,100vw - 200svh,20svh);--more:max(0px,min(100vw - var(--W) - 10svh,36vw));
+      --out-right:min(max(0px,100vw - var(--W))*3.6,36svh - var(--past)*1.1,var(--W)*(1 - var(--stay-right,.65)));--round:calc(max(var(--W)*.58,var(--W)*2.5*(var(--stay-right,.65) - .42)) + (20svh - var(--past))*7)}
+    html[data-space="spine"] figure{--pool:radial-gradient(var(--round) calc(128svh + (20svh - var(--past))*7) at 42% 30svh,#000 55%,rgb(0 0 0/.94) 62%,rgb(0 0 0/.72) 72%,rgb(0 0 0/.4) 83%,rgb(0 0 0/.13) 93%,rgb(0 0 0/.03) 97%,transparent);
+      -webkit-mask-image:var(--dusk),linear-gradient(90deg,#000 42%,transparent 0),var(--pool);mask-image:var(--dusk),linear-gradient(90deg,#000 42%,transparent 0),var(--pool);-webkit-mask-composite:source-in,source-over;mask-composite:intersect,add}
+    html[data-space="spine"][data-side] .sound{max-width:calc(max(600*var(--unit),var(--W)*.4) + var(--past)*.8)}}
+  /* A low window, a phone held sideways: the credits stand under the photograph. */
   @media (max-height:560px) and (min-width:561px){html[data-space="spine"] body{--say:clamp(15px,4.6svh,22px);--air:0px;grid-template:minmax(calc(100svh - 14px),auto) auto/minmax(0,1fr);padding-bottom:14px}
-    html[data-space="spine"] figure{clip-path:inset(0 0 max(0px,var(--top) + var(--H) - 100svh) 0)}
     html[data-space="spine"] .plate-in{padding-top:14px}html[data-space="spine"] footer{display:flex;flex-wrap:wrap;gap:0 24px;margin:22px calc(20px - var(--end)) 0 calc(20px - var(--begin))}}
 
   /* room: the photograph is as high as the window and a little more, so it has no edge above or below, and its light runs out before its right side.
-     --from is where the column of the words begins: 79.5% of the photograph's width, or further left where the window is not wide enough for them. */
-  html[data-space="room"] body{--edge:clamp(20px,3.5vw,72px);--say:clamp(19px,3.1svh,36px);--W:max(107svh*var(--ar),min(72vw,135svh*var(--ar)));--H:calc(var(--W)/var(--ar));
-    --from:min(var(--W)*.68,73vw - var(--edge));--column:min(100vw - var(--edge) - var(--from),max(62svh,300px));--type:min(var(--column)/var(--wl),17svh);--foot:clamp(12px,5svh,54px);
-    display:grid;grid-template:minmax(0,1fr)/minmax(0,var(--column));min-height:max(100svh,372px);padding:0 0 var(--foot) var(--from)}
+     --from is where the column of the words begins: 79.5% of the photograph's width, or further left where the window is not wide enough for them. In a wider window the photograph grows by a tenth at most (--most),
+     and the room that is left over (--more) is shared out: the words move out by --go, the photograph follows by --stay and shows more of its left side, and the bar and the credits reach
+     on to the right side of the window (--span), as they do on a laptop. A low window has no such room. */
+  html[data-space="room"] body{--edge:clamp(20px,3.5vw,72*var(--unit));--say:clamp(19px,3.1svh,36*var(--unit));--most:118svh;--W:max(107svh*var(--ar),min(72vw,var(--most)*var(--ar)));--H:calc(var(--W)/var(--ar));
+    --from:min(var(--W)*.68,73vw - var(--edge));--column:min(100vw - var(--edge) - var(--from),max(62svh,300*var(--unit)));--type:min(var(--column)/var(--wl),17svh);--foot:clamp(12px,5svh,54*var(--unit));
+    --more:max(0px,100vw - var(--from) - var(--column) - var(--edge) - 12svh);--go:calc(var(--more)*.65);--stay:min(var(--more)*.3,var(--W)*.1);--span:calc(var(--column) + var(--more) - var(--go));
+    display:grid;grid-template:minmax(0,1fr)/minmax(0,var(--span));min-height:max(100svh,372px);padding:0 0 var(--foot) calc(var(--from) + var(--go))}
   /* the root scrolls, so that the body itself cuts off what the photograph has below it */
   html[data-space="room"]{overflow:hidden auto}
   html[data-space="room"] :is(main,.plate){display:contents}
   html[data-space="room"] .plate-in{align-self:end}
-  html[data-space="room"] figure{position:absolute;left:calc(var(--from) - var(--W)*.795);top:calc(var(--H)*-.028);width:var(--W);--fade:calc(47% - 13%*var(--in));
+  html[data-space="room"] figure{position:absolute;left:calc(var(--from) - var(--W)*.795 + var(--stay));top:calc(var(--H)*-.028);width:var(--W);--fade:calc(47% - 13%*var(--in));
     --dusk:rgb(0 0 0/1) calc(100% - var(--fade)*1),rgb(0 0 0/0.97) calc(100% - var(--fade)*0.9),rgb(0 0 0/0.9) calc(100% - var(--fade)*0.8),rgb(0 0 0/0.78) calc(100% - var(--fade)*0.7),rgb(0 0 0/0.62) calc(100% - var(--fade)*0.6),rgb(0 0 0/0.45) calc(100% - var(--fade)*0.5),rgb(0 0 0/0.3) calc(100% - var(--fade)*0.41),rgb(0 0 0/0.18) calc(100% - var(--fade)*0.32),rgb(0 0 0/0.09) calc(100% - var(--fade)*0.23),rgb(0 0 0/0.04) calc(100% - var(--fade)*0.16),rgb(0 0 0/0.014) calc(100% - var(--fade)*0.09),rgb(0 0 0/0.003) calc(100% - var(--fade)*0.04),rgb(0 0 0/0) calc(100% - var(--fade)*0);--room:radial-gradient(58% 150% at 41% 24%,var(--dusk));-webkit-mask-image:var(--room);mask-image:var(--room)}
   html[data-space="room"] :is(.word,.phrase,.sound){position:relative;justify-self:start;text-align:left}
   html[data-space="room"] .word{margin:-.3em -.1em -.3em -.155em;padding:.3em .1em;font-size:var(--type);color:color-mix(in oklab,var(--word,var(--ink)),var(--warm) calc(100%*var(--in)))}
-  html[data-space="room"] .phrase{margin-top:calc(var(--type)*.12 + var(--say)*.9);line-height:1.2}
+  html[data-space="room"] .phrase{max-width:var(--column);margin-top:calc(var(--type)*.12 + var(--say)*.9);line-height:1.2}
   html[data-space="room"] .phrase .part{display:block;text-wrap:balance}
-  html[data-space="room"] .sound{margin-top:clamp(8px,3.6svh,40px)}
+  html[data-space="room"] .sound{margin-top:clamp(8px,3.6svh,40*var(--unit))}
   html[data-space="room"] .bar{grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto}
   html[data-space="room"] .bar .title{white-space:normal;overflow:visible;text-wrap:balance;line-height:1.24}
   html[data-space="room"][data-state="ready"] .bar .time{font-variant-numeric:lining-nums proportional-nums}
-  html[data-space="room"] footer{--quiet:var(--ink);position:absolute;right:calc(100vw - var(--from) - var(--column));top:clamp(10px,3.4svh,36px);width:auto;max-width:min(calc(var(--column)*.78),330px);font:500 15px/1.5 Corm,Georgia,serif;letter-spacing:.005em;font-variant-numeric:lining-nums;align-items:center;gap:0;justify-items:end;text-align:right}
+  html[data-space="room"] footer{--quiet:var(--ink);position:absolute;right:calc(100vw - var(--from) - var(--go) - var(--span));top:clamp(10px,3.4svh,36*var(--unit));width:auto;max-width:min(calc(var(--column)*.78),22em);font:500 max(15px,var(--fine)*1.07)/1.5 Corm,Georgia,serif;letter-spacing:.005em;font-variant-numeric:lining-nums;align-items:center;gap:0;justify-items:end;text-align:right}
   html[data-space="room"] footer .way{justify-content:end}
   html[data-space="room"] footer span.nb{display:inline}
+  html[data-space="room"] footer dt{margin:0}html[data-space="room"] footer dt::after{content:" ";word-spacing:.15em}   /* a space ends with its line, a margin would not */
+  @media (max-height:560px){html[data-space="room"] body{--most:135svh;--more:0px}}
   @media (max-height:480px){html[data-space="room"] footer{right:var(--edge);max-width:calc(100vw - var(--from) - var(--edge));font-size:14px}}
   /* where the dark at the top right is too narrow for the credits, they follow under the first window, and the photograph ends softly above them */
   @media (max-aspect-ratio:159/100),(max-width:800px){html[data-space="room"] body{grid-template:minmax(max(100svh - var(--foot),360px),auto) auto/minmax(0,var(--column));row-gap:var(--foot);padding-bottom:22px}
@@ -264,6 +288,7 @@
     padding:calc(max(var(--H)*1.03,var(--H)*var(--ky,.8) + var(--type)*.72 + 2.2svh) - var(--type)*.8) var(--edge) 20px}
   html[data-space="room"] .plate-in{align-self:stretch}
   html[data-space="room"] body{--left:clamp(100vw - var(--W),50vw - var(--W)*var(--kx,.5),0px)}
+  html[data-space="room"] .phrase{max-width:none}
   html[data-space="room"] figure{top:0;left:var(--left);--fade:calc(32% - 8%*var(--in));--room:linear-gradient(var(--dusk))}
   html[data-space="room"] .sound{margin-top:clamp(18px,4svh,40px)}
   html[data-space="room"] footer{position:static;max-width:none;gap:4px;justify-items:start;text-align:left;margin:auto 0 0;padding-top:4px;font-size:17px}
@@ -345,10 +370,10 @@
   /* on a wide window the sentence of the upright word lies on the photograph too, and goes with the word */
   @media (min-width:1101px),(orientation:landscape){html[data-space="spine"] .phrase{pointer-events:none}html[data-space="spine"][data-alone] .phrase{opacity:0}}
   /* what answers the press is what the window shows of the photograph, so that the ring of the keyboard is seen */
-  html[data-space="spine"] .alone{--aside:calc(var(--out)*.8);--over:max(0px,-1*var(--top));left:var(--aside);top:var(--over);width:calc(min(100vw,100%) - var(--aside));height:min(100svh,100% - var(--over))}
-  @media (max-width:1100px) and (orientation:portrait){html[data-space="spine"] .alone{--aside:calc(var(--left)*-1);--over:0px;width:100vw;height:86%}}
+  html[data-space="spine"] .alone{--aside:calc(var(--out-left)*.8);left:var(--aside);width:calc(min(100vw,100%) - var(--aside) - var(--out-right)*.8)}
+  @media (max-width:1100px) and (orientation:portrait){html[data-space="spine"] .alone{--aside:calc(var(--left)*-1);width:100vw;height:86%}}
   /* the far light is placed on the photograph, which is larger than what answers the press */
-  html[data-space="spine"][data-side] .alone::after{inset:calc(-1*var(--over)) auto auto calc(-1*var(--aside));width:var(--W);height:var(--H)}
+  html[data-space="spine"][data-side] .alone::after{inset:0 auto auto calc(-1*var(--aside));width:var(--W);height:var(--H)}
   @media (max-width:1100px) and (orientation:portrait){html[data-space="spine"][data-side] .alone::after{left:var(--left)}}
   /* alone, the room has all of its light */
   html[data-space="room"][data-alone]{--in:1.2!important}
@@ -357,7 +382,7 @@
   html[data-space="room"]:has(.music-credit :focus-visible) .bar .title{color:var(--accent)}
   @media (hover:hover){html[data-space="room"]:has(#credits>:first-child:hover){--in:1}html[data-space="room"]:has(.music-credit:hover) .bar .title{color:var(--accent)}}
   /* the photograph is larger than the window: what answers the press is the lit part of it in the window, so that the ring of the keyboard is seen */
-  html[data-space="room"] .alone{inset:calc(var(--H)*.028) auto auto calc(var(--W)*.795 - var(--from));width:var(--from);height:min(100svh,var(--H)*.95)}
+  html[data-space="room"] .alone{inset:calc(var(--H)*.028) auto auto calc(var(--W)*.795 - var(--from) - var(--stay));width:calc(var(--from) + var(--go));height:min(100svh,var(--H)*.95)}
   html[data-space="room"] .alone::after{content:none}
   html:is([data-space="corner"],[data-space="room"]) .word{pointer-events:none}
   /* the upright word may stand beside the photograph, and answers the press itself */
