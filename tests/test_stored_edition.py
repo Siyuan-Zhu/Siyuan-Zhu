@@ -14,6 +14,7 @@ from scripts import publish_readme
 from src import state_store
 from src.zeitgeist import edition_approval, edition_pictures, owner_alert, visual_router
 from src.zeitgeist.adk_pipeline import ZeitgeistADKOrchestrator
+from src.zeitgeist.publication import MANIFEST_PATH, write_publication_manifest
 from tests import test_cloud_clashes as clashes
 from tests.test_cloud_clashes import CLOUD, GITHUB, NEW, OLD, PREFIX, Clash, git, yesterday  # noqa: F401  (yesterday is a fixture)
 
@@ -263,6 +264,24 @@ def test_it_only_pushes_forward(nights):
     assert nights.held()["publication_id"] == nights.documents["daily_pulse"]["publication_id"]
     assert nights.start(GITHUB, NIGHTS[1], hours=0.55) == NOT_PUBLIC
     assert nights.commits() == before and nights.paid == list(NIGHTS[:2])
+
+
+def test_another_edition_of_the_same_day_is_left_to_a_person(nights):
+    """Main shows one edition of that day and the store holds another, both whole. Neither is newer, so a start doesn't choose between them."""
+    nights.dies(COMMIT)
+    assert nights.start(GITHUB, hours=0.55) == "nothing to make" and nights.shown() == [OLD, NEW]
+    root = nights.checkout()
+    manifest = json.loads((root / MANIFEST_PATH).read_text())
+    plate = root / "assets/daily_pulse_dark.webp"
+    plate.write_bytes(plate.read_bytes() + b" ")
+    write_publication_manifest(root, archive_path=f"assets/pulse/{NEW}.webp",
+                               **{key: value for key, value in manifest.items() if key not in ("version", "files", "publication_id")})
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qam", "another edition of that day")
+    git(root, "push", "-q", "origin", "main")
+    before = nights.commits()
+    assert nights.start(GITHUB, hours=1.0) == nights.start({**CLOUD, "CLOUD_RUN_EXECUTION": "engine-2"}, NIGHTS[1]) == (
+        "Canonical/public identity mismatch; recovery required")
+    assert nights.commits() == before and nights.paid == [NEW]
 
 
 def test_a_stored_edition_that_is_held_or_not_approved_is_not_pushed(nights, good, monkeypatch):
