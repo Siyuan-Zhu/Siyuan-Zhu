@@ -191,6 +191,15 @@ def test_a_word_with_a_column_of_its_own_reads_on_the_photograph_and_on_the_grou
         settle(at(.35), bright, 3.2, .63, 45)
 
 
+def test_where_a_hand_opens_the_page_the_word_reads_on_all_that_comes_and_the_bar_on_the_ground():
+    kept = {"touch": {"kind": "stay", "on": "the wall", "at": [.6, .1, 1, .7], "says": "Whoever stays sees more."}}
+    word = {"place": "wall", "on": "the wall", "wide": [.68, .3, .98, .4], "phone": [.36, .2, .64, .3]}
+    shut, opened = (written(read(page("side", ink=None, word=word, **more)), 1.5, 3.2, .63, 45) for more in ({}, kept))
+    assert {"the bar", "the play sign"} <= {line.what for line in shut} and {line.what for line in opened} == {"the word", "the sentence under the word"}
+    reach = lambda lines: max(line.box[2] for line in lines if line.what == "the word")
+    assert reach(shut) == pytest.approx(.82) and reach(opened) > .9 and all(line.fades for line in opened)
+
+
 def test_a_word_on_a_phone_is_wide_enough_or_stands_at_the_foot():
     dark = photograph((18, 20, 26), (18, 20, 26))
     small = {"place": "wall", "on": "the wall", "wide": [.3, .2, .7, .35], "phone": [.45, .2, .55, .3]}

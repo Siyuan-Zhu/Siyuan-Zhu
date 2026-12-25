@@ -31,7 +31,7 @@ test('stay: the ground draws back where a hand rests, and closes when it leaves'
   const {root, values, hand, tick} = page('stay');
   hand.mouse(300, 300); tick(STILL); assert.equal(values['--open'], 0);   // a pointer that lay there when the page came
   hand.mouse(400, 300); assert.equal(values['--open'], .16);
-  tick(STILL); assert.equal(values['--open'], .7);
+  tick(STILL); assert.equal(values['--open'], 1);
   hand.down({pointerType: 'mouse'}); tick(900); hand.up({pointerType: 'mouse'}); assert.equal('alone' in root.dataset, false);   // a long press isn't a press
   hand.leave(); assert.equal(values['--open'], 0);
 });

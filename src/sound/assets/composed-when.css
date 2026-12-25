@@ -3,7 +3,7 @@
 @property --shine{syntax:"<number>";inherits:true;initial-value:0}
 @property --near{syntax:"<number>";inherits:true;initial-value:0}
 @property --spread{syntax:"<percentage>";inherits:true;initial-value:190%}
-.mark .pause,.bar[data-state=plays] .mark .play{display:none}.bar[data-state=plays] .mark .pause{display:block}.bar[data-state=paused] .mark .play{fill-opacity:.18}
+.mark .pause,.bar[data-state=plays] .mark .play{display:none}.bar[data-state=plays] .mark .pause{display:block}
 .bar:not([data-state=ready]) .dot,.track:focus-visible .dot{opacity:1}
 [data-state=ready] .time{font-variant-numeric:lining-nums proportional-nums}
 

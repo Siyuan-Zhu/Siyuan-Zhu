@@ -402,7 +402,7 @@ PARTS = {
 READS = {
     "composed.css": "small",
     "composed-look.css": "type",
-    "composed-where.css": "strip takes runs-out open a",
+    "composed-where.css": "strip takes runs-out open a hides",
     "composed-picture.css": "SW SH W H fx fy edge under at-foot at-sentence behind drawn goes",
     "composed-when.css": "p X Y W H falls stays now keeps",
     "composed-print.css": "",

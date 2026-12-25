@@ -21,6 +21,8 @@ FAULTS = (
     ("composed-picture.css", "the calm behind a sentence is as wide as its column", "max-width:max-content", "max-width:none", "the calm behind the sentence is no wider than its words"),
     ("composed-when.css", "the word stays when the picture is pressed", "[data-alone] .word{opacity:0}", "", "a press takes the word away"),
     ("composed-when.css", "the light has forgotten its side", "--way:var(--falls,90deg)", "--way:90deg", "the light in the letters comes from its side"),
+    ("composed-where.css", "a hand opens the page under bar and credits too, since the ground is kept in the wrong corner", "--corner:calc(100vw - var(--X))", "--corner:0px", "bar and credits keep the ground under them"),
+    ("composed-where.css", "a page that a hand opens hides no more than any other until then", "--more:var(--hides,0)", "--more:0", "the ground draws back so far that a hand can see it"),
     ("composed-print.css", "on paper the photograph still runs out into a ground that isn't there", "height:auto;-webkit-mask-image:none;mask-image:none}", "height:auto}", "the picture stands whole over the words"),
 )
 
