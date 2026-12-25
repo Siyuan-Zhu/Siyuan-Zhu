@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -107,8 +108,11 @@ def check(nights=3, **more):
     return {"log": ["[cloud_night] run 1 of x\t", status(nights=nights)], **more}
 
 
-def night(**more):
-    return {"log": [READY, "[cloud_night] Commit and Push: success\t", REHEARSED], **more}
+KEPT = "edition_pictures=kept\t"
+
+
+def night(*, pictures=KEPT, **more):
+    return {"log": [READY, *([pictures] if pictures else []), "[cloud_night] Commit and Push: success\t", REHEARSED], **more}
 
 
 def ran(job="engine", **more):
@@ -151,7 +155,7 @@ def move(tmp_path):
 def test_a_check_goes_before_each_of_two_rehearsals_and_then_it_is_over(move):
     code, started, said, _ = move("prove", {"check": [check()] * 3, "rehearse": [night()] * 3})
     assert (code, started) == (0, ["check", "rehearse"] * 2)
-    assert "FINISHED: 2 good rehearsals." in said and "Song, page and link are still to come" in said
+    assert "FINISHED: 2 good rehearsals. You are done for now." in said and "for us: edition_pictures=kept" in said and "Song, page and link are still to come" in said
 
 
 @pytest.mark.parametrize("bad", [check(nights=0), check(nights="0.0"), check(ok=False), {"log": [status("blocked")], "ok": False}, {"log": ["\tmode=read_only;status=ready"]},
@@ -162,11 +166,11 @@ def test_a_check_that_is_not_good_starts_no_rehearsal(move, bad, before):
     assert (code, started) == (1, ["check", "rehearse"] * before + ["check"]) and "STOPPED" in said and "FINISHED" not in said
 
 
-@pytest.mark.parametrize("bad", [night(ok=False), night(late=99), {"log": [READY, "[cloud_night] the rehearsal made no edition\t"], "ok": False},
+@pytest.mark.parametrize("bad", [night(ok=False), night(late=99), night(pictures="edition_pictures=not_kept\t"), night(pictures=None), {"log": [READY, "[cloud_night] the rehearsal made no edition\t"], "ok": False},
                                  {"log": ["[cloud_night] off: ZEITGEIST_WRITER_ENABLED is not true\t"]}, {"log": ["[rehearsal] not prepared: the month has no room for it\t"], "ok": False}])
 def test_a_rehearsal_that_is_not_good_is_the_last_one(move, bad):
     code, started, said, _ = move("prove", {"check": [check()] * 2, "rehearse": [bad, night()]})
-    assert (code, started) == (1, ["check", "rehearse"]) and "This rehearsal did not end well" in said
+    assert (code, started) == (1, ["check", "rehearse"]) and "This rehearsal did not end well" in said and "Please don't paste it again" in said
 
 
 def test_started_again_it_goes_on_where_it_stopped_and_never_past_three(move):
@@ -184,7 +188,7 @@ def test_a_refused_start_of_the_check_is_tried_once_more_and_a_lost_answer_of_a_
     assert move("prove", {"check": ["refused", check(), check()], "rehearse": [night()] * 2})[:2] == (0, ["check", "rehearse"] * 2)
     assert move("prove", {"check": ["refused", "refused", check()], "rehearse": [night()]})[:2] == (1, [])
     code, started, said, _ = move("prove", {"check": [check()] * 2, "rehearse": [night(**{"answer lost": True}), night()]})
-    assert (code, started) == (1, ["check", "rehearse"]) and "Wait for our word" in said
+    assert (code, started) == (1, ["check", "rehearse"]) and "did not say whether the rehearsal started" in said and "Please don't paste it again" in said
 
 
 def test_a_slow_job_a_lost_answer_and_a_late_log_change_nothing(move):
@@ -295,7 +299,7 @@ def test_with_the_music_off_the_song_waits_and_the_line_says_so(move):
 def test_the_switch_needs_two_good_rehearsals_and_a_quiet_hour(move):
     two = [ran(name="a"), ran(name="b")]
     code, _, said, after = move("switch", runs=two)
-    assert code == 0 and "DONE" in said and after["timers"] == {"zeitgeist-clock-first": "PAUSED", "zeitgeist-clock-second": "ENABLED", "zeitgeist-engine-night": "ENABLED"}
+    assert code == 0 and "DONE" in said and "PAUSED at zeitgeist-clock-first is right" in said and after["timers"] == {"zeitgeist-clock-first": "PAUSED", "zeitgeist-clock-second": "ENABLED", "zeitgeist-engine-night": "ENABLED"}
     for runs, world in (([ran()], {}), ([ran(name="a"), ran(name="b", ok=False)], {}), (two, {"hour": 2}), (two, {"hour": 4}), (two, {"silent": True})):
         code, _, said, after = move("switch", runs=runs, **world)
         assert code == 1 and "Nothing was" in said and after["timers"]["zeitgeist-clock-first"] == "ENABLED" and after["timers"]["zeitgeist-engine-night"] == "PAUSED"
@@ -312,9 +316,19 @@ def test_the_way_back_and_a_timer_that_does_not_move(move):
         assert sum(" jobs pause " in call for call in after["calls"]) == 0   # one that is paused isn't asked again: Google refuses that
 
 
+def test_every_stop_says_what_to_do_next_and_outside_cloud_shell_nothing_begins(tmp_path):
+    text = SCRIPT.read_text("utf-8")
+    stops = [line for line in text.splitlines() if 'stop "' in line]
+    assert len(stops) > 20 and all(re.search(r'stop "[^"]*[^"]*" "', line) for line in stops)
+    tools = tmp_path / "no-gcloud"
+    tools.mkdir()
+    done = subprocess.run(["/bin/bash", SCRIPT, "prove"], capture_output=True, text=True, timeout=20, env={"PATH": str(tools), "HOME": str(tmp_path)})
+    assert done.returncode == 1 and "This is not Google Cloud Shell. Nothing was started." in done.stdout and not done.stderr
+
+
 def test_half_a_download_and_an_unknown_word_do_nothing(move, tmp_path):
     for word in ("", "everything"):
         code, started, said, after = move(word, {"check": [check()]})
-        assert (code, started, after["calls"]) == (1, [], []) and "Say what to do" in said
+        assert (code, started, after["calls"]) == (1, [], []) and "The line is not whole" in said
     text = SCRIPT.read_text("utf-8")
     assert text.rstrip().splitlines()[-1].startswith('main "') and text.count("\nmain ") == 1
