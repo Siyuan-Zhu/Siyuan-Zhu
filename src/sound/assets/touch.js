@@ -5,14 +5,14 @@
    A pointer that lies still rests, so does a finger that stays, and so does the keyboard's focus. A short press takes the word away, as on every page; a finger's press on the word asks it instead. */
 (() => {
   const root = document.documentElement, {touch, moves} = root.dataset, GONE = {x: Infinity, y: 0}, STILL = 280, PRESS = 600, MOVED = 8, AFTER = 1600;
-  const OPEN = {near: .16, rest: .7, held: .7}, COME = {near: .22, rest: 1, held: 1};
+  const OPEN = {near: .16, rest: 1, held: 1}, COME = {near: .22, rest: 1, held: 1};
   document.addEventListener('DOMContentLoaded', () => {
     const button = document.createElement('button');
     let hand = 'away', down = null, late = false, alone = false, asked = false, still = 0, spot = null;
     const set = (name, value) => root.style.setProperty(name, value);
     const show = (next = hand) => {
       root.dataset.hand = hand = next;
-      if (touch === 'stay') set('--open', OPEN[hand] || 0);
+      if (touch === 'stay') set('--open', alone ? 1 : OPEN[hand] || 0);   // without its word the page shows the photograph, wherever the hand is
       if (moves === 'light' && touch !== 'stay') set('--come', asked ? 1 : COME[hand] || 0);
       if (touch === 'sense') root.toggleAttribute('data-says', !alone && (asked || hand === 'rest' || hand === 'held'));
       root.toggleAttribute('data-alone', alone);

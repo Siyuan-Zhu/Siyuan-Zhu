@@ -19,9 +19,9 @@ body{margin:0;position:relative;overflow-x:clip;min-height:100svh;font:500 16px/
 @media (min-aspect-ratio:1/1){
   .title{margin-bottom:calc(var(--small)*.8 - 15.9px)}   /* beside the credits, its last line is the last but one of theirs */
 }
-.mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);width:44px;height:44px;padding:0;margin:-2px -14px -2px -15.5px;cursor:pointer;display:grid;place-items:center;border-radius:6px}
-.mark svg{display:block;width:13px;height:14px;overflow:visible}
-.mark .play{fill:currentColor;fill-opacity:0}
+.mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);width:44px;height:44px;padding:0;--sign:calc(var(--small)*1.14);margin:-2px calc(var(--sign)/2 - 20.5px) -2px calc(var(--sign)/2 - 22px);cursor:pointer;display:grid;place-items:center;border-radius:6px}
+.mark svg{display:block;width:var(--sign);height:calc(var(--sign)*14/13);overflow:visible}
+.mark .play{fill:currentColor}
 .lv{transform-box:fill-box;transform-origin:bottom}
 .track{grid-area:track;position:relative;height:40px;cursor:pointer;touch-action:pan-y;border-radius:4px;--p:0}
 .track .line,.track .line::before{position:absolute;left:0;right:0;top:50%;height:1px;background:color-mix(in srgb,var(--quiet) 78%,transparent)}

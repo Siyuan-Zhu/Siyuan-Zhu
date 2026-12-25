@@ -46,7 +46,7 @@ def test_the_director_is_told_only_what_can_be_built():
     assert "only with picture drawing" in said
     assert "on a phone:\n- on it:" in said and "- head:" in said
     held = {card["name"] for card in CARDS if card.get("held")}
-    assert held == {"stay", "linger", "sense"} and not any(f"- {name}:" in said for name in held) and "- press:" in said
+    assert "- stay:" in said and held == {"linger", "sense"} and not any(f"- {name}:" in said for name in held) and "- press:" in said
     assert "src/" not in said and "tests/" not in said and len(said) < 6000
 
 

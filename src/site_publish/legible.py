@@ -35,6 +35,8 @@ TABLET = 700             # pixels: from this width on an upright window has the 
 LEADS = 0.55             # of a phone's width: less, and the word is hardly larger than its sentence
 FOREIGN = 0.05           # in OKLab: the colours of three nights lie within .044 of a place in their own photograph, and those of another night mostly beyond this
 RUNS, GONE = 0.58, 0.82  # of its width, in the frame side
+RUNS_OPEN, GONE_OPEN = 0.45, 0.95  # and where a hand opens it: from the one on it has run out at rest, and to the other it comes back
+ON_GROUND = "the bar", "the play sign", "the credits", "the sentence over the bar"  # what keeps the ground under it there, however far a hand opens the page
 LETTER = 0.42            # of the size: how wide a letter of the sentence is, about
 
 Box = tuple[float, float, float, float]
@@ -96,6 +98,7 @@ def _in_the_window(page: Composition, across: float, down: float, shape: float, 
     if side:   # the word has a column of its own there, from its place to the edge
         begin, end = (edge, x + wide * right) if side == "left" else (x + wide * left, across - edge)
         size = max(1, min((end - begin) / width, .11 * across, .2 * high))
+        say, small = max(say, .21 * size), max(small, .105 * size)
     if page.frame == "small":   # what the word looks at stands beside the middle of the window, and the word at the edge of its place that is next to the light
         tall = stage * _tall(page, "wide")
         wide, leftward, at = tall * shape, toward(page) == "left", .32 if toward(page) == "left" else .68
@@ -146,9 +149,13 @@ def written(page: Composition, shape: float, width: float, cap: float, letters: 
             for what, colour, least, box in lines:
                 left, top, right, bottom = (_held((side - whole[at % 2]) / (whole[at % 2 + 2] - whole[at % 2]), 0, 1) for at, side in enumerate(box))
                 fades = box[3] > fade
+                opens = page.frame == "side" and page.touch == "stay"
+                if opens and what in ON_GROUND:
+                    continue
                 if page.frame == "side":   # it runs out into the ground to the side of the word: from RUNS on it does, and from GONE on hardly anything of it is left
-                    fades = left < 1 - RUNS if leftward else right > RUNS
-                    left, right = (max(left, 1 - GONE), right) if leftward else (left, min(right, GONE))
+                    runs, gone = (RUNS_OPEN, GONE_OPEN) if opens else (RUNS, GONE)
+                    fades = left < 1 - runs if leftward else right > runs
+                    left, right = (max(left, 1 - gone), right) if leftward else (left, min(right, gone))
                 if page.frame == "small":   # only a part of it may show, and that runs out into the ground on every side
                     shown = page.shows or (0, 0, 1, 1)
                     soft = [share * (shown[side % 2 + 2] - shown[side % 2]) * (1 if side < 2 else -1) for side, share in enumerate((.16, .12, .16, .12))]

@@ -6,6 +6,7 @@
 // stands where the lines make way for it; the credits' lines stand evenly without a loose dot, and beside the bar their last two are those of title and time; a press on the picture takes
 // the word away and the next one brings it back; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, but on CI it fails. Its profile is
 // deleted at the end.
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -227,6 +228,54 @@ for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [1194, 754],
   };
   const given = free ? [await seen(), await press(), await press(), await press(900)] : [];
   check(name + ' at ' + width + 'x' + height + ': a press takes the word away, the next one brings it back, and a hand that rests does nothing', given.join(' ') === (strip ? '1,1 0,1 1,1 1,1' : '1,1 0,0 1,1 1,1'), [free, given]);
+}
+// The pixels of the window, four numbers each.
+const pixels = async () => {
+  const png = Buffer.from((await send('Page.captureScreenshot', {format: 'png'})).result.data, 'base64'), width = png.readUInt32BE(16), height = png.readUInt32BE(20), size = png[25] === 6 ? 4 : 3, parts = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) if (png.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  const packed = zlib.inflateSync(Buffer.concat(parts)), row = width * size, data = new Uint8Array(row * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < row; x++) {
+    const left = x < size ? 0 : data[y * row + x - size], up = y ? data[(y - 1) * row + x] : 0, corner = x < size || !y ? 0 : data[(y - 1) * row + x - size], guess = left + up - corner;
+    const near = [left, up, corner].reduce((best, one) => Math.abs(guess - one) < Math.abs(guess - best) ? one : best);
+    data[y * row + x] = packed[y * (row + 1) + x + 1] + [0, left, up, (left + up) >> 1, near][packed[y * (row + 1)]];
+  }
+  return {width, height, size, data};
+};
+for (const [width, height] of [[1440, 900], [1554, 796], [3440, 1300], [390, 844]]) {
+  const name = 'side, opened by a hand', where = name + ' at ' + width + 'x' + height + ': ';
+  await open(name, width, height);
+  await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+  const m = await ask(`(() => { const box = (one) => { const {left, top, right, bottom} = document.querySelector(one).getBoundingClientRect(); return {left, top, right, bottom}; }, size = (one) => parseFloat(getComputedStyle(document.querySelector(one)).fontSize);
+    return {bar: box('.sound'), credits: box('footer'), sign: box('.mark svg'), word: size('.word'), phrase: size('.phrase'), small: size('footer')}; })()`);
+  const before = await pixels(), x = width * .45, y = height * .3, moved = (one, box, least) => {
+    let count = 0, all = 0;
+    for (let line = Math.max(0, Math.round(box.top)); line < Math.min(one.height, box.bottom); line++) for (let at = Math.max(0, Math.round(box.left)); at < Math.min(one.width, box.right); at++, all++) {
+      const from = (line * one.width + at) * one.size;
+      count += [0, 1, 2].some((part) => Math.abs(one.data[from + part] - before.data[from + part]) > least);
+    }
+    return count / all;
+  };
+  if (width < 700) await send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]}); else for (const near of [9, 0]) await send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: x - near, y});
+  await wait(900);
+  const after = await pixels(), window = {left: 0, top: 0, right: width, bottom: height};
+  check(where + 'the ground draws back so far that a hand can see it', moved(after, window, 25) > .1, moved(after, window, 25));
+  if (width >= 700) check(where + 'bar and credits keep the ground under them', moved(after, m.bar, 40) < .02 && moved(after, m.credits, 40) < .02, [moved(after, m.bar, 40), moved(after, m.credits, 40)]);
+  check(where + 'the sign for Play is as high as a line of the credits', m.sign.right - m.sign.left >= m.small * 1.1, m);
+  if (width >= 700) check(where + 'the sentence and the credits keep their size to the word', m.phrase >= m.word * .2 && m.small >= m.word * .1, m);
+  if (width < 700) await send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); else await send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: width / 2, y: -5});
+  await wait(600);
+  check(where + 'and it closes when the hand goes', moved(await pixels(), window, 25) < .001);
+  // A short press takes the word away, and then the photograph stands open until the word is back, with a mouse that stays, a mouse that has left, or a finger that is long gone.
+  const press = async () => {
+    if (width < 700) { await send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]}); await wait(40); await send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); return; }
+    for (const near of [9, 0]) await send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: x - near, y});
+    for (const type of ['mousePressed', 'mouseReleased']) { await send('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1}); await wait(40); }
+  }, leave = () => width < 700 ? null : send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: width / 2, y: -5});
+  const now = () => ask("[Number(getComputedStyle(document.querySelector('.word')).opacity), Number(getComputedStyle(document.documentElement).getPropertyValue('--open'))].join()");
+  const seen = [];
+  await press(); await wait(700); seen.push(await now()); await leave(); await wait(2200); seen.push(await now());
+  await press(); await leave(); await wait(2600); seen.push(await now());
+  check(where + 'as long as the word is away the photograph stands open, and one more press brings back both', seen.join(' ') === '0,1 0,1 1,0', seen);
 }
 for (const name of ['drawing', 'drawing, foot', 'foot', 'head']) {
   await open(name, 700, 1000);

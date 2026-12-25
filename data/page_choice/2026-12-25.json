@@ -1,0 +1,112 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "await",
+   "by": "visitor",
+   "says": "The feast lies half hidden behind the falling snow, and whoever waits with a hand on the picture sees its lights come through."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "side",
+   "focus": [
+    0.5,
+    0.22
+   ],
+   "phone": [
+    0.23,
+    0.4
+   ],
+   "shows": null
+  },
+  "word": {
+   "place": "sky",
+   "on": {
+    "wide": "it hangs in the string of lights over the snowed-in roof, where the feast is and hasn't begun",
+    "phone": null
+   },
+   "wide": [
+    0.83,
+    0.12,
+    0.98,
+    0.24
+   ],
+   "phone": "foot",
+   "over": null
+  },
+  "sentence": "word",
+  "moves": {
+   "kind": "light",
+   "light": [
+    0.17,
+    0.3,
+    0.36,
+    0.56
+   ]
+  },
+  "bar": "line",
+  "arrival": "light",
+  "touch": {
+   "kind": "stay",
+   "on": "the market behind the snow",
+   "at": [
+    0.62,
+    0.1,
+    1.0,
+    0.7
+   ],
+   "says": "While a hand rests, the snow draws back and the lights of the market come through; let go, and it closes again. The feast is there, and it isn't time yet."
+  },
+  "keep": [
+   [
+    0.185,
+    0.32,
+    0.28,
+    0.505
+   ]
+  ],
+  "colours": {
+   "ground": {
+    "is": "#bccdd4",
+    "of": "the snow in front of the market"
+   },
+   "ink": {
+    "is": "#13252b",
+    "of": "the dark between the fir branches"
+   },
+   "accent": {
+    "is": "#6b1a24",
+    "of": "the red glass ball"
+   },
+   "word": {
+    "is": "#5a1720",
+    "of": "the dark side of the red glass ball"
+   }
+  },
+  "icon": {
+   "of": [
+    0.615,
+    0.2,
+    0.725,
+    0.38
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "act",
+   "word": "place",
+   "sentence": "together",
+   "moves": "movement",
+   "bar": "less",
+   "arrival": "act",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  }
+ }
+}

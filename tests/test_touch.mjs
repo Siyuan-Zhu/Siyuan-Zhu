@@ -31,7 +31,7 @@ test('stay: the ground draws back where a hand rests, and closes when it leaves'
   const {root, values, hand, tick} = page('stay');
   hand.mouse(300, 300); tick(STILL); assert.equal(values['--open'], 0);   // a pointer that lay there when the page came
   hand.mouse(400, 300); assert.equal(values['--open'], .16);
-  tick(STILL); assert.equal(values['--open'], .7);
+  tick(STILL); assert.equal(values['--open'], 1);
   hand.down({pointerType: 'mouse'}); tick(900); hand.up({pointerType: 'mouse'}); assert.equal('alone' in root.dataset, false);   // a long press isn't a press
   hand.leave(); assert.equal(values['--open'], 0);
 });
@@ -43,6 +43,19 @@ test('linger: the light gathers while a hand is still and draws back when it mov
   hand.mouse(403, 302); assert.equal(values['--come'], 1);   // a tremble is no movement
   hand.mouse(440, 300); assert.equal(values['--come'], .22);
   hand.leave(); assert.equal(values['--come'], 0);
+});
+
+test('stay: as long as the word is away the photograph stays open, wherever the hand is, and it closes once the word is back', () => {
+  for (const by of ['mouse', 'touch']) {
+    const {root, values, hand, tick} = page('stay'), state = () => ['alone' in root.dataset, values['--open']], tap = () => { hand.down({pointerType: by}); tick(60); hand.up({pointerType: by}); };
+    tap(); assert.deepEqual(state(), [true, 1]);
+    hand.leave(); tick(5000); assert.deepEqual(state(), [true, 1], by);
+    tap(); hand.leave(); tick(5000); assert.deepEqual(state(), [false, 0], by);
+    hand.down({pointerType: by}); tick(1500); hand.up({pointerType: by}); hand.leave(); tick(5000); assert.deepEqual(state(), [false, 0], by);   // a long rest takes nothing away
+    tap(); hand.leave(); tick(5000); assert.deepEqual(state(), [true, 1], by);   // and the short press after it counts
+  }
+  const {root, values, key, hand} = page('stay');
+  hand.down(); hand.up(); key('Escape'); hand.leave(); assert.deepEqual(['alone' in root.dataset, values['--open']], [false, 0]);
 });
 
 test('a finger calls the light, it stays for a moment after a tap, and the tap takes the word away', () => {

@@ -4,7 +4,9 @@
 @property --come{syntax:"<number>";inherits:true;initial-value:0}
 .alone{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
-/* stay: the fade opens (--a), and its end stays soft, so that the photograph never stands there with a hard edge. Under bar and credits the ground stays. */
+/* stay: the fade opens (--a), and its end stays soft, so that the photograph never stands there with a hard edge. Under bar and credits the ground stays. Until then the page keeps more
+   under the ground (--hides), or a hand would hardly find anything. */
+[data-touch="stay"]{--hides:1}
 [data-touch="stay"] figure img{--a:calc(1 - var(--open))}
 
 /* linger: the light that is named comes further into the picture. overlay takes what is dark by the same share, so that shadows stay shadows, and leaves white white. What it hasn't
