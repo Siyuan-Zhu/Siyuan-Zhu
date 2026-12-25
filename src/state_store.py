@@ -3271,6 +3271,7 @@ class PicturesNotOnMain(ValueError):
 # An edition is stored first and pushed after its private records: 20 seconds on a usual night, two and a half minutes at most.
 # A visitor's job ends after five minutes, so it can wait this long and still publish.
 EDITION_PUSH_WAIT_S, EDITION_PUSH_PAUSE_S = 180.0, 5.0
+PUSH_PAUSES_S = (2.0, 5.0, 10.0)   # after a try in which GitHub didn't answer or refused
 
 
 def _rebuild_publication(root: Path, source: Path, store: FirestoreStateStore, *, expected_publication_id: str | None = None) -> None:
@@ -3357,7 +3358,10 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
     attempt, waited, pictureless = 0, 0.0, None
     while attempt < max(1, int(attempts)):
         if run(["fetch", "origin", branch]).returncode != 0:
-            return False
+            attempt += 1
+            if attempt < attempts:
+                sleep_fn(PUSH_PAUSES_S[min(attempt - 1, 2)])
+            continue
         head = run(["rev-parse", "FETCH_HEAD"], capture_output=True, text=True)
         if head.returncode != 0:
             return False
@@ -3415,7 +3419,7 @@ def _publish_canonical_git(root: Path, store: FirestoreStateStore, message: str,
             finally:
                 run(["worktree", "remove", "--force", str(checkout)], capture_output=True)
         if attempt + 1 < attempts:
-            sleep_fn((2.0, 5.0, 10.0)[min(attempt, 2)])
+            sleep_fn(PUSH_PAUSES_S[min(attempt, 2)])
         attempt += 1
     return False
 
