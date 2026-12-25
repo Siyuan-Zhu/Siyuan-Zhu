@@ -75,6 +75,7 @@ from .visual_router import (
 )
 
 from .spend_guard import SpendBlocked, refused_before_dispatch, sampling_controls_supported
+from . import edition_pictures
 from . import embedding_migration
 from . import evidence_archive
 from .public_schema import drop_false_fields_enabled
@@ -918,6 +919,9 @@ class ZeitgeistADKOrchestrator:
             _reach(failed_night, "validation", entry=generated_entry)
             validate_editorial_entry(generated_entry)
             _reach(failed_night, "publication")
+            if isinstance(store, FirestoreStateStore):
+                print(edition_pictures.keep(store, workspace.path, generated_entry,
+                                            staged.last_published_pulse.attribution.get("download_location")))
             state = publish_bundle(
                 store,
                 payload,

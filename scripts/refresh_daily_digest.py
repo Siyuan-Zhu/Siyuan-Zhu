@@ -3,6 +3,7 @@
 
 The Actions workflow holds readme-state-writer for this entire command and push.
 An ambiguous publication fails closed; catch-up never regenerates over it.
+An edition that is stored and not pushed is pushed first, as it is.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from src.zeitgeist.owner_alert import MARKER, notify
 from src.zeitgeist.owner_reasons import PROVIDER_UNREACHABLE_CODE, TRANSIENT_SPEND_CODES
 from src.zeitgeist.daily_outcomes import (new_outcome, receipt_path, save_outcome, record_failure,
     observe_committed_publication, parse_spend_summary)
+from src.zeitgeist.edition_pictures import push_waiting
 from src.zeitgeist.publication import verify_current_pulse, verify_publication_bundle
 
 
@@ -105,7 +107,13 @@ def refresh(root=ROOT, *, env=None, now=None, store=None, runner=subprocess.run)
         store = store if store is not None else get_state_store(
             repo_root=root, backend='firestore',
             collection_prefix=env.get('FIRESTORE_COLLECTION_PREFIX', ''))
-        due = publication_due(root, store, target_date)
+        try:
+            due = publication_due(root, store, target_date)
+        except Exception:
+            # An earlier run may have stored its edition and ended before the push. That edition goes out first, and nothing is made for it.
+            if not push_waiting(root, store, env, now):
+                raise
+            due = publication_due(root, store, target_date)
         identity = json.loads((Path(root) / 'assets/pulse_manifest.json').read_text())['publication_id']
         outcome.update(publication_id=identity, previous_publication_id=identity)
         if not due:
