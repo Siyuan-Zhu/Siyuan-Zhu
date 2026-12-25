@@ -138,9 +138,10 @@ ASKED = {"date": "2030-01-02", "action": "rollback", "night": "2030-01-02"}
 def test_a_page_asked_for_by_day_is_made_as_from_the_form_and_takes_no_night(by_day):
     assert by_day(ASKED) == (0, [("rollback", "2030-01-02", "workflow_dispatch", "2")], [])
     assert by_day({"date": "2030-01-02", "action": "rehearsal"}, switches=SWITCHES | {"SITE_PUBLISH": ""})[1] == [("rehearsal", "", "workflow_dispatch", "2")]
+    assert by_day(ASKED, DAY.replace(hour=14))[1:] == by_day(ASKED)[1:]   # from 09:00 on
 
 
-@pytest.mark.parametrize("line, hour", [({}, 19), (ASKED | {"date": "2030-01-01"}, 19), (ASKED, 9), (ASKED, 16), ("", 9), ("[]", 9)])   # 04:00 and 11:00 in New York
+@pytest.mark.parametrize("line, hour", [({}, 19), (ASKED | {"date": "2030-01-01"}, 19), (ASKED, 9), (ASKED, 13), (ASKED, 3), ("", 9), ("[]", 9)])   # 04:00, 08:00 and 22:00 in New York
 def test_a_line_that_was_left_there_never_takes_the_place_of_the_nights_page(by_day, line, hour):
     assert by_day(line, DAY.replace(hour=hour)) == (0, [("", "", "workflow_run", "1")], ["begin", "keep on", "end"])
 

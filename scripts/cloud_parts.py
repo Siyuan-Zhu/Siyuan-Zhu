@@ -227,9 +227,9 @@ def keys_from_secrets(wanted: set[str]) -> dict[str, str]:
 
 def asked_by_day(now: datetime) -> dict[str, str]:
     """What the form of site_publish.yml would say, when BY_DAY names today: {"date": today, "action": ..., "night": the form's date}. Empty on any
-    other day. From 22:00 to noon the file isn't even read: nothing that was left in it may touch the night's own page, however late that is."""
+    other day. From 22:00 to 09:00 the file isn't even read, because GitHub starts the night's own page for the last time at 07:50."""
     there = now.astimezone(ZoneInfo("America/New_York"))
-    if not 12 <= there.hour < 22:
+    if not 9 <= there.hour < 22:
         return {}
     asked = json.loads((ROOT / BY_DAY).read_text("utf-8"))
     if not isinstance(asked, dict):

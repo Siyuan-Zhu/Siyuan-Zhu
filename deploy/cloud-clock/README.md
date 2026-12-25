@@ -73,7 +73,7 @@ To try one page by day, name it on main in `config/page_by_day.json` and start t
 gcloud run jobs execute zeitgeist-page --region us-east1 --project git-readme-features --wait
 ```
 
-This sends the kept page of that night again and checks it; it is the same page unless something on it was taken down since. `rehearsal` without a night builds the newest page and uploads nothing; `tonight` with a night makes the page that is up again. The line counts on its `date` from 12:00 to 22:00 in New York, and it needs that day's file in the switches' bucket, which the edition from Google writes. Afterwards the job starts `zeitgeist-link`, as every night. Put `{}` back when it's done.
+This sends the kept page of that night again and checks it; it is the same page unless something on it was taken down since. `rehearsal` without a night builds the newest page and uploads nothing; `tonight` with a night makes the page that is up again. The line counts on its `date` from 09:00 to 22:00 in New York, and it needs that day's file in the switches' bucket, which the edition from Google writes. Afterwards the job starts `zeitgeist-link`, as every night. Put `{}` back when it's done.
 
 Don't cancel `zeitgeist-page` while it uploads: a container that is stopped can't put the last page back, as GitHub's job does.
 
