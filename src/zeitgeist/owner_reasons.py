@@ -227,7 +227,7 @@ FRESHNESS_MESSAGES = {
     'Future publication date; refuse regeneration': 'future-publication-date',
     'Execution is published but public state is stale; reconcile before generation': 'published-state-stale',
     'Current pulse date does not match publication manifest': 'saved-edition-not-public',
-    'Current pulse provenance mismatch': 'saved-edition-not-public',  # the same, when one of the two shows a photograph
+    'Current pulse provenance mismatch': 'saved-photograph-not-public',  # the same, when one of the two shows a photograph
 }
 _FRESH_KEY = {
     'claim-needs-reconciliation': 'fresh_reconcile',
@@ -241,6 +241,7 @@ _FRESH_KEY = {
     'future-publication-date': 'fresh_future',
     'published-state-stale': 'fresh_stale',
     'saved-edition-not-public': 'fresh_unpublished',
+    'saved-photograph-not-public': 'fresh_unpublished',
 }
 
 _CATEGORY_KEY = {c: 'cat_' + c for c in (

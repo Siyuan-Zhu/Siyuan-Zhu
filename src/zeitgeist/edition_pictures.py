@@ -111,5 +111,6 @@ def push_waiting(root: Path, store: Any, env: Mapping[str, str], now: datetime) 
         result = _push(Path(root), store, env, now)
     except Exception as error:
         result = f"failed: {type(error).__name__}"
-    print(json.dumps({"stored_edition": result}), flush=True)
+    if result != "not_newer":   # then no edition was waiting, and the start stops for another reason
+        print(json.dumps({"stored_edition": result}), flush=True)
     return result == "pushed"
