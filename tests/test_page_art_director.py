@@ -827,12 +827,13 @@ class APoorDirector(unittest.TestCase):
 
     def test_a_touch_that_nobody_has_passed_is_neither_told_nor_built(self):
         asks = copy.deepcopy(WAIT)
-        asks["touch"] = {"kind": "stay", "on": "the table", "at": None, "says": "It opens for whoever waits.", "line": None}
+        asks["touch"] = {"kind": "linger", "on": "the table", "at": None, "says": "It gathers for whoever waits.", "line": None}
         model = Model(pages=(asks, COUNT, BACK))
         end = run(model)
-        self.assertIn("the touch stay waits", json.dumps(end.record["steps"]))
-        self.assertNotIn("another touch", model.questions[0].split("4. You are told")[0])
-        self.assertNotIn("each has another touch", model.questions[0])
+        self.assertIn("the touch linger waits", json.dumps(end.record["steps"]))
+        self.assertNotIn("- linger:", model.questions[0])
+        self.assertIn("- stay:", model.questions[0])
+        self.assertIn("each has another touch", model.questions[0])
         self.assertIn("touch.line is null", model.questions[0])
 
     def test_what_can_stand_is_told_without_what_rests_and_never_as_nothing(self):

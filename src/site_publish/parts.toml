@@ -343,16 +343,15 @@ seen = "2026-12-16"
 [[part]]
 of = "touch"
 name = "stay"
-says = "where a hand rests on the picture the ground draws back from the photograph"
+says = "the ground draws back under a hand"
 does = "What the page kept in the ground is seen, in its place and size. A mouse that comes near opens the fade a little, a hand that rests opens it further. A short press takes the word away, as on every page."
-needs = "A photograph that runs out into the ground and hides something worth finding, and a night about staying, waiting or looking closer. It needs no light and no piece."
+needs = "A night of waiting, and something to find in the fade."
 fails = "It gives the hand more of what is there and nothing new. With less motion the fade is open or closed at once."
 costs = "3 kB of script and style, for these touches together."
 only = {picture = "photograph", frame = ["side", "small"]}
 made_by = ["src/sound/assets/touch.js", "src/sound/assets/touch.css"]
-proven_by = ["tests/test_touch.mjs:stay: the ground draws back where a hand rests, and closes when it leaves", "tests/test_composition.py:test_a_touch_that_the_night_cannot_carry"]
+proven_by = ["tests/test_touch.mjs:stay: the ground draws back where a hand rests, and closes when it leaves", "tests/test_composed_browser/check.mjs", "tests/test_composition.py:test_a_touch_that_the_night_cannot_carry"]
 waits = "No night has shown it yet."
-held = "A finger that rests gets no answer on a phone where the word stands under or over the photograph: the photograph is cut there in a way that this touch doesn't open."
 
 [[part]]
 of = "touch"
