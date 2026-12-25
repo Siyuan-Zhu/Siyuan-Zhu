@@ -143,7 +143,7 @@ def give_back(real, execution: str) -> None:
     for number in range(1, MOST + 1):
         name = f"cloud_rehearsal:{number}"
         if (taken := real.load_run_record(name)) and taken.get("execution") == execution:
-            real.save_run_record(name, taken | {"over": True})
+            real.save_run_record(name, {**taken, "run_id": name, "over": True})
 
 
 def main(env=os.environ, root: Path = ROOT, now: datetime | None = None, ledger=month_record, open_store=None) -> int:

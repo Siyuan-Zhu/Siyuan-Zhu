@@ -5,6 +5,7 @@ import inspect
 import json
 from pathlib import Path
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -281,7 +282,7 @@ def test_a_refusal_stays_a_refusal_when_nobody_can_be_told(monkeypatch, tmp_path
     def refuses(*words, **more):
         raise RuntimeError(SECRET)
     if fault == "no thread":
-        monkeypatch.setattr(night_rows.threading.Thread, "start", refuses)
+        monkeypatch.setattr(night_rows.threading, "Thread", lambda **more: SimpleNamespace(start=refuses))
         assert night("page")[0] == 2
     else:
         assert cloud_parts.main(["page"], START, now=NIGHT, switches=lambda bucket, now: SWITCHES, turn_of=refuses) == 2
