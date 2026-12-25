@@ -12,7 +12,7 @@
     const set = (name, value) => root.style.setProperty(name, value);
     const show = (next = hand) => {
       root.dataset.hand = hand = next;
-      if (touch === 'stay') set('--open', OPEN[hand] || 0);
+      if (touch === 'stay') set('--open', alone ? 1 : OPEN[hand] || 0);   // without its word the page shows the photograph, wherever the hand is
       if (moves === 'light' && touch !== 'stay') set('--come', asked ? 1 : COME[hand] || 0);
       if (touch === 'sense') root.toggleAttribute('data-says', !alone && (asked || hand === 'rest' || hand === 'held'));
       root.toggleAttribute('data-alone', alone);

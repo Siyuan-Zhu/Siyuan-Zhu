@@ -265,6 +265,17 @@ for (const [width, height] of [[1440, 900], [1554, 796], [3440, 1300], [390, 844
   if (width < 700) await send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); else await send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: width / 2, y: -5});
   await wait(600);
   check(where + 'and it closes when the hand goes', moved(await pixels(), window, 25) < .001);
+  // A short press takes the word away, and then the photograph stands open until the word is back, with a mouse that stays, a mouse that has left, or a finger that is long gone.
+  const press = async () => {
+    if (width < 700) { await send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]}); await wait(40); await send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); return; }
+    for (const near of [9, 0]) await send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: x - near, y});
+    for (const type of ['mousePressed', 'mouseReleased']) { await send('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1}); await wait(40); }
+  }, leave = () => width < 700 ? null : send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: width / 2, y: -5});
+  const now = () => ask("[Number(getComputedStyle(document.querySelector('.word')).opacity), Number(getComputedStyle(document.documentElement).getPropertyValue('--open'))].join()");
+  const seen = [];
+  await press(); await wait(700); seen.push(await now()); await leave(); await wait(2200); seen.push(await now());
+  await press(); await leave(); await wait(2600); seen.push(await now());
+  check(where + 'as long as the word is away the photograph stands open, and one more press brings back both', seen.join(' ') === '0,1 0,1 1,0', seen);
 }
 for (const name of ['drawing', 'drawing, foot', 'foot', 'head']) {
   await open(name, 700, 1000);
