@@ -36,21 +36,23 @@ Running it again is safe. Terraform's state is kept in the private bucket `git-r
 
 ## Move the night to the engine
 
-Try it first. `check` pays nothing and writes nothing. `rehearse` makes a whole paid night, about as dear as a real one, which stays inside the container and in a store of its own.
+Try it first, in Cloud Shell and by day, once that day's edition is out:
 
 ```
-gcloud run jobs execute zeitgeist-engine --region us-east1 --args check --wait
-gcloud run jobs execute zeitgeist-engine --region us-east1 --args rehearse --wait
+bash <(curl -fsSL https://raw.githubusercontent.com/Siyuan-Zhu/Siyuan-Zhu/main/deploy/cloud-clock/move.sh) prove
 ```
 
-Then switch, in this order, outside the hour around the edition:
+It runs the free check and a rehearsal, twice, and stops at the first thing that isn't good. A rehearsal is a whole paid night, about as dear as a real one, which stays inside the container and in a store of its own. It also makes that day's song, page and link here, once. Started again, it goes on where it stopped. After a repair, use the word `again` in place of `prove`. There are never more than three rehearsals in all. The song, the page and the link wait until the page is chosen and `config/music_by_itself.txt` says `on`.
+
+Then switch, between 5 in the morning and 2 at night in New York. It refuses without two good rehearsals:
 
 ```
-gcloud scheduler jobs pause zeitgeist-clock-first --location us-east1
-gcloud scheduler jobs resume zeitgeist-engine-night --location us-east1
+bash <(curl -fsSL https://raw.githubusercontent.com/Siyuan-Zhu/Siyuan-Zhu/main/deploy/cloud-clock/move.sh) switch
 ```
 
-`zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine stopped before it paid for anything, that run makes the edition. When it stopped later, that run stops too: somebody has to look, and the last edition and the last page stay up. So look at 04:25 after the first nights. When the edition is out, the run pays nothing, and its green end starts the night's page. The way back is the same two lines with `pause` and `resume` changed over.
+It pauses `zeitgeist-clock-first` and starts the timer `zeitgeist-engine-night`. The way back is the same line with `back`.
+
+`zeitgeist-clock-second` stays on. At 04:20 it starts GitHub's run. When the engine stopped before it paid for anything, that run makes the edition. When it stopped later, that run stops too: somebody has to look, and the last edition and the last page stay up. So look at 04:25 after the first nights. When the edition is out, the run pays nothing, and its green end starts the night's page.
 
 ## Music, page and link
 
