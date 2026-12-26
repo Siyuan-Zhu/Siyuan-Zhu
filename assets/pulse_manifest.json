@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-25",
-  "word": "Vorfreude",
-  "gloss": "Joyful anticipation on the eve of celebration.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-26",
+  "word": "R\u00e9veillon",
+  "gloss": "Wakeful warmth on the eve of the feast.",
+  "archetype": "S1_ENTRY",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "65fc572d95828c730c88dc568dbbc8685527341d1a86cec405ba121c0b36fd9a",
-    "assets/daily_pulse_dark.webp": "e4094d49fe05e7bb861b4cf56bc4c3ab2eafd2124ed6b10b58d83de54ee3fba3",
-    "assets/daily_pulse.svg": "610191a497c1267f4b19590a7ee283add52ca1ea11b5f9657997209a57d1f029",
-    "assets/pulse/2026-12-25.webp": "ea8f8229a452e118b90e905d29292d3d6dc10a32f09e69a022ee690b2a76e22f"
+    "assets/daily_pulse_light.webp": "0004b2fca5b08efcd4e19af3b2d466c5f0e51c19e889cf7302609a06ce63150e",
+    "assets/daily_pulse_dark.webp": "476e02ba97857b2638121aa13bb60ece16faf9cc6ef4bc3608adf080dfc011bf",
+    "assets/daily_pulse.svg": "53b632ebf802bb6230d0b306ec35c54d9abd2afe70e45be64f673f2ebfbc1c6b",
+    "assets/pulse/2026-12-26.webp": "29933ad584171559fbf5b8f948f7f28cf45c43b214218d80de8b4eb9d329daa1"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "INPGC6ntYZU",
-    "source_url": "https://unsplash.com/photos/INPGC6ntYZU",
-    "camera_make": "SONY",
-    "camera_model": "ILCE-7M3",
+    "asset_id": "u6tLbM18-eI",
+    "source_url": "https://unsplash.com/photos/u6tLbM18-eI",
+    "camera_make": "Canon",
+    "camera_model": "EOS 450D",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "036d928bf18b62160a34"
+  "publication_id": "83924452e0c4aee9a660"
 }

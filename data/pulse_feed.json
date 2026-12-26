@@ -1,6 +1,82 @@
 {
   "entries": [
     {
+      "artwork_artist": "Charlotte Wurch",
+      "artwork_source": "Unsplash",
+      "artwork_title": "R\u00e9veillon",
+      "artwork_url": "https://unsplash.com/photos/u6tLbM18-eI",
+      "cluster_keywords": [
+        "eve",
+        "merry christmas",
+        "merry",
+        "eve eve",
+        "christmas eve"
+      ],
+      "commissioned_thesis": "Across the day's pulse, the usual urgency of the feed softens into an intimate, glowing hush on the threshold of Christmas. People are lingering over the final hours of the eve, trading affectionate wishes and holding onto small, luminous moments with those closest to them. Drawn from the French tradition of a festive late-night awakening on Christmas Eve, R\u00e9veillon captures this collective pause: staying awake together by candlelight, savoring company, and welcoming the holiday before it formally dawns.",
+      "critic_scores": {
+        "semantic_alignment": 0.92,
+        "composite": 0.858
+      },
+      "date": "2026-12-26",
+      "fallback_webp_path": "assets/pulse/2026-12-26.webp",
+      "flux_model": null,
+      "gloss": "Wakeful warmth on the eve of the feast.",
+      "headline": "R\u00e9veillon \u2014 Wakeful warmth on the eve of the feast.",
+      "image_data_uri": "",
+      "image_url": "https://unsplash.com/photos/u6tLbM18-eI",
+      "mood_votes": {
+        "spot_on": 0,
+        "too_sunny": 0,
+        "too_heavy": 0
+      },
+      "orbit_sources_matched": [],
+      "publication_id": "83924452e0c4aee9a660",
+      "published_at": "2026-12-26T08:53:19.591025Z",
+      "quote": "Wakeful warmth on the eve of the feast.",
+      "quote_attribution": "Editorial Director Synthesis",
+      "runner_up_clusters": [],
+      "schema_version": "2.0",
+      "summary": "Across the day's pulse, the usual urgency of the feed softens into an intimate, glowing hush on the threshold of Christmas. People are lingering over the final hours of the eve, trading affectionate wishes and holding onto small, luminous moments with those closest to them. Drawn from the French tradition of a festive late-night awakening on Christmas Eve, R\u00e9veillon captures this collective pause: staying awake together by candlelight, savoring company, and welcoming the holiday before it formal",
+      "top_macro_themes": [
+        "eve",
+        "merry christmas",
+        "merry",
+        "eve eve",
+        "christmas eve"
+      ],
+      "top_orbit_themes": [
+        "eve",
+        "merry christmas",
+        "merry",
+        "eve eve",
+        "christmas eve"
+      ],
+      "unsplash_photographer": "Charlotte Wurch",
+      "unsplash_profile_url": "https://unsplash.com/@melvinia_",
+      "updated_at": "2026-12-26T08:53:19.591025Z",
+      "visual_medium": "PHOTOGRAPHY",
+      "visual_tier_used": "PHOTOGRAPHY",
+      "window_hours": 96,
+      "word": "R\u00e9veillon",
+      "media_provenance": {
+        "source_claim": {
+          "kind": "none",
+          "statement": "",
+          "process": "unknown"
+        },
+        "source_statement_sha256": "",
+        "camera_make": "Canon",
+        "camera_model": "EOS 450D",
+        "asset_id": "u6tLbM18-eI",
+        "source_url": "https://unsplash.com/photos/u6tLbM18-eI",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "allowance_exception": false,
+        "classification": "PHOTOGRAPHY",
+        "version": 1
+      }
+    },
+    {
       "artwork_artist": "Mary Ray",
       "artwork_source": "Unsplash",
       "artwork_title": "Vorfreude",
@@ -14,8 +90,8 @@
       ],
       "commissioned_thesis": "Today's climate is defined less by the arrival of the holiday itself than by the affectionate, playful thrill of standing just outside its door. Across personal orbits, the dominant pulse is a chorus of warm greetings, lighthearted countdowns, and small cherished moments gathered on the eve of celebration. Vorfreude\u2014the distinct, bright pleasure of looking forward to a beloved occasion\u2014captures this suspended, glowing threshold where expectation itself becomes part of the feast.",
       "critic_scores": {
-        "semantic_alignment": 0.88,
-        "composite": 0.856
+        "composite": 0.856,
+        "semantic_alignment": 0.88
       },
       "date": "2026-12-25",
       "fallback_webp_path": "assets/pulse/2026-12-25.webp",
@@ -25,9 +101,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/INPGC6ntYZU",
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "spot_on": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "036d928bf18b62160a34",
@@ -60,20 +136,20 @@
       "word": "Vorfreude",
       "media_provenance": {
         "camera_model": "ILCE-7M3",
-        "allowance_exception": false,
-        "classification": "PHOTOGRAPHY",
-        "basis": "camera_reported",
+        "version": 1,
+        "provider": "unsplash",
         "source_claim": {
-          "process": "unknown",
           "statement": "",
+          "process": "unknown",
           "kind": "none"
         },
-        "asset_id": "INPGC6ntYZU",
-        "provider": "unsplash",
-        "version": 1,
-        "camera_make": "SONY",
+        "allowance_exception": false,
+        "basis": "camera_reported",
+        "source_url": "https://unsplash.com/photos/INPGC6ntYZU",
         "source_statement_sha256": "",
-        "source_url": "https://unsplash.com/photos/INPGC6ntYZU"
+        "classification": "PHOTOGRAPHY",
+        "asset_id": "INPGC6ntYZU",
+        "camera_make": "SONY"
       }
     },
     {
@@ -90,8 +166,8 @@
       ],
       "commissioned_thesis": "Pure mathematics has long stood as the final redoubt of solitary human intuition, yet the day's strongest signal marks an irreversible threshold. As machine-assisted reasoning resolves dozens of long-standing open problems and generates formal proofs faster than annual retrospectives can catalogue them, the discipline is acquiring a new organon: not a mere calculating aid, but an active instrument of deduction that permanently alters the pace, scale, and authorship of abstract truth.",
       "critic_scores": {
-        "composite": 0.896,
-        "semantic_alignment": 0.88
+        "semantic_alignment": 0.88,
+        "composite": 0.896
       },
       "date": "2026-12-24",
       "fallback_webp_path": "assets/pulse/2026-12-24.webp",
@@ -101,8 +177,8 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/8XJIx_Vuqw0",
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0
       },
       "orbit_sources_matched": [],
@@ -135,21 +211,21 @@
       "window_hours": 96,
       "word": "Organon",
       "media_provenance": {
-        "asset_id": "8XJIx_Vuqw0",
-        "basis": "camera_reported",
         "source_claim": {
           "process": "unknown",
           "statement": "",
           "kind": "none"
         },
-        "camera_model": "NIKON D600",
+        "provider": "unsplash",
+        "basis": "camera_reported",
         "source_url": "https://unsplash.com/photos/8XJIx_Vuqw0",
+        "allowance_exception": false,
+        "camera_model": "NIKON D600",
+        "version": 1,
         "classification": "PHOTOGRAPHY",
         "camera_make": "NIKON CORPORATION",
-        "version": 1,
-        "allowance_exception": false,
-        "source_statement_sha256": "",
-        "provider": "unsplash"
+        "asset_id": "8XJIx_Vuqw0",
+        "source_statement_sha256": ""
       }
     },
     {
@@ -165,8 +241,8 @@
       ],
       "commissioned_thesis": "As the final Sunday before Christmas arrives, local congregations are marking their last in-person gathering of the year with heightened warmth\u2014music, holiday celebrations, and communal generosity\u2014before deliberately stepping back from their buildings. Across the calendar's closing stretch, the center of gravity shifts from public halls to the domestic threshold: packed holiday services give way to quiet, homebound worship for the year's final weekend. Indwelling captures this seasonal pivot, where collective ritual and spiritual presence do not vanish at year's end so much as fold gently inward around the family table.",
       "critic_scores": {
-        "semantic_alignment": 0.9,
-        "composite": 0.872
+        "composite": 0.872,
+        "semantic_alignment": 0.9
       },
       "date": "2026-12-23",
       "fallback_webp_path": "assets/pulse/2026-12-23.webp",
@@ -176,9 +252,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/cpztYi1jWPs",
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "spot_on": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "facf863a9a948a4fd38e",
@@ -208,20 +284,20 @@
       "window_hours": 96,
       "word": "Indwelling",
       "media_provenance": {
-        "camera_model": "EZ Controller",
-        "asset_id": "cpztYi1jWPs",
+        "basis": "camera_reported",
+        "version": 1,
         "source_statement_sha256": "",
+        "allowance_exception": false,
+        "asset_id": "cpztYi1jWPs",
+        "camera_make": "NORITSU KOKI",
         "source_claim": {
           "kind": "none",
           "statement": "",
           "process": "unknown"
         },
-        "version": 1,
-        "allowance_exception": false,
-        "basis": "camera_reported",
-        "camera_make": "NORITSU KOKI",
-        "provider": "unsplash",
         "classification": "PHOTOGRAPHY",
+        "provider": "unsplash",
+        "camera_model": "EZ Controller",
         "source_url": "https://unsplash.com/photos/cpztYi1jWPs"
       }
     },
@@ -239,8 +315,8 @@
       ],
       "commissioned_thesis": "Across neighborhoods, local assemblies are marking the final physical gathering of the calendar before suspending regular venue schedules for the closing stretch of December. The mood is neither abrupt nor solemn; rather, it carries the warm cadence of a closing procession, as communal fellowship deliberately folds inward from shared auditoriums into candlelit living rooms and broadcast streams. In this seasonal handoff, public ritual yields gracefully to domestic rest.",
       "critic_scores": {
-        "semantic_alignment": 0.92,
-        "composite": 0.891
+        "composite": 0.891,
+        "semantic_alignment": 0.92
       },
       "date": "2026-12-22",
       "fallback_webp_path": "assets/pulse/2026-12-22.webp",
@@ -250,9 +326,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
       "mood_votes": {
-        "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0,
-        "spot_on": 0
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "ec5da8ee9ab58e1221c6",
@@ -284,21 +360,21 @@
       "window_hours": 96,
       "word": "Recessional",
       "media_provenance": {
-        "camera_make": "Canon",
-        "allowance_exception": false,
+        "source_statement_sha256": "",
         "provider": "unsplash",
         "camera_model": "Canon EOS 60D",
-        "asset_id": "oLXj4vAtN1Q",
-        "basis": "camera_reported",
         "source_url": "https://unsplash.com/photos/oLXj4vAtN1Q",
-        "version": 1,
         "source_claim": {
+          "statement": "",
           "process": "unknown",
-          "kind": "none",
-          "statement": ""
+          "kind": "none"
         },
-        "source_statement_sha256": "",
-        "classification": "PHOTOGRAPHY"
+        "version": 1,
+        "camera_make": "Canon",
+        "asset_id": "oLXj4vAtN1Q",
+        "allowance_exception": false,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported"
       }
     },
     {
@@ -327,8 +403,8 @@
       "image_url": "https://unsplash.com/photos/RPKL0dboK64",
       "mood_votes": {
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "f2400908d06237153207",
@@ -360,21 +436,21 @@
       "window_hours": 96,
       "word": "Interstice",
       "media_provenance": {
+        "classification": "PHOTOGRAPHY",
         "source_claim": {
+          "kind": "none",
           "process": "unknown",
-          "statement": "",
-          "kind": "none"
+          "statement": ""
         },
+        "allowance_exception": false,
+        "basis": "camera_reported",
         "provider": "unsplash",
         "camera_make": "SONY",
-        "allowance_exception": false,
-        "source_url": "https://unsplash.com/photos/RPKL0dboK64",
-        "classification": "PHOTOGRAPHY",
+        "version": 1,
         "camera_model": "ILCE-7RM3A",
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
+        "source_url": "https://unsplash.com/photos/RPKL0dboK64",
         "asset_id": "RPKL0dboK64",
-        "version": 1
+        "source_statement_sha256": ""
       }
     },
     {
@@ -401,9 +477,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
       "mood_votes": {
+        "too_sunny": 0,
         "spot_on": 0,
-        "too_heavy": 0,
-        "too_sunny": 0
+        "too_heavy": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "03fd81982ac9fb919ed6",
@@ -433,21 +509,21 @@
       "window_hours": 96,
       "word": "Commensality",
       "media_provenance": {
-        "provider": "unsplash",
-        "version": 1,
-        "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
-        "source_statement_sha256": "",
-        "source_claim": {
-          "process": "unknown",
-          "kind": "none",
-          "statement": ""
-        },
-        "allowance_exception": false,
-        "camera_make": "NIKON CORPORATION",
-        "classification": "PHOTOGRAPHY",
         "basis": "camera_reported",
         "asset_id": "pn1nCFB3l3Y",
-        "camera_model": "NIKON D810"
+        "classification": "PHOTOGRAPHY",
+        "version": 1,
+        "source_statement_sha256": "",
+        "source_url": "https://unsplash.com/photos/pn1nCFB3l3Y",
+        "source_claim": {
+          "kind": "none",
+          "statement": "",
+          "process": "unknown"
+        },
+        "camera_make": "NIKON CORPORATION",
+        "camera_model": "NIKON D810",
+        "allowance_exception": false,
+        "provider": "unsplash"
       }
     },
     {
@@ -464,8 +540,8 @@
       ],
       "commissioned_thesis": "Today's cultural velocity tilts toward affectionate, hyper-local camp: prestige cinema borrowing the unpolished grammar of grassroots community theater and turning neighborhood nosiness into collectible in-jokes. Proscenium names the invisible arch that transforms ordinary cul-de-sacs, porch-side gossip, and humble playhouse memorabilia into self-aware performance. Rather than mocking suburban life from afar, this impulse invites audiences to step right up to the footlights and celebrate the theatricality of everyday proximity.",
       "critic_scores": {
-        "composite": 0.861,
-        "semantic_alignment": 0.92
+        "semantic_alignment": 0.92,
+        "composite": 0.861
       },
       "date": "2026-12-19",
       "fallback_webp_path": "assets/pulse/2026-12-19.webp",
@@ -475,9 +551,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/ZiXYaWNvWy0",
       "mood_votes": {
+        "spot_on": 0,
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "8d4d7529a472a75b5a10",
@@ -509,21 +585,21 @@
       "window_hours": 96,
       "word": "Proscenium",
       "media_provenance": {
-        "source_url": "https://unsplash.com/photos/ZiXYaWNvWy0",
-        "provider": "unsplash",
+        "camera_model": "ILCE-7CM2",
+        "camera_make": "SONY",
+        "allowance_exception": false,
+        "classification": "PHOTOGRAPHY",
+        "asset_id": "ZiXYaWNvWy0",
         "source_claim": {
           "kind": "none",
-          "statement": "",
-          "process": "unknown"
+          "process": "unknown",
+          "statement": ""
         },
-        "version": 1,
-        "camera_make": "SONY",
-        "camera_model": "ILCE-7CM2",
-        "allowance_exception": false,
-        "basis": "camera_reported",
+        "source_url": "https://unsplash.com/photos/ZiXYaWNvWy0",
         "source_statement_sha256": "",
-        "classification": "PHOTOGRAPHY",
-        "asset_id": "ZiXYaWNvWy0"
+        "provider": "unsplash",
+        "basis": "camera_reported",
+        "version": 1
       }
     },
     {
@@ -540,8 +616,8 @@
       ],
       "commissioned_thesis": "As the calendar narrows to its final stretch, the dominant impulse is not frantic resolution-making but a measured bilan\u2014a French term for a balance sheet or holistic stocktaking. Rather than rushing headlong into fresh blueprints, the prevailing mood favors pausing to audit the closing year: weighing what bore fruit, identifying what was starved of attention, and deciding what merits carrying across the threshold.",
       "critic_scores": {
-        "composite": 0.906,
-        "semantic_alignment": 0.9
+        "semantic_alignment": 0.9,
+        "composite": 0.906
       },
       "date": "2026-12-18",
       "fallback_webp_path": "assets/pulse/2026-12-18.webp",
@@ -551,9 +627,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/8aqZgc2N6Zo",
       "mood_votes": {
+        "spot_on": 0,
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "f01101d1f64cc9e461bf",
@@ -585,21 +661,21 @@
       "window_hours": 96,
       "word": "Bilan",
       "media_provenance": {
-        "camera_make": "NIKON CORPORATION",
-        "camera_model": "NIKON D750",
-        "version": 1,
-        "classification": "PHOTOGRAPHY",
-        "source_url": "https://unsplash.com/photos/8aqZgc2N6Zo",
         "allowance_exception": false,
+        "camera_model": "NIKON D750",
+        "camera_make": "NIKON CORPORATION",
+        "source_statement_sha256": "",
+        "source_url": "https://unsplash.com/photos/8aqZgc2N6Zo",
+        "classification": "PHOTOGRAPHY",
         "source_claim": {
-          "statement": "",
           "process": "unknown",
-          "kind": "none"
+          "kind": "none",
+          "statement": ""
         },
-        "asset_id": "8aqZgc2N6Zo",
-        "provider": "unsplash",
         "basis": "camera_reported",
-        "source_statement_sha256": ""
+        "provider": "unsplash",
+        "asset_id": "8aqZgc2N6Zo",
+        "version": 1
       }
     },
     {
@@ -661,21 +737,21 @@
       "window_hours": 96,
       "word": "Examen",
       "media_provenance": {
-        "allowance_exception": false,
-        "source_claim": {
-          "process": "unknown",
-          "statement": "",
-          "kind": "none"
-        },
         "source_statement_sha256": "",
-        "basis": "camera_reported",
-        "camera_model": "Canon EOS 5D Mark III",
-        "classification": "PHOTOGRAPHY",
         "camera_make": "Canon",
+        "classification": "PHOTOGRAPHY",
         "provider": "unsplash",
         "asset_id": "SjwHMCqT-1M",
+        "basis": "camera_reported",
+        "allowance_exception": false,
         "version": 1,
-        "source_url": "https://unsplash.com/photos/SjwHMCqT-1M"
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_url": "https://unsplash.com/photos/SjwHMCqT-1M",
+        "camera_model": "Canon EOS 5D Mark III"
       }
     },
     {
@@ -704,8 +780,8 @@
       "image_url": "https://unsplash.com/photos/ljgXKpUugqw",
       "mood_votes": {
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "0bc67406347e739fa256",
@@ -737,21 +813,21 @@
       "window_hours": 96,
       "word": "Gaudete",
       "media_provenance": {
+        "source_url": "https://unsplash.com/photos/ljgXKpUugqw",
+        "allowance_exception": false,
         "asset_id": "ljgXKpUugqw",
-        "source_statement_sha256": "",
+        "camera_make": "NIKON CORPORATION",
+        "basis": "camera_reported",
+        "classification": "PHOTOGRAPHY",
         "camera_model": "NIKON Z 6",
+        "source_statement_sha256": "",
         "source_claim": {
           "statement": "",
-          "kind": "none",
-          "process": "unknown"
+          "process": "unknown",
+          "kind": "none"
         },
-        "allowance_exception": false,
-        "source_url": "https://unsplash.com/photos/ljgXKpUugqw",
-        "basis": "camera_reported",
-        "version": 1,
-        "camera_make": "NIKON CORPORATION",
-        "classification": "PHOTOGRAPHY",
-        "provider": "unsplash"
+        "provider": "unsplash",
+        "version": 1
       }
     },
     {
@@ -768,8 +844,8 @@
       ],
       "commissioned_thesis": "As the final stretch of Advent converges on Christmas Eve, the day's strongest pulse is neither geopolitical friction nor technological spectacle, but the quiet magnetism of open-door invitation. Across the cluster, anticipation turns outward: dusk-hour services become civic hearths where friends, neighbors, and coworkers are beckoned inside to share light, song, and the meaning of giving. Vespers names this hinge of the winter calendar\u2014the hour when solitary waiting gives way to collective warmth under one roof.",
       "critic_scores": {
-        "composite": 0.825,
-        "semantic_alignment": 0.85
+        "semantic_alignment": 0.85,
+        "composite": 0.825
       },
       "date": "2026-12-15",
       "fallback_webp_path": "assets/pulse/2026-12-15.webp",
@@ -813,21 +889,21 @@
       "window_hours": 96,
       "word": "Vespers",
       "media_provenance": {
-        "asset_id": "mM62QHucU7s",
+        "basis": "camera_reported",
+        "camera_model": "NIKON Z 6",
+        "provider": "unsplash",
+        "version": 1,
         "source_claim": {
           "process": "unknown",
-          "kind": "none",
-          "statement": ""
+          "statement": "",
+          "kind": "none"
         },
-        "source_statement_sha256": "",
-        "camera_model": "NIKON Z 6",
-        "basis": "camera_reported",
-        "source_url": "https://unsplash.com/photos/mM62QHucU7s",
         "classification": "PHOTOGRAPHY",
+        "source_statement_sha256": "",
+        "asset_id": "mM62QHucU7s",
+        "source_url": "https://unsplash.com/photos/mM62QHucU7s",
         "camera_make": "NIKON CORPORATION",
-        "allowance_exception": false,
-        "version": 1,
-        "provider": "unsplash"
+        "allowance_exception": false
       }
     },
     {
@@ -844,8 +920,8 @@
       ],
       "commissioned_thesis": "Across the day's signals, the strongest pulse is neither technological novelty nor aesthetic retreat, but an unmistakable wave of communal summoning. In the hush of winter anticipation, communities are opening their doors with deliberate warmth\u2014calling regulars and first-time visitors alike toward morning schedules, seasonal meditations on gift-giving, and the restorative rhythm of gathering under one roof. Convocation names this active, hospitable pull: the collective gesture of turning an ordinary weekend morning into an intentional assembly.",
       "critic_scores": {
-        "semantic_alignment": 0.94,
-        "composite": 0.914
+        "composite": 0.914,
+        "semantic_alignment": 0.94
       },
       "date": "2026-12-14",
       "fallback_webp_path": "assets/pulse/2026-12-14.webp",
@@ -889,21 +965,21 @@
       "window_hours": 96,
       "word": "Convocation",
       "media_provenance": {
-        "basis": "camera_reported",
-        "provider": "unsplash",
-        "source_statement_sha256": "",
-        "allowance_exception": false,
-        "version": 1,
-        "source_claim": {
-          "statement": "",
-          "process": "unknown",
-          "kind": "none"
-        },
-        "classification": "PHOTOGRAPHY",
         "camera_make": "Canon",
+        "allowance_exception": false,
+        "source_url": "https://unsplash.com/photos/8eo2wcA0ddM",
         "asset_id": "8eo2wcA0ddM",
+        "version": 1,
         "camera_model": "Canon PowerShot G1 X Mark III",
-        "source_url": "https://unsplash.com/photos/8eo2wcA0ddM"
+        "provider": "unsplash",
+        "classification": "PHOTOGRAPHY",
+        "source_claim": {
+          "process": "unknown",
+          "kind": "none",
+          "statement": ""
+        },
+        "basis": "camera_reported",
+        "source_statement_sha256": ""
       }
     },
     {
@@ -920,8 +996,8 @@
       ],
       "commissioned_thesis": "Across the day's strongest signals, the ambient tempo shifts from brisk technical churn toward the warm, expectant threshold of Sunday gathering. Congregations and local communities are extending repeated, earnest invitations\u2014opening their doors to first-time visitors, readying spaces for children and families, and anchoring the weekend in seasonal reflection and shared worship. Hospitium names this deliberate posture of sacred hospitality: the quiet preparation of a house before the morning crowd arrives, where belonging is offered freely at the doorway.",
       "critic_scores": {
-        "semantic_alignment": 0.92,
-        "composite": 0.898
+        "composite": 0.898,
+        "semantic_alignment": 0.92
       },
       "date": "2026-12-13",
       "fallback_webp_path": "assets/pulse/2026-12-13.webp",
@@ -931,9 +1007,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/NqD-Jz6PUHg",
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "spot_on": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "86ef73b87f42200332e1",
@@ -965,21 +1041,21 @@
       "window_hours": 96,
       "word": "Hospitium",
       "media_provenance": {
+        "version": 1,
+        "source_url": "https://unsplash.com/photos/NqD-Jz6PUHg",
+        "camera_model": "NIKON Z 6_2",
+        "provider": "unsplash",
         "classification": "PHOTOGRAPHY",
+        "source_claim": {
+          "statement": "",
+          "process": "unknown",
+          "kind": "none"
+        },
+        "allowance_exception": false,
         "asset_id": "NqD-Jz6PUHg",
         "camera_make": "NIKON CORPORATION",
-        "camera_model": "NIKON Z 6_2",
-        "source_claim": {
-          "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        },
         "source_statement_sha256": "",
-        "allowance_exception": false,
-        "version": 1,
-        "basis": "camera_reported",
-        "provider": "unsplash",
-        "source_url": "https://unsplash.com/photos/NqD-Jz6PUHg"
+        "basis": "camera_reported"
       }
     },
     {
@@ -996,8 +1072,8 @@
       ],
       "commissioned_thesis": "Today's climate centers on technological bounty presented as celebration. The arrival of a major new frontier model\u2014framed as an anniversary offering that dramatically cuts per-task expense while unlocking native audio and video comprehension\u2014signals a familiar pattern in modern platform power: strategic generosity. By making heightened, multi-sensory machine cognition abruptly abundant, the gesture simultaneously delights builders and raises the gravitational pull of the ecosystem bestowing it.",
       "critic_scores": {
-        "composite": 0.864,
-        "semantic_alignment": 0.86
+        "semantic_alignment": 0.86,
+        "composite": 0.864
       },
       "date": "2026-12-12",
       "fallback_webp_path": "assets/pulse/2026-12-12.webp",
@@ -1041,21 +1117,21 @@
       "window_hours": 96,
       "word": "Largesse",
       "media_provenance": {
+        "camera_model": "DMC-G7",
+        "provider": "unsplash",
+        "source_claim": {
+          "process": "unknown",
+          "kind": "none",
+          "statement": ""
+        },
+        "source_url": "https://unsplash.com/photos/vRN5NYETd50",
+        "source_statement_sha256": "",
         "version": 1,
+        "allowance_exception": false,
         "classification": "PHOTOGRAPHY",
         "camera_make": "Panasonic",
         "asset_id": "vRN5NYETd50",
-        "provider": "unsplash",
-        "allowance_exception": false,
-        "source_statement_sha256": "",
-        "camera_model": "DMC-G7",
-        "source_claim": {
-          "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        },
-        "basis": "camera_reported",
-        "source_url": "https://unsplash.com/photos/vRN5NYETd50"
+        "basis": "camera_reported"
       }
     },
     {
@@ -1083,9 +1159,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/GUICZru3TrQ",
       "mood_votes": {
+        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0,
-        "spot_on": 0
+        "too_heavy": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "3577acc2721b87751265",
@@ -1117,21 +1193,21 @@
       "window_hours": 96,
       "word": "Sotto Voce",
       "media_provenance": {
-        "provider": "unsplash",
+        "allowance_exception": false,
         "classification": "PHOTOGRAPHY",
         "source_url": "https://unsplash.com/photos/GUICZru3TrQ",
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
-        "version": 1,
-        "camera_make": "SONY",
-        "camera_model": "ILCE-6700",
-        "source_claim": {
-          "process": "unknown",
-          "kind": "none",
-          "statement": ""
-        },
         "asset_id": "GUICZru3TrQ",
-        "allowance_exception": false
+        "version": 1,
+        "basis": "camera_reported",
+        "source_statement_sha256": "",
+        "camera_model": "ILCE-6700",
+        "provider": "unsplash",
+        "camera_make": "SONY",
+        "source_claim": {
+          "kind": "none",
+          "statement": "",
+          "process": "unknown"
+        }
       }
     },
     {
@@ -1160,8 +1236,8 @@
       "image_url": "https://unsplash.com/photos/tAbF4ZXijx8",
       "mood_votes": {
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "fcb36260c881f35c5cce",
@@ -1193,21 +1269,21 @@
       "window_hours": 96,
       "word": "Amende Honorable",
       "media_provenance": {
-        "source_claim": {
-          "kind": "none",
-          "process": "unknown",
-          "statement": ""
-        },
         "allowance_exception": false,
+        "basis": "camera_reported",
+        "version": 1,
         "classification": "PHOTOGRAPHY",
-        "source_statement_sha256": "",
         "asset_id": "tAbF4ZXijx8",
         "camera_model": "DC-GH5",
         "provider": "unsplash",
-        "version": 1,
-        "camera_make": "Panasonic",
+        "source_statement_sha256": "",
         "source_url": "https://unsplash.com/photos/tAbF4ZXijx8",
-        "basis": "camera_reported"
+        "source_claim": {
+          "kind": "none",
+          "statement": "",
+          "process": "unknown"
+        },
+        "camera_make": "Panasonic"
       }
     },
     {
@@ -1236,8 +1312,8 @@
       "image_url": "https://unsplash.com/photos/BD-sOzGXx38",
       "mood_votes": {
         "spot_on": 0,
-        "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "aa3dd858b6b1ee4bd4ea",
@@ -1269,21 +1345,21 @@
       "window_hours": 96,
       "word": "Entrepot",
       "media_provenance": {
+        "camera_make": "Canon",
+        "provider": "unsplash",
         "classification": "PHOTOGRAPHY",
         "basis": "camera_reported",
-        "camera_make": "Canon",
+        "version": 1,
         "source_url": "https://unsplash.com/photos/BD-sOzGXx38",
         "allowance_exception": false,
-        "provider": "unsplash",
-        "asset_id": "BD-sOzGXx38",
-        "version": 1,
         "camera_model": "EOS 200D",
+        "source_statement_sha256": "",
         "source_claim": {
+          "process": "unknown",
           "kind": "none",
-          "statement": "",
-          "process": "unknown"
+          "statement": ""
         },
-        "source_statement_sha256": ""
+        "asset_id": "BD-sOzGXx38"
       }
     },
     {
@@ -1300,8 +1376,8 @@
       ],
       "commissioned_thesis": "Across contemporary film culture, the most resonant creative conversations are turning toward deliberate restraint\u2014specifically, the discipline of scoring and storytelling that declines to instruct an audience how to feel. When a narrative withholds neat resolutions, an assertive soundtrack becomes an intrusion; choosing tacet, the musical directive to stay silent, treats ambiguity not as a void to be filled, but as an active space where viewers must supply their own judgment. In a media climate saturated with algorithmic nudges and heavy-handed cues, this quiet refusal to editorialize emotion registers as a rare form of respect.",
       "critic_scores": {
-        "semantic_alignment": 0.92,
-        "composite": 0.896
+        "composite": 0.896,
+        "semantic_alignment": 0.92
       },
       "date": "2026-12-08",
       "fallback_webp_path": "assets/pulse/2026-12-08.webp",
@@ -1311,9 +1387,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/TFRezw7pQwI",
       "mood_votes": {
-        "spot_on": 0,
+        "too_sunny": 0,
         "too_heavy": 0,
-        "too_sunny": 0
+        "spot_on": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "bf641282c677a767d593",
@@ -1345,21 +1421,21 @@
       "window_hours": 96,
       "word": "Tacet",
       "media_provenance": {
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
-        "asset_id": "TFRezw7pQwI",
-        "allowance_exception": false,
-        "source_claim": {
-          "process": "unknown",
-          "kind": "none",
-          "statement": ""
-        },
         "provider": "unsplash",
-        "version": 1,
+        "allowance_exception": false,
+        "camera_make": "SONY",
         "classification": "PHOTOGRAPHY",
         "source_url": "https://unsplash.com/photos/TFRezw7pQwI",
+        "source_statement_sha256": "",
+        "version": 1,
+        "source_claim": {
+          "statement": "",
+          "kind": "none",
+          "process": "unknown"
+        },
         "camera_model": "ILCE-7M3",
-        "camera_make": "SONY"
+        "basis": "camera_reported",
+        "asset_id": "TFRezw7pQwI"
       }
     },
     {
@@ -1387,8 +1463,8 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/hDCK8Y37zaU",
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0
       },
       "orbit_sources_matched": [],
@@ -1421,21 +1497,21 @@
       "window_hours": 96,
       "word": "Parvis",
       "media_provenance": {
-        "source_url": "https://unsplash.com/photos/hDCK8Y37zaU",
-        "camera_make": "SONY",
-        "source_statement_sha256": "",
         "provider": "unsplash",
-        "asset_id": "hDCK8Y37zaU",
-        "classification": "PHOTOGRAPHY",
-        "camera_model": "ILCE-7M3",
-        "basis": "camera_reported",
+        "source_statement_sha256": "",
+        "camera_make": "SONY",
         "allowance_exception": false,
-        "version": 1,
         "source_claim": {
           "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        }
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_url": "https://unsplash.com/photos/hDCK8Y37zaU",
+        "version": 1,
+        "camera_model": "ILCE-7M3",
+        "basis": "camera_reported",
+        "asset_id": "hDCK8Y37zaU",
+        "classification": "PHOTOGRAPHY"
       }
     },
     {
@@ -1452,8 +1528,8 @@
       ],
       "commissioned_thesis": "Across the day's strongest signals, spiritual guidance is functioning less as distant doctrine and more as an intimate, portable operating manual for modern unease. Listeners are turning to brief teachings, spoken affirmations, and accessible scripture prompts to steady financial anxiety, reframe setbacks, and use inner peace as a practical compass. Like a classic pocket breviary carried through ordinary hours, this devotional pulse compresses enduring reassurance into repeatable daily rhythms designed to be opened on demand.",
       "critic_scores": {
-        "composite": 0.936,
-        "semantic_alignment": 0.96
+        "semantic_alignment": 0.96,
+        "composite": 0.936
       },
       "date": "2026-12-06",
       "fallback_webp_path": "assets/pulse/2026-12-06.webp",
@@ -1464,8 +1540,8 @@
       "image_url": "https://unsplash.com/photos/BEBspjsE-bo",
       "mood_votes": {
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "e20b3c093823e4cccd37",
@@ -1497,21 +1573,21 @@
       "window_hours": 96,
       "word": "BREVIARY",
       "media_provenance": {
-        "classification": "PHOTOGRAPHY",
-        "version": 1,
-        "basis": "camera_reported",
+        "source_statement_sha256": "",
         "asset_id": "BEBspjsE-bo",
-        "camera_make": "Canon",
-        "allowance_exception": false,
         "source_url": "https://unsplash.com/photos/BEBspjsE-bo",
+        "basis": "camera_reported",
+        "camera_model": "EOS R50",
+        "allowance_exception": false,
         "source_claim": {
           "kind": "none",
-          "process": "unknown",
-          "statement": ""
+          "statement": "",
+          "process": "unknown"
         },
-        "source_statement_sha256": "",
+        "classification": "PHOTOGRAPHY",
         "provider": "unsplash",
-        "camera_model": "EOS R50"
+        "version": 1,
+        "camera_make": "Canon"
       }
     },
     {
@@ -1540,8 +1616,8 @@
       "image_url": "https://unsplash.com/photos/au-Kr_lw8k4",
       "mood_votes": {
         "too_sunny": 0,
-        "too_heavy": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_heavy": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "22e4b8202b94e3a7d19a",
@@ -1573,21 +1649,21 @@
       "window_hours": 96,
       "word": "Portcullis",
       "media_provenance": {
-        "source_claim": {
-          "statement": "",
-          "process": "unknown",
-          "kind": "none"
-        },
-        "classification": "PHOTOGRAPHY",
-        "source_statement_sha256": "",
-        "asset_id": "au-Kr_lw8k4",
-        "source_url": "https://unsplash.com/photos/au-Kr_lw8k4",
-        "camera_model": "ILCE-6100",
         "provider": "unsplash",
-        "camera_make": "SONY",
+        "classification": "PHOTOGRAPHY",
+        "source_url": "https://unsplash.com/photos/au-Kr_lw8k4",
         "allowance_exception": false,
         "basis": "camera_reported",
-        "version": 1
+        "version": 1,
+        "camera_make": "SONY",
+        "source_statement_sha256": "",
+        "camera_model": "ILCE-6100",
+        "asset_id": "au-Kr_lw8k4",
+        "source_claim": {
+          "kind": "none",
+          "statement": "",
+          "process": "unknown"
+        }
       }
     },
     {
@@ -1604,8 +1680,8 @@
       ],
       "commissioned_thesis": "Modern statecraft treats frontier semiconductors like a dammed reservoir, erected through export controls and bipartisan resolve to keep strategic compute within allied borders. Yet today's Senate scrutiny of Nvidia reveals a quieter physical truth: under immense commercial and geopolitical pressure, high-value silicon behaves less like a guarded vault asset and more like groundwater, finding microscopic seams in global distribution networks and trickling past the very barriers meant to contain it.",
       "critic_scores": {
-        "semantic_alignment": 0.92,
-        "composite": 0.892
+        "composite": 0.892,
+        "semantic_alignment": 0.92
       },
       "date": "2026-12-04",
       "fallback_webp_path": "assets/pulse/2026-12-04.webp",
@@ -1616,8 +1692,8 @@
       "image_url": "https://unsplash.com/photos/QyBNzUB6wlk",
       "mood_votes": {
         "too_sunny": 0,
-        "too_heavy": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_heavy": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "fb447f124797a078f58d",
@@ -1649,21 +1725,21 @@
       "window_hours": 96,
       "word": "SEEPAGE",
       "media_provenance": {
-        "allowance_exception": false,
-        "source_url": "https://unsplash.com/photos/QyBNzUB6wlk",
-        "camera_make": "Canon",
-        "version": 1,
-        "provider": "unsplash",
-        "camera_model": "Canon EOS 5DS R",
-        "asset_id": "QyBNzUB6wlk",
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
-        "classification": "PHOTOGRAPHY",
         "source_claim": {
           "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        }
+          "process": "unknown",
+          "statement": ""
+        },
+        "source_url": "https://unsplash.com/photos/QyBNzUB6wlk",
+        "version": 1,
+        "source_statement_sha256": "",
+        "camera_make": "Canon",
+        "camera_model": "Canon EOS 5DS R",
+        "provider": "unsplash",
+        "classification": "PHOTOGRAPHY",
+        "allowance_exception": false,
+        "asset_id": "QyBNzUB6wlk",
+        "basis": "camera_reported"
       }
     },
     {
@@ -1691,9 +1767,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/xScfyxth0U0",
       "mood_votes": {
-        "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0,
-        "spot_on": 0
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "271f4a9810f1f357c90b",
@@ -1725,21 +1801,21 @@
       "window_hours": 96,
       "word": "Cordon Sanitaire",
       "media_provenance": {
-        "classification": "PHOTOGRAPHY",
         "source_url": "https://unsplash.com/photos/xScfyxth0U0",
-        "camera_make": "SONY",
-        "allowance_exception": false,
-        "asset_id": "xScfyxth0U0",
-        "version": 1,
-        "camera_model": "ILCE-7RM5",
-        "basis": "camera_reported",
-        "source_statement_sha256": "",
         "provider": "unsplash",
+        "basis": "camera_reported",
+        "camera_model": "ILCE-7RM5",
         "source_claim": {
-          "statement": "",
+          "kind": "none",
           "process": "unknown",
-          "kind": "none"
-        }
+          "statement": ""
+        },
+        "camera_make": "SONY",
+        "classification": "PHOTOGRAPHY",
+        "allowance_exception": false,
+        "source_statement_sha256": "",
+        "version": 1,
+        "asset_id": "xScfyxth0U0"
       }
     },
     {
@@ -1756,8 +1832,8 @@
       ],
       "commissioned_thesis": "The anointing of a vivid aquatic hue for the year ahead marks a decisive break from seasons of cautious, beige minimalism. Rather than an aggressive neon jolt, this chromatic comeback arrives like a cool, water-thinned wash\u2014refreshing the visual field with lightness, clarity, and unapologetic delight. In a culture weary of monochrome restraint, Aquarelle names the moment pigment returns not as noise, but as relief.",
       "critic_scores": {
-        "composite": 0.906,
-        "semantic_alignment": 0.94
+        "semantic_alignment": 0.94,
+        "composite": 0.906
       },
       "date": "2026-12-02",
       "fallback_webp_path": "assets/pulse/2026-12-02.webp",
@@ -1768,8 +1844,8 @@
       "image_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
       "mood_votes": {
         "spot_on": 0,
-        "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "fe45031bde09bb836c64",
@@ -1801,21 +1877,21 @@
       "window_hours": 96,
       "word": "Aquarelle",
       "media_provenance": {
-        "provider": "unsplash",
-        "allowance_exception": false,
-        "camera_make": "Canon",
         "source_claim": {
           "kind": "none",
-          "process": "unknown",
-          "statement": ""
+          "statement": "",
+          "process": "unknown"
         },
-        "classification": "PHOTOGRAPHY",
-        "version": 1,
-        "source_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
+        "provider": "unsplash",
+        "camera_make": "Canon",
         "camera_model": "CanoScan LiDE 220",
-        "asset_id": "ZL8UKfJ1wtQ"
+        "basis": "camera_reported",
+        "version": 1,
+        "allowance_exception": false,
+        "asset_id": "ZL8UKfJ1wtQ",
+        "source_url": "https://unsplash.com/photos/ZL8UKfJ1wtQ",
+        "classification": "PHOTOGRAPHY",
+        "source_statement_sha256": ""
       }
     },
     {
@@ -1832,8 +1908,8 @@
       ],
       "commissioned_thesis": "As late autumn crests toward Thanksgiving, the day's strongest pulse is an intentional turn toward embodied community. Across staggered morning rhythms and neighborhood circles, isolated routines give way to shared sanctuaries where gratitude is practiced aloud rather than kept private. Ingathering captures this double motion: the quiet harvesting of thankfulness and the physical drawing-in of neighbors to celebrate the season together.",
       "critic_scores": {
-        "composite": 0.859,
-        "semantic_alignment": 0.88
+        "semantic_alignment": 0.88,
+        "composite": 0.859
       },
       "date": "2026-12-01",
       "fallback_webp_path": "assets/pulse/2026-12-01.webp",
@@ -1844,8 +1920,8 @@
       "image_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
       "mood_votes": {
         "spot_on": 0,
-        "too_heavy": 0,
-        "too_sunny": 0
+        "too_sunny": 0,
+        "too_heavy": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "316cd765476556556ec5",
@@ -1877,21 +1953,21 @@
       "window_hours": 96,
       "word": "Ingathering",
       "media_provenance": {
-        "source_claim": {
-          "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        },
+        "asset_id": "0Kq0aRjZ6x4",
         "source_statement_sha256": "",
         "version": 1,
-        "camera_make": "Leica",
-        "camera_model": "R4",
-        "asset_id": "0Kq0aRjZ6x4",
-        "provider": "unsplash",
         "basis": "camera_reported",
-        "source_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
+        "source_claim": {
+          "process": "unknown",
+          "kind": "none",
+          "statement": ""
+        },
         "classification": "PHOTOGRAPHY",
-        "allowance_exception": false
+        "allowance_exception": false,
+        "camera_model": "R4",
+        "source_url": "https://unsplash.com/photos/0Kq0aRjZ6x4",
+        "provider": "unsplash",
+        "camera_make": "Leica"
       }
     },
     {
@@ -1919,9 +1995,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/nUmWcosrrM0",
       "mood_votes": {
-        "too_sunny": 0,
         "too_heavy": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "5dd46e64231e75231cb2",
@@ -1953,21 +2029,21 @@
       "window_hours": 96,
       "word": "Matins",
       "media_provenance": {
-        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "source_url": "https://unsplash.com/photos/nUmWcosrrM0",
+        "camera_model": "DC-G91",
         "provider": "unsplash",
-        "version": 1,
         "source_claim": {
           "kind": "none",
-          "statement": "",
-          "process": "unknown"
+          "process": "unknown",
+          "statement": ""
         },
-        "camera_model": "DC-G91",
-        "camera_make": "Panasonic",
-        "source_url": "https://unsplash.com/photos/nUmWcosrrM0",
         "source_statement_sha256": "",
-        "basis": "camera_reported",
+        "camera_make": "Panasonic",
+        "classification": "PHOTOGRAPHY",
         "asset_id": "nUmWcosrrM0",
-        "allowance_exception": false
+        "allowance_exception": false,
+        "version": 1
       }
     },
     {
@@ -1996,8 +2072,8 @@
       "image_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
       "mood_votes": {
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "852b64af7ce99bb3d6c2",
@@ -2029,21 +2105,21 @@
       "window_hours": 96,
       "word": "Narthex",
       "media_provenance": {
-        "source_statement_sha256": "",
-        "allowance_exception": false,
-        "asset_id": "LCW4EWNW7Fw",
-        "camera_make": "NIKON CORPORATION",
-        "classification": "PHOTOGRAPHY",
         "provider": "unsplash",
+        "camera_model": "NIKON Z 6",
+        "source_statement_sha256": "",
         "source_claim": {
           "kind": "none",
           "process": "unknown",
           "statement": ""
         },
-        "basis": "camera_reported",
-        "camera_model": "NIKON Z 6",
         "source_url": "https://unsplash.com/photos/LCW4EWNW7Fw",
-        "version": 1
+        "camera_make": "NIKON CORPORATION",
+        "allowance_exception": false,
+        "version": 1,
+        "asset_id": "LCW4EWNW7Fw",
+        "basis": "camera_reported",
+        "classification": "PHOTOGRAPHY"
       }
     },
     {
@@ -2071,8 +2147,8 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/0uRJY0sStM0",
       "mood_votes": {
-        "too_sunny": 0,
         "too_heavy": 0,
+        "too_sunny": 0,
         "spot_on": 0
       },
       "orbit_sources_matched": [],
@@ -2105,21 +2181,21 @@
       "window_hours": 96,
       "word": "Vigil",
       "media_provenance": {
-        "camera_model": "Canon EOS 1300D",
-        "provider": "unsplash",
-        "version": 1,
-        "source_url": "https://unsplash.com/photos/0uRJY0sStM0",
         "basis": "camera_reported",
+        "provider": "unsplash",
         "classification": "PHOTOGRAPHY",
+        "source_statement_sha256": "",
+        "camera_make": "Canon",
+        "source_url": "https://unsplash.com/photos/0uRJY0sStM0",
+        "version": 1,
         "source_claim": {
-          "kind": "none",
           "statement": "",
+          "kind": "none",
           "process": "unknown"
         },
+        "asset_id": "0uRJY0sStM0",
         "allowance_exception": false,
-        "camera_make": "Canon",
-        "source_statement_sha256": "",
-        "asset_id": "0uRJY0sStM0"
+        "camera_model": "Canon EOS 1300D"
       }
     },
     {
@@ -2136,8 +2212,8 @@
       ],
       "commissioned_thesis": "Across today's strongest signals, the holiday is being lifted out of retail noise and examined as a serious theological and cultural posture. Even from an outsider's transatlantic vantage point, the ritual of pausing to give thanks reads as a counter-cultural discipline: naming what is good without pretending we earned all of it. Benediction captures that precise hinge between table and liturgy\u2014the moment before consumption when speech turns plenty into grace.",
       "critic_scores": {
-        "semantic_alignment": 0.9,
-        "composite": 0.906
+        "composite": 0.906,
+        "semantic_alignment": 0.9
       },
       "date": "2026-11-27",
       "fallback_webp_path": "assets/pulse/2026-11-27.webp",
@@ -2147,9 +2223,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/ozDFb-HMi6w",
       "mood_votes": {
-        "too_heavy": 0,
+        "spot_on": 0,
         "too_sunny": 0,
-        "spot_on": 0
+        "too_heavy": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "6183f1a99bac689759fc",
@@ -2181,21 +2257,21 @@
       "window_hours": 96,
       "word": "Benediction",
       "media_provenance": {
-        "source_statement_sha256": "",
-        "camera_make": "Apple",
-        "basis": "camera_reported",
-        "asset_id": "ozDFb-HMi6w",
-        "version": 1,
+        "allowance_exception": false,
         "classification": "PHOTOGRAPHY",
+        "asset_id": "ozDFb-HMi6w",
+        "source_statement_sha256": "",
+        "version": 1,
         "camera_model": "iPhone 12 Pro",
         "provider": "unsplash",
+        "basis": "camera_reported",
+        "source_url": "https://unsplash.com/photos/ozDFb-HMi6w",
+        "camera_make": "Apple",
         "source_claim": {
           "process": "unknown",
           "statement": "",
           "kind": "none"
-        },
-        "allowance_exception": false,
-        "source_url": "https://unsplash.com/photos/ozDFb-HMi6w"
+        }
       }
     },
     {
@@ -2223,9 +2299,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/uNGVQJr2bYM",
       "mood_votes": {
-        "too_heavy": 0,
         "spot_on": 0,
-        "too_sunny": 0
+        "too_sunny": 0,
+        "too_heavy": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "9cf799bbc514a71080cb",
@@ -2257,21 +2333,21 @@
       "window_hours": 96,
       "word": "Doxology",
       "media_provenance": {
-        "source_url": "https://unsplash.com/photos/uNGVQJr2bYM",
-        "version": 1,
+        "allowance_exception": false,
+        "source_claim": {
+          "process": "unknown",
+          "statement": "",
+          "kind": "none"
+        },
         "camera_make": "NIKON CORPORATION",
         "classification": "PHOTOGRAPHY",
         "provider": "unsplash",
-        "source_statement_sha256": "",
-        "allowance_exception": false,
         "camera_model": "NIKON Z 6",
         "basis": "camera_reported",
         "asset_id": "uNGVQJr2bYM",
-        "source_claim": {
-          "kind": "none",
-          "process": "unknown",
-          "statement": ""
-        }
+        "version": 1,
+        "source_statement_sha256": "",
+        "source_url": "https://unsplash.com/photos/uNGVQJr2bYM"
       }
     },
     {
@@ -2288,8 +2364,8 @@
       ],
       "commissioned_thesis": "The day's strongest signal reframes seasonal thanksgiving not as a grand, once-a-year performance, but as an accessible, even playful weekly discipline. Borrowed from musical notation, a grace note is a brief embellishment that leaves the underlying meter intact while subtly lifting the entire phrase. In the same way, weaving modest, repeatable exercises of gratitude into an unremarkable week alters the emotional key of daily life without demanding solemnity or spectacle.",
       "critic_scores": {
-        "composite": 0.844,
-        "semantic_alignment": 0.86
+        "semantic_alignment": 0.86,
+        "composite": 0.844
       },
       "date": "2026-11-25",
       "fallback_webp_path": "assets/pulse/2026-11-25.webp",
@@ -2299,9 +2375,9 @@
       "image_data_uri": "",
       "image_url": "https://unsplash.com/photos/z4dzjjgM_JY",
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "spot_on": 0
       },
       "orbit_sources_matched": [],
       "publication_id": "7cad20d4f4798a3d5cfa",
@@ -2334,20 +2410,20 @@
       "word": "Grace Note",
       "media_provenance": {
         "source_statement_sha256": "",
-        "classification": "PHOTOGRAPHY",
-        "basis": "camera_reported",
-        "provider": "unsplash",
         "allowance_exception": false,
-        "source_url": "https://unsplash.com/photos/z4dzjjgM_JY",
-        "source_claim": {
-          "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        },
-        "asset_id": "z4dzjjgM_JY",
+        "basis": "camera_reported",
+        "classification": "PHOTOGRAPHY",
+        "provider": "unsplash",
         "version": 1,
+        "source_url": "https://unsplash.com/photos/z4dzjjgM_JY",
         "camera_model": "Canon EOS 1200D",
-        "camera_make": "Canon"
+        "asset_id": "z4dzjjgM_JY",
+        "camera_make": "Canon",
+        "source_claim": {
+          "process": "unknown",
+          "statement": "",
+          "kind": "none"
+        }
       }
     },
     {
@@ -2379,9 +2455,9 @@
       "image_url": "https://unsplash.com/photos/sJh8Gw9ngHA",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
+        "too_heavy": 0,
         "spot_on": 0,
-        "too_sunny": 0,
-        "too_heavy": 0
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -2415,21 +2491,21 @@
       "window_hours": 96,
       "word": "Parallax",
       "media_provenance": {
-        "provider": "unsplash",
+        "allowance_exception": false,
+        "source_statement_sha256": "",
         "version": 1,
         "source_url": "https://unsplash.com/photos/sJh8Gw9ngHA",
+        "classification": "PHOTOGRAPHY",
+        "asset_id": "sJh8Gw9ngHA",
+        "provider": "unsplash",
         "source_claim": {
-          "statement": "",
           "kind": "none",
-          "process": "unknown"
+          "process": "unknown",
+          "statement": ""
         },
         "camera_model": "NIKON Z 6",
-        "source_statement_sha256": "",
-        "allowance_exception": false,
         "basis": "camera_reported",
-        "classification": "PHOTOGRAPHY",
-        "camera_make": "NIKON CORPORATION",
-        "asset_id": "sJh8Gw9ngHA"
+        "camera_make": "NIKON CORPORATION"
       }
     },
     {
@@ -2461,8 +2537,8 @@
       "image_url": "https://unsplash.com/photos/QxJZTA0JbpI",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0
       },
       "orbit_contribution_pct": 62.0,
@@ -2497,21 +2573,21 @@
       "window_hours": 96,
       "word": "Prolepsis",
       "media_provenance": {
+        "asset_id": "QxJZTA0JbpI",
+        "source_statement_sha256": "",
         "classification": "PHOTOGRAPHY",
-        "provider": "unsplash",
+        "allowance_exception": false,
+        "source_url": "https://unsplash.com/photos/QxJZTA0JbpI",
+        "camera_make": "Canon",
+        "camera_model": "Canon EOS M100",
         "version": 1,
         "source_claim": {
           "statement": "",
           "kind": "none",
           "process": "unknown"
         },
-        "asset_id": "QxJZTA0JbpI",
-        "source_statement_sha256": "",
-        "camera_make": "Canon",
-        "basis": "camera_reported",
-        "allowance_exception": false,
-        "camera_model": "Canon EOS M100",
-        "source_url": "https://unsplash.com/photos/QxJZTA0JbpI"
+        "provider": "unsplash",
+        "basis": "camera_reported"
       }
     },
     {
@@ -2543,9 +2619,9 @@
       "image_url": "https://unsplash.com/photos/eQ2Z9ay9Wws",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "too_sunny": 0,
         "too_heavy": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -2579,21 +2655,21 @@
       "window_hours": 96,
       "word": "Apocrypha",
       "media_provenance": {
-        "camera_make": "Canon",
-        "source_url": "https://unsplash.com/photos/eQ2Z9ay9Wws",
-        "asset_id": "eQ2Z9ay9Wws",
-        "allowance_exception": false,
-        "source_statement_sha256": "",
-        "camera_model": "Canon EOS 5D Mark III",
-        "version": 1,
-        "provider": "unsplash",
-        "basis": "camera_reported",
-        "classification": "PHOTOGRAPHY",
         "source_claim": {
-          "statement": "",
+          "kind": "none",
           "process": "unknown",
-          "kind": "none"
-        }
+          "statement": ""
+        },
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "classification": "PHOTOGRAPHY",
+        "camera_model": "Canon EOS 5D Mark III",
+        "camera_make": "Canon",
+        "version": 1,
+        "source_statement_sha256": "",
+        "allowance_exception": false,
+        "source_url": "https://unsplash.com/photos/eQ2Z9ay9Wws",
+        "asset_id": "eQ2Z9ay9Wws"
       }
     },
     {
@@ -2626,8 +2702,8 @@
       "macro_contribution_pct": 38.0,
       "mood_votes": {
         "spot_on": 0,
-        "too_heavy": 0,
-        "too_sunny": 0
+        "too_sunny": 0,
+        "too_heavy": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -2661,20 +2737,20 @@
       "window_hours": 96,
       "word": "Fabulation",
       "media_provenance": {
-        "allowance_exception": false,
+        "source_statement_sha256": "",
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "camera_model": "X-T4",
+        "asset_id": "kbd1oAf-9Ms",
         "source_claim": {
-          "process": "unknown",
           "statement": "",
+          "process": "unknown",
           "kind": "none"
         },
-        "asset_id": "kbd1oAf-9Ms",
-        "camera_make": "FUJIFILM",
-        "camera_model": "X-T4",
         "version": 1,
-        "provider": "unsplash",
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
-        "classification": "PHOTOGRAPHY",
+        "camera_make": "FUJIFILM",
+        "allowance_exception": false,
         "source_url": "https://unsplash.com/photos/kbd1oAf-9Ms"
       }
     },
@@ -2708,8 +2784,8 @@
       "macro_contribution_pct": 38.0,
       "mood_votes": {
         "too_sunny": 0,
-        "too_heavy": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_heavy": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -2743,21 +2819,21 @@
       "window_hours": 96,
       "word": "Simulacrum",
       "media_provenance": {
+        "asset_id": "R5afJZi-NvY",
         "allowance_exception": false,
+        "classification": "PHOTOGRAPHY",
+        "basis": "camera_reported",
+        "version": 1,
         "camera_model": "NIKON Z 6_2",
-        "provider": "unsplash",
+        "source_statement_sha256": "",
+        "source_url": "https://unsplash.com/photos/R5afJZi-NvY",
         "source_claim": {
           "process": "unknown",
           "kind": "none",
           "statement": ""
         },
-        "camera_make": "NIKON CORPORATION",
-        "basis": "camera_reported",
-        "version": 1,
-        "asset_id": "R5afJZi-NvY",
-        "source_statement_sha256": "",
-        "source_url": "https://unsplash.com/photos/R5afJZi-NvY",
-        "classification": "PHOTOGRAPHY"
+        "provider": "unsplash",
+        "camera_make": "NIKON CORPORATION"
       }
     },
     {
@@ -2825,21 +2901,21 @@
       "window_hours": 96,
       "word": "Interstice",
       "media_provenance": {
+        "asset_id": "vuNTWzg4zdo",
+        "version": 1,
+        "camera_make": "OLYMPUS IMAGING CORP.",
         "source_url": "https://unsplash.com/photos/vuNTWzg4zdo",
         "allowance_exception": false,
-        "provider": "unsplash",
-        "camera_make": "OLYMPUS IMAGING CORP.",
-        "version": 1,
-        "basis": "camera_reported",
-        "camera_model": "E-M5",
-        "classification": "PHOTOGRAPHY",
         "source_statement_sha256": "",
-        "asset_id": "vuNTWzg4zdo",
         "source_claim": {
-          "kind": "none",
           "statement": "",
-          "process": "unknown"
-        }
+          "process": "unknown",
+          "kind": "none"
+        },
+        "classification": "PHOTOGRAPHY",
+        "camera_model": "E-M5",
+        "provider": "unsplash",
+        "basis": "camera_reported"
       }
     },
     {
@@ -2908,20 +2984,20 @@
       "word": "Palimpsest",
       "media_provenance": {
         "version": 1,
+        "provider": "unsplash",
+        "camera_model": "NIKON D750",
+        "camera_make": "NIKON CORPORATION",
         "source_claim": {
           "process": "unknown",
-          "statement": "",
-          "kind": "none"
+          "kind": "none",
+          "statement": ""
         },
         "source_url": "https://unsplash.com/photos/iYcuJQaVTvg",
-        "basis": "camera_reported",
-        "source_statement_sha256": "",
-        "camera_model": "NIKON D750",
-        "asset_id": "iYcuJQaVTvg",
-        "provider": "unsplash",
-        "camera_make": "NIKON CORPORATION",
         "classification": "PHOTOGRAPHY",
-        "allowance_exception": false
+        "basis": "camera_reported",
+        "allowance_exception": false,
+        "asset_id": "iYcuJQaVTvg",
+        "source_statement_sha256": ""
       }
     },
     {
@@ -2953,9 +3029,9 @@
       "image_url": "https://unsplash.com/photos/NcdG9mK3PBY",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "too_sunny": 0,
         "too_heavy": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -2989,21 +3065,21 @@
       "window_hours": 96,
       "word": "Communion",
       "media_provenance": {
-        "basis": "camera_reported",
-        "provider": "unsplash",
-        "camera_make": "Canon",
-        "allowance_exception": false,
-        "version": 1,
+        "source_url": "https://unsplash.com/photos/NcdG9mK3PBY",
+        "classification": "PHOTOGRAPHY",
         "asset_id": "NcdG9mK3PBY",
         "camera_model": "Canon EOS REBEL SL1",
-        "source_statement_sha256": "",
-        "classification": "PHOTOGRAPHY",
+        "allowance_exception": false,
+        "version": 1,
+        "basis": "camera_reported",
+        "camera_make": "Canon",
+        "provider": "unsplash",
         "source_claim": {
-          "process": "unknown",
           "statement": "",
-          "kind": "none"
+          "kind": "none",
+          "process": "unknown"
         },
-        "source_url": "https://unsplash.com/photos/NcdG9mK3PBY"
+        "source_statement_sha256": ""
       }
     },
     {
@@ -3021,8 +3097,8 @@
       ],
       "commissioned_thesis": "The open-source AI ecosystem faces its ultimate infrastructural rite of passage: cutting ties with proprietary hardware hegemony. 'Acephaly' captures both the literal decapitation metaphor of breaking NVIDIA's monopoly and the decentralized, headless architecture necessary for truly autonomous intelligence commons.",
       "critic_scores": {
-        "semantic_alignment": 0.73,
-        "composite": 0.713
+        "composite": 0.713,
+        "semantic_alignment": 0.73
       },
       "date": "2026-11-16",
       "dominant_category": "AI & Distributed Systems",
@@ -3071,21 +3147,21 @@
       "window_hours": 96,
       "word": "Acephaly",
       "media_provenance": {
-        "classification": "PHOTOGRAPHY",
-        "source_claim": {
-          "process": "unknown",
-          "statement": "",
-          "kind": "none"
-        },
-        "asset_id": "pS6GsfrQZDk",
-        "source_url": "https://unsplash.com/photos/pS6GsfrQZDk",
-        "camera_model": "EOS 70D",
-        "allowance_exception": false,
-        "basis": "camera_reported",
-        "source_statement_sha256": "",
         "provider": "unsplash",
+        "classification": "PHOTOGRAPHY",
+        "camera_make": "Canon",
+        "source_statement_sha256": "",
         "version": 1,
-        "camera_make": "Canon"
+        "basis": "camera_reported",
+        "source_url": "https://unsplash.com/photos/pS6GsfrQZDk",
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        },
+        "allowance_exception": false,
+        "asset_id": "pS6GsfrQZDk",
+        "camera_model": "EOS 70D"
       }
     },
     {
@@ -3117,8 +3193,8 @@
       "image_url": "https://unsplash.com/photos/jFCsSviIW9A",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0
       },
       "orbit_contribution_pct": 62.0,
@@ -3153,21 +3229,21 @@
       "window_hours": 96,
       "word": "INTERREGNUM",
       "media_provenance": {
-        "version": 1,
-        "asset_id": "jFCsSviIW9A",
         "camera_model": "iPhone 13 Pro Max",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "classification": "PHOTOGRAPHY",
         "source_claim": {
           "kind": "none",
           "process": "unknown",
           "statement": ""
         },
-        "basis": "camera_reported",
-        "source_statement_sha256": "",
         "source_url": "https://unsplash.com/photos/jFCsSviIW9A",
-        "camera_make": "Apple",
+        "source_statement_sha256": "",
+        "version": 1,
         "allowance_exception": false,
-        "classification": "PHOTOGRAPHY",
-        "provider": "unsplash"
+        "camera_make": "Apple",
+        "asset_id": "jFCsSviIW9A"
       }
     },
     {
@@ -3185,8 +3261,8 @@
       ],
       "commissioned_thesis": "Cluster 78 reflects on the profound artistic paradox of clothing the formless divine in sensory material. Creators and animators confront the tension of absence and manifestation, using deliberate visual craft to render the invisible presence palpable without reducing its sacred mystery.",
       "critic_scores": {
-        "semantic_alignment": 0.72,
-        "composite": 0.691
+        "composite": 0.691,
+        "semantic_alignment": 0.72
       },
       "date": "2026-11-14",
       "dominant_category": "AI & Distributed Systems",
@@ -3199,9 +3275,9 @@
       "image_url": "https://unsplash.com/photos/qgJF8MsO_b4",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "spot_on": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3235,21 +3311,21 @@
       "window_hours": 96,
       "word": "Effigiation",
       "media_provenance": {
-        "source_statement_sha256": "",
-        "camera_model": "",
-        "provider": "unsplash",
-        "source_claim": {
-          "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        },
-        "camera_make": "",
+        "allowance_exception": true,
         "classification": "UNVERIFIED_IMAGE",
         "asset_id": "qgJF8MsO_b4",
-        "allowance_exception": true,
+        "source_statement_sha256": "",
+        "camera_make": "",
         "basis": "insufficient_evidence",
+        "provider": "unsplash",
         "source_url": "https://unsplash.com/photos/qgJF8MsO_b4",
-        "version": 1
+        "camera_model": "",
+        "version": 1,
+        "source_claim": {
+          "kind": "none",
+          "process": "unknown",
+          "statement": ""
+        }
       }
     },
     {
@@ -3317,21 +3393,21 @@
       "window_hours": 96,
       "word": "Epiphany",
       "media_provenance": {
-        "camera_make": "Canon",
-        "source_url": "https://unsplash.com/photos/oiXkO7p2UfI",
-        "provider": "unsplash",
-        "classification": "PHOTOGRAPHY",
-        "allowance_exception": false,
-        "source_statement_sha256": "",
-        "asset_id": "oiXkO7p2UfI",
-        "source_claim": {
-          "process": "unknown",
-          "kind": "none",
-          "statement": ""
-        },
         "basis": "camera_reported",
+        "source_claim": {
+          "statement": "",
+          "process": "unknown",
+          "kind": "none"
+        },
+        "version": 1,
+        "classification": "PHOTOGRAPHY",
         "camera_model": "Canon EOS 6D",
-        "version": 1
+        "asset_id": "oiXkO7p2UfI",
+        "provider": "unsplash",
+        "allowance_exception": false,
+        "source_url": "https://unsplash.com/photos/oiXkO7p2UfI",
+        "camera_make": "Canon",
+        "source_statement_sha256": ""
       }
     },
     {
@@ -3349,8 +3425,8 @@
       ],
       "commissioned_thesis": "The archetypal tragedy of Samson reflects humanity's perennial tension between primal, destructive appetite and divine consecration. By examining a consecrated figure who repeatedly compromises his calling, the narrative highlights the necessity of a redemptive archetype whose desires remain uncorrupted.",
       "critic_scores": {
-        "semantic_alignment": 0.74,
-        "composite": 0.702
+        "composite": 0.702,
+        "semantic_alignment": 0.74
       },
       "date": "2026-11-12",
       "dominant_category": "AI & Distributed Systems",
@@ -3363,9 +3439,9 @@
       "image_url": "https://unsplash.com/photos/N638YNcpDRA",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
+        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0,
-        "spot_on": 0
+        "too_heavy": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3400,20 +3476,20 @@
       "word": "Chrysalis",
       "media_provenance": {
         "version": 1,
+        "asset_id": "N638YNcpDRA",
+        "source_statement_sha256": "",
+        "source_url": "https://unsplash.com/photos/N638YNcpDRA",
+        "allowance_exception": false,
         "classification": "PHOTOGRAPHY",
         "source_claim": {
           "statement": "",
           "kind": "none",
           "process": "unknown"
         },
-        "source_statement_sha256": "",
+        "camera_make": "Canon",
         "basis": "camera_reported",
-        "provider": "unsplash",
         "camera_model": "Canon EOS 80D",
-        "source_url": "https://unsplash.com/photos/N638YNcpDRA",
-        "allowance_exception": false,
-        "asset_id": "N638YNcpDRA",
-        "camera_make": "Canon"
+        "provider": "unsplash"
       }
     },
     {
@@ -3445,9 +3521,9 @@
       "image_url": "https://unsplash.com/photos/TZIfSXLgqv0",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0,
-        "spot_on": 0
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3481,21 +3557,21 @@
       "window_hours": 96,
       "word": "KENOSIS",
       "media_provenance": {
-        "version": 1,
-        "allowance_exception": false,
-        "asset_id": "TZIfSXLgqv0",
-        "basis": "camera_reported",
-        "source_url": "https://unsplash.com/photos/TZIfSXLgqv0",
-        "source_claim": {
-          "kind": "none",
-          "statement": "",
-          "process": "unknown"
-        },
-        "camera_model": "ILCE-7M4",
-        "camera_make": "SONY",
         "provider": "unsplash",
+        "camera_make": "SONY",
+        "version": 1,
+        "basis": "camera_reported",
+        "source_claim": {
+          "statement": "",
+          "process": "unknown",
+          "kind": "none"
+        },
+        "source_url": "https://unsplash.com/photos/TZIfSXLgqv0",
+        "source_statement_sha256": "",
+        "allowance_exception": false,
+        "camera_model": "ILCE-7M4",
         "classification": "PHOTOGRAPHY",
-        "source_statement_sha256": ""
+        "asset_id": "TZIfSXLgqv0"
       }
     },
     {
@@ -3513,8 +3589,8 @@
       ],
       "commissioned_thesis": "The archetypal figure of Samson embodies how extraordinary strength coexists with profound vulnerability. Rather than a straightforward hero, his erratic desires and tragic flaws expose the fragility of human power, pointing toward an enduring cultural yearning for redemption born out of deeply flawed institutions and fragmented leaders.",
       "critic_scores": {
-        "semantic_alignment": 0.72,
-        "composite": 0.704
+        "composite": 0.704,
+        "semantic_alignment": 0.72
       },
       "date": "2026-11-10",
       "dominant_category": "AI & Distributed Systems",
@@ -3527,9 +3603,9 @@
       "image_url": "https://unsplash.com/photos/FMNRnXT4ffg",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "too_sunny": 0,
+        "spot_on": 0,
         "too_heavy": 0,
-        "spot_on": 0
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3563,21 +3639,21 @@
       "window_hours": 96,
       "word": "Hamartia",
       "media_provenance": {
-        "asset_id": "FMNRnXT4ffg",
-        "camera_make": "NIKON CORPORATION",
-        "source_url": "https://unsplash.com/photos/FMNRnXT4ffg",
-        "source_statement_sha256": "",
-        "classification": "PHOTOGRAPHY",
+        "camera_model": "NIKON D810",
         "allowance_exception": false,
+        "provider": "unsplash",
         "version": 1,
+        "classification": "PHOTOGRAPHY",
+        "source_statement_sha256": "",
         "source_claim": {
-          "process": "unknown",
           "statement": "",
+          "process": "unknown",
           "kind": "none"
         },
+        "source_url": "https://unsplash.com/photos/FMNRnXT4ffg",
         "basis": "camera_reported",
-        "provider": "unsplash",
-        "camera_model": "NIKON D810"
+        "camera_make": "NIKON CORPORATION",
+        "asset_id": "FMNRnXT4ffg"
       }
     },
     {
@@ -3645,21 +3721,21 @@
       "window_hours": 96,
       "word": "Numen",
       "media_provenance": {
-        "provider": "unsplash",
         "source_statement_sha256": "",
+        "camera_make": "FUJIFILM",
+        "asset_id": "KXtMGheovdw",
+        "version": 1,
+        "source_url": "https://unsplash.com/photos/KXtMGheovdw",
         "source_claim": {
+          "statement": "",
           "process": "unknown",
-          "kind": "none",
-          "statement": ""
+          "kind": "none"
         },
-        "basis": "camera_reported",
-        "allowance_exception": false,
         "camera_model": "X-T1",
         "classification": "PHOTOGRAPHY",
-        "source_url": "https://unsplash.com/photos/KXtMGheovdw",
-        "version": 1,
-        "camera_make": "FUJIFILM",
-        "asset_id": "KXtMGheovdw"
+        "basis": "camera_reported",
+        "allowance_exception": false,
+        "provider": "unsplash"
       }
     },
     {
@@ -3677,8 +3753,8 @@
       ],
       "commissioned_thesis": "In an era saturated by mechanized logic and material acceleration, there is a quiet, insurgent impulse toward the unseen\u2014an exploration of how creative consciousness communes with transcendent breath. Studio practice transforms into a sanctuary where human agency engages the immaterial, framing artistic endeavor not as mere production, but as an ongoing dialogue with animating spirit.",
       "critic_scores": {
-        "composite": 0.688,
-        "semantic_alignment": 0.72
+        "semantic_alignment": 0.72,
+        "composite": 0.688
       },
       "date": "2026-11-08",
       "dominant_category": "AI & Distributed Systems",
@@ -3691,9 +3767,9 @@
       "image_url": "https://unsplash.com/photos/2I-k5FuJo0s",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
+        "spot_on": 0,
         "too_heavy": 0,
-        "too_sunny": 0,
-        "spot_on": 0
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3727,21 +3803,21 @@
       "window_hours": 96,
       "word": "Pneuma",
       "media_provenance": {
-        "source_url": "https://unsplash.com/photos/2I-k5FuJo0s",
-        "provider": "unsplash",
+        "allowance_exception": false,
+        "camera_model": "NIKON D600",
+        "source_statement_sha256": "",
         "version": 1,
+        "classification": "PHOTOGRAPHY",
         "source_claim": {
-          "process": "unknown",
           "kind": "none",
+          "process": "unknown",
           "statement": ""
         },
-        "source_statement_sha256": "",
-        "camera_model": "NIKON D600",
-        "allowance_exception": false,
         "asset_id": "2I-k5FuJo0s",
-        "camera_make": "NIKON CORPORATION",
         "basis": "camera_reported",
-        "classification": "PHOTOGRAPHY"
+        "provider": "unsplash",
+        "source_url": "https://unsplash.com/photos/2I-k5FuJo0s",
+        "camera_make": "NIKON CORPORATION"
       }
     },
     {
@@ -3759,8 +3835,8 @@
       ],
       "commissioned_thesis": "Tesla's winding down of the Cybertruck marks the swift transition of aggressive, futuristic industrial design into an immediate cultural artifact. The abrupt halt captures a pivotal tech hubris turning overnight into an abandoned steel curiosity.",
       "critic_scores": {
-        "semantic_alignment": 0.66,
-        "composite": 0.662
+        "composite": 0.662,
+        "semantic_alignment": 0.66
       },
       "date": "2026-11-07",
       "dominant_category": "AI & Distributed Systems",
@@ -3773,9 +3849,9 @@
       "image_url": "https://unsplash.com/photos/igBubhh6IoA",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
+        "too_heavy": 0,
         "spot_on": 0,
-        "too_sunny": 0,
-        "too_heavy": 0
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3811,21 +3887,21 @@
       "photo_selection_policy_date": "2026-11-07",
       "photo_selection_policy": "owner-approved-best-safe-photo",
       "media_provenance": {
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
         "provider": "unsplash",
-        "version": 1,
-        "source_url": "https://unsplash.com/photos/igBubhh6IoA",
-        "classification": "PHOTOGRAPHY",
-        "allowance_exception": false,
+        "basis": "camera_reported",
         "source_claim": {
-          "statement": "",
           "kind": "none",
-          "process": "unknown"
+          "process": "unknown",
+          "statement": ""
         },
-        "asset_id": "igBubhh6IoA",
+        "source_url": "https://unsplash.com/photos/igBubhh6IoA",
+        "allowance_exception": false,
+        "source_statement_sha256": "",
         "camera_model": "L1D-20c",
-        "camera_make": "Hasselblad"
+        "camera_make": "Hasselblad",
+        "classification": "PHOTOGRAPHY",
+        "asset_id": "igBubhh6IoA",
+        "version": 1
       }
     },
     {
@@ -3858,8 +3934,8 @@
       "macro_contribution_pct": 38.0,
       "mood_votes": {
         "spot_on": 0,
-        "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "too_sunny": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3893,21 +3969,21 @@
       "window_hours": 96,
       "word": "Lattice",
       "media_provenance": {
-        "source_statement_sha256": "",
-        "basis": "camera_reported",
+        "version": 1,
         "camera_make": "FUJIFILM",
+        "basis": "camera_reported",
         "provider": "unsplash",
         "asset_id": "beWrUq3HM4k",
-        "version": 1,
         "source_claim": {
           "kind": "none",
-          "process": "unknown",
-          "statement": ""
+          "statement": "",
+          "process": "unknown"
         },
+        "source_statement_sha256": "",
         "classification": "PHOTOGRAPHY",
         "allowance_exception": false,
-        "camera_model": "X100F",
-        "source_url": "https://unsplash.com/photos/beWrUq3HM4k"
+        "source_url": "https://unsplash.com/photos/beWrUq3HM4k",
+        "camera_model": "X100F"
       }
     },
     {
@@ -3925,8 +4001,8 @@
       ],
       "commissioned_thesis": "As the physical footprint of artificial intelligence collides with local geography, data centers cease to be invisible clouds and become fiercely contested territory on electoral ballots, transforming quiet community unease into active political resistance against industrial sprawl.",
       "critic_scores": {
-        "semantic_alignment": 0.7,
-        "composite": 0.688
+        "composite": 0.688,
+        "semantic_alignment": 0.7
       },
       "date": "2026-11-04",
       "dominant_category": "AI & Distributed Systems",
@@ -3939,9 +4015,9 @@
       "image_url": "https://unsplash.com/photos/ZWH6Wm4rUw4",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "spot_on": 0,
         "too_heavy": 0,
-        "too_sunny": 0
+        "too_sunny": 0,
+        "spot_on": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -3975,21 +4051,21 @@
       "window_hours": 96,
       "word": "Imposition",
       "media_provenance": {
-        "version": 1,
-        "basis": "camera_reported",
-        "asset_id": "ZWH6Wm4rUw4",
-        "allowance_exception": false,
+        "camera_make": "Canon",
         "source_statement_sha256": "",
-        "camera_model": "Canon EOS 77D",
-        "provider": "unsplash",
-        "classification": "PHOTOGRAPHY",
         "source_url": "https://unsplash.com/photos/ZWH6Wm4rUw4",
+        "provider": "unsplash",
+        "camera_model": "Canon EOS 77D",
         "source_claim": {
           "process": "unknown",
           "statement": "",
           "kind": "none"
         },
-        "camera_make": "Canon"
+        "version": 1,
+        "basis": "camera_reported",
+        "allowance_exception": false,
+        "asset_id": "ZWH6Wm4rUw4",
+        "classification": "PHOTOGRAPHY"
       }
     },
     {
@@ -4007,8 +4083,8 @@
       ],
       "commissioned_thesis": "The discourse around AI-assisted software and game creation has crossed from speculative experiment into an operational watershed. In October's paradigm shift, intuitive 'vibe coding' ceased being a fringe novelty and solidified into a defining inflection point for digital authorship.",
       "critic_scores": {
-        "composite": 0.707,
-        "semantic_alignment": 0.73
+        "semantic_alignment": 0.73,
+        "composite": 0.707
       },
       "date": "2026-11-03",
       "dominant_category": "AI & Distributed Systems",
@@ -4021,9 +4097,9 @@
       "image_url": "https://unsplash.com/photos/EUsVwEOsblE",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "too_heavy": 0,
+        "spot_on": 0,
         "too_sunny": 0,
-        "spot_on": 0
+        "too_heavy": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -4057,21 +4133,21 @@
       "window_hours": 96,
       "word": "Climacteric",
       "media_provenance": {
-        "asset_id": "EUsVwEOsblE",
-        "classification": "PHOTOGRAPHY",
-        "basis": "camera_reported",
-        "allowance_exception": false,
-        "camera_model": "ILCE-7R",
-        "version": 1,
-        "source_statement_sha256": "",
-        "source_url": "https://unsplash.com/photos/EUsVwEOsblE",
         "source_claim": {
           "kind": "none",
           "process": "unknown",
           "statement": ""
         },
+        "basis": "camera_reported",
+        "source_statement_sha256": "",
+        "classification": "PHOTOGRAPHY",
+        "camera_model": "ILCE-7R",
         "provider": "unsplash",
-        "camera_make": "SONY"
+        "allowance_exception": false,
+        "source_url": "https://unsplash.com/photos/EUsVwEOsblE",
+        "asset_id": "EUsVwEOsblE",
+        "camera_make": "SONY",
+        "version": 1
       }
     },
     {
@@ -4089,8 +4165,8 @@
       ],
       "commissioned_thesis": "Across the digital stream, the urgent rhythm of secular acceleration yields to ritual invitations of presence and communal worship. As decentralized life fragments daily focus, the persistent Sunday sanctuary summons bodies and spirits back into synchronous, physical fellowship.",
       "critic_scores": {
-        "composite": 0.732,
-        "semantic_alignment": 0.76
+        "semantic_alignment": 0.76,
+        "composite": 0.732
       },
       "date": "2026-11-02",
       "dominant_category": "AI & Distributed Systems",
@@ -4104,8 +4180,8 @@
       "macro_contribution_pct": 38.0,
       "mood_votes": {
         "too_sunny": 0,
-        "too_heavy": 0,
-        "spot_on": 0
+        "spot_on": 0,
+        "too_heavy": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -4139,19 +4215,19 @@
       "window_hours": 96,
       "word": "Assemblage",
       "media_provenance": {
+        "source_statement_sha256": "",
+        "basis": "camera_reported",
+        "provider": "unsplash",
+        "classification": "PHOTOGRAPHY",
         "source_claim": {
-          "kind": "none",
           "process": "unknown",
+          "kind": "none",
           "statement": ""
         },
-        "basis": "camera_reported",
-        "allowance_exception": false,
-        "classification": "PHOTOGRAPHY",
-        "camera_model": "EOS R5",
-        "provider": "unsplash",
-        "source_statement_sha256": "",
         "asset_id": "bJnndmmymW8",
         "camera_make": "Canon",
+        "allowance_exception": false,
+        "camera_model": "EOS R5",
         "version": 1,
         "source_url": "https://unsplash.com/photos/bJnndmmymW8"
       }
@@ -4171,8 +4247,8 @@
       ],
       "commissioned_thesis": "Security researchers demonstrate that a harmless shared link can silently commandeer authenticated AI sessions, turning familiar generative conversational interfaces into unwitting vectors of systemic infiltration.",
       "critic_scores": {
-        "semantic_alignment": 0.68,
-        "composite": 0.679
+        "composite": 0.679,
+        "semantic_alignment": 0.68
       },
       "date": "2026-11-01",
       "dominant_category": "AI & Distributed Systems",
@@ -4185,8 +4261,8 @@
       "image_url": "https://unsplash.com/photos/WOA3QKFjlo8",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "too_heavy": 0,
         "too_sunny": 0,
+        "too_heavy": 0,
         "spot_on": 0
       },
       "orbit_contribution_pct": 62.0,
@@ -4224,25 +4300,25 @@
       "photo_selection_policy": "owner-approved-best-safe-photo",
       "media_provenance": {
         "source_claim": {
-          "process": "3d_particle_system",
           "statement": "The artwork is a 3D particle system",
+          "process": "3d_particle_system",
           "kind": "creation_declaration"
         },
+        "camera_make": "",
+        "source_statement_sha256": "3d836a70ad56984deb7cfc7e44e60a2eb2a5416b86f88f547349614a51e764da",
         "provider": "unsplash",
         "allowance_exception": true,
-        "source_url": "https://unsplash.com/photos/WOA3QKFjlo8",
-        "basis": "source_declared_digital",
-        "source_statement_sha256": "3d836a70ad56984deb7cfc7e44e60a2eb2a5416b86f88f547349614a51e764da",
-        "classification": "DIGITAL_ARTWORK",
         "camera_model": "",
-        "camera_make": "",
         "version": 1,
-        "asset_id": "WOA3QKFjlo8"
+        "asset_id": "WOA3QKFjlo8",
+        "classification": "DIGITAL_ARTWORK",
+        "source_url": "https://unsplash.com/photos/WOA3QKFjlo8",
+        "basis": "source_declared_digital"
       },
       "media_correction": {
+        "kind": "source_medium_correction",
         "original_publication_id": "15c81bf657ff79988af4",
-        "original_visual_medium": "PHOTOGRAPHY",
-        "kind": "source_medium_correction"
+        "original_visual_medium": "PHOTOGRAPHY"
       }
     },
     {
@@ -4274,9 +4350,9 @@
       "image_url": "https://unsplash.com/photos/NeK5dKVhnig",
       "macro_contribution_pct": 38.0,
       "mood_votes": {
-        "spot_on": 0,
         "too_sunny": 0,
-        "too_heavy": 0
+        "too_heavy": 0,
+        "spot_on": 0
       },
       "orbit_contribution_pct": 62.0,
       "orbit_sources_matched": [],
@@ -4312,6 +4388,6 @@
     }
   ],
   "schema_version": "2.0",
-  "updated_at": "2026-12-25T08:53:39.550437Z",
+  "updated_at": "2026-12-26T08:53:19.591025Z",
   "version": "2.0"
 }
