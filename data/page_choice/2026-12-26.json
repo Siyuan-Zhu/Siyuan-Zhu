@@ -1,0 +1,106 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "wake",
+   "by": "color",
+   "says": "The laid table lies in the dark; from the flame of the nearest candle its warmth wakes and goes from light to light until the whole table is awake."
+  },
+  "picture": {
+   "kind": "drawing",
+   "starts": [
+    0.29,
+    0.53,
+    0.43,
+    0.62
+   ]
+  },
+  "frame": {
+   "kind": "window",
+   "focus": [
+    0.42,
+    0.4
+   ],
+   "phone": null,
+   "shows": null
+  },
+  "word": {
+   "place": "sky",
+   "on": "the dark between the embers and the near candle, over the flame that wakes first",
+   "wide": [
+    0.203,
+    0.229,
+    0.522,
+    0.362
+   ],
+   "phone": "head"
+  },
+  "sentence": "bar",
+  "moves": {
+   "kind": "color",
+   "light": null
+  },
+  "bar": "line",
+  "arrival": "lines",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "colours": {
+   "ground": {
+    "is": "#200f08",
+    "of": "the dark between the embers and the candle"
+   },
+   "ink": {
+    "is": "#ad825a",
+    "of": "the cloth where the candlelight is weak"
+   },
+   "accent": {
+    "is": "#ffbf1d",
+    "of": "the embers behind the table"
+   },
+   "word": {
+    "is": "#ffe08b",
+    "of": "the rim of the near candle, lit by its flame"
+   }
+  },
+  "icon": {
+   "of": [
+    0.27,
+    0.44,
+    0.44,
+    0.695
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "ground",
+   "word": "place",
+   "sentence": "together",
+   "moves": "act",
+   "bar": "less",
+   "arrival": "again",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  },
+  "keep": [
+   [
+    0.33,
+    0.455,
+    0.375,
+    0.585
+   ],
+   [
+    0.275,
+    0.45,
+    0.43,
+    0.76
+   ]
+  ]
+ }
+}
