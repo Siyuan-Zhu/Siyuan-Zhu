@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "R\u00e9veillon",
   "media_provenance": {
-    "allowance_exception": false,
+    "camera_model": "EOS 450D",
+    "source_claim": {
+      "kind": "none",
+      "process": "unknown",
+      "statement": ""
+    },
     "basis": "camera_reported",
-    "source_statement_sha256": "",
+    "asset_id": "u6tLbM18-eI",
     "version": 1,
     "classification": "PHOTOGRAPHY",
-    "provider": "unsplash",
-    "source_claim": {
-      "process": "unknown",
-      "statement": "",
-      "kind": "none"
-    },
-    "source_url": "https://unsplash.com/photos/u6tLbM18-eI",
+    "source_statement_sha256": "",
     "camera_make": "Canon",
-    "camera_model": "EOS 450D",
-    "asset_id": "u6tLbM18-eI"
+    "source_url": "https://unsplash.com/photos/u6tLbM18-eI",
+    "allowance_exception": false,
+    "provider": "unsplash"
   },
   "analysis": {
     "arousal": 53.0,
@@ -78,8 +78,8 @@
     ],
     "commissioned_thesis": "Across the day's pulse, the usual urgency of the feed softens into an intimate, glowing hush on the threshold of Christmas. People are lingering over the final hours of the eve, trading affectionate wishes and holding onto small, luminous moments with those closest to them. Drawn from the French tradition of a festive late-night awakening on Christmas Eve, R\u00e9veillon captures this collective pause: staying awake together by candlelight, savoring company, and welcoming the holiday before it formally dawns.",
     "critic_scores": {
-      "composite": 0.858,
-      "semantic_alignment": 0.92
+      "semantic_alignment": 0.92,
+      "composite": 0.858
     },
     "date": "2026-12-26",
     "fallback_webp_path": "assets/pulse/2026-12-26.webp",
@@ -124,20 +124,24 @@
     "word": "R\u00e9veillon",
     "media_provenance": {
       "source_url": "https://unsplash.com/photos/u6tLbM18-eI",
-      "camera_model": "EOS 450D",
       "source_claim": {
         "process": "unknown",
         "kind": "none",
         "statement": ""
       },
-      "basis": "camera_reported",
-      "asset_id": "u6tLbM18-eI",
       "version": 1,
-      "source_statement_sha256": "",
+      "camera_model": "EOS 450D",
       "provider": "unsplash",
+      "source_statement_sha256": "",
+      "basis": "camera_reported",
+      "classification": "PHOTOGRAPHY",
       "allowance_exception": false,
-      "camera_make": "Canon",
-      "classification": "PHOTOGRAPHY"
+      "asset_id": "u6tLbM18-eI",
+      "camera_make": "Canon"
     }
+  },
+  "listening_page": {
+    "date": "2026-12-26",
+    "verified_at": "2026-12-26T09:48:27+00:00"
   }
 }
