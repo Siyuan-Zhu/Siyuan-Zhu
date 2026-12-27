@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import inspect
 import json
+import re
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -411,3 +412,9 @@ def test_it_takes_nothing_but_five_past_days(monkeypatch, capsys, words):
     monkeypatch.setenv("SONGS_OF", words)
     assert night_rows.main([], opened=lambda: pytest.fail("the store is not asked")) == 2
     assert capsys.readouterr().out == "[night_rows] refused: it takes no word but up to five past days\n"
+
+
+def test_a_slow_song_cannot_hide_the_lines_before_it():
+    step = (cloud_parts.ROOT / ".github/workflows/night_rows.yml").read_text("utf-8").split("- name: How the parts ended")[1]
+    assert "run: python -u scripts/night_rows.py" in step   # without -u the lines wait in memory and are lost when the step's time is up
+    assert int(re.search(r"timeout-minutes: (\d+)", step)[1]) * 60 >= (1 + 5) * night_rows.LISTENING + night_rows.PATIENCE

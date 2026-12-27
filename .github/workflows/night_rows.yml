@@ -23,7 +23,7 @@ jobs:
   rows:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -33,7 +33,7 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - name: How the parts ended
-        timeout-minutes: 8
+        timeout-minutes: 10
         env:
           SONGS_OF: ${{ inputs.songs_of }}
           STATE_STORE_BACKEND: firestore
@@ -42,4 +42,4 @@ jobs:
           GCP_PROJECT_ID: git-readme-features
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
-        run: python scripts/night_rows.py
+        run: python -u scripts/night_rows.py   # -u: each line shows as soon as it is ready
