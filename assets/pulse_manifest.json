@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-26",
-  "word": "R\u00e9veillon",
-  "gloss": "Wakeful warmth on the eve of the feast.",
-  "archetype": "S1_ENTRY",
+  "date": "2026-12-27",
+  "word": "Cr\u00e8che",
+  "gloss": "A humble hearthside tableau of sacred nearness.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "0004b2fca5b08efcd4e19af3b2d466c5f0e51c19e889cf7302609a06ce63150e",
-    "assets/daily_pulse_dark.webp": "476e02ba97857b2638121aa13bb60ece16faf9cc6ef4bc3608adf080dfc011bf",
-    "assets/daily_pulse.svg": "53b632ebf802bb6230d0b306ec35c54d9abd2afe70e45be64f673f2ebfbc1c6b",
-    "assets/pulse/2026-12-26.webp": "29933ad584171559fbf5b8f948f7f28cf45c43b214218d80de8b4eb9d329daa1"
+    "assets/daily_pulse_light.webp": "9136ba48ad3f39fe324666ac848592fd3316cf2f700e295516e589b766af1307",
+    "assets/daily_pulse_dark.webp": "7331320ab8824b9cc4562700d92216c348f094adeb3a91107d0aca7cbbb3c259",
+    "assets/daily_pulse.svg": "fa4bbb694fbf1ed9ac76baf3da095627ec889e3caa57b84664ed5c4bd9e9c374",
+    "assets/pulse/2026-12-27.webp": "b4e637ebafd3595d52354371c3a5529d80da17f664492130a8b58cf76ac9c51e"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "u6tLbM18-eI",
-    "source_url": "https://unsplash.com/photos/u6tLbM18-eI",
-    "camera_make": "Canon",
-    "camera_model": "EOS 450D",
+    "asset_id": "55kf8oiUnxc",
+    "source_url": "https://unsplash.com/photos/55kf8oiUnxc",
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON D5100",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "83924452e0c4aee9a660"
+  "publication_id": "738be33fcd6196810dc5"
 }
