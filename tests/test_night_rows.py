@@ -396,3 +396,18 @@ def test_what_the_editions_run_takes_from_the_rule_of_the_night_is_as_it_was_reh
 def test_several_starts_by_hand_count_as_one():
     text = (cloud_parts.ROOT / ".github/workflows/night_rows.yml").read_text("utf-8")
     assert "\nconcurrency:\n  group: night-rows\n  cancel-in-progress: true\n" in text   # it only reads, so the newest start may end an older one
+
+
+def test_past_songs_are_told_with_their_day_after_todays(monkeypatch, capsys):
+    monkeypatch.setattr(night_rows, "song", lambda day: f"song of {day}")
+    monkeypatch.setenv("SONGS_OF", "2029-12-21, 2029-12-22")
+    assert night_rows.main([], datetime.fromtimestamp(NOW, timezone.utc), InMemoryStateStore) == 0
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        f"[night_rows] song of {DAY}", "[night_rows] 2029-12-21, song of 2029-12-21", "[night_rows] 2029-12-22, song of 2029-12-22"]
+
+
+@pytest.mark.parametrize("words", [SECRET, "2029-12-21;id", "20291221", "2029-13-01", "2029-12-21,", ",".join(["2029-12-21"] * 6)])
+def test_it_takes_nothing_but_five_past_days(monkeypatch, capsys, words):
+    monkeypatch.setenv("SONGS_OF", words)
+    assert night_rows.main([], opened=lambda: pytest.fail("the store is not asked")) == 2
+    assert capsys.readouterr().out == "[night_rows] refused: it takes no word but up to five past days\n"

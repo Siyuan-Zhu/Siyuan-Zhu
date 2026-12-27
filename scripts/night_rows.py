@@ -6,14 +6,16 @@ is (scripts/night_turn.py). Its log is public. So whatever a record holds, only 
 looked up here and never repeated. The records decide nothing. Whether a song may be asked for again or a page sent is in each part's own books.
 
   night_rows.py   prints today's rows, then how loud today's song is from its start to its end, as numbers alone. It starts nothing;
-                  at most it brings the count of take-downs up to date, as the page's job does
+                  at most it brings the count of take-downs up to date, as the page's job does. SONGS_OF names up to five past days
+                  whose songs are told as well
 """
 from __future__ import annotations
 
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 import json
+import os
 from pathlib import Path
 import queue
 import subprocess
@@ -189,9 +191,19 @@ def song(day: str, run=subprocess.run) -> str:
             return UNREAD
 
 
+def past_days(text: str) -> list[str] | None:
+    """The days of a text like 2030-01-01,2030-01-02, or None when it says anything else."""
+    days = [day.strip() for day in text.split(",")] if text.strip() else []
+    try:
+        whole = all(date.fromisoformat(day).isoformat() == day for day in days)
+    except ValueError:
+        return None
+    return days if whole and len(days) <= 5 else None
+
+
 def main(argv: list[str], now: datetime | None = None, opened=None) -> int:
-    if argv:
-        print("[night_rows] refused: it takes no word")
+    if argv or (past := past_days(os.environ.get("SONGS_OF", ""))) is None:
+        print("[night_rows] refused: it takes no word but up to five past days")
         return 2
     from scripts import cloud_night, night_turn
     if not cloud_night.START_PARTS:
@@ -203,6 +215,8 @@ def main(argv: list[str], now: datetime | None = None, opened=None) -> int:
         return 0
     show(store, day := night_turn.day_of(now), now.timestamp())
     print(f"[night_rows] {song(day)}")
+    for earlier in past:
+        print(f"[night_rows] {earlier}, {song(earlier)}")
     return 0
 
 

@@ -4,6 +4,12 @@ name: Night rows
 # It starts nothing. At most it brings the count of take-downs up to date, as the page's job does. Started by hand only.
 on:
   workflow_dispatch:
+    inputs:
+      songs_of:
+        description: "Past days whose songs are told as well, as 2030-01-01,2030-01-02, five at most; empty for none"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: night-rows
@@ -27,8 +33,9 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - name: How the parts ended
-        timeout-minutes: 3
+        timeout-minutes: 8
         env:
+          SONGS_OF: ${{ inputs.songs_of }}
           STATE_STORE_BACKEND: firestore
           FIRESTORE_COLLECTION_PREFIX: ${{ vars.FIRESTORE_COLLECTION_PREFIX || '' }}
           FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
