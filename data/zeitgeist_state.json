@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Cr\u00e8che",
   "media_provenance": {
-    "provider": "unsplash",
-    "allowance_exception": false,
-    "camera_model": "NIKON D5100",
-    "camera_make": "NIKON CORPORATION",
+    "classification": "PHOTOGRAPHY",
     "asset_id": "55kf8oiUnxc",
-    "version": 1,
-    "basis": "camera_reported",
+    "source_url": "https://unsplash.com/photos/55kf8oiUnxc",
+    "allowance_exception": false,
+    "camera_make": "NIKON CORPORATION",
+    "provider": "unsplash",
     "source_claim": {
       "statement": "",
-      "process": "unknown",
-      "kind": "none"
+      "kind": "none",
+      "process": "unknown"
     },
-    "source_url": "https://unsplash.com/photos/55kf8oiUnxc",
+    "version": 1,
     "source_statement_sha256": "",
-    "classification": "PHOTOGRAPHY"
+    "camera_model": "NIKON D5100",
+    "basis": "camera_reported"
   },
   "analysis": {
     "arousal": 52.5,
@@ -78,8 +78,8 @@
     ],
     "commissioned_thesis": "Today's dominant pulse gathers around the quiet intimacy of the Nativity, where grand themes of peace and divine arrival are scaled down to the warmth of the living room. Across the day's reflections, spectacle gives way to humility: sovereignty is imagined as a newborn in a manger, and reverence is woven together with family laughter, children's wonder, and gentle prayers for those navigating a heavy season. Cr\u00e8che captures this miniature sanctuary of belonging, where the sacred draws close enough to warm ordinary hands.",
     "critic_scores": {
-      "composite": 0.894,
-      "semantic_alignment": 0.95
+      "semantic_alignment": 0.95,
+      "composite": 0.894
     },
     "date": "2026-12-27",
     "fallback_webp_path": "assets/pulse/2026-12-27.webp",
@@ -123,21 +123,25 @@
     "window_hours": 96,
     "word": "Cr\u00e8che",
     "media_provenance": {
+      "source_statement_sha256": "",
+      "provider": "unsplash",
       "camera_make": "NIKON CORPORATION",
+      "classification": "PHOTOGRAPHY",
+      "camera_model": "NIKON D5100",
       "allowance_exception": false,
       "asset_id": "55kf8oiUnxc",
-      "camera_model": "NIKON D5100",
-      "provider": "unsplash",
-      "source_url": "https://unsplash.com/photos/55kf8oiUnxc",
-      "source_statement_sha256": "",
       "basis": "camera_reported",
+      "source_url": "https://unsplash.com/photos/55kf8oiUnxc",
+      "version": 1,
       "source_claim": {
         "statement": "",
-        "process": "unknown",
-        "kind": "none"
-      },
-      "classification": "PHOTOGRAPHY",
-      "version": 1
+        "kind": "none",
+        "process": "unknown"
+      }
     }
+  },
+  "listening_page": {
+    "date": "2026-12-27",
+    "verified_at": "2026-12-27T14:17:21+00:00"
   }
 }
