@@ -361,21 +361,30 @@ def test_the_song_is_told_by_its_length_and_its_loudness_alone(capsys):
     assert capsys.readouterr() == ("", "")
 
 
-@pytest.mark.parametrize("code, said", [(0, "song: none tonight"), (3, "song: not chosen yet"), (4, "song: could not be read"), (1, "song: could not be read")])
+def test_a_song_whose_loudness_nobody_knows_never_reaches_the_page_and_is_told_as_unknown(monkeypatch):
+    monkeypatch.syspath_prepend(ROOT / "tools/launch")
+    import make_first
+    given = {"piece": dict.fromkeys(make_first.NEEDED["piece"], "x"), "recording": RECORDING | {"loudness": None}}
+    with pytest.raises(make_first.Refused, match="recording.loudness"):
+        make_first.music_of(given, {}, DAY, "x")
+    assert night_rows.song(DAY, found(json.dumps(given))) == night_rows.UNREAD == "song: could not be read, so its loudness is not known"
+
+
+@pytest.mark.parametrize("code, said", [(0, "song: none tonight"), (3, "song: not chosen yet"), (4, night_rows.UNREAD), (1, night_rows.UNREAD)])
 def test_without_a_song_it_says_whether_one_may_still_come(code, said):
     assert night_rows.song(DAY, found(None, code)) == said
 
 
 @pytest.mark.parametrize("facts", [SECRET, "[]", *(json.dumps({"recording": RECORDING | wrong}) for wrong in
-                                                   ({"loudness": None}, {"seconds": SECRET}, {"loudness": [SECRET] * 120}))])
+                                                   ({"loudness": []}, {"seconds": SECRET}, {"loudness": [SECRET] * 120}))])
 def test_facts_that_are_not_whole_are_not_told(facts):
-    assert night_rows.song(DAY, found(facts)) == "song: could not be read"
+    assert night_rows.song(DAY, found(facts)) == night_rows.UNREAD
 
 
 def test_a_tool_that_hangs_or_breaks_says_nothing_of_its_own():
     def breaks(*words, **more):
         raise night_rows.subprocess.TimeoutExpired(SECRET, 90)
-    assert night_rows.song(DAY, breaks) == "song: could not be read"
+    assert night_rows.song(DAY, breaks) == night_rows.UNREAD
 
 
 def test_what_the_editions_run_takes_from_the_rule_of_the_night_is_as_it_was_rehearsed():

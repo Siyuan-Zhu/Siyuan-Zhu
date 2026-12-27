@@ -5,7 +5,8 @@ Each part keeps one record in the private store, night_part:DAY:PART (scripts/cl
 is (scripts/night_turn.py). Its log is public. So whatever a record holds, only the words of this file and whole minutes are printed: what stands in it is
 looked up here and never repeated. The records decide nothing. Whether a song may be asked for again or a page sent is in each part's own books.
 
-  night_rows.py   prints today's rows, then how loud today's song is from its start to its end, as numbers alone, and changes nothing
+  night_rows.py   prints today's rows, then how loud today's song is from its start to its end, as numbers alone. It starts nothing;
+                  at most it brings the count of take-downs up to date, as the page's job does
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ PARTS = ("music", "director", "page", "link")
 ORDER = ("edition", *PARTS)   # the edition signs for the music while its container starts
 PATIENCE = 20   # seconds that a store which doesn't answer may cost a part, or the look
 LONGEST = 600   # minutes
+UNREAD = "song: could not be read, so its loudness is not known"   # also when the source gives none: the page's tool refuses such a song
 LISTENING = 90   # seconds in which the page's own tool must have found the song
 
 
@@ -174,17 +176,17 @@ def show(store, day: str, now: float) -> None:
 def song(day: str, run=subprocess.run) -> str:
     """The seconds of the day's song and its loudness from 0 to 100 in 120 equal steps, found the way the page finds them. The tool prints the track's
     number, so what it says stays here, and only numbers leave."""
-    from src.zeitgeist.soundtrack import validate_recording
     with tempfile.TemporaryDirectory() as folder:
         facts = Path(folder) / "FACTS.json"
         try:
+            from src.zeitgeist.soundtrack import validate_recording
             done = run([sys.executable, "tools/launch/make_first.py", "listen", day, "--out", folder, "--main", "HEAD"], cwd=ROOT, capture_output=True, timeout=LISTENING)
             if not facts.is_file():
-                return {0: "song: none tonight", 3: "song: not chosen yet"}.get(done.returncode, "song: could not be read")
+                return {0: "song: none tonight", 3: "song: not chosen yet"}.get(done.returncode, UNREAD)
             recording = validate_recording(json.loads(facts.read_text("utf-8"))["recording"])
             return f"song: {recording['seconds']} seconds, loudness {' '.join(map(str, recording['loudness']))}"
         except Exception:   # a fault's own words must not get into the public log
-            return "song: could not be read"
+            return UNREAD
 
 
 def main(argv: list[str], now: datetime | None = None, opened=None) -> int:

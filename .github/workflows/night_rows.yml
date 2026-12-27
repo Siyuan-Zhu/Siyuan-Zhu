@@ -1,6 +1,7 @@
 name: Night rows
 
-# Says how today's parts of the night ended in Google Cloud, in fixed words, and how loud today's song is from its start to its end, as numbers (scripts/night_rows.py). It reads and changes nothing. Started by hand only.
+# Says how today's parts of the night ended in Google Cloud, in fixed words, and how loud today's song is from its start to its end, as numbers (scripts/night_rows.py).
+# It starts nothing. At most it brings the count of take-downs up to date, as the page's job does. Started by hand only.
 on:
   workflow_dispatch:
 
