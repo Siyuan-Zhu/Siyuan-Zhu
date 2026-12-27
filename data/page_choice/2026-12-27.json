@@ -1,0 +1,113 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "warm",
+   "by": "light",
+   "says": "The candle behind the little stable burns brighter with the piece, and its light comes to the word that stands on the same cloth, as low as the figures."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "paper",
+   "focus": [
+    0.62,
+    0.9
+   ],
+   "phone": [
+    0.64,
+    0.6
+   ],
+   "shows": null
+  },
+  "word": {
+   "place": "cloth",
+   "on": {
+    "wide": "on the dark cloth beside the stable, as low as its figures stand",
+    "phone": null
+   },
+   "wide": [
+    0.036,
+    0.754,
+    0.436,
+    0.85
+   ],
+   "phone": "foot",
+   "over": null
+  },
+  "sentence": "word",
+  "moves": {
+   "kind": "light",
+   "light": [
+    0.335,
+    0.2,
+    0.56,
+    0.56
+   ]
+  },
+  "bar": "line",
+  "arrival": "light",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "colours": {
+   "ground": {
+    "is": "#111215",
+    "of": "the dark cloth in front of the stable"
+   },
+   "ink": {
+    "is": "#b5a693",
+    "of": "the light wood of the figures"
+   },
+   "accent": {
+    "is": "#ad3647",
+    "of": "a red berry in the wreath"
+   },
+   "word": {
+    "is": "#f3d8bf",
+    "of": "the wax that the flame lights from within"
+   }
+  },
+  "icon": {
+   "of": [
+    0.36,
+    0.15,
+    0.57,
+    0.465
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "ground",
+   "word": "place",
+   "sentence": "together",
+   "moves": "act",
+   "bar": "less",
+   "arrival": "act",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  },
+  "keep": [
+   [
+    0.455,
+    0.43,
+    0.795,
+    0.905
+   ],
+   [
+    0.51,
+    0.61,
+    0.745,
+    0.875
+   ]
+  ]
+ }
+}
