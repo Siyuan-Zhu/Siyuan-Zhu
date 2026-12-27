@@ -1,6 +1,6 @@
 name: Night rows
 
-# Says how today's parts of the night ended in Google Cloud, in fixed words (scripts/night_rows.py). It reads and changes nothing. Started by hand only.
+# Says how today's parts of the night ended in Google Cloud, in fixed words, and how loud today's song is from its start to its end, as numbers (scripts/night_rows.py). It reads and changes nothing. Started by hand only.
 on:
   workflow_dispatch:
 
@@ -33,4 +33,5 @@ jobs:
           FIRESTORE_DATABASE_ID: ${{ vars.FIRESTORE_DATABASE_ID || '(default)' }}
           GCP_PROJECT_ID: git-readme-features
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
         run: python scripts/night_rows.py
