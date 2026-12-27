@@ -221,8 +221,9 @@ def test_the_job_leaves_out_a_page_that_was_taken_down(tmp_path, kept):
 def test_the_row_of_a_page_that_went_up_says_its_kind(tmp_path, kept):
     world = World(tmp_path)
     up_now(world, kept)
-    world.kind = "a drawing"
-    assert go(world, kept, tmp_path)["kind"] == "a drawing" and nightly.Log(kept).seen_before("2026-12-21", frozenset()) == ("2026-12-20", "a drawing")
+    world.kind, world.repeat = "a drawing", "like the page before, asked for by name"
+    row = go(world, kept, tmp_path)
+    assert (row["kind"], row["repeat"]) == (world.kind, world.repeat) and nightly.Log(kept).seen_before("2026-12-21", frozenset()) == ("2026-12-20", "a drawing")
 
 
 def test_a_chosen_page_that_always_fails_its_walk_ends_as_the_usual_one_without_the_piece(tmp_path):

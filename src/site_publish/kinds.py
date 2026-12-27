@@ -1,4 +1,4 @@
-"""What a visitor would call a night's page, so that the same kind never comes twice in a row, whoever chose it.
+"""What a visitor would call a night's page, so that the same kind doesn't come twice in a row unless a page was asked for by name (runner.py chosen).
 
 The kind is what happens on the page while the piece plays, not how the page is laid out: a drawing stays a drawing in every frame. Only a photograph in which
 nothing happens is known by how it stands.

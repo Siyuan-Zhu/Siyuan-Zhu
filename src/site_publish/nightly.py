@@ -528,7 +528,7 @@ def walked(world, day: str, half, out: Path, piece: list) -> Built:
 
 def tell(row: dict, world) -> None:
     """Into the night's row: what the world says of the page that it built last."""
-    for said in ("choice", "kind", "turn", "composed", "fallback", "icon", "music"):
+    for said in ("choice", "kind", "repeat", "turn", "composed", "fallback", "icon", "music"):
         row.pop(said, None)
         if getattr(world, said, None):
             row[said] = getattr(world, said)

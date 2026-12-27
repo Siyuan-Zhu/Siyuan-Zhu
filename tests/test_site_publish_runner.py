@@ -566,7 +566,8 @@ def test_every_choice_file_in_this_repository_can_be_taken():
     assert files
     for path in files:
         given = runner.RunnerWorld.choice_file(path.stem)
-        assert datetime.date.fromisoformat(path.stem) and set(given) <= {"pick", "music", "focus", "home", "keep", "heart", "tones", "dress", "moves", "icon", "page"}, path.name
+        assert datetime.date.fromisoformat(path.stem) and set(given) <= {"pick", "music", "focus", "home", "keep", "heart", "tones", "dress", "moves", "icon", "page", "repeat"}, path.name
+        assert given.get("repeat", True) is True, path.name
         if "pick" in given:
             assert runner.PAGE_NAME.match(given["pick"]), path.name
         assert ("page" in given) == (given.get("pick") == "composed"), path.name
@@ -616,6 +617,17 @@ def test_a_choice_of_the_kind_that_was_seen_last_is_not_taken(monkeypatch, tmp_p
     world, calls = chosen_build(monkeypatch, tmp_path, '{"pick": "drawn: inside"}', [(0, RULE)], last=last)
     assert world.choice == ("taken" if taken else "not taken: like the page before, a drawing") and world.kind == "a drawing"
     assert [words[0] for words in calls] == ["--compose" if taken else "--photograph"]
+
+
+@pytest.mark.parametrize("word, taken", [("true", True), ("false", False), ('"true"', False), ("1", False), ("null", False)])
+def test_a_page_that_was_asked_for_by_name_goes_up_though_it_is_like_the_last_one(monkeypatch, tmp_path, word, taken):
+    world, _ = chosen_build(monkeypatch, tmp_path, f'{{"pick": "drawn: inside", "repeat": {word}}}', [(0, RULE)], last=("2026-12-14", "a drawing", None))
+    assert (world.choice == "taken") is taken and world.repeat == ("like the page before, asked for by name" if taken else None)
+
+
+def test_the_word_for_a_repeat_says_nothing_when_nothing_repeats(monkeypatch, tmp_path):
+    world, _ = chosen_build(monkeypatch, tmp_path, '{"pick": "drawn: inside", "repeat": true}', [(0, RULE)], last=("2026-12-14", "a photograph whose light moves", None))
+    assert world.choice == "taken" and world.repeat is None
 
 
 def test_another_page_that_fails_its_walk_makes_way_for_the_usual_one(monkeypatch, tmp_path):
