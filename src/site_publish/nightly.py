@@ -21,6 +21,7 @@ from src.sound.space import arrangement_of
 
 KEEP = 7
 TAKEN = "taken"   # what the night's row says of a page that somebody chose and that was built
+SAME_KIND = "not taken: like the page before, "   # and its kind (kinds.py)
 LAST_TRY = dt.time(7, 13)
 QUIET_FROM = dt.time(2, 30)          # from here until the edition is on main, nothing is uploaded
 UP_RESULTS = ("green", "recovered", "rolled_back")
@@ -215,6 +216,17 @@ class Log:
         """The kept night that the last checked upload put up."""
         ups = [row["up"] for row in self.rows() if row.get("result") in UP_RESULTS and row.get("up")]
         return ups[-1] if ups else None
+
+    def seen_before(self, day: str, away) -> tuple[str | None, str | None]:
+        """The night whose page a visitor saw last beside this night's own, and the kind of that page. away: the nights that were taken down."""
+        night, kinds = None, {}
+        for row in self.rows():
+            if row.get("result") not in UP_RESULTS or not row.get("up") or row["up"] == day or row["up"] in away:
+                continue
+            night = row["up"]
+            if row.get("day") == night and row.get("kind"):   # else the kind is that of a page that was taken back
+                kinds[night] = row["kind"]
+        return night, kinds.get(night)
 
     def write(self, row: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -491,7 +503,7 @@ def made(world, day: str, half, work: Path) -> Built:
     if piece := world.piece(day, work / "music"):
         try:
             built = walked(world, day, half, work / "out", piece)
-            if not world.choice or world.choice == TAKEN:
+            if not world.choice or world.choice == TAKEN or world.choice.startswith(SAME_KIND):   # nor is the piece at fault when its kind was
                 return built
             world.music = f"left out: the chosen page with it was {world.choice}"
         except Exception as fault:
@@ -516,7 +528,7 @@ def walked(world, day: str, half, out: Path, piece: list) -> Built:
 
 def tell(row: dict, world) -> None:
     """Into the night's row: what the world says of the page that it built last."""
-    for said in ("choice", "turn", "composed", "fallback", "icon", "music"):
+    for said in ("choice", "kind", "turn", "composed", "fallback", "icon", "music"):
         row.pop(said, None)
         if getattr(world, said, None):
             row[said] = getattr(world, said)
@@ -599,7 +611,7 @@ def _night(world, kept, day, alerts, upload, again, by_hand, last_try):
         work.mkdir(parents=True)
         half = world.make_half(day, address, work / "half.json")   # Red unless both plates equal main's
         steps.append("half")
-        world.before = last_arrangement(kept, day, log.up())
+        world.before, world.seen_before = last_arrangement(kept, day, log.up()), log.seen_before(day, away)
         built = made(world, day, half, work)
         tell(row, world)
         steps += [("built", built.name, built.seal), "walk"]
@@ -728,7 +740,7 @@ def settled(world, kept: Path, alerts: Path) -> str | None:
     day, up = left["day"], left["was_up"]
     site, row = sealed(kept / day), {"day": day, "at": world.now().isoformat(timespec="seconds"), "steps": ["looked again"]}
     if world.live_equals(site, None, absent=gone(sealed(kept / up), site)):
-        log.write({**row, "result": "recovered", "up": day})
+        log.write({**row, "result": "recovered", "up": day, **({"kind": left["kind"]} if left.get("kind") else {})})
         (alerts / f"ALERT-{day}.txt").unlink(missing_ok=True)
         return f"{day} is up as made"
     may_upload(world)

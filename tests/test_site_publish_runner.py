@@ -465,12 +465,14 @@ def test_the_build_says_what_it_composed_and_any_fallback(tmp_path, monkeypatch)
     assert world.fallback == "QUIET drawing fell back to photograph, reason: no_room"
 
 
-def chosen_build(monkeypatch, tmp_path, choice, answers, before=None):
+def chosen_build(monkeypatch, tmp_path, choice, answers, before=None, last=(None, None, None)):
     """One build with this text in the night's choice file and these answers of make_first build in turn (its exit, its words, its page), after a
-    page with its words at before; the world, its calls and the outcome."""
+    page with its words at before. last is the page that a visitor saw before: its night, its kind in the log and its choice file. The world and its calls."""
     (tmp_path / "data/page_choice").mkdir(parents=True)
-    if choice is not None:
-        (tmp_path / "data/page_choice/2026-12-19.json").write_text(choice)
+    night, kind, chosen = last
+    for day, text in (("2026-12-19", choice), (night, chosen)):
+        if text is not None:
+            (tmp_path / f"data/page_choice/{day}.json").write_text(text)
     calls = []
 
     def fake_run(*words, cwd=None, env=None, timeout=900):
@@ -494,7 +496,7 @@ def chosen_build(monkeypatch, tmp_path, choice, answers, before=None):
     monkeypatch.setenv("SITE_HIDDEN_PATH", HIDDEN)
     monkeypatch.setenv("PRIVATE_WORDS", "a private word")
     world = runner.RunnerWorld()
-    world.photograph, world.before = tmp_path / "photograph.jpg", before
+    world.photograph, world.before, world.seen_before = tmp_path / "photograph.jpg", before, (night, kind)
     try:
         world.build("2026-12-19", tmp_path / "half.json", tmp_path / "out", [])
     finally:
@@ -603,6 +605,17 @@ def test_only_a_page_like_the_last_one_makes_the_job_look_for_another(monkeypatc
 def test_a_choice_by_hand_stands_though_it_is_like_the_last_page(monkeypatch, tmp_path):
     world, calls = chosen_build(monkeypatch, tmp_path, '{"pick": "space: light"}', [(0, LIGHT, REPEAT)], "under, centre")
     assert len(calls) == 1 and world.choice == "taken" and world.turn is None
+
+
+@pytest.mark.parametrize("last, taken", [
+    ((None, None, None), True), (("2026-12-14", "a photograph whose light moves", None), True), (("2026-12-14", None, "["), True),
+    (("2026-12-14", "a drawing", None), False), (("2026-12-14", None, '{"pick": "drawn: under"}'), False),   # an older row says no kind: its night's file does
+    (("2026-12-14", "a photograph whose light moves", '{"pick": "drawn: under"}'), True),                    # the file was changed after its page went up
+])
+def test_a_choice_of_the_kind_that_was_seen_last_is_not_taken(monkeypatch, tmp_path, last, taken):
+    world, calls = chosen_build(monkeypatch, tmp_path, '{"pick": "drawn: inside"}', [(0, RULE)], last=last)
+    assert world.choice == ("taken" if taken else "not taken: like the page before, a drawing") and world.kind == "a drawing"
+    assert [words[0] for words in calls] == ["--compose" if taken else "--photograph"]
 
 
 def test_another_page_that_fails_its_walk_makes_way_for_the_usual_one(monkeypatch, tmp_path):

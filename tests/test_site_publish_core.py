@@ -170,6 +170,61 @@ def test_the_night_is_built_with_the_last_arrangement_in_hand(tmp_path, kept):
     assert seen == ["in the drawing, free"]
 
 
+def up(day, night=None, kind=None, result="green"):
+    return {"day": day, "result": result, "up": night or day, **({"kind": kind} if kind else {})}
+
+
+@pytest.mark.parametrize("rows, day, seen", [
+    ([], "2026-12-20", (None, None)),
+    ([up("2026-12-18", kind="A"), {"day": "2026-12-19", "result": "red", "up": "2026-12-19", "kind": "B"}], "2026-12-20", ("2026-12-18", "A")),   # the 19th never went up
+    ([up("2026-12-17", kind="A"), up("2026-12-18", kind="B"), up("2026-12-18", "2026-12-17", "B", "rolled_back")], "2026-12-20", ("2026-12-17", "A")),
+    ([up("2026-12-17", kind="A"), up("2026-12-18", kind="B"), up("2026-12-17", result="rolled_back")], "2026-12-20", ("2026-12-17", "A")),   # by a person: the row names the page that is back
+    ([up("2026-12-18", kind="B"), up("2026-12-20", kind="C")], "2026-12-20", ("2026-12-18", "B")),                                # made again
+    ([up("2026-12-18", kind="B"), up("2026-12-20", kind="C"), up("2026-12-17", kind="A")], "2026-12-20", ("2026-12-17", "A")),       # up again after another one
+    ([up("2026-12-18")], "2026-12-20", ("2026-12-18", None)),
+])
+def test_the_log_says_which_page_a_visitor_saw_before_this_night(tmp_path, rows, day, seen):
+    log = nightly.Log(tmp_path / "log")
+    for row in rows:
+        log.write(row)
+    assert log.seen_before(day, frozenset()) == seen
+
+
+def test_a_page_that_was_taken_down_is_not_the_one_seen_last(tmp_path):
+    log = nightly.Log(tmp_path / "log")
+    for row in (up("2026-12-18", kind="A"), up("2026-12-19", kind="B")):
+        log.write(row)
+    assert log.seen_before("2026-12-20", {"2026-12-19"}) == ("2026-12-18", "A")
+
+
+def test_a_page_of_the_kind_that_was_seen_last_leaves_that_page_up(tmp_path, kept):
+    world = World(tmp_path)
+    up_now(world, kept)
+    nightly.Log(kept).write(up("2026-12-19", kind="a drawing"))
+    world.tonight_plays, world.choice, before = True, nightly.SAME_KIND + "a drawing", dict(world.host)
+    row = go(world, kept, tmp_path)
+    assert world.seen_before == ("2026-12-19", "a drawing") and world.uploads == [] and world.host == before
+    assert (row["result"], row["why"]) == ("held", "the chosen page was not taken: like the page before, a drawing")
+    assert len(world.builds) == 1   # its piece is not blamed for it
+
+
+def test_the_job_leaves_out_a_page_that_was_taken_down(tmp_path, kept):
+    world = World(tmp_path)
+    up_now(world, kept)
+    for row in (up("2026-12-19", kind="a drawing"), up("2026-12-18", kind="another")):
+        nightly.Log(kept).write(row)
+    world.taken = ["2026-12-18"]
+    go(world, kept, tmp_path)
+    assert world.seen_before == ("2026-12-19", "a drawing")
+
+
+def test_the_row_of_a_page_that_went_up_says_its_kind(tmp_path, kept):
+    world = World(tmp_path)
+    up_now(world, kept)
+    world.kind = "a drawing"
+    assert go(world, kept, tmp_path)["kind"] == "a drawing" and nightly.Log(kept).seen_before("2026-12-21", frozenset()) == ("2026-12-20", "a drawing")
+
+
 def test_a_chosen_page_that_always_fails_its_walk_ends_as_the_usual_one_without_the_piece(tmp_path):
     world = World(tmp_path)
     world.tonight_plays, world.choice, walks = True, "taken", []
@@ -1379,10 +1434,11 @@ def test_the_next_night_puts_the_last_checked_night_back_when_the_page_is_wrong(
 
 
 def test_the_same_night_started_again_only_looks(tmp_path, kept):
-    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2)
+    w = World(tmp_path); up_now(w, kept); see = unseen_after(w, 2); w.kind = "a drawing"
     go(w, kept, tmp_path); w.live_equals = see
     assert go(w, kept, tmp_path)["result"] == "recovered" and w.uploads == ["canary", "front"]
     assert go(w, kept, tmp_path)["result"] == "already_done"
+    assert nightly.Log(kept).seen_before("2026-12-21", frozenset()) == ("2026-12-20", "a drawing")
 
 
 def test_while_nobody_can_see_it_the_next_night_uploads_nothing(tmp_path, kept):
