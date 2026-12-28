@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-27",
-  "word": "Cr\u00e8che",
-  "gloss": "A humble hearthside tableau of sacred nearness.",
-  "archetype": "S1_BLEED",
+  "date": "2026-12-28",
+  "word": "Oratory",
+  "gloss": "A small domestic room set apart for devotion.",
+  "archetype": "S1_SUBTITLE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "9136ba48ad3f39fe324666ac848592fd3316cf2f700e295516e589b766af1307",
-    "assets/daily_pulse_dark.webp": "7331320ab8824b9cc4562700d92216c348f094adeb3a91107d0aca7cbbb3c259",
-    "assets/daily_pulse.svg": "fa4bbb694fbf1ed9ac76baf3da095627ec889e3caa57b84664ed5c4bd9e9c374",
-    "assets/pulse/2026-12-27.webp": "b4e637ebafd3595d52354371c3a5529d80da17f664492130a8b58cf76ac9c51e"
+    "assets/daily_pulse_light.webp": "5d159330ad31d845102ee0b547caef4e096c15fa4cdbfdd77050621670a000ba",
+    "assets/daily_pulse_dark.webp": "5d159330ad31d845102ee0b547caef4e096c15fa4cdbfdd77050621670a000ba",
+    "assets/daily_pulse.svg": "87c6ea0b604f1c1dc36fb616bca1acdd66d628b5b87a73422ca0b9a4ca583b7b",
+    "assets/pulse/2026-12-28.webp": "7f31842e894bf73793213ddfc915aa8d4b8b49cb4a7709946ddad0ff31b34509"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "55kf8oiUnxc",
-    "source_url": "https://unsplash.com/photos/55kf8oiUnxc",
+    "asset_id": "dmuTTh0DPFs",
+    "source_url": "https://unsplash.com/photos/dmuTTh0DPFs",
     "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON D5100",
+    "camera_model": "NIKON D7500",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "738be33fcd6196810dc5"
+  "publication_id": "bc30f6087ac838b489c1"
 }
