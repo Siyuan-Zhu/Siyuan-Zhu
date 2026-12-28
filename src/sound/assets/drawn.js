@@ -185,6 +185,16 @@
     follow();
   });
   // colour: end
+  // Without a piece, or when its recording doesn't load, nothing would ever bring the colour. Then it comes by itself in four seconds, and the page stands as after the last sound.
+  let filled = 0;
+  const fill = (now = performance.now()) => {
+    if (!engraving || goal >= 1 || ($('.bar') && state.music !== 'gone')) return;
+    filled ||= now;
+    goal = calm.matches ? 1 : Math.min(1, (now - filled) / 4000);
+    follow();
+    requestAnimationFrame(fill);
+  };
+  new MutationObserver(() => fill()).observe(root, {attributeFilter: ['data-music']});
 
   // The bar or the type has come after the drawing was measured. The old drawing lies over the new one and goes slowly, and the bar comes into its place.
   const refit = () => {
@@ -240,6 +250,7 @@
     engraving = made;
     state.in = 'done';
     follow();
+    fill();
     refit();
     document.fonts.addEventListener('loadingdone', changed);
     let wait = 0, width = innerWidth, height = innerHeight;

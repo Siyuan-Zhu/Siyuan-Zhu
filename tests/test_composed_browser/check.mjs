@@ -4,7 +4,7 @@
 // Where the word stands to the photograph, its color and the side of its light; the phone's own crop; which file a drawing asks for; a word that can be read on
 // the photograph alone stays off the part that runs out; on a wide window a word in a corner stays whole and clear of bar and credits, and in a drawing it
 // stands where the lines make way for it; the credits' lines stand evenly without a loose dot, and beside the bar their last two are those of title and time; a press on the picture takes
-// the word away and the next one brings it back; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, but on CI it fails. Its profile is
+// the word away and the next one brings it back; a page without its piece stands as at the piece's end; and a printed page has all its words. Chrome is found at CHROME or at the usual place on a Mac; without it the check says SKIP and ends with 0, but on CI it fails. Its profile is
 // deleted at the end.
 import zlib from 'node:zlib';
 import fs from 'node:fs';
@@ -17,14 +17,16 @@ const folder = process.argv[2], chrome = process.env.CHROME || '/Applications/Go
 if (!folder) { console.error('usage: node check.mjs FOLDER'); process.exit(2); }
 if (!fs.existsSync(chrome)) { console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': no Chrome at ' + chrome); process.exit(process.env.CI ? 1 : 0); }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const site = path.join(folder, 'site'), names = JSON.parse(fs.readFileSync(path.join(folder, 'nights.json'), 'utf8'));
+const site = path.join(folder, 'site'), [names, silent] = ['nights.json', 'silent.json'].map((name) => JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8')));
 const kinds = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2', '.bin': 'application/octet-stream'};
 const silence = Buffer.alloc(44 + 8000 * 4, 128);
 silence.write('RIFF', 0); silence.writeUInt32LE(silence.length - 8, 4); silence.write('WAVEfmt ', 8); silence.writeUInt32LE(16, 16); silence.writeUInt16LE(1, 20); silence.writeUInt16LE(1, 22);
 silence.writeUInt32LE(8000, 24); silence.writeUInt32LE(8000, 28); silence.writeUInt16LE(1, 32); silence.writeUInt16LE(8, 34); silence.write('data', 36); silence.writeUInt32LE(silence.length - 44, 40);
+let late = 0;   // how long a recording that is gone takes to say so
 const server = http.createServer((request, response) => {
   const address = request.url.split('?')[0], give = (data, kind, code = 200, more = {}) => { response.writeHead(code, {'content-type': kind, 'content-length': data.length, ...more}); response.end(data); };
   if (address === '/sound') return give(silence, 'audio/wav', 200, {'accept-ranges': 'none'});
+  if (address === '/gone') return setTimeout(() => give(Buffer.from('no'), 'text/plain', 404), late);
   if (address.startsWith('/photo/')) return give(fs.readFileSync(path.join(folder, address.slice(7))), 'image/jpeg');
   let name = path.join(site, address);
   if (fs.existsSync(name) && fs.statSync(name).isDirectory()) name = path.join(name, 'index.html');
@@ -32,7 +34,7 @@ const server = http.createServer((request, response) => {
   let data = fs.readFileSync(name);
   if (name.endsWith('.html')) {
     const day = address.split('/')[1];
-    data = Buffer.from(data.toString().replace(/(<audio[^>]*src=")[^"]+/g, (_, start) => start + '/sound').replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo/' + day + '.jpg'));
+    data = Buffer.from(data.toString().replace(/(<audio[^>]*src=")[^"]+/g, (_, start) => start + (silent[day] ? '/gone' : '/sound')).replace(/https:\/\/images\.unsplash\.com\/[^"\s]+/g, '/photo/' + day + '.jpg'));
   }
   return give(data, kinds[path.extname(name)] || 'application/octet-stream');
 });
@@ -59,7 +61,7 @@ const ask = async (expression) => { const r = await send('Runtime.evaluate', {ex
 await send('Page.enable');
 await send('Runtime.enable');
 // What the page asks of the drawing is kept, so that its lines can be weighed, and where it laid the sheet when it drew.
-await send('Page.addScriptToEvaluateOnNewDocument', {source: 'let own; Object.defineProperty(window, "engraving", {configurable: true, get: () => own, set: (draw) => { own = Object.assign((canvas, given) => { window.asked = given; window.laid = null; return draw(canvas, {...given, place: (w, h) => (window.laid = given.place(w, h))}); }, draw); }});'});
+await send('Page.addScriptToEvaluateOnNewDocument', {source: 'let own; Object.defineProperty(window, "engraving", {configurable: true, get: () => own, set: (draw) => { own = Object.assign((canvas, given) => { window.asked = given; window.laid = null; return draw(canvas, {...given, place: (w, h) => (window.laid = given.place(w, h))}).then((made) => window.made = made); }, draw); }});'});
 
 const measure = `(async () => {
   await document.fonts.ready;
@@ -110,11 +112,14 @@ const measure = `(async () => {
 const nights = Object.fromEntries(Object.entries(names).map(([day, [name]]) => [name, day])), cuts = Object.fromEntries(Object.values(names)), laid = Object.fromEntries(Object.values(names).map(([name, , where]) => [name, where])), failures = [];
 let checks = 0;
 const check = (name, good, data) => { checks++; if (!good) { failures.push(name); console.log('FAIL ' + name + ' ' + JSON.stringify(data)); } };
-const open = async (name, width, height) => {
+const go = async (day, width, height, motion) => {
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: width < 600});
-  await send('Emulation.setEmulatedMedia', {media: '', features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
-  await send('Page.navigate', {url: origin + '/' + nights[name] + '/'});
+  await send('Emulation.setEmulatedMedia', {media: '', features: [{name: 'prefers-reduced-motion', value: motion}]});
+  await send('Page.navigate', {url: origin + '/' + day + '/'});
   for (let i = 0; i < 300 && (await ask('document.readyState')) !== 'complete'; i++) await wait(50);
+};
+const open = async (name, width, height) => {
+  await go(nights[name], width, height, 'reduce');
   const m = await ask(measure);
   if (m.error) { console.log('FAIL ' + name + ': the page could not be measured ' + m.error); finish(1); }
   const at = ' at ' + width + 'x' + height, steps = m.rows.slice(1).map((line, i) => line - m.rows[i]);
@@ -277,6 +282,35 @@ for (const [width, height] of [[1440, 900], [1554, 796], [3440, 1300], [390, 844
   await press(); await leave(); await wait(2600); seen.push(await now());
   check(where + 'as long as the word is away the photograph stands open, and one more press brings back both', seen.join(' ') === '0,1 0,1 1,0', seen);
 }
+// Without its piece nothing would ever bring the colour of a drawing, or the light that reaches the word. So the page stands as after the last sound: the colour comes by itself when the
+// lines are cut, and the word is lit. With a piece that nobody has played both wait.
+const lit = "Number(getComputedStyle(document.documentElement).getPropertyValue('--near'))", cutOut = `new Promise(async (done) => { for (let i = 0; i < 300 && document.documentElement.dataset.in !== 'done'; i++) await new Promise((next) => setTimeout(next, 50)); done(document.documentElement.dataset.in); })`;
+const course = `new Promise((done) => { const seen = [], began = performance.now(); (function look() { seen.push(window.made.p); performance.now() - began < 6000 ? setTimeout(look, 100) : done(seen); })(); })`;
+for (const [day, name] of [...Object.entries(silent), [nights.drawing, 'drawing'], [nights['on it'], 'light']]) for (const [width, height] of [[1440, 900], [390, 844]]) {
+  const waits = !silent[day], where = name + ' at ' + width + 'x' + height + ': ', drawn = name.startsWith('drawing');
+  for (const motion of ['no-preference', 'reduce']) {
+    await go(day, width, height, motion);
+    if (!drawn) {
+      await wait(motion === 'reduce' ? 300 : 3000);
+      check(where + (waits ? 'the word waits for the piece' : 'the word is lit') + ', motion ' + motion, await ask(lit) === (waits ? 0 : 1), await ask(lit));
+      continue;
+    }
+    const stands = await ask(cutOut), seen = motion === 'reduce' && !waits ? [await ask('window.made.p')] : await ask(course), end = seen.at(-1);
+    check(where + (waits ? 'the colour waits for the piece' : 'the drawing ends in all its colour') + ', motion ' + motion, stands === 'done' && end === (waits ? 0 : 1), [stands, seen]);
+    if (!waits && motion !== 'reduce') check(where + 'the colour comes slowly and never goes back', seen.filter((share) => share < 1).length > 20 && seen.every((share, i) => !i || share >= seen[i - 1] && share - seen[i - 1] < .15), seen);
+  }
+  if (drawn && !waits) {
+    await send('Emulation.setDeviceMetricsOverride', {width: height, height: width, deviceScaleFactor: 1, mobile: false});
+    await wait(1500);
+    check(where + 'a window that is turned keeps the colour', await ask('window.made.p') === 1 && await ask('document.querySelectorAll("figure canvas").length') === 1, await ask('window.made.p'));
+  }
+}
+late = 8000;   // the drawing stands, and the bar has come, before the recording fails
+await go(Object.keys(silent).find((day) => silent[day] === 'drawing, its recording gone'), 1440, 900, 'no-preference');
+await ask(cutOut); await wait(2500);
+const early = await ask('window.made.p');
+await wait(9000);
+check('a recording that fails late: the colour waits for it, and then comes by itself', early === 0 && await ask('window.made.p') === 1, [early, await ask('window.made.p')]);
 for (const name of ['drawing', 'drawing, foot', 'foot', 'head']) {
   await open(name, 700, 1000);
   await send('Emulation.setEmulatedMedia', {media: 'print', features: []});

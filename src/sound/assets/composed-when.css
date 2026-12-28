@@ -1,5 +1,5 @@
 /* What comes first, what moves with the piece, the bar's three forms, and the press. Reads the picture's place (--X, --Y, --W, --H), --falls, --stays, --now and --keeps.
-   Gives --strip and --takes, the room that a bar needs, and for a drawing --behind, --drawn and --goes. touch.css holds what a hand finds beyond the press. */
+   Gives --strip and --takes, the room that a bar needs, and for a drawing --behind, --drawn and --goes. touch.css holds what a hand finds beyond the press, and reads --reach. */
 @property --shine{syntax:"<number>";inherits:true;initial-value:0}
 @property --near{syntax:"<number>";inherits:true;initial-value:0}
 @property --spread{syntax:"<percentage>";inherits:true;initial-value:190%}
@@ -39,6 +39,8 @@ figure{isolation:isolate}
 [data-moves="light"]{--way:var(--falls,90deg)}
 /* what has sounded stays lit, after the end as well, until the next press on Play */
 [data-moves="light"]{--near:var(--reach,0)}
+/* without a piece, or when its recording doesn't load, the word stands as after the last sound, whatever bar.js has written on the page */
+[data-moves="light"]:is(:not([data-bar]),[data-music="gone"]:not([data-sound="here"])){--reach:1!important}
 @media (forced-colors:active){
   .light{display:none}[data-moves="light"] .word span{background:none;color:CanvasText}
 }

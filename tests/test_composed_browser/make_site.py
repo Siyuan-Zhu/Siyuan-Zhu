@@ -1,5 +1,5 @@
 """Builds the composed pages whose word stands over, under or on the photograph on a phone: photographs in three frames, a word that can be read on the photograph
-alone, and drawings; and on a wide window a word in a corner. python -m tests.test_composed_browser.make_site FOLDER"""
+alone, and drawings; on a wide window a word in a corner; and pages without their piece. python -m tests.test_composed_browser.make_site FOLDER"""
 from __future__ import annotations
 
 import copy
@@ -75,6 +75,11 @@ PAGES = {
     "side, opened by a hand": on_photograph("side", "left", word={"wide": [.8, .12, .98, .24], "phone": "foot"}, touch={"kind": "stay", "on": "the room", "at": [.5, .1, 1, .7], "says": "Whoever stays sees more."}),
 }
 
+# Pages whose colour or light comes with the piece, and there is none: the night was built without one, or its recording doesn't load.
+SILENT = {f"{name}, {why}": file for why in ("no piece", "its recording gone") for name, file in {
+    "drawing": PAGES["drawing"], "light": PAGES["on it"],
+    "light, gathered by a hand": night(PAGES["on it"], touch={"kind": "linger", "on": "the lamp", "at": LIT["right"], "says": "Whoever stays sees more light."})}.items()}
+
 WORDS = {"drawing, far right": "Orison", "drawing, low left": "Vigil", "drawing low over a strip": "Avent", "dark word low over a strip": "Vigil"}   # the first letter begins right of its place, and left of it
 
 NAMED = {"on it": "Valentino Gemelas-Krawczyk", "drawing": "Valentino Gemelas-Krawczyk"}   # too long to stand beside its label and its source
@@ -102,12 +107,14 @@ def laid(at: Night, page: Composition) -> dict[str, list[list[float]]]:
 def main(folder: Path) -> None:
     plates = folder / "plates"
     plates.mkdir(parents=True, exist_ok=True)
-    records, pages, names = [], {}, {}
-    for step, (name, file) in enumerate(PAGES.items()):
+    records, pages, names, silent = [], {}, {}, {}
+    for step, (name, file) in enumerate((PAGES | SILENT).items()):
         date = datetime.date(2030, 4, 1) + datetime.timedelta(days=step)
         record = listen_records.night("S1_BLEED", date.isoformat())
         record = json.loads(json.dumps(record).replace('"Lantern"', json.dumps(WORDS.get(name, "Lantern"))))
         record["photo"]["name"] = NAMED.get(name, record["photo"]["name"])
+        if name.endswith("no piece"):
+            record |= {"piece": None, "recording": None}
         record["photo_height"] = record["photo_width"] * SIZE[1] / SIZE[0]
         picture = room((206, 202, 190) if name in ("dark on bright", "side, opened by a hand") else (20, 21, 28))
         picture.save(folder / f"{date}.jpg", quality=92)
@@ -117,10 +124,14 @@ def main(folder: Path) -> None:
             record["plates"][theme] = hashlib.sha256(plate.read_bytes()).hexdigest()
         at, page = read_night(record), read(file)
         pages[date.isoformat()] = ComposedPage(at, page, drawing_files(at, page, a_drawing()) if page.picture == "drawing" else {})
-        names[date.isoformat()] = [name, cut(at, page) if page.picture == "drawing" else None, laid(at, page)]
+        if name in SILENT:
+            silent[date.isoformat()] = name
+        else:
+            names[date.isoformat()] = [name, cut(at, page) if page.picture == "drawing" else None, laid(at, page)]
         records.append(record)
     build_site(records, plates, folder / "site", pages=pages)
     (folder / "nights.json").write_text(json.dumps(names), "utf-8")
+    (folder / "silent.json").write_text(json.dumps(silent), "utf-8")
 
 
 if __name__ == "__main__":

@@ -212,6 +212,15 @@ def test_what_was_lit_stays_lit_also_for_who_asked_for_less_motion():
     assert '[data-moves="light"]{--near:var(--reach,0)}' in still
 
 
+def test_a_word_that_no_piece_will_light_is_lit_from_the_start(plates, tmp_path):  # noqa: F811
+    """--reach is how far the piece is (bar.js); touch.css takes the larger of it and the hand's own light, so it holds for every touch."""
+    assert '[data-moves="light"]:is(:not([data-bar]),[data-music="gone"]:not([data-sound="here"])){--reach:1!important}' in PLAIN["composed-when.css"]
+    silent = night() | {"piece": None, "recording": None}
+    build_site([silent], plates, tmp_path / "site", pages={DATE: ComposedPage(read_night(silent), read(SOTTO_VOCE))})
+    tag = re.search(r"<html[^>]*>", (tmp_path / "site" / DATE / "index.html").read_text("utf-8"))[0]
+    assert 'data-moves="light"' in tag and "data-bar" not in tag
+
+
 def test_the_same_file_gives_the_same_page(tmp_path, plates):  # noqa: F811
     first, again = (built(tmp_path, plates, SOTTO_VOCE, name)[2] for name in ("first", "again"))
     assert first == again
@@ -407,7 +416,7 @@ READS = {
     "composed-picture.css": "SW SH W H fx fy edge under at-foot at-sentence behind drawn goes",
     "composed-when.css": "p X Y W H falls stays now keeps",
     "composed-print.css": "",
-    "touch.css": "X Y W H",
+    "touch.css": "X Y W H reach",
 }
 
 
