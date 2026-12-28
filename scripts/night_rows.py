@@ -5,16 +5,22 @@ Each part keeps one record in the private store, night_part:DAY:PART (scripts/cl
 is (scripts/night_turn.py). Its log is public. So whatever a record holds, only the words of this file and whole minutes are printed: what stands in it is
 looked up here and never repeated. The records decide nothing. Whether a song may be asked for again or a page sent is in each part's own books.
 
-  night_rows.py   prints today's rows and changes nothing
+  night_rows.py   prints today's rows, then how loud today's song is from its start to its end, as numbers alone. It starts nothing;
+                  at most it brings the count of take-downs up to date, as the page's job does. SONGS_OF names up to five past days
+                  whose songs are told as well
 """
 from __future__ import annotations
 
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
+import json
+import os
 from pathlib import Path
 import queue
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -25,6 +31,8 @@ PARTS = ("music", "director", "page", "link")
 ORDER = ("edition", *PARTS)   # the edition signs for the music while its container starts
 PATIENCE = 20   # seconds that a store which doesn't answer may cost a part, or the look
 LONGEST = 600   # minutes
+UNREAD = "song: could not be read, so its loudness is not known"   # also when the source gives none: the page's tool refuses such a song
+LISTENING = 90   # seconds in which the page's own tool must have found the song
 
 
 class Result(Enum):
@@ -167,9 +175,35 @@ def show(store, day: str, now: float) -> None:
         print(f"[night_rows] {said}")
 
 
+def song(day: str, run=subprocess.run) -> str:
+    """The seconds of the day's song and its loudness from 0 to 100 in 120 equal steps, found the way the page finds them. The tool prints the track's
+    number, so what it says stays here, and only numbers leave."""
+    with tempfile.TemporaryDirectory() as folder:
+        facts = Path(folder) / "FACTS.json"
+        try:
+            from src.zeitgeist.soundtrack import validate_recording
+            done = run([sys.executable, "tools/launch/make_first.py", "listen", day, "--out", folder, "--main", "HEAD"], cwd=ROOT, capture_output=True, timeout=LISTENING)
+            if not facts.is_file():
+                return {0: "song: none tonight", 3: "song: not chosen yet"}.get(done.returncode, UNREAD)
+            recording = validate_recording(json.loads(facts.read_text("utf-8"))["recording"])
+            return f"song: {recording['seconds']} seconds, loudness {' '.join(map(str, recording['loudness']))}"
+        except Exception:   # a fault's own words must not get into the public log
+            return UNREAD
+
+
+def past_days(text: str) -> list[str] | None:
+    """The days of a text like 2030-01-01,2030-01-02, or None when it says anything else."""
+    days = [day.strip() for day in text.split(",")] if text.strip() else []
+    try:
+        whole = all(date.fromisoformat(day).isoformat() == day for day in days)
+    except ValueError:
+        return None
+    return days if whole and len(days) <= 5 else None
+
+
 def main(argv: list[str], now: datetime | None = None, opened=None) -> int:
-    if argv:
-        print("[night_rows] refused: it takes no word")
+    if argv or (past := past_days(os.environ.get("SONGS_OF", ""))) is None:
+        print("[night_rows] refused: it takes no word but up to five past days")
         return 2
     from scripts import cloud_night, night_turn
     if not cloud_night.START_PARTS:
@@ -179,7 +213,10 @@ def main(argv: list[str], now: datetime | None = None, opened=None) -> int:
     if (store := answered(opened or night_turn.from_settings)) is None:
         print("[night_rows] nobody could be asked")
         return 0
-    show(store, night_turn.day_of(now), now.timestamp())
+    show(store, day := night_turn.day_of(now), now.timestamp())
+    print(f"[night_rows] {song(day)}")
+    for earlier in past:
+        print(f"[night_rows] {earlier}, {song(earlier)}")
     return 0
 
 

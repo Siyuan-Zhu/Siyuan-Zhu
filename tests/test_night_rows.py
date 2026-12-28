@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import inspect
 import json
+import re
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -331,6 +332,7 @@ def test_the_look_gives_its_answer_before_it_reads_a_row(monkeypatch, tmp_path, 
 
 def test_reading_alone_changes_nothing(monkeypatch, capsys):
     monkeypatch.setattr(cloud_parts.cloud_night, "START_PARTS", True)
+    monkeypatch.setattr(night_rows, "song", lambda day: f"song: of {day}")
     store = row(InMemoryStateStore(), "music", Result.DONE)
     before = json.dumps(store.load_run_records())
     assert night_rows.main([], datetime.fromtimestamp(NOW, timezone.utc), lambda: store) == 0
@@ -339,6 +341,51 @@ def test_reading_alone_changes_nothing(monkeypatch, capsys):
     monkeypatch.setattr(cloud_parts.cloud_night, "START_PARTS", False)
     assert night_rows.main([], opened=lambda: pytest.fail("the store is not asked")) == 0
     assert capsys.readouterr() == ("[night_rows] Google makes no part of the night yet\n", "")
+
+
+RECORDING = {"schema_version": 1, "date": DAY, "url": "https://example.org/track/4711", "stream_url": "https://example.org/4711.mp3", "seconds": 178, "loudness": list(range(100)) + [100] * 20}
+
+
+def found(facts, code=0):
+    """The page's tool as it answers: a line with the track's number, and the facts in the folder it was given."""
+    def run(words, **more):
+        assert more["capture_output"] and more["timeout"] and words[2:4] == ["listen", DAY]
+        if facts is not None:
+            Path(words[words.index("--out") + 1], "FACTS.json").write_text(facts)
+        return SimpleNamespace(stdout=f"music: 4711, {SECRET}".encode(), returncode=code)
+    return run
+
+
+def test_the_song_is_told_by_its_length_and_its_loudness_alone(capsys):
+    said = night_rows.song(DAY, found(json.dumps({"piece": {"title": SECRET}, "recording": RECORDING})))
+    assert said == "song: 178 seconds, loudness " + " ".join(map(str, RECORDING["loudness"]))
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_song_whose_loudness_nobody_knows_never_reaches_the_page_and_is_told_as_unknown(monkeypatch):
+    monkeypatch.syspath_prepend(ROOT / "tools/launch")
+    import make_first
+    given = {"piece": dict.fromkeys(make_first.NEEDED["piece"], "x"), "recording": RECORDING | {"loudness": None}}
+    with pytest.raises(make_first.Refused, match="recording.loudness"):
+        make_first.music_of(given, {}, DAY, "x")
+    assert night_rows.song(DAY, found(json.dumps(given))) == night_rows.UNREAD == "song: could not be read, so its loudness is not known"
+
+
+@pytest.mark.parametrize("code, said", [(0, "song: none tonight"), (3, "song: not chosen yet"), (4, night_rows.UNREAD), (1, night_rows.UNREAD)])
+def test_without_a_song_it_says_whether_one_may_still_come(code, said):
+    assert night_rows.song(DAY, found(None, code)) == said
+
+
+@pytest.mark.parametrize("facts", [SECRET, "[]", *(json.dumps({"recording": RECORDING | wrong}) for wrong in
+                                                   ({"loudness": []}, {"seconds": SECRET}, {"loudness": [SECRET] * 120}))])
+def test_facts_that_are_not_whole_are_not_told(facts):
+    assert night_rows.song(DAY, found(facts)) == night_rows.UNREAD
+
+
+def test_a_tool_that_hangs_or_breaks_says_nothing_of_its_own():
+    def breaks(*words, **more):
+        raise night_rows.subprocess.TimeoutExpired(SECRET, 90)
+    assert night_rows.song(DAY, breaks) == night_rows.UNREAD
 
 
 def test_what_the_editions_run_takes_from_the_rule_of_the_night_is_as_it_was_rehearsed():
@@ -350,3 +397,24 @@ def test_what_the_editions_run_takes_from_the_rule_of_the_night_is_as_it_was_reh
 def test_several_starts_by_hand_count_as_one():
     text = (cloud_parts.ROOT / ".github/workflows/night_rows.yml").read_text("utf-8")
     assert "\nconcurrency:\n  group: night-rows\n  cancel-in-progress: true\n" in text   # it only reads, so the newest start may end an older one
+
+
+def test_past_songs_are_told_with_their_day_after_todays(monkeypatch, capsys):
+    monkeypatch.setattr(night_rows, "song", lambda day: f"song of {day}")
+    monkeypatch.setenv("SONGS_OF", "2029-12-21, 2029-12-22")
+    assert night_rows.main([], datetime.fromtimestamp(NOW, timezone.utc), InMemoryStateStore) == 0
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        f"[night_rows] song of {DAY}", "[night_rows] 2029-12-21, song of 2029-12-21", "[night_rows] 2029-12-22, song of 2029-12-22"]
+
+
+@pytest.mark.parametrize("words", [SECRET, "2029-12-21;id", "20291221", "2029-13-01", "2029-12-21,", ",".join(["2029-12-21"] * 6)])
+def test_it_takes_nothing_but_five_past_days(monkeypatch, capsys, words):
+    monkeypatch.setenv("SONGS_OF", words)
+    assert night_rows.main([], opened=lambda: pytest.fail("the store is not asked")) == 2
+    assert capsys.readouterr().out == "[night_rows] refused: it takes no word but up to five past days\n"
+
+
+def test_a_slow_song_cannot_hide_the_lines_before_it():
+    step = (cloud_parts.ROOT / ".github/workflows/night_rows.yml").read_text("utf-8").split("- name: How the parts ended")[1]
+    assert "run: python -u scripts/night_rows.py" in step   # without -u the lines wait in memory and are lost when the step's time is up
+    assert int(re.search(r"timeout-minutes: (\d+)", step)[1]) * 60 >= (1 + 5) * night_rows.LISTENING + night_rows.PATIENCE

@@ -21,8 +21,9 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from src.site_publish import first_copy, look
+from src.site_publish.kinds import kind_of
 from src.site_publish.look import ROUNDS
-from src.site_publish.nightly import TAKEN, Built, Red, Unread, Unseen, Unsent, playing, served
+from src.site_publish.nightly import SAME_KIND, TAKEN, Built, Red, Unread, Unseen, Unsent, playing, served
 from src.sound.by_itself import starts
 from src.sound.space import arrangement_of
 from src.sound.tab_icon import same_picture
@@ -268,6 +269,8 @@ class RunnerWorld:
         self.commit = run("git", "-C", TREE, "rev-parse", "HEAD").stdout.strip()
         self.photograph, self.composed, self.fallback, self.icon, self.music, self.choice, self.dropped = None, None, None, None, None, None, False
         self.before, self.turn = None, None   # where the page before had its words, and what came of it for this one
+        self.seen_before, self.kind = (None, None), None   # the night of the page that a visitor saw last and its kind, and the kind of tonight's
+        self.repeat = None   # that tonight's is of that kind all the same
         self.checked_from = "GitHub"
         self._words = None
 
@@ -432,7 +435,9 @@ class RunnerWorld:
     def chosen(self, day) -> list:
         """The night's page as somebody chose it, as words for make_first, from data/page_choice/DATE.json: {"pick": a page by its name}, and, for a
         page that needs it, what was seen in the photograph: focus, keep and tones together. "composed" picks the page that the file itself holds
-        under "page" (composition.py). Nothing when there is no such file, when it picks no page or is not right, or when the choice was dropped."""
+        under "page" (composition.py). Nothing when there is no such file, when it picks no page or is not right, when its page is of the kind that a
+        visitor saw last (kinds.py), or when the choice was dropped. {"repeat": true} lets such a page up all the same: it is for a page that was asked for
+        by name, and never for a pick."""
         path, given = TREE / f"data/page_choice/{day}.json", self.choice_file(day)
         if not path.exists() or self.dropped or given and "pick" not in given:
             return []
@@ -443,6 +448,13 @@ class RunnerWorld:
         if not isinstance(pick, str) or not PAGE_NAME.match(pick):
             self.choice = "not taken: the file is not right"
             return []
+        night, before = self.seen_before
+        self.kind, self.repeat = kind_of(given), None
+        if self.kind and self.kind == (before or kind_of(self.choice_file(night))):   # an older row says no kind
+            if given.get("repeat") is not True:
+                self.choice = SAME_KIND + self.kind
+                return []
+            self.repeat = "like the page before, asked for by name"
         return ["--compose", self.photograph, "--pick", pick, *(["--photo-facts", path] if {"focus", "moves", "icon", "page"} & set(given) else [])]
 
     def build(self, day, half, out: Path, piece: list):
