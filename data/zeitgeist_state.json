@@ -23,20 +23,20 @@
   "word": "Oratory",
   "media_provenance": {
     "source_statement_sha256": "",
-    "camera_model": "NIKON D7500",
-    "provider": "unsplash",
-    "classification": "PHOTOGRAPHY",
-    "source_url": "https://unsplash.com/photos/dmuTTh0DPFs",
-    "basis": "camera_reported",
-    "allowance_exception": false,
-    "version": 1,
     "camera_make": "NIKON CORPORATION",
+    "source_url": "https://unsplash.com/photos/dmuTTh0DPFs",
+    "version": 1,
     "source_claim": {
+      "kind": "none",
       "statement": "",
-      "process": "unknown",
-      "kind": "none"
+      "process": "unknown"
     },
-    "asset_id": "dmuTTh0DPFs"
+    "allowance_exception": false,
+    "asset_id": "dmuTTh0DPFs",
+    "basis": "camera_reported",
+    "classification": "PHOTOGRAPHY",
+    "provider": "unsplash",
+    "camera_model": "NIKON D7500"
   },
   "analysis": {
     "arousal": 52.1,
@@ -76,8 +76,8 @@
     ],
     "commissioned_thesis": "In the quiet trough between Christmas and the turn of the calendar, congregations are trading vaulted sanctuaries for living rooms. Through livestreamed year-end services and home watch gatherings, the final Sunday of the year becomes an unhurried domestic liturgy\u2014dispersed across private households yet bound together by shared gratitude, reflection, and a deliberate pause before the new year resumes its public pace.",
     "critic_scores": {
-      "semantic_alignment": 0.94,
-      "composite": 0.918
+      "composite": 0.918,
+      "semantic_alignment": 0.94
     },
     "date": "2026-12-28",
     "fallback_webp_path": "assets/pulse/2026-12-28.webp",
@@ -113,21 +113,25 @@
     "window_hours": 96,
     "word": "Oratory",
     "media_provenance": {
-      "camera_make": "NIKON CORPORATION",
-      "basis": "camera_reported",
-      "asset_id": "dmuTTh0DPFs",
-      "source_url": "https://unsplash.com/photos/dmuTTh0DPFs",
-      "camera_model": "NIKON D7500",
-      "source_statement_sha256": "",
       "version": 1,
-      "classification": "PHOTOGRAPHY",
+      "camera_make": "NIKON CORPORATION",
+      "allowance_exception": false,
       "provider": "unsplash",
       "source_claim": {
-        "process": "unknown",
         "kind": "none",
+        "process": "unknown",
         "statement": ""
       },
-      "allowance_exception": false
+      "asset_id": "dmuTTh0DPFs",
+      "classification": "PHOTOGRAPHY",
+      "basis": "camera_reported",
+      "source_statement_sha256": "",
+      "camera_model": "NIKON D7500",
+      "source_url": "https://unsplash.com/photos/dmuTTh0DPFs"
     }
+  },
+  "listening_page": {
+    "date": "2026-12-28",
+    "verified_at": "2026-12-28T17:20:09+00:00"
   }
 }

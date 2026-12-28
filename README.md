@@ -2,7 +2,7 @@
 
 <h2><img src="./assets/editorial_opening_light.webp?v=7d4ad7e39c4e#gh-light-mode-only" width="740" alt="Hi, I’m David — An image of the times—well, it’s all a matter of perspective. Connect Four looks easy enough. Stay for a move, or just a moment."><img src="./assets/editorial_opening_dark.webp?v=7d4ad7e39c4e#gh-dark-mode-only" width="740" alt="Hi, I’m David — An image of the times—well, it’s all a matter of perspective. Connect Four looks easy enough. Stay for a move, or just a moment."></h2>
 
-<img src="./assets/daily_pulse_light.webp?v=2026-12-28-cf89b5eb#gh-light-mode-only" width="100%" alt="Oratory — A small domestic room set apart for devotion."><img src="./assets/daily_pulse_dark.webp?v=2026-12-28-cf89b5eb#gh-dark-mode-only" width="100%" alt="Oratory — A small domestic room set apart for devotion.">
+<a href="https://readmeproject.app/2026-12-28/" title="Oratory · 28 December 2026"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/daily_pulse_dark.webp?v=2026-12-28-cf89b5eb"><img src="./assets/daily_pulse_light.webp?v=2026-12-28-cf89b5eb" width="100%" alt="Oratory — A small domestic room set apart for devotion."></picture></a>
 
 </div>
 
