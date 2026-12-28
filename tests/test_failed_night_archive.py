@@ -40,9 +40,10 @@ LATER_SWITCHES = ("ZEITGEIST_NOTICE", "ZEITGEIST_NOTICE_PHOTOS", "ZEITGEIST_WHY"
 # is the entry of this switch, and of later ones, in the archive meta's switch map, which every listed switch adds. The published
 # nights run on one-hot vectors (_seed_exact) and without GITHUB_SHA, and each publication id is reduced to its
 # shape (_platform_stable), so the digests hold on macOS and on Linux CI.
+# "published_off" also reads the public file. It was taken anew when the words of posts left that file; nothing else in it differed.
 MAIN_FINGERPRINTS = {
     "published_old_on": "bd94f6ae72c244e554cc61876137deed1ce20bf82d0685713b3f8ee6285fd43a",
-    "published_off": "0cc4e0cf502f324c17bb489c0ee00926f331764ed5b1356ab6b62ba918818df1",
+    "published_off": "1e09b0432030e47d0b78f4a7318ec5a517ecaf8d755a1bbfaba94215d01c997e",
     "publish_fails_old_on": "6b7915b7a8fe62dfaf3206ce1809a3543649a4d469afaa28ae65ceffe55132e8",
     "director_fails_old_on": "f9fb1d92fbf3beb3153c9832877b2d6b29ee615c87f3b5e831aa675663235436",
 }
@@ -696,7 +697,7 @@ def _live_world(tmp_path, monkeypatch, *, apify):
     monkeypatch.setattr(pipeline, "fetch_all_curated_feeds", lambda config: [dict(LIVE_ROW)])
     monkeypatch.setattr(pipeline, "fetch_instagram_batch", lambda handles, **kwargs: [])
     monkeypatch.setattr(pipeline, "fetch_macro_scout_signals", lambda **kwargs: [])
-    monkeypatch.setattr(pipeline, "select_instagram_batch", lambda roster, handles, blocklist=None: ["synthetic_handle"]
+    monkeypatch.setattr(pipeline, "select_instagram_batch", lambda roster, handles, blocklist=None, **_: ["synthetic_handle"]
                         if apify else [])
 
 

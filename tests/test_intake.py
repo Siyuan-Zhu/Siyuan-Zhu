@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -363,6 +364,22 @@ def test_no_found_account_is_recorded_while_the_private_block_list_is_unknown(
     _logged(monkeypatch, tmp_path, fetch, store)
     assert set(store.load_orbit_roster()["handles"]) == recorded
     assert ("found_1" in calls[0]) is ("friend" in recorded)  # and none is asked
+
+
+@pytest.mark.parametrize("private", ["0", "1"])
+def test_without_a_public_list_an_unread_private_one_asks_nobody_and_the_owner_is_told(monkeypatch, tmp_path, private):
+    store, calls, codes = _store(handles=None, found=["found_1"]), [], []
+    if private == "0":  # a list kept from an earlier night is private too, and is not used with the switch off
+        store.save_calibration("intake_log", {"nights": {"2026-10-28": {"list": "private", "accounts": {"kept_a": "read"}}}})
+    for name, value in ((intake.PRIVATE_ORBIT, private), (intake.FALLBACK, "1"), (intake.LOG, "1"), (source_health.HEALTH, "1")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(pipeline, "load_orbit_config", lambda path: {
+        **json.loads(path.read_text()), "curated_o3_instagram_handles": []})
+    monkeypatch.setattr(source_health.tell_owner, "__defaults__", (lambda **why: codes.append(why["code"]) or True,))
+    _, health = _collect(monkeypatch, tmp_path, _recorder(calls), store)
+    assert calls == [] and health["publishable"] is True
+    assert store.load_calibration("intake_log")["nights"]["2026-10-29"]["list"] == "public-after-failure"
+    assert codes == ["account-list-unreadable"]
 
 
 def test_a_second_run_with_a_damaged_list_keeps_that_days_clean_one(monkeypatch, tmp_path):

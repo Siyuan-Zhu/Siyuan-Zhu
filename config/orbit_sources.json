@@ -16,20 +16,6 @@
     "ai_image_fallback_model": "imagen-3.0-generate-002",
     "ai_image_fallback_threshold": 0.7
   },
-  "curated_o3_instagram_handles": [
-    "william_and_mary",
-    "lifechurch_va",
-    "crosswalk.church",
-    "life.church",
-    "josephprince",
-    "legitsadierob",
-    "christian_huff",
-    "hohl.co",
-    "thebibleproject",
-    "kinfolk",
-    "cerealmag",
-    "a24"
-  ],
   "handle_blocklist": [
     "instagram",
     "explore",

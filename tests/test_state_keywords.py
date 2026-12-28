@@ -92,9 +92,10 @@ def test_an_account_name_in_the_posts_reaches_no_public_file(tmp_path, monkeypat
     assert {"README.md", "data/zeitgeist_state.json", "data/pulse_feed.json", "assets/daily_pulse.svg",
             "assets/pulse_manifest.json"} <= set(public)
     assert [(path, word) for path, text in public.items() for word in (*gone, "spindlery") if word in text] == []
-    # The list itself stays public, with its other words in their order.
+    # The night keeps its other words in their order. Of the list, the public file holds the word of the day alone.
     assert len(night.kept) >= 3 and night.kept == [word for word in night.counted if word in night.kept]
-    assert json.loads(public["data/zeitgeist_state.json"])["analysis"]["dominant_keywords"] == night.kept
+    analysis = json.loads(public["data/zeitgeist_state.json"])["analysis"]
+    assert analysis["dominant_keywords"] == [analysis["word_of_the_day"]]
 
 
 def test_the_stored_state_has_no_name_so_a_later_rebuild_has_none(tmp_path, monkeypatch):
@@ -107,7 +108,8 @@ def test_the_stored_state_has_no_name_so_a_later_rebuild_has_none(tmp_path, monk
                                     mirror_store=JsonFileStateStore(repo_root=mirror))
     firestore._mirror_projection("zeitgeist_state.json", stored)
     for text in (json.dumps(public_editorial_state(stored)), (mirror / "data/zeitgeist_state.json").read_text()):
-        assert json.loads(text)["analysis"]["dominant_keywords"] == night.kept
+        analysis = json.loads(text)["analysis"]
+        assert analysis["dominant_keywords"] == [analysis["word_of_the_day"]]
         assert not any(part in text.lower() for part in PARTS)
 
 
@@ -173,12 +175,11 @@ def test_the_filter_changes_nothing_that_is_chosen_or_drawn(tmp_path, monkeypatc
             client, events = _edition_setup(root, patch, switch="0")
             store = _ArchiveStore(root, events)
             _seed_with_the_account(store)
-            pipeline.ZeitgeistADKOrchestrator(root, state_store=store).run("2026-11-21", "blueprint", offline_demo=True)
+            told, _, _ = pipeline.ZeitgeistADKOrchestrator(root, state_store=store).run("2026-11-21", "blueprint", offline_demo=True)
             state = json.loads((root / "data/zeitgeist_state.json").read_text())
-            words = state["analysis"].pop("dominant_keywords")
             entry = _untimed(state["published_pulse"])
             seen[name] = (client.prompts, entry, state["analysis"], state["visual_decision"],
                           [(root / "assets" / f).read_bytes() for f in (
                               "daily_pulse.svg", "daily_pulse_light.webp", "daily_pulse_dark.webp")])
-            assert (set(PARTS) <= set(words)) is (name == "without")
+            assert (set(PARTS) <= set(told.dominant_keywords)) is (name == "without")
     assert seen["with"] == seen["without"] and seen["with"][0]

@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from scripts.export_public_release import WORDS_OF_POSTS
 from src.state_store import FirestoreStateStore, InMemoryStateStore, JsonFileStateStore, StateStore
 from src.zeitgeist import adk_pipeline as pipeline
 from src.zeitgeist import evidence_archive
@@ -322,7 +323,10 @@ def test_switch_on_writes_the_meta_and_chunks_after_publication_with_the_nights_
     assert commissions["published"]["word"] == result[0] == "Selvedge"
     assert commissions["main"]["word"] == "Selvedge"
     [published] = night["published"]
-    assert published["entry"] == store.load_pulse_state()["published_pulse"]
+    public = store.load_pulse_state()["published_pulse"]
+    words = {field: published["entry"][field] for field in WORDS_OF_POSTS}
+    assert public == {**published["entry"], **{field: ["Selvedge"] for field in WORDS_OF_POSTS}}
+    assert all("looms weaving" in kept for kept in words.values())  # the private record keeps the words of the posts
     assert night["photo_candidates"] == []
 
     # One public line, numbers only; otherwise the output is the switch-off run's.
