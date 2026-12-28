@@ -196,6 +196,8 @@ class Builder:
     def composed(self, page: Composition) -> ComposedPage:
         if why := unbuilt(page):
             raise Impossible(why)
+        if page.moves == "shade":
+            raise Impossible("no measure knows yet that a photograph may come out of a shade, so somebody has to look at such a page")
         if page.picture != "drawing":
             return ComposedPage(self.night, page)
         if not lines.drawable(*self.image.size):

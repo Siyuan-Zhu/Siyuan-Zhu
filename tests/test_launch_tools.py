@@ -307,6 +307,17 @@ def test_a_page_that_the_nights_file_holds_is_built_and_may_go_up(world, tmp_pat
     assert all(mark in (out / "PAGE" / DAY / "index.html").read_text("utf-8") for mark in marks)
 
 
+def test_a_page_in_the_shade_is_built_and_its_mask_may_go_up(world, tmp_path):
+    from tests.test_shade import a_room, in_the_shade
+    Image.open(io.BytesIO(a_room())).save(tmp_path / "photo.webp", "WEBP", quality=92)
+    (choice := tmp_path / "choice.json").write_text(json.dumps({"pick": "composed", "repeat": True, "page": in_the_shade()}))
+    done, out = build(world, tmp_path / "page", extra=("--compose", str(tmp_path / "photo.webp"), "--pick", "composed", "--photo-facts", str(choice)))
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    for folder, there in (("PAGE", True), ("QUIET", False)):   # without a piece nothing would open it
+        assert verify(out, folder, seals(out)["seals"][folder]).returncode == 0 and list((out / folder / DAY).glob("shade.*.webp"))
+        assert ('class="shade"' in (out / folder / DAY / "index.html").read_text("utf-8")) == there
+
+
 def test_a_touch_that_still_waits_is_refused_also_in_a_file_that_somebody_wrote(world, tmp_path):
     from tests.test_composition import SOTTO_VOCE
     page = {**SOTTO_VOCE, "touch": {"kind": "linger", "on": "the flame", "at": None, "says": "a hand keeps the flame"}}

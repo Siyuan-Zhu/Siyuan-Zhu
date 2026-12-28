@@ -12,16 +12,17 @@ from dataclasses import dataclass, field
 import gzip
 from html import escape
 import io
+import json
 import re
 from typing import TYPE_CHECKING, Mapping
 
-from src.sound import composed_look, composed_when, composed_where, engrave
+from src.sound import composed_look, composed_when, composed_where, engrave, shade
 from src.sound.composed_look import cut_out
 from src.sound.composed_when import touched
 from src.sound.composed_where import WINDOWS, seat, tall
 from src.sound.drawn import Lettering, set_round_the_word
 from src.sound.edition import FONTS, Night
-from src.sound.listen_page import ART, SITE, TAB_ICON, TAB_LOADS, Picture, _credits_html, _date_text, _figure, _icon_links, _sound_html
+from src.sound.listen_page import ART, SITE, TAB_ICON, TAB_LOADS, Picture, _credits_html, _date_text, _figure, _icon_links, _marked, _sound_html
 
 if TYPE_CHECKING:
     from src.site_publish.composition import Composition
@@ -42,7 +43,7 @@ def unbuilt(page: Composition) -> str | None:
 
 @dataclass(frozen=True)
 class ComposedPage:
-    """A night, its composition and, for a drawing, its files by name (drawing_files)."""
+    """A night, its composition and its own files by name: those of a drawing (drawing_files), or the mask of a shade (shade.cover)."""
 
     night: Night
     composition: Composition
@@ -51,10 +52,15 @@ class ComposedPage:
     def __post_init__(self) -> None:
         if why := unbuilt(self.composition):
             raise ValueError(why)
+        if self.composition.moves == "shade" and shade.NAME not in self.drawing:
+            raise ValueError("a shade needs its mask (shade.cover)")
 
     @property
     def css(self) -> str:
-        return night_css(self.night, self.composition)
+        css = night_css(self.night, self.composition)
+        if self.composition.moves == "shade":
+            css += f":root{{--rest:{shade.REST:g};--cover:url(/{self.night.date}/{_marked(shade.NAME, self.drawing[shade.NAME])})}}\n"
+        return css
 
     def html(self, files: Mapping[str, str], marks: Mapping[str, str], privacy_link: bool | None = None) -> str:
         return html(self.night, self.composition, files, marks, privacy_link)
@@ -120,6 +126,10 @@ def html(night: Night, page: Composition, files: Mapping[str, str], marks: Mappi
     light = ('<i class="light" aria-hidden="true"></i>' if page.light else "") + ('<i class="dawn" aria-hidden="true"></i>' if touch == "linger" else "")
     hand = f'<link rel="stylesheet" href="{files["touch.css"]}">\n<script src="{files["touch.js"]}" defer></script>\n' if touch else ""
     engraving = f'<script src="{files["engraving.js"]}" defer></script>\n' if drawing else ""
+    if page.moves == "shade" and night.piece:   # without a piece nothing would open it
+        light += '<i class="shade" aria-hidden="true"></i>'
+        corners = json.dumps(shade.course(night.shape or (), night.seconds), separators=(",", ":"))
+        hand += f'<link rel="preload" href="{folder}{marks[shade.NAME]}" as="image" crossorigin>\n<link rel="stylesheet" href="{files["shade.css"]}">\n<script src="{files["shade.js"]}" data-course="{corners}" data-cover="{folder}{marks[shade.NAME]}"></script>\n'
     art = [f"{folder}{escape(marks[name])} {size}w" for size, name in ART.items() if name in marks]
     sound = _sound_html(night, 2, art, photograph=len(art) == 1) if night.piece else ""
     bar = f'<script src="{files["bar.js"]}" defer></script>\n' if night.piece else ""

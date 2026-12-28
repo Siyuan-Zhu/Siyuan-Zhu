@@ -19,7 +19,7 @@ FADED = ("side", "small")   # the frames in which the photograph runs out into t
 ON_IT, BESIDE_IT = "on it", {"foot": "at the photograph's foot", "head": "above the photograph"}   # where the word stands on an upright window
 FEET = ("photograph", "ground")   # what bar and credits stand on where the photograph fills the window: on it, or on the ground, into which it fades there (legible.settle says; nobody is asked for it)
 PLACES = ("sky", "wall", "table", "floor", "water", "cloth", "dark", "page")   # what the word lies on; page is the ground beside the photograph
-MOVES = ("light", "color", "strokes", "nothing")   # a light that is lit in the photograph; the colours of a drawing; strokes that count
+MOVES = ("light", "color", "strokes", "shade", "nothing")   # a light that is lit in the photograph; the colours of a drawing; strokes that count; the ground that draws back from a photograph (src/sound/shade.py)
 SENTENCES = ("word", "bar")   # where the sentence stands: under the word, or over the bar at the foot, on the word's left edge
 BARS = ("line", "strokes", "loudness")
 TOUCHES = ("press", "stay", "linger", "sense")   # the word goes; the ground draws back from the photograph where a hand rests; the light gathers while it is still; the sentence gives its place to what the word itself says
@@ -229,6 +229,8 @@ def read(data: Any) -> Composition:
         raise Impossible("the photograph stays as it was taken: colour can only come into a drawing")
     if moved == "light" and drawn:
         raise Impossible("a light that grows belongs to the photograph; in a drawing the colour moves")
+    if moved == "shade" and drawn:
+        raise Impossible("a shade lies over a photograph; in a drawing the colour moves")
     if (moved == "strokes") != (bar == "strokes"):
         raise Impossible("strokes that count are the bar and what moves, both or neither")
     if arrival == "lines" and not drawn or arrival == "photograph" and drawn:
@@ -268,6 +270,8 @@ def read(data: Any) -> Composition:
     touched, own = _one_of(touch["kind"], "touch", TOUCHES), touch["kind"] != "press"
     if not own and any(touch[name] is not None for name in ("on", "at", "says")):
         raise Impossible("the press on the word is on every page and needs no reason: on, at and says are null")
+    if own and moved == "shade":
+        raise Impossible("a hand that rests on the photograph opens the shade there, so touch has to be press")
     if touched == "stay" and (drawn or framed not in FADED and foot != "ground"):
         raise Impossible(f"a hand that rests opens what the page hides: that needs a photograph that fades (the frame {' or '.join(FADED)}, or a foot on the ground)")
     if touched == "linger" and moved != "light":

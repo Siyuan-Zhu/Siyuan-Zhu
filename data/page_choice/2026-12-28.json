@@ -1,0 +1,103 @@
+{
+ "pick": "composed",
+ "music": true,
+ "repeat": true,
+ "page": {
+  "act": {
+   "verb": "set apart",
+   "by": "ground",
+   "says": "At first only the places where the sun falls are seen whole, and as the piece goes on, the room comes out of the shade round them."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "window",
+   "focus": [
+    0.5,
+    0.35
+   ],
+   "phone": [
+    0.245,
+    0.5
+   ],
+   "shows": null
+  },
+  "word": {
+   "place": "wall",
+   "on": {
+    "wide": "on the bare wall, right above the sunlight on the bench, and on the line where that light begins",
+    "phone": null
+   },
+   "wide": [
+    0.296,
+    0.165,
+    0.669,
+    0.28
+   ],
+   "phone": "head",
+   "over": null
+  },
+  "sentence": "word",
+  "moves": {
+   "kind": "shade",
+   "light": null
+  },
+  "bar": "line",
+  "arrival": "word",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "colours": {
+   "ground": {
+    "is": "#1f1b18",
+    "of": "the dark of the room behind the doorway"
+   },
+   "ink": {
+    "is": "#d1beb7",
+    "of": "the linen of the pillows"
+   },
+   "accent": {
+    "is": "#ba8968",
+    "of": "the clay lamp behind the plant"
+   },
+   "word": {
+    "is": "#e9e0d6",
+    "of": "the sunlight on the wall"
+   }
+  },
+  "icon": {
+   "of": [
+    0.283,
+    0.345,
+    0.453,
+    0.6
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "ground",
+   "word": "place",
+   "sentence": "together",
+   "moves": "act",
+   "bar": "less",
+   "arrival": "act",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  },
+  "keep": [
+   [
+    0.285,
+    0.36,
+    0.453,
+    0.612
+   ]
+  ]
+ }
+}

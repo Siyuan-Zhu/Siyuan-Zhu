@@ -183,6 +183,20 @@ seen = "2026-12-18"
 
 [[part]]
 of = "moves"
+name = "shade"
+says = "the photograph comes out of the page's shade with the piece"
+does = "Before Play the light in the photograph is seen whole and the rest of it a third. It comes out with the piece, most of all where the piece suddenly rises, and is whole before the last sound. Where a hand rests, it is seen at once."
+needs = "A photograph in which light falls on a small part and the rest is dark, and a sentence about staying, waiting or coming in."
+fails = "Where light falls on too little or too much of the photograph, or the ground is as light as the photograph, the page is refused. A visitor who doesn't press Play sees most of the photograph dimly."
+costs = "A mask of the night's own, and 6 kB of script and style."
+only = {picture = "photograph", touch = "press"}
+made_by = ["src/sound/shade.py", "src/sound/assets/shade.js", "src/sound/assets/shade.css"]
+proven_by = ["tests/test_shade.py", "tests/test_shade_js.mjs"]
+waits = "No night has shown it yet."
+held = "No measure knows yet that a photograph may come out of a shade, so somebody has to look at each page."
+
+[[part]]
+of = "moves"
 name = "nothing"
 says = "nothing but the bar moves"
 does = "The page stays as it arrived, and the bar shows the piece."
