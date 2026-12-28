@@ -17,6 +17,7 @@ def composed(picture="photograph", moves="nothing", frame="window"):
 @pytest.mark.parametrize("choice, kind", [
     (composed("drawing", "color"), DRAWING), (composed("drawing", "strokes", "small"), DRAWING), (composed("drawing"), DRAWING),
     ({"pick": "drawn: under"}, DRAWING), ({"pick": "drawn: in the sky", "moves": {"kind": "none"}}, DRAWING),
+    (composed(moves="shade"), LIGHT), (composed(moves="shade", frame="paper"), LIGHT),
     (composed(moves="light"), LIGHT), (composed(moves="light", frame="paper"), LIGHT), ({"pick": "space: light"}, LIGHT),
     ({"pick": "space: room", "moves": {"kind": "light", "box": [0, 0, 1, 1]}}, LIGHT), ({"pick": "space: edge", "moves": {"kind": "field"}}, LIGHT),
 ])

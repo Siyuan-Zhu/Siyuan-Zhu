@@ -28,7 +28,7 @@ def kind_of(choice: Any) -> str | None:
         return DRAWING
     if picture != "photograph" or not (stood := composition(stands)):
         return None
-    return LIGHT if moves in ("light", "field") else f"{STILL}: {stood}"
+    return LIGHT if moves in ("light", "field", "shade") else f"{STILL}: {stood}"
 
 
 def _at(given: Any, *keys: str) -> Any:

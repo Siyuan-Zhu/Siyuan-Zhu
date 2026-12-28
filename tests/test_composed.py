@@ -79,8 +79,8 @@ def test_a_drawing_names_both_cuts_and_a_visitor_loads_one(tmp_path, plates):  #
 @SHAPED
 def test_everything_that_is_read_can_be_built():
     """Every combination of the parts is refused in a sentence, or its page has every number and every rule that it needs."""
-    at, marks = read_night(night()), {name: name for name in ("night.css", "wide.bin", "upright.bin", "flat.bin", "ink.webp")}
-    files = dict.fromkeys(("composed.css", "composed.js", "bar.js", "engraving.js", "icon.svg", *(font for _, _, font in composed_look.FONTS.values())), "/a/x")
+    at, marks = read_night(night()), {name: name for name in ("night.css", "wide.bin", "upright.bin", "flat.bin", "ink.webp", "shade.webp")}
+    files = dict.fromkeys(("composed.css", "composed.js", "bar.js", "engraving.js", "shade.js", "shade.css", "icon.svg", *(font for _, _, font in composed_look.FONTS.values())), "/a/x")
     needed = {name for name in re.findall(r"var\(--([\w-]+)\)", STYLE)} - set(re.findall(r"(?:--|@property --)([\w-]+)[:{]", STYLE))
     only = {"light": {"gx", "gy", "gw", "gh", "mx", "my"}, "drawing": {prefix + name for prefix in "wp" for name in ("k", "kx", "ky")}, "small": {"tall", "ptall"}, "script": {"p", "i"}}
     accepted = 0
@@ -99,7 +99,8 @@ def test_everything_that_is_read_can_be_built():
         accepted += 1
         has = set(re.findall(r"--([\w-]+):", night_css(at, page)))
         assert needed - only["script"] - (set() if page.light else only["light"]) - (set() if picture == "drawing" else only["drawing"]) - (set() if frame == "small" else only["small"]) - (set() if over(page) else {"keep-at"}) <= has, (picture, frame, moves, arrival)
-        html = ComposedPage(at, page).html(files, marks)
+        html = ComposedPage(at, page, {"shade.webp": b""} if moves == "shade" else {}).html(files, marks)
+        assert ('class="shade"' in html) == (moves == "shade")
         assert ("engraving" in html or "data-wide=" in html) == (picture == "drawing") and ("data-from=" in html) == (moves == "color")
         for name, value in (("frame", frame), ("arrival", arrival)):
             assert value == "window" or f'[data-{name}="{value}"]' in STYLE, value

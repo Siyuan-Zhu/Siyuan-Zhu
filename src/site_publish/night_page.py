@@ -7,7 +7,7 @@ from PIL import Image
 
 from src.site_publish import lines
 from src.site_publish.composition import Composition, Impossible
-from src.sound import engrave
+from src.sound import engrave, shade
 from src.sound.composed import ComposedPage, drawing_files, unbuilt
 from src.sound.edition import Night
 from src.sound.tab_icon import Icon, icons
@@ -17,6 +17,11 @@ def page_of(night: Night, page: Composition, photograph: bytes) -> ComposedPage:
     """The page, with its drawing where it has one. Raises Impossible with a sentence for whoever composed it."""
     if why := unbuilt(page):
         raise Impossible(why)
+    if page.moves == "shade":
+        try:
+            return ComposedPage(night, page, {shade.NAME: shade.cover(photograph, page.colours["ground"])})
+        except shade.NoShade as why:
+            raise Impossible(str(why)) from None
     if page.picture != "drawing":
         return ComposedPage(night, page)
     with Image.open(io.BytesIO(photograph)) as opened:
