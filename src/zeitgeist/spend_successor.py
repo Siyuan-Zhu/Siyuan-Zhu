@@ -11,10 +11,10 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from .automatic_spend import CASH_CEILING_USD, _time
+from .automatic_spend import APPROVED_CASH_CEILING_USD, CASH_CEILING_USD, _time
 from .spend_guard import (EMBEDDING_2_DIMENSIONS, EMBEDDING_2_OPERATION, GEMINI_4, GEMINI_38_2026_TARIFF,
                           GEMINI_38_2027_TARIFF, GEMINI_38_TARIFFS, HYDROGEN_MODEL, HYDROGEN_OPERATION,
-                          HYDROGEN_OUTPUT_TOKENS, NEON_MODEL, NEON_OPERATION, NEON_OUTPUT_TOKENS)
+                          HYDROGEN_OUTPUT_TOKENS, NEON_MODEL, NEON_OPERATION, NEON_OUTPUT_TOKENS, money)
 
 INSTALLED_POLICY_SHA256 = "e664ccce9873b17fedaa7eda48e7c928be7540fd3db6c7d99168a125045a661f"
 # The Hydrogen successor installed on 22 Nov: the base the Neon successor adds to.
@@ -385,6 +385,42 @@ def ceiling_ledger(ledger: dict, policy: dict, policy_sha: str) -> dict:
     result = _project_ledger(ledger, policy, policy_sha)
     result["cash_ceiling_usd"] = policy["cash_ceiling_usd"]
     return result
+
+
+CEILING_SUCCESSOR_FROM_USD = format(CASH_CEILING_USD, ".2f")
+CEILING_SUCCESSOR_TO_USD = format(APPROVED_CASH_CEILING_USD, ".2f")
+
+
+_OBSERVED_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+
+def build_ceiling_successor(installed: dict, *, observed_limit_usd: str, observed_at: str, reference: str) -> dict:
+    """The installed policy with cash_ceiling_usd raised from 30.00 to 40.00 and the reload attestation re-observed.
+
+    With bounded reload the ceiling equals the attested monthly auto-charge limit, so the owner's observation of
+    that limit (its value, when he saw it, his reference) replaces the attestation's. Changes exactly: the ceiling,
+    approved_at (set to the observation time, which the attestation may not follow), and the attestation's limit,
+    observed_at and reference. Everything else stays byte-identical.
+    """
+    if installed.get("cash_ceiling_usd") != CEILING_SUCCESSOR_FROM_USD:
+        raise RuntimeError(f"Installed cash ceiling is not {CEILING_SUCCESSOR_FROM_USD}")
+    attestation = installed.get("providers", {}).get("gemini", {}).get("bounded_auto_reload_attestation")
+    if not isinstance(attestation, dict):
+        raise RuntimeError("Installed policy has no bounded Gemini reload attestation")
+    limit = money(observed_limit_usd)
+    if limit != APPROVED_CASH_CEILING_USD:
+        raise RuntimeError(f"The observed limit must be {CEILING_SUCCESSOR_TO_USD}")
+    if not isinstance(observed_at, str) or not _OBSERVED_AT.fullmatch(observed_at):
+        raise RuntimeError("observed_at must read like 2026-12-20T14:30:00Z")
+    if not _time(observed_at) > _time(installed["approved_at"]):
+        raise RuntimeError("The observation must follow the installed approval")
+    if not isinstance(reference, str) or not 1 <= len(reference) <= 200 or not reference.isprintable():
+        raise RuntimeError("The reference must be 1 to 200 printable characters")
+    successor = copy.deepcopy(installed)
+    successor.update(cash_ceiling_usd=CEILING_SUCCESSOR_TO_USD, approved_at=observed_at)
+    successor["providers"]["gemini"]["bounded_auto_reload_attestation"].update(
+        monthly_auto_charge_limit_usd=format(limit.normalize(), "f"), observed_at=observed_at, reference=reference)
+    return successor
 
 
 def assert_no_open_reservation(ledger: dict) -> None:

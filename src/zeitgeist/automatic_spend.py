@@ -251,9 +251,12 @@ APIFY_POST_RATE = 'event_price_usd:post:FREE'
 # while the month's spend increase (month_spend_increase_usd) stays at or below this many USD, and the
 # monthly cash ceiling and every credit bound still hold.
 TOLERATED_MONTHLY_INCREASE_USD = money('5')
-# David, 2026-11-22 and 2026-11-28: the policy's cash ceiling, and with bounded reload on, exactly
-# Google's monthly auto-charge limit for the Gemini prepay account. Reload amount and trigger stay 5 and 5.
+# David, 2026-11-22 and 2026-11-28: the policy's cash ceiling, and with bounded reload on, it EQUALS the monthly
+# auto-charge limit attested for the Gemini prepay account. Reload amount and trigger stay 5 and 5. This is the
+# ceiling and attested limit before the 20 Dec decision; the most a policy may carry now is APPROVED_CASH_CEILING_USD.
 CASH_CEILING_USD = money('30')
+# The owner's spending decision of 20 Dec: no policy may carry a ceiling above this.
+APPROVED_CASH_CEILING_USD = money('40')
 # What the increase counts: 'overruns_only' sums the tolerated overruns above holds; 'both_together'
 # also sums the in-band price excess of the month's holds. Any other value blocks on first use.
 MONTHLY_INCREASE_BASIS = 'both_together'
@@ -730,8 +733,8 @@ def validate_policy(policy, expected_policy_sha, now):
     if not _time(policy['approved_at']) <= now < _time(policy['valid_until']):
         raise SpendBlocked('Automatic policy expired or future dated')
     ceiling = money(policy.get('cash_ceiling_usd'))
-    if not 0 < ceiling <= CASH_CEILING_USD:
-        raise SpendBlocked('Automatic policy exceeds the approved 30 USD cash ceiling')
+    if not 0 < ceiling <= APPROVED_CASH_CEILING_USD:
+        raise SpendBlocked('Automatic policy exceeds the approved cash ceiling')
     if not isinstance(policy.get('credit_only_providers', []),list) or set(policy.get('credit_only_providers', []))-{'apify','bfl'}:
         raise SpendBlocked('Unapproved credit-only funding configuration')
     if policy.get('usage_accounting') != 'provider_usage_v1' or set(policy.get('providers', {})) != set(MODES):
@@ -769,10 +772,9 @@ def validate_policy(policy, expected_policy_sha, now):
                     or reload.get('billing_account_id') != item.get('billing_account_id')
                     or not re.fullmatch(r'[A-F0-9]{6}-[A-F0-9]{6}-[A-F0-9]{6}',str(item.get('billing_account_id','')))
                     or not _time(reload.get('observed_at')) <= _time(policy['approved_at'])
-                    or ceiling != CASH_CEILING_USD
                     or money(reload.get('reload_amount_usd')) != money('5')
                     or money(reload.get('trigger_balance_usd')) != money('5')
-                    or money(reload.get('monthly_auto_charge_limit_usd')) != CASH_CEILING_USD
+                    or ceiling != money(reload.get('monthly_auto_charge_limit_usd'))
                     or policy.get('credit_only_providers') != ['apify','bfl']):
                     raise SpendBlocked('Verified bounded Gemini reload and credit-only peer providers required')
             elif evidence.get('automatic_top_up_enabled') is not False or not evidence.get('reference') or not _time(evidence.get('observed_at')) <= _time(policy['approved_at']):
