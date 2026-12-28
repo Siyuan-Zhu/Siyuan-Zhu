@@ -12,6 +12,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 from scripts.build_readme import (
@@ -201,6 +202,9 @@ class TestSubsystem1ZeitgeistAndVisualRouter(unittest.TestCase):
         tmp, tmp_root = _clone_repo_to_tempdir()
         self.addCleanup(tmp.cleanup)
         store = InMemoryStateStore()
+        config_path = tmp_root / "config" / "orbit_sources.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        config_path.write_text(json.dumps({**config, "curated_o3_instagram_handles": ["chosen_account"]}), encoding="utf-8")
 
         curated_item = {
             "url_hash": compute_url_hash("https://simonwillison.net/2026/Oct/27/live-1"),
@@ -640,54 +644,22 @@ class TestSubsystem4MobileControlPlaneCloudRunAndAssembler(unittest.TestCase):
         self.assertEqual(vote_result["status"], "recorded_vote")
         self.assertEqual(vote_result["vote"], "spot_on")
 
-        # Owner orbit:add/remove:instagram:<handle> + handle_blocklist enforcement
-        blocked_res = process_event(
-            repo_root=tmp_root,
-            visitor_login="Siyuan-Zhu",
-            issue_title="orbit:add:instagram:instagram",
-            issue_number=103,
-            fetch_online=False,
-        )
-        self.assertEqual(blocked_res["status"], "ignored")
-
-        add_ig_res = process_event(
-            repo_root=tmp_root,
-            visitor_login="Siyuan-Zhu",
-            issue_title="orbit:add:instagram:studio_curation_test",
-            issue_number=104,
-            fetch_online=False,
-        )
-        self.assertEqual(add_ig_res["status"], "orbit_add_instagram")
-        self.assertEqual(add_ig_res["handle"], "studio_curation_test")
-        cfg_after_add = json.loads(
-            (tmp_root / "config" / "orbit_sources.json").read_text(encoding="utf-8")
-        )
-        self.assertIn(
-            "studio_curation_test", cfg_after_add["curated_o3_instagram_handles"]
-        )
-        roster_after_add = json.loads(
-            (tmp_root / "data" / "orbit_roster.json").read_text(encoding="utf-8")
-        )
-        self.assertIn("studio_curation_test", roster_after_add["handles"])
-
-        rem_ig_res = process_event(
-            repo_root=tmp_root,
-            visitor_login="Siyuan-Zhu",
-            issue_title="orbit:remove:instagram:studio_curation_test",
-            issue_number=105,
-            fetch_online=False,
-        )
-        self.assertEqual(rem_ig_res["status"], "orbit_remove_instagram")
-        cfg_after_rem = json.loads(
-            (tmp_root / "config" / "orbit_sources.json").read_text(encoding="utf-8")
-        )
-        self.assertNotIn(
-            "studio_curation_test", cfg_after_rem["curated_o3_instagram_handles"]
-        )
-        roster_after_rem = json.loads(
-            (tmp_root / "data" / "orbit_roster.json").read_text(encoding="utf-8")
-        )
-        self.assertNotIn("studio_curation_test", roster_after_rem["handles"])
+        # The accounts are private, and an issue is public: neither command writes a name or repeats it.
+        files = [tmp_root / "config" / "orbit_sources.json", tmp_root / "data" / "orbit_roster.json"]
+        before = [path.read_bytes() for path in files]
+        for number, command in ((103, "add"), (104, "remove")):
+            with mock.patch("scripts.process_visitor_event._auto_close_and_lock_github_issue") as close:
+                answer = process_event(
+                    repo_root=tmp_root,
+                    visitor_login="Siyuan-Zhu",
+                    issue_title=f"orbit:{command}:instagram:studio_curation_test",
+                    issue_number=number,
+                    fetch_online=False,
+                )
+            self.assertEqual(answer["status"], "ignored")
+            close.assert_called_once()
+            self.assertNotIn("studio_curation_test", str(close.call_args) + str(answer))
+        self.assertEqual([path.read_bytes() for path in files], before)
 
     def test_build_readme_and_role_variants(self) -> None:
         tmp, tmp_root = _clone_repo_to_tempdir()
@@ -852,10 +824,6 @@ class TestConfidentialityAndZeroDollarCompliance(unittest.TestCase):
             )
 
             lowered = self._name_scan_text(content, rel_path)
-            if rel_path == Path("config/orbit_sources.json"):
-                lowered = lowered.replace("life." + "chur" + "ch", "life_ig_seed")
-                approved_seed = "cross" + "walk." + "chur" + "ch"
-                lowered = lowered.replace(json.dumps(approved_seed), '"approved_ig_seed"')
             for term in forbidden_terms:
                 pattern = rf"\b{re.escape(term)}s?\b"
                 self.assertIsNone(

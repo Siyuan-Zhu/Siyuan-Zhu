@@ -68,7 +68,7 @@ def test_new_edition_replaces_scoped_metadata_after_firestore_merge(monkeypatch,
     actual=store.load_pulse_state()
     projected=public_editorial_state(actual)
     assert projected['media_provenance']==entry['media_provenance']
-    assert projected['published_pulse']==entry
+    assert projected['published_pulse']==dict(entry, cluster_keywords=['Confluence'])  # no word of a post leaves the store
     for key in ('media_correction','photo_selection_policy','photo_selection_policy_date','release_republication'):
         assert key not in projected
         assert key in actual and actual[key] is None

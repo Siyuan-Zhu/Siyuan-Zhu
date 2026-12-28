@@ -38,8 +38,7 @@ def test_orbit_sources_60_feed_schema() -> None:
     assert tiers == {"O1": 10, "O2": 10, "O3": 10, "M1": 10, "M2": 10, "M3": 10}
     assert o3_cats == set(O3_CATEGORIES)
 
-    ig_handles = data.get("curated_o3_instagram_handles", [])
-    assert len(ig_handles) == 12
+    assert "curated_o3_instagram_handles" not in data, "the accounts are private"
     blocklist = set(data.get("handle_blocklist", []))
     assert {"instagram", "explore", "reels", "github", "youtube", "nytimes"}.issubset(blocklist)
 

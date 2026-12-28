@@ -548,8 +548,11 @@ def collect_96h_signals(
         fetch_options, select_options = {}, {}
         private_wanted = intake.switch_on(intake.PRIVATE_ORBIT)
         private_list = intake.private_accounts(active_store) if private_wanted else None
-        list_source = "private" if private_list is not None else "public-after-failure" if private_wanted else "public"
-        if list_source == "public-after-failure" and (last_good := intake.last_good_accounts(active_store)):
+        # The accounts are private, so the configuration names none. A run that ends up with that empty list has
+        # lost its accounts, and nobody is asked in their place.
+        list_source = ("private" if private_list is not None
+                       else "public-after-failure" if private_wanted or not curated_ig_handles else "public")
+        if private_wanted and private_list is None and (last_good := intake.last_good_accounts(active_store)):
             list_source, private_list = f"copy of {last_good[0]}", (last_good[1], blocklist_set)
         # While the private list is unreadable, nobody can tell which found accounts the owner has blocked.
         blocks_known = list_source in ("private", "public")

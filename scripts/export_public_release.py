@@ -86,6 +86,9 @@ published_at updated_at mood_votes visitor_mood_tally
 ANALYSIS_FIELDS = frozenset("""date_iso composite_score valence arousal dominance
  epistemic_tension word_of_the_day explanation_phrase visual_concrete_anchor
  is_builder_systems_day dominant_keywords""".split())
+# Words taken from posts. An account's name written as a plain word or a hashtag can't be told from other words, so
+# outside the private store these fields hold the word of the day alone. No page shows them.
+WORDS_OF_POSTS = ("cluster_keywords", "top_orbit_themes", "top_macro_themes")
 VISUAL_FIELDS = frozenset(
     """selected_mode word_of_the_day explanation_phrase composite_score
  image_url credit_label credit_url semantic_alignment minimalist_restraint safety_pass""".split()
@@ -312,10 +315,13 @@ def _select(value, fields):
     return {key: copy.deepcopy(value[key]) for key in sorted(fields & value.keys())}
 
 
+def _word_alone(word):
+    return [word] if word else []
 
 
 def _editorial(value):
     public = _select(value, EDITORIAL_FIELDS)
+    public.update({field: _word_alone(public.get("word")) for field in WORDS_OF_POSTS if field in public})
     public.update(photo_policy_projection(value))
     if 'media_provenance' in value:
         from src.zeitgeist.media_provenance import public_media_provenance
@@ -341,7 +347,9 @@ def public_editorial_state(original):
                if key not in EDITION_METADATA_FIELDS or value is not None}
     pulse = _editorial(current)
     if "analysis" in original:
-        pulse["analysis"] = _select(original["analysis"], ANALYSIS_FIELDS)
+        pulse["analysis"] = analysis = _select(original["analysis"], ANALYSIS_FIELDS)
+        if "dominant_keywords" in analysis:
+            analysis["dominant_keywords"] = _word_alone(analysis.get("word_of_the_day"))
     if "visual_decision" in original:
         pulse["visual_decision"] = _select(original["visual_decision"], VISUAL_FIELDS)
         pulse["visual_decision"]["local_svg_path"] = "assets/daily_pulse.svg"

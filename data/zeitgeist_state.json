@@ -43,7 +43,9 @@
     "composite_score": 65.2,
     "date_iso": "2026-12-27",
     "dominance": 60.5,
-    "dominant_keywords": "('datasette', 'her', 'gemini', 'she', 'glory', 'ceasefire', 'maldives', 'putin')",
+    "dominant_keywords": [
+      "Cr\u00e8che"
+    ],
     "epistemic_tension": 52.8,
     "explanation_phrase": "A humble hearthside tableau of sacred nearness.",
     "is_builder_systems_day": true,
@@ -70,11 +72,7 @@
     "artwork_title": "Cr\u00e8che",
     "artwork_url": "https://unsplash.com/photos/55kf8oiUnxc",
     "cluster_keywords": [
-      "came",
-      "born",
-      "those",
-      "who",
-      "may"
+      "Cr\u00e8che"
     ],
     "commissioned_thesis": "Today's dominant pulse gathers around the quiet intimacy of the Nativity, where grand themes of peace and divine arrival are scaled down to the warmth of the living room. Across the day's reflections, spectacle gives way to humility: sovereignty is imagined as a newborn in a manger, and reverence is woven together with family laughter, children's wonder, and gentle prayers for those navigating a heavy season. Cr\u00e8che captures this miniature sanctuary of belonging, where the sacred draws close enough to warm ordinary hands.",
     "critic_scores": {
@@ -102,18 +100,10 @@
     "schema_version": "2.0",
     "summary": "Today's dominant pulse gathers around the quiet intimacy of the Nativity, where grand themes of peace and divine arrival are scaled down to the warmth of the living room. Across the day's reflections, spectacle gives way to humility: sovereignty is imagined as a newborn in a manger, and reverence is woven together with family laughter, children's wonder, and gentle prayers for those navigating a heavy season. Cr\u00e8che captures this miniature sanctuary of belonging, where the sacred draws close eno",
     "top_macro_themes": [
-      "came",
-      "born",
-      "those",
-      "who",
-      "may"
+      "Cr\u00e8che"
     ],
     "top_orbit_themes": [
-      "came",
-      "born",
-      "those",
-      "who",
-      "may"
+      "Cr\u00e8che"
     ],
     "unsplash_photographer": "Debby Hudson",
     "unsplash_profile_url": "https://unsplash.com/@hudsoncrafted",

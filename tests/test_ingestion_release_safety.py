@@ -24,10 +24,10 @@ def test_instagram_uses_official_contract_and_server_charge_cap():
     with patch.object(collectors.httpx, "Client") as cls:
         cls.return_value.__enter__.return_value.post.return_value = response
         collectors.fetch_instagram_batch(
-            ["a24"], "test-token", spend_guard=ApprovedGuard(), actor_build="1.2.3"
+            ["chosen_account"], "test-token", spend_guard=ApprovedGuard(), actor_build="1.2.3"
         )
         kw = cls.return_value.__enter__.return_value.post.call_args.kwargs
-        assert kw["json"]["username"] == ["a24"]
+        assert kw["json"]["username"] == ["chosen_account"]
         assert "usernames" not in kw["json"]
         assert kw["json"]["dataDetailLevel"] == "basicData"
         assert kw["params"]["build"] == "1.2.3"
@@ -36,13 +36,13 @@ def test_instagram_uses_official_contract_and_server_charge_cap():
 
 
 def test_instagram_requests_five_posts_but_retains_three_per_source_day():
-    rows = [{"ownerUsername": "a24", "shortCode": f"post{i}", "caption": "Public post",
+    rows = [{"ownerUsername": "chosen_account", "shortCode": f"post{i}", "caption": "Public post",
              "timestamp": "2026-10-30T12:00:00Z"} for i in range(5)]
     response = httpx.Response(200, json=rows, request=httpx.Request("POST", "https://api.apify.com"))
     with patch.object(collectors.httpx, "Client") as cls:
         cls.return_value.__enter__.return_value.post.return_value = response
         guard = ApprovedGuard()
-        items = collectors.fetch_instagram_batch(["a24"], "test-token", spend_guard=guard, actor_build="1.2.3")
+        items = collectors.fetch_instagram_batch(["chosen_account"], "test-token", spend_guard=guard, actor_build="1.2.3")
         kw = cls.return_value.__enter__.return_value.post.call_args.kwargs
         assert kw["json"]["resultsLimit"] == 5
         assert kw["params"]["maxTotalChargeUsd"] == pytest.approx(.01)
@@ -50,13 +50,13 @@ def test_instagram_requests_five_posts_but_retains_three_per_source_day():
         assert len(items) == 3
 
 
-@pytest.mark.parametrize("rows", [[{"error": "not-found", "username": "a24"}], [{"unexpected": "record"}]])
+@pytest.mark.parametrize("rows", [[{"error": "not-found", "username": "chosen_account"}], [{"unexpected": "record"}]])
 def test_http_success_with_error_or_unknown_dataset_is_not_successful_collection(rows):
     response = httpx.Response(200, json=rows, request=httpx.Request("POST", "https://api.apify.com"))
     with patch.object(collectors.httpx, "Client") as cls:
         cls.return_value.__enter__.return_value.post.return_value = response
         with pytest.raises(collectors.IngestionUnavailable):
-            collectors.fetch_instagram_batch(["a24"], "test-token", spend_guard=ApprovedGuard(), actor_build="1.2.3")
+            collectors.fetch_instagram_batch(["chosen_account"], "test-token", spend_guard=ApprovedGuard(), actor_build="1.2.3")
 
 
 @pytest.mark.parametrize("failure", ["400", "timeout"])
@@ -78,7 +78,7 @@ def test_instagram_does_not_retry_bad_input_or_unknown_running_actor(failure, ca
             client.post.side_effect = httpx.ReadTimeout("DO_NOT_LOG")
         with pytest.raises(collectors.IngestionUnavailable):
             collectors.fetch_instagram_batch(
-                ["a24"], "DO_NOT_LOG", spend_guard=ApprovedGuard(), actor_build="1.2.3"
+                ["chosen_account"], "DO_NOT_LOG", spend_guard=ApprovedGuard(), actor_build="1.2.3"
             )
         assert client.post.call_count == 1
         assert "DO_NOT_LOG" not in caplog.text
@@ -88,7 +88,7 @@ def test_no_actor_call_without_verified_build_or_spending_allowance(monkeypatch)
     monkeypatch.delenv("APIFY_INSTAGRAM_BUILD", raising=False)
     with patch.object(collectors.httpx, "Client") as client:
         with pytest.raises(collectors.IngestionUnavailable):
-            collectors.fetch_instagram_batch(["a24"], "token")
+            collectors.fetch_instagram_batch(["chosen_account"], "token")
         client.assert_not_called()
 
 
@@ -134,5 +134,5 @@ def test_instagram_runs_on_the_build_this_refresh_resolved():
     response = httpx.Response(200, json=[], request=httpx.Request("POST", "https://api.apify.com"))
     with patch.object(collectors.httpx, "Client") as cls:
         cls.return_value.__enter__.return_value.post.return_value = response
-        collectors.fetch_instagram_batch(["a24"], "test-token", spend_guard=NewestSafeGuard(account))
+        collectors.fetch_instagram_batch(["chosen_account"], "test-token", spend_guard=NewestSafeGuard(account))
         assert cls.return_value.__enter__.return_value.post.call_args.kwargs["params"]["build"] == "0.0.700"

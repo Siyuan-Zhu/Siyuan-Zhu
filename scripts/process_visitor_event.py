@@ -169,77 +169,13 @@ def process_event(
             and len(parts) >= 4
             and parts[2].strip().lower() == "instagram"
         ):
-            handle_arg = parts[3].strip().lstrip("@").lower()
-            sources_path = repo_root / "config" / "orbit_sources.json"
-            if sources_path.is_file() and handle_arg:
-                cfg_data = json.loads(sources_path.read_text(encoding="utf-8"))
-                blocklist = {
-                    str(b).strip().lstrip("@").lower()
-                    for b in cfg_data.get("handle_blocklist", [])
-                }
-                if subcmd == "add" and handle_arg in blocklist:
-                    _auto_close_and_lock_github_issue(
-                        issue_number,
-                        f"Rejected blocked Instagram handle `@{handle_arg}`. Closing and locking issue.",
-                        repo_root=repo_root,
-                    )
-                    return {
-                        "status": "ignored",
-                        "reason": f"Handle '@{handle_arg}' is in handle_blocklist",
-                        "handle": handle_arg,
-                    }
-                handles_list = list(cfg_data.get("curated_o3_instagram_handles", []))
-                if subcmd == "add" and handle_arg not in handles_list:
-                    handles_list.append(handle_arg)
-                elif subcmd == "remove" and handle_arg in handles_list:
-                    handles_list = [h for h in handles_list if h != handle_arg]
-                cfg_data["curated_o3_instagram_handles"] = handles_list
-                sources_path.write_text(json.dumps(cfg_data, indent=2) + "\n", encoding="utf-8")
-
-            if (
-                handle_arg
-                and hasattr(state_store, "load_orbit_roster")
-                and hasattr(state_store, "save_orbit_roster")
-            ):
-                roster = state_store.load_orbit_roster()
-                handles_map = dict(roster.get("handles") or {})
-                now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                if subcmd == "add":
-                    existing_entry = dict(handles_map.get(handle_arg) or {})
-                    handles_map[handle_arg] = {
-                        "handle": handle_arg,
-                        "decayed_score": max(float(existing_entry.get("decayed_score", 0.0)), 2.0),
-                        "vitality_score": min(1.0, max(float(existing_entry.get("vitality_score", 0.0)), 1.0)),
-                        "mention_count": max(int(existing_entry.get("mention_count", 0)), 2),
-                        "promoted": True,
-                        "distinct_parent_sources": list(
-                            existing_entry.get("distinct_parent_sources")
-                            or ["owner_curated_o3", "owner_issue_dispatch"]
-                        ),
-                        "parent_sources": list(
-                            existing_entry.get("parent_sources")
-                            or ["owner_curated_o3", "owner_issue_dispatch"]
-                        ),
-                        "first_seen_utc": str(existing_entry.get("first_seen_utc") or now_iso),
-                        "last_seen_utc": now_iso,
-                        "last_mentioned_at": now_iso,
-                        "last_updated_utc": now_iso,
-                        "status": "ACTIVE_O4_SCOUT",
-                        "tier": "O3_CURATED",
-                    }
-                elif subcmd == "remove":
-                    handles_map.pop(handle_arg, None)
-                roster["handles"] = handles_map
-                roster["updated_at"] = now_iso
-                roster["state_version"] = int(roster.get("state_version", 0)) + 1
-                state_store.save_orbit_roster(roster)
-
             _auto_close_and_lock_github_issue(
                 issue_number,
-                f"Applied owner Instagram seed `{subcmd}` (`@{handle_arg}`). Closing and locking issue.",
+                "The accounts the edition reads are private, so they can't be changed from a public issue. "
+                "Nothing was changed. Closing and locking issue.",
                 repo_root=repo_root,
             )
-            return {"status": f"orbit_{subcmd}_instagram", "handle": handle_arg}
+            return {"status": "ignored", "reason": "The accounts are private and are not changed from an issue."}
 
     # 1. Visitor Mood Vote (`pulse:vote:spot_on` | `pulse:vote:too_sunny` | `pulse:vote:too_heavy`)
     if title.lower().startswith("pulse:vote:"):

@@ -16,7 +16,7 @@ def _live_fixture(tmp_path, monkeypatch, *, response):
     root, wire, factory = setup(tmp_path, monkeypatch)
     config = {
         "active_interjection": {"enabled": False},
-        "curated_o3_instagram_handles": ["a24"],
+        "curated_o3_instagram_handles": ["chosen_account"],
         "coverage_requirements": {
             "min_orbit_sources": 6,
             "min_macro_sources": 6,

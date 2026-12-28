@@ -103,6 +103,7 @@ def test_live_v3_fetches_all_sixty_curated_feeds_regardless_legacy_cursors(monke
     from src.zeitgeist import collectors
     store, _ = _advancing_sources(monkeypatch, tmp_path)
     config = json.loads((Path(pipeline.__file__).resolve().parents[2] / "config/orbit_sources.json").read_text())
+    config["curated_o3_instagram_handles"] = ["chosen_account"]
     (tmp_path / "config/orbit_sources.json").write_text(json.dumps(config))
     store.load_orbit_roster = lambda: {"handles": {}, "curated_o3_cursor": instagram_cursor,
                                      "rss_o3_cursor": rss_cursor}
