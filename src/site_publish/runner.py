@@ -496,7 +496,8 @@ class RunnerWorld:
         done = build_into(out, *(["--photograph", self.photograph] if self.photograph else []), timeout=1800)
         text = done.stdout + done.stderr
         if done.returncode or said_no(text, "make_first"):
-            raise Red(f"the build: exit {done.returncode}" if done.returncode else "the build refused or said NOT READY")
+            why = REFUSED.search(text)   # the builder's fixed code, which holds nothing of the page or the piece
+            raise Red(f"the build: exit {done.returncode}{f', {why[1]}' if why else ''}" if done.returncode else "the build refused or said NOT READY")
         usual = self.read(out, name, text, piece)
         if self.dropped or not self.photograph or not self.before or self.stands(usual, day) != self.before:
             return usual

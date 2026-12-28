@@ -618,6 +618,32 @@ def test_page_has_the_music_and_quiet_has_none(made):
     assert plain(there) <= plain(here)
 
 
+@pytest.mark.parametrize("title, maker", [("Light", "Home"), ("Still", "Photo"), ("Room", "Rest & Co.")])
+def test_a_song_may_be_called_what_the_page_says_anyway(world, tmp_path, title, maker):
+    night = {**world["night"], "piece": {**world["night"]["piece"], "title": title, "maker": maker}}
+    done, out = build(world, tmp_path, row={**ROW, "title": title, "titles_named": []}, facts=facts_of(night))
+    assert done.returncode == 0, done.stdout + done.stderr[-600:]
+    assert f'data-title="{title}"' in text_of(out / "PAGE") and f'data-title="{title}"' not in text_of(out / "QUIET")
+
+
+@pytest.mark.parametrize("left", ['<p data-title="Light">', '<p class="title">Light</p>', '<b aria-label="Play “Light” by Rest &amp; Co.">', "<span>Rest &amp; Co.</span>", "<span>by Rest &amp; Co.</span>",
+                                  "  by Rest & Co., CC BY 3.0\n",
+                                  "2030-02-03  Light\n", "https://www.jamendo.com/track/1000001", "<audio>", "Music: JAMENDO"])
+def test_any_part_of_the_credit_on_the_page_without_music_stops_the_build(world, made, left):
+    import make_first
+    from folders import Refused, files
+    night = world["night"]
+    piece = {**night["piece"], "title": "Light", "maker": "Rest & Co."}
+    page = {path: raw.replace(b"The Door Left Open", b"Light").replace(b"Sample Ensemble", b"Rest &amp; Co.") for path, raw in files(made / "PAGE").items()}
+    record = {**night, "piece": piece, "recording": {**night["recording"], "address": JAMENDO}}
+    quiet = files(made / "QUIET")
+    make_first.check_music(page, quiet, record)
+    for path in ("index.html", f"{DAY}/index.html", "LICENCES.txt"):
+        with pytest.raises(Refused) as stop:
+            make_first.check_music(page, {**quiet, path: quiet[path] + left.encode()}, record)
+        assert stop.value.code == "credit_left"
+
+
 def test_hidden_names_nothing_real(made):
     path = seals(made)["hidden"]
     assert re.fullmatch(r"[0-9a-f]{32}", path)
