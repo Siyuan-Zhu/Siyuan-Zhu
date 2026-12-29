@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-28",
-  "word": "Oratory",
-  "gloss": "A small domestic room set apart for devotion.",
-  "archetype": "S1_SUBTITLE",
+  "date": "2026-12-29",
+  "word": "Lectionary",
+  "gloss": "A year of appointed readings held as one story.",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "5d159330ad31d845102ee0b547caef4e096c15fa4cdbfdd77050621670a000ba",
-    "assets/daily_pulse_dark.webp": "5d159330ad31d845102ee0b547caef4e096c15fa4cdbfdd77050621670a000ba",
-    "assets/daily_pulse.svg": "87c6ea0b604f1c1dc36fb616bca1acdd66d628b5b87a73422ca0b9a4ca583b7b",
-    "assets/pulse/2026-12-28.webp": "7f31842e894bf73793213ddfc915aa8d4b8b49cb4a7709946ddad0ff31b34509"
+    "assets/daily_pulse_light.webp": "a0938c710c166fc16035142a2fd07364751b1f41f2e2879f4a9c590cb5cca5c4",
+    "assets/daily_pulse_dark.webp": "ff8e9432eaa190949ec60604891d9b5f8cf89aae1a1c7cf9ec467ad48e47e990",
+    "assets/daily_pulse.svg": "6f37b40e19c6f6143c197df5c430b0c83f711a10d4438650962d8f5417ee5691",
+    "assets/pulse/2026-12-29.webp": "beae8e86b6665bfdec479810d9e8266555d97549127c6bfff1b55a3fecfbbe1b"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "dmuTTh0DPFs",
-    "source_url": "https://unsplash.com/photos/dmuTTh0DPFs",
+    "asset_id": "o1gm_aT9dxM",
+    "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
     "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON D7500",
+    "camera_model": "NIKON D3100",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "bc30f6087ac838b489c1"
+  "publication_id": "b8ce21640e1159a58abe"
 }
