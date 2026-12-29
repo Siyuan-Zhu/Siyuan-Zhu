@@ -536,6 +536,14 @@ def test_a_choice_that_cannot_be_taken_never_holds_the_page_back(monkeypatch, tm
     assert world.choice == said and world.composed.startswith("QUIET drawn: under")
 
 
+@pytest.mark.parametrize("said, why", [("refused: private words\n[make_first] refused=2 code=credit_left\n", "the build: exit 2, credit_left"),
+                                       ("Traceback, private words", "the build: exit 2")])
+def test_a_build_that_fails_says_only_the_builders_own_code(monkeypatch, tmp_path, said, why):
+    with pytest.raises(runner.Red) as stop:
+        chosen_build(monkeypatch, tmp_path, None, [(2, said)])
+    assert str(stop.value) == why
+
+
 def test_a_dropped_choice_stays_dropped_for_the_run(monkeypatch, tmp_path):
     world, _ = chosen_build(monkeypatch, tmp_path, '{"pick": "space: light"}', [(0, LIGHT)])
     assert world.drop_choice() and world.choice == "not taken: the walk" and world.chosen("2026-12-19") == [] and not world.drop_choice()

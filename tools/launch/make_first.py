@@ -562,12 +562,17 @@ def check_texts(found: dict[str, bytes], hosts: set[str], strings: set[str]) -> 
         text = raw.decode("utf-8")
         plain = " ".join(unescape(re.sub(r"<[^>]+>", "", text)).split()).casefold()
         if private_text(text, handles=False) or any(word in text.casefold() for word in words):
-            raise Refused(f"a private word in {name}")
+            raise Refused(f"a private word in {name}", "private_word")
         if any(" ".join(string.split()).casefold() in plain or string in unescape(text) for string in strings):
-            raise Refused(f"a private text of the trial in {name}")
+            raise Refused(f"a private text of the trial in {name}", "private_text")
         for host in re.findall(r"(?i)(?:https?:|(?<=[\"'(=\s]))//([\w.~%:@-]+)", text):
             if host not in hosts:
-                raise Refused(f"an address of another host in {name}: {host}")
+                raise Refused(f"an address of another host in {name}: {host}", "other_host")
+
+
+# How a page and its list of credits write a song's title or maker: as an attribute, as an element of its own, in quotes, as a line. The bare word is not
+# enough: a song may be called "Home", and the page's own text and code hold that word too.
+CREDITED = ('"{}"', ">{}<", "“{}”", "  {}\n")
 
 
 def check_music(page: dict[str, bytes], quiet: dict[str, bytes], record: dict) -> None:
@@ -577,13 +582,19 @@ def check_music(page: dict[str, bytes], quiet: dict[str, bytes], record: dict) -
     html = page[name].decode("utf-8")
     for text in (piece["title"], piece["maker"], piece["source"], piece["licence"], piece["url"], piece["licence_url"], record["recording"]["address"]):
         if escape(text) not in html:
-            raise Refused(f"the page does not show: {text}")
+            raise Refused(f"the page does not show: {text}", "credit_missing")
     own = " ".join((record["word"], record["phrase"], record["photo"]["name"]))
+    by_maker = (f">{piece['credit']} {{}}<", f"  {piece['credit']} {{}}, ")
+    named = {form.format(each) for text, forms in ((piece["title"], CREDITED), (piece["maker"], CREDITED + by_maker)) if text not in own
+             for each in (text, escape(text)) for form in forms}
+    bare = ["<audio", "data-seconds", urlsplit(record["recording"]["address"]).netloc, piece["url"], *([] if piece["source"] in own else [piece["source"]])]
     for path in (name, "index.html", "LICENCES.txt", ".htaccess"):
         text = quiet[path].decode("utf-8")
-        for gone in ("<audio", "data-seconds", urlsplit(record["recording"]["address"]).netloc, piece["url"], *(each for each in (piece["title"], piece["maker"], piece["source"]) if each not in own)):
-            if gone.casefold() in text.casefold() or escape(gone) in text:
-                raise Refused(f"the page without music still holds: {gone}")
+        for gone in bare:
+            if gone.casefold() in text.casefold():
+                raise Refused(f"the page without music still holds: {gone}", "credit_left")
+        if any(each in text for each in named):
+            raise Refused("the page without music still holds: the title or the maker", "credit_left")
 
 
 # The privacy page's lines, one after another, with and without music.

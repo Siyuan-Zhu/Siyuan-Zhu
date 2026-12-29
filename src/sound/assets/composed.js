@@ -29,16 +29,21 @@
     return .08 * (1 - (1 - Math.min(1, reach * seconds / 4)) ** 2) + .92 * heard;
   };
   let made = null, goal = 0, colour = 0, frame = 0, last = 0, turnOf = 0;
+  // Without a piece, or when its recording doesn't load, nothing would ever bring the colour. Then it comes by itself in four seconds, and the page stands as after the last sound.
+  const silent = () => !$('.bar') || state.music === 'gone';
   const step = (now) => {
-    colour = calm.matches || Math.abs(goal - colour) < .003 ? goal : colour + (goal - colour) * (1 - Math.exp(-Math.min(100, now - last) / 160));
+    const since = Math.min(100, now - last);
+    colour = calm.matches || Math.abs(goal - colour) < .003 ? goal : silent() ? Math.min(goal, colour + since / 4000) : colour + (goal - colour) * (1 - Math.exp(-since / 160));
     last = now;
     made.colour(colour);
     frame = colour === goal ? 0 : requestAnimationFrame(step);
   };
-  const follow = () => { if (made && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
+  const follow = () => { if (given.from && silent()) goal = 1; if (made && !frame && colour !== goal) { last = performance.now(); frame = requestAnimationFrame(step); } };
   document.addEventListener('reach', ({detail: {reach}}) => { if (given.from) goal = share(reach); follow(); });
+  new MutationObserver(follow).observe(root, {attributeFilter: ['data-music']});
 
   const draw = async (first) => {
+    follow();   // with less motion the drawing is laid out at once, and in its colour when no piece will bring it
     const turn = ++turnOf, figure = $('figure'), style = getComputedStyle(document.body), [base, seen, left, size, bear, ...focus] = ['--wky', '--seen', '--wkx', '--wk', '--bear', '--fx', '--fy'].map((name) => Number(style.getPropertyValue(name)));
     const file = flat.matches ? given.flat : upright.matches ? state.phone ? given.flat : given.upright : given.wide, canvas = document.createElement('canvas'), {fontStyle, fontWeight, fontFamily} = getComputedStyle($('.word')), letters = `${fontStyle} ${fontWeight} 40px ${fontFamily.split(',')[0]}`;
     canvas.hidden = !first;   // after a change of the window the old drawing stays until the new one is laid out (composed-where.css keeps the room)

@@ -179,8 +179,16 @@ for (const [night, twin] of Object.entries(silent).filter(([, twin]) => nights[t
   check(name + ': the word stands where it stands with music', now.word.every((each, i) => Math.abs(each - same.word[i]) < 1), [now.word, same.word]);
   check(name + ': the sentence has at least the air under it that it has with music', now.air >= same.air - 1 && (width >= 960 || now.air >= 38), [now.air, same.air]);
   check(name + ': nothing lies on anything or runs out of the window', now.apart && now.clear && now.wide <= 0 && now.left >= 0 && now.right >= 0 && (width < 960 || Math.abs(now.end - same.end) < 1), now);
+  const whole = await page.until('(' + state + ').colour > .05', 8000);
+  check(name + ': the colour comes by itself, since no piece will bring it', whole, (await page.ask(state)).colour);
   const said = await page.ask('document.documentElement.outerHTML.match(/jamendo|music|<audio|class="(?:sound|bar)"/i)?.[0] ?? ""');
   check(name + ': no word about music, no sound asked for, nothing said', said === '' && !page.said.length && !page.asked.some((url) => /sound|jamendo|bar\./.test(url)), [said, page.said, page.asked]);
+});
+// The same when the recording doesn't load, also with less motion.
+for (const motion of ['no-preference', 'reduce']) await visit(Object.keys(nights)[0], {block: '*/sound', media: [{name: 'prefers-reduced-motion', value: motion}]}, async (page) => {
+  await page.until(done);
+  const whole = await page.until('document.documentElement.dataset.music === "gone" && (' + state + ').colour > .05', 8000);
+  check('a recording that is missing, motion ' + motion + ': the colour comes by itself', whole, [await page.ask('document.documentElement.dataset.music'), (await page.ask(state)).colour]);
 });
 // Phones, upright and on their side. What must be seen of the photograph (--from to --to, the word with it) stands in the window; the drawing is shown whole or
 // fills the screen from side to side; and the sentence is on the first screen.
