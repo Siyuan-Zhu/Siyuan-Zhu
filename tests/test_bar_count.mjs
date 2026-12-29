@@ -65,7 +65,8 @@ test('an arrival comes once, also when the recording fails after the bar has com
   const root = {dataset: {bar: 'strokes', picture: 'photograph'}, style: {}};
   const globals = {
     document: {documentElement: root, currentScript: {dataset: {}}, querySelector: () => null, addEventListener() {}}, matchMedia: () => ({matches: false}),
-    MutationObserver: class { constructor(run) { watch = () => run([], this); } observe(target, {attributeFilter}) { watched = [target, attributeFilter]; } disconnect() { left += 1; } }};
+    // the page watches the recording's end too (data-music); this test is about its arrival
+    MutationObserver: class { constructor(run) { this.run = run; } observe(target, {attributeFilter}) { if (attributeFilter[0] === 'data-sound') { watched = [target, attributeFilter]; watch = () => this.run([], this); } } disconnect() { left += 1; } }};
   new Function(...Object.keys(globals), COMPOSED)(...Object.values(globals));
   assert.deepEqual(watched, [root, ['data-sound']]);
   watch();
