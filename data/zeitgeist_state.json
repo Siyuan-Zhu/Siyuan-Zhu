@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Lectionary",
   "media_provenance": {
-    "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
-    "basis": "camera_reported",
-    "asset_id": "o1gm_aT9dxM",
     "classification": "PHOTOGRAPHY",
-    "camera_make": "NIKON CORPORATION",
-    "version": 1,
-    "camera_model": "NIKON D3100",
-    "source_statement_sha256": "",
-    "provider": "unsplash",
     "source_claim": {
-      "kind": "none",
       "statement": "",
+      "kind": "none",
       "process": "unknown"
     },
-    "allowance_exception": false
+    "source_statement_sha256": "",
+    "provider": "unsplash",
+    "version": 1,
+    "asset_id": "o1gm_aT9dxM",
+    "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
+    "basis": "camera_reported",
+    "allowance_exception": false,
+    "camera_make": "NIKON CORPORATION",
+    "camera_model": "NIKON D3100"
   },
   "analysis": {
     "arousal": 52.6,
@@ -113,21 +113,25 @@
     "window_hours": 96,
     "word": "Lectionary",
     "media_provenance": {
-      "provider": "unsplash",
-      "basis": "camera_reported",
       "allowance_exception": false,
-      "camera_model": "NIKON D3100",
-      "classification": "PHOTOGRAPHY",
+      "provider": "unsplash",
       "source_statement_sha256": "",
+      "camera_model": "NIKON D3100",
+      "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
+      "camera_make": "NIKON CORPORATION",
+      "classification": "PHOTOGRAPHY",
+      "asset_id": "o1gm_aT9dxM",
       "source_claim": {
-        "kind": "none",
         "statement": "",
+        "kind": "none",
         "process": "unknown"
       },
-      "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
       "version": 1,
-      "camera_make": "NIKON CORPORATION",
-      "asset_id": "o1gm_aT9dxM"
+      "basis": "camera_reported"
     }
+  },
+  "listening_page": {
+    "date": "2026-12-29",
+    "verified_at": "2026-12-29T09:46:00+00:00"
   }
 }
