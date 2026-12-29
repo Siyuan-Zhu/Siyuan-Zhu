@@ -1,0 +1,102 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "hold",
+   "by": "visitor",
+   "says": "The book lies open where its ribbon holds the place, and the page runs out into blank paper; a tap takes the word away and leaves the book to be read."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "paper",
+   "focus": [
+    0.5,
+    0
+   ],
+   "phone": [
+    0.56,
+    0.3
+   ],
+   "shows": null
+  },
+  "word": {
+   "place": "table",
+   "on": {
+    "wide": "low on the left page, where its print has gone soft and the paper runs out blank, and it ends at the fold where the ribbon holds the place",
+    "phone": null
+   },
+   "wide": [
+    0.04,
+    0.55,
+    0.43,
+    0.72
+   ],
+   "phone": "foot",
+   "over": null
+  },
+  "sentence": "bar",
+  "moves": {
+   "kind": "nothing",
+   "light": null
+  },
+  "bar": "line",
+  "arrival": "photograph",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "keep": [
+   [
+    0.445,
+    0.055,
+    0.625,
+    0.5
+   ]
+  ],
+  "colours": {
+   "ground": {
+    "is": "#d4ccc6",
+    "of": "the left page where the light falls on it"
+   },
+   "ink": {
+    "is": "#4c3c25",
+    "of": "the dark behind the book"
+   },
+   "accent": {
+    "is": "#624828",
+    "of": "the ribbon in the shadow of the fold"
+   },
+   "word": {
+    "is": "#3c2a1b",
+    "of": "the darkest shade behind the book"
+   }
+  },
+  "icon": {
+   "of": [
+    0.43,
+    0.03,
+    0.67,
+    0.39
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "ground",
+   "word": "place",
+   "sentence": "together",
+   "moves": "less",
+   "bar": "less",
+   "arrival": "lead",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  }
+ }
+}
