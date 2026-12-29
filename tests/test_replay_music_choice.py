@@ -576,12 +576,12 @@ def new_york(day, clock="12:00", month=12, year=2026):
 
 
 def ladder(now):
-    """The ladder written out by hand for an installed figure of 30.00: 1.50 stays untouched, or 0.50 for each edition to come when that is more."""
+    """The ladder written out by hand for an installed figure of 30.00: 0.50 stays untouched, or 0.50 for each edition to come when that is more."""
     here = now.astimezone(cm.NEW_YORK)
     if (here.year, here.month) != (2026, 12):
         return None
     still_to_come = 31 - here.day + (here.hour < 5)
-    return min(Decimal("28.50"), Decimal("30.00") - Decimal("0.50") * still_to_come)
+    return min(Decimal("29.50"), Decimal("30.00") - Decimal("0.50") * still_to_come)
 
 
 EVERY_MOMENT = [new_york(day, clock) for day in range(1, 32) for clock in ("00:00", "04:59", "05:00", "23:59")]
@@ -614,6 +614,12 @@ def test_the_ladder_never_passes_the_installed_figure_less_the_edition_reserve(c
 def test_every_month_the_policy_allows_counts_its_own_days_still_to_come(now, to_come, cap):
     cap = Decimal(cap)
     assert rp.month_ceiling(now, cap) == min(cap - Decimal("1.50"), cap - Decimal("0.50") * to_come)
+
+
+def test_the_smaller_untouched_amount_ends_with_december():
+    assert rp.month_ceiling(new_york(31, "23:59"), POLICY) == Decimal("29.50")
+    assert rp.month_ceiling(new_york(31, "04:00", month=1, year=2027), POLICY, edition_out=True) == Decimal("28.50")
+    assert rp.month_ceiling(new_york(31, "04:00", year=2027), POLICY, edition_out=True) == Decimal("28.50")
 
 
 def test_a_figure_that_was_not_read_gives_no_ceiling_and_so_a_stop():
@@ -657,12 +663,18 @@ def test_a_run_whose_installed_cap_is_missing_stops_for_the_month_through_the_co
     (new_york(19, "05:00"), "24.00"), (new_york(19, "23:59"), "24.00"),
     (new_york(20, "04:59"), "24.00"), (new_york(20, "05:00"), "24.50"),
     (new_york(25, "04:59"), "26.50"), (new_york(25, "05:00"), "27.00"), (new_york(26), "27.50"), (new_york(28, "04:59"), "28.00"),
-    (new_york(28, "05:00"), "28.50"), (new_york(29), "28.50"), (new_york(31, "04:59"), "28.50"), (new_york(31, "23:59"), "28.50"),
+    (new_york(28, "05:00"), "28.50"), (new_york(29), "29.00"), (new_york(31, "04:59"), "29.50"), (new_york(31, "23:59"), "29.50"),
     (new_york(1, "04:59"), "14.50"),
 ])
 def test_the_month_s_ceiling_keeps_half_a_unit_for_every_edition_of_december_still_to_come(now, most):
     assert rp.month_ceiling(now, POLICY) == Decimal(most)
     assert rp.month_ceiling(now.astimezone(datetime.timezone.utc), POLICY) == Decimal(most)
+
+
+@pytest.mark.parametrize("now, most", [(new_york(29, "03:55"), "29.00"), (new_york(30, "04:10"), "29.50"), (new_york(31, "04:10"), "29.50"),
+                                       (new_york(1, "03:55"), "15.00"), (new_york(29, "05:00"), "29.00"), (new_york(29, "23:59"), "29.00")])
+def test_nothing_is_kept_for_an_edition_that_is_out_already(now, most):
+    assert rp.month_ceiling(now, POLICY, edition_out=True) == Decimal(most)
 
 
 @pytest.mark.parametrize("now", [new_york(30, "23:59", month=11), new_york(1, "00:00", month=1, year=2028),
