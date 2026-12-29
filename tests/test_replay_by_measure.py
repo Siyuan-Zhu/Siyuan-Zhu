@@ -508,9 +508,31 @@ def test_a_month_without_enough_money_starts_no_night_and_another_month_does():
 def test_the_rest_of_the_month_is_not_held_against_the_ceiling(monkeypatch):
     """The ceiling asks what this start may still spend: one night of the month, not all that the month has left."""
     monkeypatch.setattr(old, "month_reading", lambda guard, today: (Decimal("0"), Decimal("30.00")))
-    monkeypatch.setattr(old, "month_ceiling", lambda now, cap: Decimal("0.75"))
+    monkeypatch.setattr(old, "month_ceiling", lambda now, cap, edition_out: Decimal("0.75"))
     assert replay(filled(), fakes(), [D1], cap="6.00", by_month=True)["nights"] == 1
     assert replay(filled(), fakes(), [D1], cap="6.00")["stopped"] == old.STOP_MONTH
+
+
+REAL_CEILING = old.month_ceiling
+
+
+@pytest.mark.parametrize("hour, by_month, night, free, chosen", [
+    ("2026-12-29T03:58", True, "2026-12-29", "1.75", 1),    # two editions are still to come: tonight's is out, or its song would not start
+    ("2026-12-29T03:58", True, "2026-12-29", "1.74", 0),
+    ("2026-12-30T04:10", True, "2026-12-30", "1.25", 1),
+    ("2026-12-30T04:10", True, "2026-12-30", "1.24", 0),
+    ("2026-12-29T01:00", True, "2026-12-28", "2.25", 1),    # started by hand for the evening before: three are still to come
+    ("2026-12-29T01:00", True, "2026-12-28", "2.24", 0),
+    ("2026-12-29T03:58", False, "2026-12-29", "2.24", 0),   # a paid test never takes the edition for out before five
+])
+def test_a_song_keeps_money_for_the_editions_still_to_come_and_not_for_its_own(monkeypatch, hour, by_month, night, free, chosen):
+    monkeypatch.setattr(old, "month_reading", lambda guard, today: (Decimal("30.00") - Decimal(free), Decimal("30.00")))
+    monkeypatch.setattr(old, "month_ceiling", REAL_CEILING)
+    store = filled()
+    seed(store, night, posts=["A door was left open all night."])
+    moment = datetime.datetime.fromisoformat(hour).replace(tzinfo=cm.NEW_YORK)
+    counts = rm.run_replay(store, fakes(), [night], max_usd=Decimal("5.00" if by_month else "0.75"), now=lambda: moment, by_month=by_month)
+    assert (counts["nights"], counts["stopped"]) == ((1, 0) if chosen else (0, old.STOP_MONTH))
 
 
 def test_forget_and_the_panel_of_the_tests_leave_the_nights_of_the_month_alone():

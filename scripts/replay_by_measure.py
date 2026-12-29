@@ -478,7 +478,8 @@ def _replay_nights(store: Any, deps: Any, dates: Sequence[str], max_usd: Decimal
         own = limits.counted(held_before)
         spent = (sum(month_costs(store, day), Decimal("0")) if by_month else _counted_by_all(store)) - (own if _by_month(held_before) is by_month else 0)
         figure, cap = old.month_reading(deps.base_guard, today)
-        room, ceiling = max_usd - spent, old.month_ceiling(now(), cap)
+        # A night's own song starts only once its edition is out (night_music.due), so nothing is kept for that edition.
+        room, ceiling = max_usd - spent, old.month_ceiling(now(), cap, edition_out=by_month and day == today.isoformat())
         room = min(room, limits.NIGHT_USD) if by_month else room  # one night never needs the whole month's rest under the ceiling
         stop = (old.STOP_TIME if Decimal(str(clock() - began)) >= max_minutes * 60 else
                 old.STOP_LOCKED if not ours() else

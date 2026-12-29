@@ -72,7 +72,9 @@ DEFAULT_MINUTES, MAX_MINUTES = Decimal("75"), Decimal("85")
 # Only the months the installed policy is valid for have a ceiling.
 CEILING_FIRST_MONTH, CEILING_LAST_MONTH = (2026, 12), (2027, 12)
 CEILING_HEADROOM, EDITION_KEEPS = Decimal("1.50"), Decimal("0.50")
-# A night's edition comes out between 03:47 and 05:00 in New York: until this hour its share is still kept.
+HEADROOM_OF = {(2026, 12): Decimal("0.50")}   # a month with a headroom of its own; every other one keeps CEILING_HEADROOM
+# A night's edition comes out between 03:47 and 05:00 in New York: until this hour its share is still kept, unless the
+# caller knows that it is out.
 EDITION_OUT_HOUR = 5
 # Nights in a row that ended in a failed call before the replay stops.
 FAILED_IN_A_ROW = 2
@@ -178,15 +180,15 @@ def month_reading(guard: Any, today: date) -> Tuple[Optional[Decimal], Optional[
     return None, None
 
 
-def month_ceiling(now: datetime, cap: Optional[Decimal]) -> Optional[Decimal]:
+def month_ceiling(now: datetime, cap: Optional[Decimal], edition_out: bool = False) -> Optional[Decimal]:
     """What the month's figure may reach at this moment (one with a time zone) under the installed cap; None when the cap
-    is unknown or in a month that allows nothing.
+    is unknown or in a month that allows nothing. edition_out: today's edition is known to be out, whatever the hour.
     """
     here = now.astimezone(night.NEW_YORK)
     if cap is None or not CEILING_FIRST_MONTH <= (here.year, here.month) <= CEILING_LAST_MONTH:
         return None
-    still_to_come = calendar.monthrange(here.year, here.month)[1] - here.day + (here.hour < EDITION_OUT_HOUR)
-    return cap - max(CEILING_HEADROOM, EDITION_KEEPS * still_to_come)
+    still_to_come = calendar.monthrange(here.year, here.month)[1] - here.day + (not edition_out and here.hour < EDITION_OUT_HOUR)
+    return cap - max(HEADROOM_OF.get((here.year, here.month), CEILING_HEADROOM), EDITION_KEEPS * still_to_come)
 
 
 class _Marking:
