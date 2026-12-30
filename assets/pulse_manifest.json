@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-29",
-  "word": "Lectionary",
-  "gloss": "A year of appointed readings held as one story.",
-  "archetype": "S1_PLATE",
+  "date": "2026-12-30",
+  "word": "Concordance",
+  "gloss": "Binding disparate books into one yearly arc.",
+  "archetype": "S1_ENTRY",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "a0938c710c166fc16035142a2fd07364751b1f41f2e2879f4a9c590cb5cca5c4",
-    "assets/daily_pulse_dark.webp": "ff8e9432eaa190949ec60604891d9b5f8cf89aae1a1c7cf9ec467ad48e47e990",
-    "assets/daily_pulse.svg": "6f37b40e19c6f6143c197df5c430b0c83f711a10d4438650962d8f5417ee5691",
-    "assets/pulse/2026-12-29.webp": "beae8e86b6665bfdec479810d9e8266555d97549127c6bfff1b55a3fecfbbe1b"
+    "assets/daily_pulse_light.webp": "a7aef74f3f2d73b5f0c904e100a1ad1157b6d90f7b82020b31dfc491b01ded5f",
+    "assets/daily_pulse_dark.webp": "5e3ecfed4ff4249de940e0055f3a54316966845903cca2e3752879531d365bc2",
+    "assets/daily_pulse.svg": "785a28db9f45e1b3511fae2b0a86b53647fdbbb7e2052187171cdc621637de72",
+    "assets/pulse/2026-12-30.webp": "cee4075e5bd6e43d5cd2c7d159bf0a458836f6388c0afa006fbde98548ea2a9c"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "o1gm_aT9dxM",
-    "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON D3100",
+    "asset_id": "D40GDCD_-hE",
+    "source_url": "https://unsplash.com/photos/D40GDCD_-hE",
+    "camera_make": "Canon",
+    "camera_model": "EOS 5D Mark IV",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "b8ce21640e1159a58abe"
+  "publication_id": "5daeda377ce89fc3e952"
 }

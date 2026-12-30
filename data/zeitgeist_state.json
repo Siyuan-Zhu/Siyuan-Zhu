@@ -1,137 +1,133 @@
 {
-  "curatorial_archetype": "S1_PLATE",
-  "date": "2026-12-29",
-  "date_iso": "2026-12-29",
-  "gloss": "A year of appointed readings held as one story.",
+  "curatorial_archetype": "S1_ENTRY",
+  "date": "2026-12-30",
+  "date_iso": "2026-12-30",
+  "gloss": "Binding disparate books into one yearly arc.",
   "mood_votes": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
-  "publication_id": "b8ce21640e1159a58abe",
-  "published_at": "2026-12-29T08:53:13.119010Z",
+  "publication_id": "5daeda377ce89fc3e952",
+  "published_at": "2026-12-30T08:53:25.126773Z",
   "schema_version": 3,
-  "state_version": 65,
-  "text_quadrant": "lower_left",
-  "updated_at": "2026-12-29T08:53:13.119010Z",
+  "state_version": 66,
+  "text_quadrant": "full_canvas",
+  "updated_at": "2026-12-30T08:53:25.126773Z",
   "visitor_mood_tally": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
   "visual_medium": "PHOTOGRAPHY",
-  "word": "Lectionary",
+  "word": "Concordance",
   "media_provenance": {
-    "classification": "PHOTOGRAPHY",
+    "source_statement_sha256": "",
     "source_claim": {
       "statement": "",
       "kind": "none",
       "process": "unknown"
     },
-    "source_statement_sha256": "",
-    "provider": "unsplash",
-    "version": 1,
-    "asset_id": "o1gm_aT9dxM",
-    "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
-    "basis": "camera_reported",
     "allowance_exception": false,
-    "camera_make": "NIKON CORPORATION",
-    "camera_model": "NIKON D3100"
+    "classification": "PHOTOGRAPHY",
+    "asset_id": "D40GDCD_-hE",
+    "version": 1,
+    "camera_make": "Canon",
+    "camera_model": "EOS 5D Mark IV",
+    "provider": "unsplash",
+    "source_url": "https://unsplash.com/photos/D40GDCD_-hE",
+    "basis": "camera_reported"
   },
   "analysis": {
-    "arousal": 52.6,
-    "composite_score": 64.2,
-    "date_iso": "2026-12-29",
-    "dominance": 60.8,
+    "arousal": 55.5,
+    "composite_score": 64.4,
+    "date_iso": "2026-12-30",
+    "dominance": 62.2,
     "dominant_keywords": [
-      "Lectionary"
+      "Concordance"
     ],
-    "epistemic_tension": 54.1,
-    "explanation_phrase": "A year of appointed readings held as one story.",
+    "epistemic_tension": 59.1,
+    "explanation_phrase": "Binding disparate books into one yearly arc.",
     "is_builder_systems_day": true,
-    "valence": 56.9,
-    "visual_concrete_anchor": "An open linen-bound volume resting beside a dark matte smartphone on a pale oak table, a silk ribbon bookmark tracing a diagonal line across cream pages in crisp winter morning light.",
-    "word_of_the_day": "Lectionary"
+    "valence": 56.6,
+    "visual_concrete_anchor": "An open clothbound volume resting on a pale oak table in crisp winter morning light, with slender silk ribbons tracing a measured path across cream pages.",
+    "word_of_the_day": "Concordance"
   },
   "visual_decision": {
-    "composite_score": 0.894,
-    "credit_label": "Bruno Oliveira",
-    "credit_url": "https://unsplash.com/photos/o1gm_aT9dxM",
-    "explanation_phrase": "A year of appointed readings held as one story.",
-    "image_url": "https://unsplash.com/photos/o1gm_aT9dxM",
-    "minimalist_restraint": 0.894,
+    "composite_score": 0.886,
+    "credit_label": "Sixteen Miles Out",
+    "credit_url": "https://unsplash.com/photos/D40GDCD_-hE",
+    "explanation_phrase": "Binding disparate books into one yearly arc.",
+    "image_url": "https://unsplash.com/photos/D40GDCD_-hE",
+    "minimalist_restraint": 0.886,
     "safety_pass": true,
     "selected_mode": "CURATED_PHOTO",
     "semantic_alignment": 0.94,
-    "word_of_the_day": "Lectionary",
+    "word_of_the_day": "Concordance",
     "local_svg_path": "assets/daily_pulse.svg"
   },
   "published_pulse": {
-    "artwork_artist": "Bruno Oliveira",
+    "artwork_artist": "Sixteen Miles Out",
     "artwork_source": "Unsplash",
-    "artwork_title": "Lectionary",
-    "artwork_url": "https://unsplash.com/photos/o1gm_aT9dxM",
+    "artwork_title": "Concordance",
+    "artwork_url": "https://unsplash.com/photos/D40GDCD_-hE",
     "cluster_keywords": [
-      "Lectionary"
+      "Concordance"
     ],
-    "commissioned_thesis": "As the calendar turns, attention pivots from holiday spectacle to the quieter architecture of daily habit. The strongest current in the day's signals is an appetite for structured, year-long immersion\u2014taking an expansive, multi-voiced canon and approaching it not as scattered fragments, but as one continuous narrative paced across twelve months. Mediated through pocket-sized digital tools yet rooted in an ancient cadence, this impulse revives the lectionary: a deliberate rhythm of appointed pages that turns ambition into daily return.",
+    "commissioned_thesis": "As the calendar turns toward a new year, the sharpest signal in the daily climate is not fleeting holiday sentiment but a disciplined appetite for narrative coherence. Rather than approaching ancient scripture in fragmented bursts, readers are committing to structured, year-long plans designed to trace a single unifying thread across dozens of distinct books. Concordance names this quiet impulse: the deliberate practice of bringing scattered chapters, daily habits, and shared attention into alignment with one enduring story.",
     "critic_scores": {
-      "semantic_alignment": 0.94,
-      "composite": 0.894
+      "composite": 0.886,
+      "semantic_alignment": 0.94
     },
-    "date": "2026-12-29",
-    "fallback_webp_path": "assets/pulse/2026-12-29.webp",
+    "date": "2026-12-30",
+    "fallback_webp_path": "assets/pulse/2026-12-30.webp",
     "flux_model": null,
-    "gloss": "A year of appointed readings held as one story.",
-    "headline": "Lectionary \u2014 A year of appointed readings held as one story.",
+    "gloss": "Binding disparate books into one yearly arc.",
+    "headline": "Concordance \u2014 Binding disparate books into one yearly arc.",
     "image_data_uri": "",
-    "image_url": "https://unsplash.com/photos/o1gm_aT9dxM",
+    "image_url": "https://unsplash.com/photos/D40GDCD_-hE",
     "mood_votes": {
       "spot_on": 0,
       "too_sunny": 0,
       "too_heavy": 0
     },
     "orbit_sources_matched": [],
-    "publication_id": "b8ce21640e1159a58abe",
-    "published_at": "2026-12-29T08:53:13.119010Z",
-    "quote": "A year of appointed readings held as one story.",
+    "publication_id": "5daeda377ce89fc3e952",
+    "published_at": "2026-12-30T08:53:25.126773Z",
+    "quote": "Binding disparate books into one yearly arc.",
     "quote_attribution": "Editorial Director Synthesis",
     "runner_up_clusters": [],
     "schema_version": "2.0",
-    "summary": "As the calendar turns, attention pivots from holiday spectacle to the quieter architecture of daily habit. The strongest current in the day's signals is an appetite for structured, year-long immersion\u2014taking an expansive, multi-voiced canon and approaching it not as scattered fragments, but as one continuous narrative paced across twelve months. Mediated through pocket-sized digital tools yet rooted in an ancient cadence, this impulse revives the lectionary: a deliberate rhythm of appointed page",
+    "summary": "As the calendar turns toward a new year, the sharpest signal in the daily climate is not fleeting holiday sentiment but a disciplined appetite for narrative coherence. Rather than approaching ancient scripture in fragmented bursts, readers are committing to structured, year-long plans designed to trace a single unifying thread across dozens of distinct books. Concordance names this quiet impulse: the deliberate practice of bringing scattered chapters, daily habits, and shared attention into alig",
     "top_macro_themes": [
-      "Lectionary"
+      "Concordance"
     ],
     "top_orbit_themes": [
-      "Lectionary"
+      "Concordance"
     ],
-    "unsplash_photographer": "Bruno Oliveira",
-    "unsplash_profile_url": "https://unsplash.com/@boliveira",
-    "updated_at": "2026-12-29T08:53:13.119010Z",
+    "unsplash_photographer": "Sixteen Miles Out",
+    "unsplash_profile_url": "https://unsplash.com/@sixteenmilesout",
+    "updated_at": "2026-12-30T08:53:25.126773Z",
     "visual_medium": "PHOTOGRAPHY",
     "visual_tier_used": "PHOTOGRAPHY",
     "window_hours": 96,
-    "word": "Lectionary",
+    "word": "Concordance",
     "media_provenance": {
-      "allowance_exception": false,
-      "provider": "unsplash",
-      "source_statement_sha256": "",
-      "camera_model": "NIKON D3100",
-      "source_url": "https://unsplash.com/photos/o1gm_aT9dxM",
-      "camera_make": "NIKON CORPORATION",
-      "classification": "PHOTOGRAPHY",
-      "asset_id": "o1gm_aT9dxM",
-      "source_claim": {
-        "statement": "",
-        "kind": "none",
-        "process": "unknown"
-      },
       "version": 1,
-      "basis": "camera_reported"
+      "camera_make": "Canon",
+      "asset_id": "D40GDCD_-hE",
+      "camera_model": "EOS 5D Mark IV",
+      "basis": "camera_reported",
+      "source_statement_sha256": "",
+      "classification": "PHOTOGRAPHY",
+      "provider": "unsplash",
+      "allowance_exception": false,
+      "source_claim": {
+        "process": "unknown",
+        "statement": "",
+        "kind": "none"
+      },
+      "source_url": "https://unsplash.com/photos/D40GDCD_-hE"
     }
-  },
-  "listening_page": {
-    "date": "2026-12-29",
-    "verified_at": "2026-12-29T09:46:00+00:00"
   }
 }
