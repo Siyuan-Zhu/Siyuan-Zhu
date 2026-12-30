@@ -1,5 +1,5 @@
 /* What comes first, what moves with the piece, the bar's three forms, and the press. Reads the picture's place (--X, --Y, --W, --H), --falls, --stays, --now and --keeps.
-   Gives --strip and --takes, the room that a bar needs, and for a drawing --behind, --drawn and --goes. touch.css holds what a hand finds beyond the press, and reads --reach. */
+   Gives --row, --strip and --takes, the room that a bar needs, and for a drawing --behind, --drawn and --goes. touch.css holds what a hand finds beyond the press, and reads --reach. */
 @property --shine{syntax:"<number>";inherits:true;initial-value:0}
 @property --near{syntax:"<number>";inherits:true;initial-value:0}
 @property --spread{syntax:"<percentage>";inherits:true;initial-value:190%}
@@ -16,9 +16,9 @@ html[data-music=gone]:not([data-sound=here]) .music-credit{display:none}
 .count path{stroke:var(--quiet);stroke-width:1.3;vector-effect:non-scaling-stroke}
 .count .heard{stroke:var(--accent);stroke-width:2;stroke-dasharray:1;stroke-dashoffset:1}
 [data-bar="strokes"] .bar{grid-template:". title time" auto "mark track track" 54px/auto minmax(0,1fr) auto;column-gap:22px;row-gap:2px}
-[data-bar="strokes"] .track{height:54px}[data-bar="strokes"] .mark{transform:scale(1.35)}
-/* what the counting bar needs: the strip under a picture (--strip), and its height with its title on a phone (--takes) */
-[data-bar="strokes"]{--strip:clamp(182px,20.5svh,208px);--takes:100px}
+[data-bar="strokes"] .title{width:auto}[data-bar="strokes"] .track{height:54px}[data-bar="strokes"] .mark{transform:scale(1.35)}
+/* what the counting bar needs: its width on a strip (--row), or its strokes stand too close; the strip under a picture (--strip), and its height with its title on a phone (--takes) */
+[data-bar="strokes"]{--row:66vw;--strip:clamp(182px,20.5svh,208px);--takes:100px}
 @media (max-aspect-ratio:1/1) and (max-width:699px){
   [data-bar="strokes"]{--takes:164px}[data-bar="strokes"] .bar{grid-template-rows:auto 116px}[data-bar="strokes"] .track{height:116px}
 }

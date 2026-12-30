@@ -412,7 +412,7 @@ PARTS = {
 READS = {
     "composed.css": "small",
     "composed-look.css": "type",
-    "composed-where.css": "strip takes runs-out open a hides",
+    "composed-where.css": "strip takes row runs-out open a hides",
     "composed-picture.css": "SW SH W H fx fy edge under at-foot at-sentence behind drawn goes",
     "composed-when.css": "p X Y W H falls stays now keeps",
     "composed-print.css": "",
@@ -428,6 +428,67 @@ def test_every_rule_of_the_style_stands_with_the_one_part_that_it_names():
             count += bool(words)
             assert {of[word] for word in words} <= {"picture" if name == "composed-print.css" else home.get(name)}, (name, words)
     assert count > 100
+
+
+def comes_to(term: str, across: int, **given: str) -> float:
+    """What a length of the style comes to in a window so many pixels wide, with these names given."""
+    while found := re.search(r"var\(--([\w-]+)", term):
+        depth, end = 1, found.end()
+        while depth:
+            depth, end = depth + {"(": 1, ")": -1}.get(term[end], 0), end + 1
+        term = f"{term[:found.start()]}({given.get(found[1]) or term[found.end():end - 1].lstrip(',')}){term[end:]}"
+    term = re.sub(r"([\d.]+)(vw|px)", lambda length: str(float(length[1]) * (across / 100 if length[2] == "vw" else 1)), term)
+    return eval(term.replace("calc", ""), {"__builtins__": {}, "min": min, "max": max})   # the term is our own style's
+
+
+def bar_on_a_strip(starts: float, long: float, says: float = 0, **more: str) -> float:
+    """How wide the bar is in a window 1440 px wide under a word that starts there and is so long, and under a sentence so long, 0 for one that stands elsewhere.
+    The page's edge is 46 px, the credits leave 1048 px, and a sentence of 20 px takes a second line at 600 px."""
+    rule = re.search(r'\[data-frame="paper"\] \.sound\{(--most[^}]+)\}', PLAIN["composed-where.css"])[1]
+    if says:
+        rule += ";" + re.search(r'\[data-frame="paper"\]\[data-sentence="bar"\] \.sound\{([^}]+)\}', PLAIN["composed-where.css"])[1]
+    terms = dict(part.removeprefix("--").split(":", 1) for part in rule.split(";"))
+    return comes_to(terms["width"], 1440, **{**terms, "edge": "46px", "small": "15px", "left": f"{starts}px", "type": "100px", "wl": str(long / 100), "say": "20px", "sl": str(says / 20), **more})
+
+
+@pytest.mark.parametrize("starts, long, says, bar, why", [
+    (46, 560, 0, 560, "under the last letter"),
+    (460, 560, 0, 974, "under the last letter of a word that starts further in"),
+    (1000, 394, 0, 954, "under the first letter, where the last one stands over the credits"),
+    (46, 1300, 0, 1048, "before the credits, where both ends of the word are out of reach"),
+    (1200, 180, 0, 1048, "before the credits, where the whole word stands over them"),
+    (46, 100, 0, 240, "long enough to be used under a short word"),
+    (46, 560, 507, 560, "under the word, which runs farther than the sentence"),
+    (46, 250, 507, 507, "under the sentence, which runs farther than the word"),
+    (1000, 394, 507, 954, "under the first letter, which stands farther than the sentence ends"),
+    (446, 900, 507, 507, "under the sentence, where the word begins before its end and ends over the credits"),
+    (46, 250, 620, 250, "under the word, where the sentence takes two lines")])
+def test_the_bar_on_a_strip_ends_where_the_words_over_it_give_it_an_edge(starts, long, says, bar, why):
+    assert bar_on_a_strip(starts, long, says) == pytest.approx(bar), why
+
+
+def test_the_page_knows_how_long_its_sentence_is_on_one_line_upright_and_slanted():
+    lengths = []
+    for font in ("corm", "corm_i"):
+        record = night()
+        for line in record["lines"]["phrase"]:
+            line["font"] = font
+        lengths.append(float(re.search(r"--sl:([^;]+);", night_css(read_night(record), read(copy.deepcopy(SOTTO_VOCE))))[1]))
+    letters = len(record["phrase"])
+    assert .3 * letters < lengths[1] < lengths[0] < .55 * letters
+
+
+def test_a_bar_that_counts_in_strokes_keeps_its_own_width_on_a_strip():
+    """Under a short word its strokes would stand too close to be told apart."""
+    assert '[data-bar="strokes"]{--row:66vw;' in PLAIN["composed-when.css"] and '[data-bar="strokes"] .title{width:auto}' in PLAIN["composed-when.css"]
+    assert bar_on_a_strip(46, 100, row="66vw") == pytest.approx(950.4)
+
+
+def test_a_phone_held_sideways_and_an_upright_window_know_nothing_of_that_edge():
+    """There the bar has a column of its own, and a title as wide as the window would be cut off."""
+    only = re.search(r"@media not all and \(max-aspect-ratio:1/1\)\{\s*@media \(min-height:481px\)\{(.*?)\n  \}\n\}", PLAIN["composed-where.css"], re.S)[1]
+    assert "--most" in only and ".title{width:max-content" in only
+    assert (only.count("--most:"), only.count("max-content")) == (PLAIN["composed-where.css"].count("--most:"), len(re.findall(r"\.title\{width:max-content", PLAIN["composed-where.css"])))
 
 
 def test_what_the_files_of_the_style_need_from_each_other_is_written_down():

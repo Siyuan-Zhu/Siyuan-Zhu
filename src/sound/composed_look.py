@@ -45,6 +45,11 @@ def _deep(lettering: Lettering) -> float:
     return _font(lettering.font, lettering.weight, 1000).getbbox(lettering.word, anchor="ls")[3] / 1000
 
 
+def _sentence_long(night: Night) -> float:
+    """How long the sentence is on one line, in ems. The composed page sets it in Cormorant, whatever the edition does."""
+    return _font("corm_i" if night.phrase_lines[0].italic else "corm", 400, 1000).getlength(night.phrase) / 1000
+
+
 def cut_out(colours: Mapping[str, str]) -> bool:
     """Whether a drawing's word is cut out of its lines: it has a colour that can't be read on the ground, so the lines grow strong round it, and round every other word they grow thin."""
     return contrast(colours["word"], colours["ground"]) < LARGE_CONTRAST
@@ -58,7 +63,7 @@ def numbers(night: Night, page: Composition) -> dict[str, object]:
     family, italic, _ = FONTS[line.font]
     return {
         "wf": family, "wt": line.weight, "ws": "italic" if italic else "normal", "tr": short(line.tracking) + "em",
-        "wl": short(width), "cap": short(cap), "bear": short(_bearing(lettering)), "mid": short((ascent - descent) / 2000), "deep": short(_deep(lettering)),
+        "wl": short(width), "cap": short(cap), "bear": short(_bearing(lettering)), "mid": short((ascent - descent) / 2000), "deep": short(_deep(lettering)), "sl": short(_sentence_long(night)),
         "bg": colours["ground"], "ink": colours["ink"], "accent": colours["accent"], "quiet": _quiet(colours["ink"], colours["ground"]),
         "word": colours["word"], "least-lit": f"{_least_lit(colours['word'], colours['ground'])}%",
         "beside": colours["ink"] if cut_out(colours) else colours["word"], "foot-lit": f"{_least_lit(colours['word'], colours['ground'], TEXT_CONTRAST)}%"}   # where the word stands on the ground
