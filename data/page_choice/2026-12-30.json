@@ -1,0 +1,113 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "gather",
+   "by": "light",
+   "says": "The closed books stand in the dark, and the sun from the window lies on the open one; as the piece goes on, its light warms the page and reaches the word over the others."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "paper",
+   "focus": [
+    0.5,
+    0.14
+   ],
+   "phone": [
+    0.36,
+    0.5
+   ],
+   "shows": null
+  },
+  "word": {
+   "place": "dark",
+   "on": {
+    "wide": "in the dark over the closed books, where the light of the open one hasn't come yet",
+    "phone": null
+   },
+   "wide": [
+    0.03,
+    0.03,
+    0.42,
+    0.165
+   ],
+   "phone": "head",
+   "over": null
+  },
+  "sentence": "word",
+  "moves": {
+   "kind": "light",
+   "light": [
+    0.25,
+    0.465,
+    0.697,
+    0.75
+   ]
+  },
+  "bar": "line",
+  "arrival": "light",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "keep": [
+   [
+    0.18,
+    0.245,
+    0.45,
+    0.48
+   ],
+   [
+    0.42,
+    0.46,
+    0.69,
+    0.7
+   ]
+  ],
+  "colours": {
+   "ground": {
+    "is": "#0b1413",
+    "of": "the dark behind the books"
+   },
+   "ink": {
+    "is": "#cdcdcb",
+    "of": "the page in the sun"
+   },
+   "accent": {
+    "is": "#a07e42",
+    "of": "the yellowed leaf"
+   },
+   "word": {
+    "is": "#d2d2d0",
+    "of": "the page in the sun"
+   }
+  },
+  "icon": {
+   "of": [
+    0.42,
+    0.42,
+    0.72,
+    0.87
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "ground",
+   "word": "place",
+   "sentence": "together",
+   "moves": "act",
+   "bar": "less",
+   "arrival": "act",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  }
+ }
+}
