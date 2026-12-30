@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Concordance",
   "media_provenance": {
-    "source_statement_sha256": "",
+    "version": 1,
     "source_claim": {
       "statement": "",
-      "kind": "none",
-      "process": "unknown"
+      "process": "unknown",
+      "kind": "none"
     },
-    "allowance_exception": false,
-    "classification": "PHOTOGRAPHY",
-    "asset_id": "D40GDCD_-hE",
-    "version": 1,
-    "camera_make": "Canon",
-    "camera_model": "EOS 5D Mark IV",
-    "provider": "unsplash",
     "source_url": "https://unsplash.com/photos/D40GDCD_-hE",
-    "basis": "camera_reported"
+    "provider": "unsplash",
+    "classification": "PHOTOGRAPHY",
+    "camera_model": "EOS 5D Mark IV",
+    "camera_make": "Canon",
+    "source_statement_sha256": "",
+    "asset_id": "D40GDCD_-hE",
+    "basis": "camera_reported",
+    "allowance_exception": false
   },
   "analysis": {
     "arousal": 55.5,
@@ -76,8 +76,8 @@
     ],
     "commissioned_thesis": "As the calendar turns toward a new year, the sharpest signal in the daily climate is not fleeting holiday sentiment but a disciplined appetite for narrative coherence. Rather than approaching ancient scripture in fragmented bursts, readers are committing to structured, year-long plans designed to trace a single unifying thread across dozens of distinct books. Concordance names this quiet impulse: the deliberate practice of bringing scattered chapters, daily habits, and shared attention into alignment with one enduring story.",
     "critic_scores": {
-      "composite": 0.886,
-      "semantic_alignment": 0.94
+      "semantic_alignment": 0.94,
+      "composite": 0.886
     },
     "date": "2026-12-30",
     "fallback_webp_path": "assets/pulse/2026-12-30.webp",
@@ -113,21 +113,25 @@
     "window_hours": 96,
     "word": "Concordance",
     "media_provenance": {
-      "version": 1,
-      "camera_make": "Canon",
-      "asset_id": "D40GDCD_-hE",
-      "camera_model": "EOS 5D Mark IV",
-      "basis": "camera_reported",
-      "source_statement_sha256": "",
-      "classification": "PHOTOGRAPHY",
       "provider": "unsplash",
+      "camera_model": "EOS 5D Mark IV",
+      "source_url": "https://unsplash.com/photos/D40GDCD_-hE",
+      "basis": "camera_reported",
+      "version": 1,
+      "source_statement_sha256": "",
       "allowance_exception": false,
       "source_claim": {
-        "process": "unknown",
+        "kind": "none",
         "statement": "",
-        "kind": "none"
+        "process": "unknown"
       },
-      "source_url": "https://unsplash.com/photos/D40GDCD_-hE"
+      "camera_make": "Canon",
+      "classification": "PHOTOGRAPHY",
+      "asset_id": "D40GDCD_-hE"
     }
+  },
+  "listening_page": {
+    "date": "2026-12-30",
+    "verified_at": "2026-12-30T09:59:02+00:00"
   }
 }
