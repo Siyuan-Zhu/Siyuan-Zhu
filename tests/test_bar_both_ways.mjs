@@ -75,6 +75,9 @@ const page = async ({bar, calm}) => {
     playTo: async (second) => { for (let i = 0; i < 1e5 && at < second - .1; i++) await tick(100); for (let i = 0; i < 100 && at < second; i++) await tick(); await go(16); },
     // The reader's mouse on the slider: pressed and let go at this second.
     slide: async (second) => { const clientX = second / TOTAL * WIDTH; track.fire('pointerdown', {button: 0, clientX, pointerType: 'mouse', pointerId: 1}); track.fire('pointerup', {button: 0, clientX, pointerId: 1}); await go(32); },
+    // The reader's hand on the slider, step by step, and what the browser would do of itself meanwhile: select the page's text, or drag what is selected.
+    hand: (type, second, pointerType = 'mouse') => track.fire(type, {button: 0, clientX: second / TOTAL * WIDTH, pointerType, pointerId: 1}),
+    lets: (type) => { let may = true; doc.fire(type, {preventDefault() { may = false; }}); return may; },
     // A move that the bar does not make itself (a media key, the lock screen): the browser sets the time and tells the page.
     jump: async (second) => { audio.currentTime = second; await go(32); },
     key: async (key) => { barNode.fire('keydown', {key, target: track}); await go(32); },
@@ -129,5 +132,18 @@ for (const bar of [1, 2, 3]) for (const calm of [false, true]) {
   same(kind + ', after the end and a new press: as after a first press', again.read(), first.read());
   check(kind + ', after the end and a new press: the picture follows from the start again', again.reached.at(-1) < .05, again.reached.slice(-4));
 }
+// While a hand holds the line, the page's text is neither selected nor dragged: the browser would take the hand from the line. Before and after it the text is the reader's.
+for (const [kind, end] of [['mouse', 'pointerup'], ['touch', 'pointerup'], ['mouse', 'pointercancel'], ['mouse', 'lostpointercapture']]) {
+  const one = await page({bar: 2, calm: false}), may = () => ['selectstart', 'dragstart'].map(one.lets).join(' ');
+  await one.press(); await one.go(500);
+  check(kind + ': the text can be selected and dragged before the line is touched', may() === 'true true', may());
+  one.hand('pointerdown', 10, kind); one.hand('pointermove', 20, kind);
+  check(kind + ': not while the line is held', may() === 'false false', may());
+  one.hand('pointermove', 40, kind); await one.go(32);
+  check(kind + ': the held line follows the hand', Math.abs(one.read().at - 40) < .2, one.read().at);
+  one.hand(end, 40, kind); await one.go(32);
+  check(kind + ': and again after ' + end, may() === 'true true', may());
+}
+
 console.log(failed ? 'FAILED ' + failed : 'ALL OK');
 process.exit(failed ? 1 : 0);
