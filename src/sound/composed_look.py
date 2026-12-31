@@ -10,6 +10,7 @@ from src.sound.scene import LARGE_CONTRAST
 if TYPE_CHECKING:
     from src.site_publish.composition import Composition
 
+ONE_WORD = 75     # percent of its color that a letter keeps before its light has come: with less it looks like a letter of another word beside one that is lit
 LINE = 0.78       # so much of the quiet colour a line of one pixel has (composed.css)
 
 
@@ -29,9 +30,9 @@ def _quiet(ink: str, ground: str) -> str:
 
 
 def _least_lit(word: str, ground: str, least: float = LARGE_CONTRAST) -> int:
-    """How much of its colour a letter keeps that no light has reached yet, in percent: 56, and more where that can't be read. The browser's mix (oklab) is
+    """How much of its colour a letter keeps that no light has reached yet, in percent: three quarters, and more where that can't be read. The browser's mix (oklab) is
     a little darker than _mix, hence the tenth."""
-    return next((part for part in range(56, 100, 2) if contrast(_mix(word, ground, part / 100), ground) >= least * 1.1), 100)
+    return next((part for part in range(ONE_WORD, 100, 2) if contrast(_mix(word, ground, part / 100), ground) >= least * 1.1), 100)
 
 
 def _bearing(lettering: Lettering) -> float:

@@ -85,7 +85,7 @@ def test_a_drawing_is_told_apart_and_a_small_word_isnt():
 
 def test_a_light_that_would_leave_the_word_too_dim_may_not_move():
     """A middling gray: at its full color the word reads on it, and as dim as it is before the light has come it doesn't."""
-    picture, light = photograph((90, 90, 90), (90, 90, 90)), (.8, .1, .9, .3)
+    picture, light = photograph((96, 96, 96), (96, 96, 96)), (.8, .1, .9, .3)
     [one] = [one for one in can_stand(picture, named(a=(.3, .2, .7, .35)), {}, (light,), None, *FACE)["photograph"]["paper"]["a"]["over the bar"] if one.ground == "dark"]
     assert (one.still, one.lights, one.barred) == (True, (), (1,)) and one.told("paper").endswith("no light moves")
     assert takes(picture, "paper", "bar", (.3, .2, .7, .35), .5, "dark") and not takes(picture, "paper", "bar", (.3, .2, .7, .35), .5, "dark", light=light)

@@ -393,10 +393,19 @@ def test_a_word_that_was_chosen_for_a_bright_sky_takes_the_ink_where_it_stands_o
     assert f"--beside:{colours['ink']};" in composed.night_css(at, read(file))
 
 
-@pytest.mark.parametrize("word, least", [("#ffffff", 56), ("#8a7a5c", 60)])
+@pytest.mark.parametrize("word, least", [("#ffffff", 75), ("#8a7a5c", 75), ("#77684e", 85)])
 def test_a_letter_without_light_can_still_be_read(word, least):
     part = composed_look._least_lit(word, "#0a0800")
     assert part >= least and contrast(composed_look._mix(word, "#0a0800", part / 100), "#0a0800") >= 3.3
+
+
+@pytest.mark.parametrize("word, ground", [("#f3d8bf", "#111215"), ("#d2d2d0", "#0b1413"), ("#5a1720", "#bccdd4")])
+def test_a_word_is_one_word_before_its_light_has_come(word, ground):
+    """Its dimmest letter stands at least three quarters as far from the ground as its brightest, light on dark and dark on light, or the two look like letters of two words. And it leaves the light something to do."""
+    light = lambda colour: 116 * max(contrast(colour, "#000000") * .05 - .05, .008856) ** (1 / 3) - 16
+    dim = composed_look._mix(word, ground, composed_look._least_lit(word, ground) / 100)
+    far, near = abs(light(word) - light(ground)), abs(light(dim) - light(ground))
+    assert .7 <= near / far <= .85
 
 
 # The words on <html> by the part that they belong to. Where: where everything stands. When: what moves, comes and answers. Look: how the letters are set. The picture is a part of its own.

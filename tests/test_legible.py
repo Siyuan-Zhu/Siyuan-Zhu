@@ -119,8 +119,8 @@ def test_a_word_that_waits_for_its_light_can_be_read_before_it():
 def test_a_word_that_is_only_too_dim_hears_so():
     file = page(moves={"kind": "light", "light": [.72, .2, .9, .5]}, arrival="light", act={"verb": "wait", "by": "light", "says": "It waits."})
     with pytest.raises(Impossible, match="the word is dim until its light has come"):
-        settled(file, photograph((84, 86, 92), (18, 20, 26)))
-    assert settled(page(ink="#ebe6dc"), photograph((84, 86, 92), (18, 20, 26)))["word"]
+        settled(file, photograph((96, 98, 104), (18, 20, 26)))
+    assert settled(page(ink="#ebe6dc"), photograph((96, 98, 104), (18, 20, 26)))["word"]
 
 
 def test_a_line_that_lies_on_a_thing_is_not_outweighed_by_the_others():
