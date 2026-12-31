@@ -1,137 +1,133 @@
 {
-  "curatorial_archetype": "S1_ENTRY",
-  "date": "2026-12-30",
-  "date_iso": "2026-12-30",
-  "gloss": "Binding disparate books into one yearly arc.",
+  "curatorial_archetype": "S1_PLATE",
+  "date": "2026-12-31",
+  "date_iso": "2026-12-31",
+  "gloss": "A steady melody beneath a year of contrasts.",
   "mood_votes": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
-  "publication_id": "5daeda377ce89fc3e952",
-  "published_at": "2026-12-30T08:53:25.126773Z",
+  "publication_id": "d5a4c55aebbbdfc60c69",
+  "published_at": "2026-12-31T08:53:35.953108Z",
   "schema_version": 3,
-  "state_version": 66,
+  "state_version": 67,
   "text_quadrant": "full_canvas",
-  "updated_at": "2026-12-30T08:53:25.126773Z",
+  "updated_at": "2026-12-31T08:53:35.953108Z",
   "visitor_mood_tally": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
   "visual_medium": "PHOTOGRAPHY",
-  "word": "Concordance",
+  "word": "Cantus Firmus",
   "media_provenance": {
-    "version": 1,
+    "allowance_exception": false,
+    "source_statement_sha256": "",
+    "asset_id": "NqXyxeq8xVc",
+    "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
+    "classification": "PHOTOGRAPHY",
+    "basis": "camera_reported",
+    "camera_model": "LEICA Q2",
+    "camera_make": "LEICA CAMERA AG",
+    "provider": "unsplash",
     "source_claim": {
       "statement": "",
       "process": "unknown",
       "kind": "none"
     },
-    "source_url": "https://unsplash.com/photos/D40GDCD_-hE",
-    "provider": "unsplash",
-    "classification": "PHOTOGRAPHY",
-    "camera_model": "EOS 5D Mark IV",
-    "camera_make": "Canon",
-    "source_statement_sha256": "",
-    "asset_id": "D40GDCD_-hE",
-    "basis": "camera_reported",
-    "allowance_exception": false
+    "version": 1
   },
   "analysis": {
-    "arousal": 55.5,
-    "composite_score": 64.4,
-    "date_iso": "2026-12-30",
-    "dominance": 62.2,
+    "arousal": 54.5,
+    "composite_score": 65.0,
+    "date_iso": "2026-12-31",
+    "dominance": 62.6,
     "dominant_keywords": [
-      "Concordance"
+      "Cantus Firmus"
     ],
-    "epistemic_tension": 59.1,
-    "explanation_phrase": "Binding disparate books into one yearly arc.",
+    "epistemic_tension": 58.5,
+    "explanation_phrase": "A steady melody beneath a year of contrasts.",
     "is_builder_systems_day": true,
-    "valence": 56.6,
-    "visual_concrete_anchor": "An open clothbound volume resting on a pale oak table in crisp winter morning light, with slender silk ribbons tracing a measured path across cream pages.",
-    "word_of_the_day": "Concordance"
+    "valence": 57.5,
+    "visual_concrete_anchor": "A single continuous gold-leaf horizontal thread pressed across a textured linen tapestry woven from deep indigo, weathered ochre, and soft grey fibers, catching late-afternoon winter light.",
+    "word_of_the_day": "Cantus Firmus"
   },
   "visual_decision": {
-    "composite_score": 0.886,
-    "credit_label": "Sixteen Miles Out",
-    "credit_url": "https://unsplash.com/photos/D40GDCD_-hE",
-    "explanation_phrase": "Binding disparate books into one yearly arc.",
-    "image_url": "https://unsplash.com/photos/D40GDCD_-hE",
-    "minimalist_restraint": 0.886,
+    "composite_score": 0.868,
+    "credit_label": "the blowup",
+    "credit_url": "https://unsplash.com/photos/NqXyxeq8xVc",
+    "explanation_phrase": "A steady melody beneath a year of contrasts.",
+    "image_url": "https://unsplash.com/photos/NqXyxeq8xVc",
+    "minimalist_restraint": 0.868,
     "safety_pass": true,
     "selected_mode": "CURATED_PHOTO",
-    "semantic_alignment": 0.94,
-    "word_of_the_day": "Concordance",
+    "semantic_alignment": 0.88,
+    "word_of_the_day": "Cantus Firmus",
     "local_svg_path": "assets/daily_pulse.svg"
   },
   "published_pulse": {
-    "artwork_artist": "Sixteen Miles Out",
+    "artwork_artist": "the blowup",
     "artwork_source": "Unsplash",
-    "artwork_title": "Concordance",
-    "artwork_url": "https://unsplash.com/photos/D40GDCD_-hE",
+    "artwork_title": "Cantus Firmus",
+    "artwork_url": "https://unsplash.com/photos/NqXyxeq8xVc",
     "cluster_keywords": [
-      "Concordance"
+      "Cantus Firmus"
     ],
-    "commissioned_thesis": "As the calendar turns toward a new year, the sharpest signal in the daily climate is not fleeting holiday sentiment but a disciplined appetite for narrative coherence. Rather than approaching ancient scripture in fragmented bursts, readers are committing to structured, year-long plans designed to trace a single unifying thread across dozens of distinct books. Concordance names this quiet impulse: the deliberate practice of bringing scattered chapters, daily habits, and shared attention into alignment with one enduring story.",
+    "commissioned_thesis": "As the calendar turns, the prevailing personal and communal mood resists neat triumphalism in favor of honest reckoning. Reflections across the day acknowledge a year defined by sharp contrasts\u2014genuine hardship, unmistakable joy, and long stretches of the ordinary\u2014yet refuse to let volatility have the final word. In Renaissance polyphony, the cantus firmus is the fixed, unhurried melody anchoring the shifting, sometimes dissonant voices woven around it. Today's climate echoes that architecture: communities and individuals looking back with clear-eyed gratitude, locating an enduring constant beneath a turbulent twelve months, and carrying that quiet steadiness across the threshold into the new year.",
     "critic_scores": {
-      "semantic_alignment": 0.94,
-      "composite": 0.886
+      "semantic_alignment": 0.88,
+      "composite": 0.868
     },
-    "date": "2026-12-30",
-    "fallback_webp_path": "assets/pulse/2026-12-30.webp",
+    "date": "2026-12-31",
+    "fallback_webp_path": "assets/pulse/2026-12-31.webp",
     "flux_model": null,
-    "gloss": "Binding disparate books into one yearly arc.",
-    "headline": "Concordance \u2014 Binding disparate books into one yearly arc.",
+    "gloss": "A steady melody beneath a year of contrasts.",
+    "headline": "Cantus Firmus \u2014 A steady melody beneath a year of contrasts.",
     "image_data_uri": "",
-    "image_url": "https://unsplash.com/photos/D40GDCD_-hE",
+    "image_url": "https://unsplash.com/photos/NqXyxeq8xVc",
     "mood_votes": {
       "spot_on": 0,
       "too_sunny": 0,
       "too_heavy": 0
     },
     "orbit_sources_matched": [],
-    "publication_id": "5daeda377ce89fc3e952",
-    "published_at": "2026-12-30T08:53:25.126773Z",
-    "quote": "Binding disparate books into one yearly arc.",
+    "publication_id": "d5a4c55aebbbdfc60c69",
+    "published_at": "2026-12-31T08:53:35.953108Z",
+    "quote": "A steady melody beneath a year of contrasts.",
     "quote_attribution": "Editorial Director Synthesis",
     "runner_up_clusters": [],
     "schema_version": "2.0",
-    "summary": "As the calendar turns toward a new year, the sharpest signal in the daily climate is not fleeting holiday sentiment but a disciplined appetite for narrative coherence. Rather than approaching ancient scripture in fragmented bursts, readers are committing to structured, year-long plans designed to trace a single unifying thread across dozens of distinct books. Concordance names this quiet impulse: the deliberate practice of bringing scattered chapters, daily habits, and shared attention into alig",
+    "summary": "As the calendar turns, the prevailing personal and communal mood resists neat triumphalism in favor of honest reckoning. Reflections across the day acknowledge a year defined by sharp contrasts\u2014genuine hardship, unmistakable joy, and long stretches of the ordinary\u2014yet refuse to let volatility have the final word. In Renaissance polyphony, the cantus firmus is the fixed, unhurried melody anchoring the shifting, sometimes dissonant voices woven around it. Today's climate echoes that architecture: ",
     "top_macro_themes": [
-      "Concordance"
+      "Cantus Firmus"
     ],
     "top_orbit_themes": [
-      "Concordance"
+      "Cantus Firmus"
     ],
-    "unsplash_photographer": "Sixteen Miles Out",
-    "unsplash_profile_url": "https://unsplash.com/@sixteenmilesout",
-    "updated_at": "2026-12-30T08:53:25.126773Z",
+    "unsplash_photographer": "the blowup",
+    "unsplash_profile_url": "https://unsplash.com/@theblowup",
+    "updated_at": "2026-12-31T08:53:35.953108Z",
     "visual_medium": "PHOTOGRAPHY",
     "visual_tier_used": "PHOTOGRAPHY",
     "window_hours": 96,
-    "word": "Concordance",
+    "word": "Cantus Firmus",
     "media_provenance": {
+      "camera_make": "LEICA CAMERA AG",
+      "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
       "provider": "unsplash",
-      "camera_model": "EOS 5D Mark IV",
-      "source_url": "https://unsplash.com/photos/D40GDCD_-hE",
-      "basis": "camera_reported",
-      "version": 1,
       "source_statement_sha256": "",
-      "allowance_exception": false,
-      "source_claim": {
-        "kind": "none",
-        "statement": "",
-        "process": "unknown"
-      },
-      "camera_make": "Canon",
       "classification": "PHOTOGRAPHY",
-      "asset_id": "D40GDCD_-hE"
+      "source_claim": {
+        "statement": "",
+        "process": "unknown",
+        "kind": "none"
+      },
+      "allowance_exception": false,
+      "asset_id": "NqXyxeq8xVc",
+      "basis": "camera_reported",
+      "camera_model": "LEICA Q2",
+      "version": 1
     }
-  },
-  "listening_page": {
-    "date": "2026-12-30",
-    "verified_at": "2026-12-30T09:59:02+00:00"
   }
 }

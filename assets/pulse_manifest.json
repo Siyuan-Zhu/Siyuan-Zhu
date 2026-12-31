@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-30",
-  "word": "Concordance",
-  "gloss": "Binding disparate books into one yearly arc.",
-  "archetype": "S1_ENTRY",
+  "date": "2026-12-31",
+  "word": "Cantus Firmus",
+  "gloss": "A steady melody beneath a year of contrasts.",
+  "archetype": "S1_PLATE",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "a7aef74f3f2d73b5f0c904e100a1ad1157b6d90f7b82020b31dfc491b01ded5f",
-    "assets/daily_pulse_dark.webp": "5e3ecfed4ff4249de940e0055f3a54316966845903cca2e3752879531d365bc2",
-    "assets/daily_pulse.svg": "785a28db9f45e1b3511fae2b0a86b53647fdbbb7e2052187171cdc621637de72",
-    "assets/pulse/2026-12-30.webp": "cee4075e5bd6e43d5cd2c7d159bf0a458836f6388c0afa006fbde98548ea2a9c"
+    "assets/daily_pulse_light.webp": "4836aa6718d5d12c6dd8f4c6152dda8dd5845002cef1f28d8f15ea9572f96c90",
+    "assets/daily_pulse_dark.webp": "c5b91ca0fe0bf11175319aa0a945cf03e9a1c0f236982d9c41b2cc01262c8d3a",
+    "assets/daily_pulse.svg": "d2da4f04dc79158289e8c9299766a6bfbe3a50a3b41bfab281c1eb98bd6fdfe6",
+    "assets/pulse/2026-12-31.webp": "57932b069ee35ae15af0520ac1d74128377598e6629376aca7ae99fc65774ace"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "D40GDCD_-hE",
-    "source_url": "https://unsplash.com/photos/D40GDCD_-hE",
-    "camera_make": "Canon",
-    "camera_model": "EOS 5D Mark IV",
+    "asset_id": "NqXyxeq8xVc",
+    "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
+    "camera_make": "LEICA CAMERA AG",
+    "camera_model": "LEICA Q2",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "5daeda377ce89fc3e952"
+  "publication_id": "d5a4c55aebbbdfc60c69"
 }
