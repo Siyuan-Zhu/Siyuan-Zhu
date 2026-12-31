@@ -585,7 +585,7 @@ def credits_of(**more) -> dict[str, str]:
     return dict(re.findall(r'<dt class="caps">([^<]*)</dt>(<dd.*?</dd>)', html))
 
 
-@pytest.mark.parametrize("maker, long", [("Sample Ensemble", False), ("The Philharmonic Ensemble of Somewhere", True), ("Ann & the Very Long Chamber Players", True), ("iiiiiiiiiiiiiiiiiiiiiiii", False)])
+@pytest.mark.parametrize("maker, long", [("Sample Ensemble", False), ("Sample Ensemble Trio", True), ("The Philharmonic Ensemble of Somewhere", True), ("Ann & the Very Long Chamber Players", True), ("iiiiiiiiiiiiiiiiiiiiiiii", False)])
 def test_a_label_never_stands_alone_beside_a_long_name(maker, long):
     """The credits are twenty letters' sizes wide. What doesn't fit there breaks behind the name and not before it. Letters are measured and not counted."""
     lines = credits_of(maker=maker)
