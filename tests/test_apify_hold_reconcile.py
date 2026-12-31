@@ -63,6 +63,8 @@ class FakeRuns:
 
 
 def setup(monkeypatch, **record_changes):
+    # main() takes no time of its own, and the made-up policy ends one day: the program's clock stands still too.
+    monkeypatch.setattr('scripts.apify_hold_reconcile.datetime', SimpleNamespace(now=lambda zone: NOW))
     ledger, policy, _ = fixtures(NOW)
     for item in (policy['providers']['apify']['account'], ledger['providers']['apify']):
         item['operation_caps_usd'] = {OPERATION: '.20'}
