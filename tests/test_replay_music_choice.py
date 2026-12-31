@@ -19,6 +19,13 @@ from tests.test_sound_choice import reading, reply
 
 TODAY = datetime.date(2026, 12, 19)
 D1, D2, D3 = "2026-12-05", "2026-12-06", "2026-12-07"
+THEN = type("Then", (datetime.datetime,), {"now": classmethod(lambda cls, tz=None: datetime.datetime(2026, 12, 19, 12, tzinfo=tz))})
+
+
+@pytest.fixture(autouse=True)
+def the_clock_of_the_made_up_ledger(monkeypatch):
+    """main() takes no time of its own, and the made-up ledger is December's: the program's clock stands in that month too."""
+    monkeypatch.setattr(rp, "datetime", THEN)
 
 
 def fresh(*days):

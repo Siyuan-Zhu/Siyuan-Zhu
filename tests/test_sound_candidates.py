@@ -15,7 +15,7 @@ from src.state_store import FirestoreStateStore, InMemoryStateStore
 from tests.public_folder import on_folder
 from tests.test_choose_music import DAY, Bytes, FakeJamendo, deps_for, good, night, reason, record, seed
 from tests.test_firestore_store import _RecordingFirestoreClient
-from tests.test_replay_music_choice import D1, D2, deps, firestore, fresh, many, replay
+from tests.test_replay_music_choice import D1, D2, THEN, deps, firestore, fresh, many, replay
 from tests.test_sound_choice import reading, reply
 from tests.test_sound_join_wiring import files_of, listening_root
 
@@ -144,6 +144,7 @@ def test_the_replay_command_prints_no_title(monkeypatch, capsys):
     made = deps(good())
     monkeypatch.setattr(rp, "_store", lambda: store)
     monkeypatch.setattr(rp.night, "real_deps", lambda store: made)
+    monkeypatch.setattr(rp, "datetime", THEN)   # the made-up ledger is December's
     rp.main(["run", "--max-usd", "1", D1])
     printed = capsys.readouterr()
     assert len(part_of(made, rp.replay_id(D1))["rows"]) == 6 and "Quiet Harbour" not in printed.out + printed.err
