@@ -1,0 +1,102 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "hold",
+   "by": "visitor",
+   "says": "The folds of the cloth stand light and dark by turns, and the word holds its one low place in the dark beneath them; a tap takes it away and leaves the cloth."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "side",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "phone": [
+    0.53,
+    0.5
+   ],
+   "shows": null
+  },
+  "word": {
+   "place": "cloth",
+   "on": {
+    "wide": "low in the dark in which the first fold is lost, where nothing changes from light to dark",
+    "phone": null
+   },
+   "wide": [
+    0,
+    0.54,
+    0.15,
+    0.735
+   ],
+   "phone": "foot",
+   "over": null
+  },
+  "sentence": "word",
+  "moves": {
+   "kind": "nothing",
+   "light": null
+  },
+  "bar": "line",
+  "arrival": "photograph",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "keep": [
+   [
+    0.39,
+    0.05,
+    0.63,
+    0.95
+   ]
+  ],
+  "colours": {
+   "ground": {
+    "is": "#1b1b1b",
+    "of": "the dark between two folds"
+   },
+   "ink": {
+    "is": "#d2d2d2",
+    "of": "the lit cloth between the folds"
+   },
+   "accent": {
+    "is": "#a8a8a8",
+    "of": "the threads in the light"
+   },
+   "word": {
+    "is": "#e6e6e6",
+    "of": "the brightest threads"
+   }
+  },
+  "icon": {
+   "of": [
+    0.36,
+    0.2,
+    0.68,
+    0.68
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "act",
+   "word": "place",
+   "sentence": "together",
+   "moves": "movement",
+   "bar": "less",
+   "arrival": "act",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  }
+ }
+}
