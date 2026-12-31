@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Cantus Firmus",
   "media_provenance": {
-    "allowance_exception": false,
-    "source_statement_sha256": "",
+    "version": 1,
+    "classification": "PHOTOGRAPHY",
     "asset_id": "NqXyxeq8xVc",
     "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
-    "classification": "PHOTOGRAPHY",
-    "basis": "camera_reported",
-    "camera_model": "LEICA Q2",
     "camera_make": "LEICA CAMERA AG",
     "provider": "unsplash",
+    "camera_model": "LEICA Q2",
+    "basis": "camera_reported",
+    "source_statement_sha256": "",
+    "allowance_exception": false,
     "source_claim": {
-      "statement": "",
       "process": "unknown",
+      "statement": "",
       "kind": "none"
-    },
-    "version": 1
+    }
   },
   "analysis": {
     "arousal": 54.5,
@@ -76,8 +76,8 @@
     ],
     "commissioned_thesis": "As the calendar turns, the prevailing personal and communal mood resists neat triumphalism in favor of honest reckoning. Reflections across the day acknowledge a year defined by sharp contrasts\u2014genuine hardship, unmistakable joy, and long stretches of the ordinary\u2014yet refuse to let volatility have the final word. In Renaissance polyphony, the cantus firmus is the fixed, unhurried melody anchoring the shifting, sometimes dissonant voices woven around it. Today's climate echoes that architecture: communities and individuals looking back with clear-eyed gratitude, locating an enduring constant beneath a turbulent twelve months, and carrying that quiet steadiness across the threshold into the new year.",
     "critic_scores": {
-      "semantic_alignment": 0.88,
-      "composite": 0.868
+      "composite": 0.868,
+      "semantic_alignment": 0.88
     },
     "date": "2026-12-31",
     "fallback_webp_path": "assets/pulse/2026-12-31.webp",
@@ -114,20 +114,24 @@
     "word": "Cantus Firmus",
     "media_provenance": {
       "camera_make": "LEICA CAMERA AG",
+      "allowance_exception": false,
+      "source_claim": {
+        "process": "unknown",
+        "kind": "none",
+        "statement": ""
+      },
+      "basis": "camera_reported",
+      "version": 1,
+      "camera_model": "LEICA Q2",
+      "asset_id": "NqXyxeq8xVc",
       "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
       "provider": "unsplash",
-      "source_statement_sha256": "",
       "classification": "PHOTOGRAPHY",
-      "source_claim": {
-        "statement": "",
-        "process": "unknown",
-        "kind": "none"
-      },
-      "allowance_exception": false,
-      "asset_id": "NqXyxeq8xVc",
-      "basis": "camera_reported",
-      "camera_model": "LEICA Q2",
-      "version": 1
+      "source_statement_sha256": ""
     }
+  },
+  "listening_page": {
+    "date": "2026-12-31",
+    "verified_at": "2026-12-31T15:47:48+00:00"
   }
 }
