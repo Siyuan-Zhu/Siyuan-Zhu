@@ -14,12 +14,18 @@ html:not(:has(#end)) body>*{display:none}
 body{margin:0;position:relative;overflow-x:clip;min-height:100svh;font:500 16px/1.5 Corm,Georgia,serif;font-variant-numeric:lining-nums;-webkit-font-smoothing:antialiased}
 
 /* the bar, with its press areas of 44 px */
-.bar{position:relative;display:grid;grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto;align-items:center;column-gap:18px;width:100%}
+.bar{--sign:calc(var(--small)*1.14);position:relative;display:grid;grid-template:"title title title" auto "mark track time" 40px/auto minmax(0,1fr) auto;align-items:center;column-gap:18px;width:100%}
 .title{grid-area:title;margin:0;min-width:0;overflow-wrap:anywhere;font:400 calc(var(--small)*1.27)/1.22 Corm,Georgia,serif;text-wrap:balance;color:var(--ink);pointer-events:none}
 @media (min-aspect-ratio:1/1){
   .title{margin-bottom:calc(var(--small)*.8 - 15.9px)}   /* beside the credits, its last line is the last but one of theirs */
 }
-.mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);width:44px;height:44px;padding:0;--sign:calc(var(--small)*1.14);margin:-2px calc(var(--sign)/2 - 20.5px) -2px calc(var(--sign)/2 - 22px);cursor:pointer;display:grid;place-items:center;border-radius:6px}
+.mark{grid-area:mark;appearance:none;border:0;background:none;color:var(--accent);--press:max(44px,var(--sign));width:var(--press);height:var(--press);padding:0;margin:calc(20px - var(--press)/2) calc((var(--sign) - var(--press))/2 + 1.5px) calc(20px - var(--press)/2) calc((var(--sign) - var(--press))/2);cursor:pointer;display:grid;place-items:center;border-radius:6px}
+/* on a computer the sign is as strong as the sentence, so that it is found with it, and the title makes room: it begins over the line. The line, the title and the time stay small */
+@media not all and (max-aspect-ratio:1/1){
+  @media (min-height:481px){
+    .bar{--sign:max(calc(var(--small)*1.14),calc(var(--say)*.9));grid-template:". title title" auto "mark track time" 40px/auto minmax(0,1fr) auto}
+  }
+}
 .mark svg{display:block;width:var(--sign);height:calc(var(--sign)*14/13);overflow:visible}
 .mark .play{fill:currentColor}
 .lv{transform-box:fill-box;transform-origin:bottom}

@@ -128,7 +128,8 @@ def _in_the_window(page: Composition, across: float, down: float, shape: float, 
     floor = stage - foot
     over = floor - 40 - 1.55 * small
     yield "the bar", "ink", TEXT_CONTRAST, (at, over, end, floor)
-    yield "the play sign", "accent", LARGE_CONTRAST, (at, floor - 30, at + 16, floor - 12)
+    sign = 1.14 * small if upright or down <= 480 else max(1.14 * small, .9 * say)   # composed.css, --sign
+    yield "the play sign", "accent", LARGE_CONTRAST, (at, floor - 13 - sign / 2, at + sign, floor - 13 + sign / 2)
     if page.sentence == "bar":
         room = across - 2 * edge if upright else column if side else min(across - at - edge - (0 if credits_left(page) else 20 * small), 30 * say)
         yield from sentence("the sentence over the bar", at, over - .9 * say - math.ceil(long / room) * row_high, room)

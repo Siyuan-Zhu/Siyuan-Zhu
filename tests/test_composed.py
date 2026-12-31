@@ -410,11 +410,11 @@ PARTS = {
 
 # What each file of the style reads from the others. It can be changed alone as long as it keeps to this.
 READS = {
-    "composed.css": "small",
+    "composed.css": "small say",
     "composed-look.css": "type",
-    "composed-where.css": "strip takes row runs-out open a hides",
+    "composed-where.css": "strip takes row sign runs-out open a hides",
     "composed-picture.css": "SW SH W H fx fy edge under at-foot at-sentence behind drawn goes",
-    "composed-when.css": "p X Y W H falls stays now keeps",
+    "composed-when.css": "small p X Y W H falls stays now keeps",
     "composed-print.css": "",
     "touch.css": "X Y W H reach",
 }
@@ -526,6 +526,49 @@ def test_the_small_lines_of_an_upright_tablet_are_larger_than_those_of_a_phone(a
     here = comes_to(tablet[1], across)
     assert here == pytest.approx(small)
     assert 1.27 * here < comes_to(re.search(r"--say:([^;]+)", order)[1], across), "the piece never speaks louder than the sentence"
+
+
+def on_a_computer() -> str:
+    """The rules of the bar for a wide window that isn't low."""
+    return re.search(r"@media not all and \(max-aspect-ratio:1/1\)\{\s*@media \(min-height:481px\)\{(.*?)\n  \}\n\}", PLAIN["composed.css"], re.S)[1]
+
+
+@pytest.mark.parametrize("across, small, say, sign", [(1024, 15, 20, 18), (1440, 15, 28.08, 25.272), (1920, 18.05, 34, 30.6)])
+def test_on_a_computer_the_play_sign_is_as_strong_as_the_sentence(across, small, say, sign):
+    """A visitor finds it with the sentence and not after it. The words and the line of the bar stay as small as they are."""
+    size = re.search(r"\.bar\{[^}]*--sign:([^;}]+)", on_a_computer())[1]
+    here = comes_to(size, across, small=f"{small}px", say=f"{say}px")
+    capital = .63 * say   # of Cormorant
+    assert here == pytest.approx(sign) and capital < here < 1.5 * capital + 1
+    assert comes_to(size, across, small="19px", say="20px") == pytest.approx(1.14 * 19), "never smaller than elsewhere"
+
+
+@pytest.mark.parametrize("sign, press", [(17, 44), (30, 44), (70, 70)])
+def test_a_press_on_any_part_of_the_play_sign_counts(sign, press):
+    rule = dict(part.split(":", 1) for part in re.search(r"^\.mark\{([^}]+)\}", PLAIN["composed.css"], re.M)[1].split(";"))
+    given = {"sign": f"{sign}px", "press": rule["--press"]}
+    above, right, below, left = (comes_to(side, 1440, **given) for side in re.split(r" (?=calc)", rule["margin"]))
+    assert comes_to(rule["width"], 1440, **given) == comes_to(rule["height"], 1440, **given) == press
+    assert left + press / 2 == pytest.approx(sign / 2), "the sign begins at the word's own edge"
+    assert left + press + right == pytest.approx(sign + 1.5) and above + press + below == pytest.approx(40), "and takes its own room in the bar, no more"
+
+
+def test_on_a_computer_the_title_begins_where_the_line_begins():
+    """Over a sign of that size its letters would touch it. Elsewhere the title keeps the whole width."""
+    assert 'grid-template:". title title" auto "mark track time" 40px/' in on_a_computer()
+    assert PLAIN["composed.css"].count('"title title title"') == 1 and '"title title title"' not in on_a_computer()
+    longest = re.search(r'\[data-frame="paper"\] \.title\{width:max-content;max-width:([^}]+)\}', PLAIN["composed-where.css"])[1]
+    room = comes_to(longest, 1440, edge="46px", small="15px", sign="25px")
+    assert room == pytest.approx(1440 - 2 * 46 - 20 * 15 - (25 + 1.5 + 18)), "a long one still ends before the credits"
+
+
+def test_while_the_piece_plays_its_sign_is_as_quiet_as_the_bar():
+    """The large sign is there to be found. Once it is pressed the page belongs to the photograph and the word, and what moves in the bar stays small."""
+    assert '.bar[data-state=plays] .mark svg{width:calc(var(--small)*1.14);height:calc(var(--small)*1.14*14/13)}' in PLAIN["composed-when.css"]
+
+
+def test_a_bar_that_counts_keeps_its_own_play_sign():
+    assert '[data-bar="strokes"] .bar{--sign:calc(var(--small)*1.14);' in PLAIN["composed-when.css"]
 
 
 def test_what_the_files_of_the_style_need_from_each_other_is_written_down():

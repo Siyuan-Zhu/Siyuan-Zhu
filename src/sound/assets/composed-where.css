@@ -1,6 +1,6 @@
 /* Where everything stands. Numbers of the night: --ar the photograph's shape; --wfx, --wfy what the cut keeps in the middle, --pfx, --pfy on an upright window; --wx, --wy, --ww, --wh the word's box on a wide
    window and --px, --py, --pw, --ph on an upright one, in shares of the photograph; --wl and --cap the word's width and height of a capital in ems, --sl the sentence's width.
-   Reads from the others: --strip and --takes, the room that a bar needs, and --row, the width of one that counts; --runs-out, how soon a drawing runs out over its strip; --open and --a, how far a hand has opened the picture, and --hides, whether more of it waits under the ground for that hand.
+   Reads from the others: --strip and --takes, the room that a bar needs, and --row, the width of one that counts; --sign, how wide its play sign is, and the title begins beside it; --runs-out, how soon a drawing runs out over its strip; --open and --a, how far a hand has opened the picture, and --hides, whether more of it waits under the ground for that hand.
    Gives them: --X, --Y, --W, --H the picture, --trim how much of the photograph lies beyond it on each side; --left, --base, --type the word; --falls the side from which the light falls on it; --stays whether the sentence stays when the word goes;
    --at-foot and --at-sentence "none" where these stand on the ground, and no lines of a drawing lie under them.
    Words: data-frame, data-sentence; data-toward the side of the light, data-falls from where it falls on the word on a phone; data-phone the word at the foot of the photograph or at its head,
@@ -64,7 +64,7 @@ footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) +
   @media (min-height:481px){
     [data-frame="paper"] .sound{--most:calc(100vw - 2*var(--edge) - var(--small)*20);--starts:calc(var(--left) - var(--edge));--ends:max(240px,calc(var(--starts) + var(--type)*var(--wl)));width:min(var(--most),var(--row,max(var(--says,0px),min(var(--ends),calc(var(--starts) + max(0px,(var(--most) - var(--ends))*9999) + max(0px,(240px - var(--starts))*9999))))))}
     [data-frame="paper"][data-sentence="bar"] .sound{--long:calc(var(--say)*var(--sl));--says:min(var(--long),max(0px,(min(var(--most),var(--say)*30) - var(--long))*9999))}
-    [data-frame="paper"] .title{width:max-content;max-width:calc(100vw - 2*var(--edge) - var(--small)*20)}
+    [data-frame="paper"] .title{width:max-content;max-width:calc(100vw - 2*var(--edge) - var(--small)*20 - var(--sign) - 19.5px)}
   }
 }
 
