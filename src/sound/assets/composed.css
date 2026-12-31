@@ -46,6 +46,7 @@ body{margin:0;position:relative;overflow-x:clip;min-height:100svh;font:500 16px/
 footer :is(dl,.cred){margin:0;display:block}
 footer dl>div{display:block}dt,dd{display:inline;margin:0}dt::after{content:" ";word-spacing:.13em}dd{overflow-wrap:anywhere}   /* a space, so that a label that ends its line stands at the edge */
 footer dl dd{display:inline-block;max-width:100%}   /* names that don't fit beside their label stand together on the next line, and no dot is left behind */
+footer dl dd.long{display:inline}.long .end{display:block}.long .dot{display:none}   /* beside "Photograph:" and "Music:" a long name begins on the label's own line, and what comes behind it has the next one (composed.py) */
 .nb{white-space:nowrap}span.nb{white-space:normal}
 .fdate{display:block}
 footer a{display:inline-block;color:inherit;text-decoration-line:underline;text-decoration-thickness:.5px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,var(--accent) 80%,transparent)}

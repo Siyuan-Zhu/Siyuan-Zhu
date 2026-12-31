@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import gzip
-from html import escape
+from html import escape, unescape
 import io
 import json
 import re
@@ -20,13 +20,14 @@ from src.sound import composed_look, composed_when, composed_where, engrave, sha
 from src.sound.composed_look import cut_out
 from src.sound.composed_when import touched
 from src.sound.composed_where import WINDOWS, seat, tall
-from src.sound.drawn import Lettering, set_round_the_word
+from src.sound.drawn import Lettering, _font, set_round_the_word
 from src.sound.edition import FONTS, Night
-from src.sound.listen_page import ART, SITE, TAB_ICON, TAB_LOADS, Picture, _credits_html, _date_text, _figure, _icon_links, _marked, _sound_html
+from src.sound.listen_page import ART, DOT, SITE, TAB_ICON, TAB_LOADS, Picture, _credits_html, _date_text, _figure, _icon_links, _marked, _sound_html
 
 if TYPE_CHECKING:
     from src.site_publish.composition import Composition
 
+CREDITS_WIDE = 19.8   # of their own size: so long a line of the credits fits in their column on a computer (composed-where.css, footer), with a hair to spare
 LEFT = 0.3        # at least so much of the photograph's width and height shows in a small frame
 
 
@@ -102,6 +103,20 @@ def _sentence(night: Night, page: Composition) -> str:
     return f'<span>{escape(night.phrase)}</span> <span class="sense">{escape(page.sense)}</span>' if page.sense else escape(night.phrase)
 
 
+def _names_beside_labels(credits: str) -> str:
+    """The credits, with each line marked that is longer than their column: it breaks behind the name (composed.css, .long). Unmarked, all of it would go under its label and leave that alone."""
+    font = _font("corm", 500, 1000)
+
+    def line(found: re.Match[str]) -> str:
+        label, names = found[1], found[2]
+        if font.getlength(unescape(re.sub(r"<[^>]+>", "", f"{label} {names}"))) / 1000 <= CREDITS_WIDE:
+            return found[0]
+        if 'class="end"' not in names:
+            names = re.sub(re.escape(DOT) + r"(<a .*)", rf'<span class="end"><span class="dot">{DOT}</span>\1</span>', names)
+        return f'<dt class="caps">{label}</dt><dd class="long">{names}</dd>'
+    return re.sub(r'<dt class="caps">(Photograph:|Music:)</dt><dd>(.*?)</dd>', line, credits)
+
+
 def _head(night: Night, files: Mapping[str, str], marks: Mapping[str, str]) -> str:
     fonts = dict.fromkeys((FONTS[night.phrase_lines[0].font][2], FONTS[night.word_line.font][2]))
     return "\n".join([
@@ -146,7 +161,7 @@ def html(night: Night, page: Composition, files: Mapping[str, str], marks: Mappi
 {hand}<link rel="stylesheet" href="{folder}{marks["night.css"]}">
 <script src="{files["composed.js"]}"{drawing}></script>
 <main><figure>{_photograph(night, page, marks)}{light}</figure><h1 class="word"{upper}><span>{escape(night.word)}</span></h1><p class="phrase"{italic}>{_sentence(night, page)}</p>{sound}</main>
-{_credits_html(night, privacy_link, icon=marks.get(TAB_ICON.format(TAB_LOADS)), shown="Drawn from a photograph by" if drawing else "Photograph:")}
+{_names_beside_labels(_credits_html(night, privacy_link, icon=marks.get(TAB_ICON.format(TAB_LOADS)), shown="Drawn from a photograph by" if drawing else "Photograph:"))}
 <i id="end" hidden></i>
 {engraving}{bar}</html>
 """

@@ -567,6 +567,33 @@ def test_while_the_piece_plays_its_sign_is_as_quiet_as_the_bar():
     assert '.bar[data-state=plays] .mark svg{width:calc(var(--small)*1.14);height:calc(var(--small)*1.14*14/13)}' in PLAIN["composed-when.css"]
 
 
+def credits_of(**more) -> dict[str, str]:
+    """Each line of the credits by its label, as it stands on a composed page."""
+    record = night()
+    record["piece"] |= {name: value for name, value in more.items() if name != "name"}
+    record["photo"] |= {name: value for name, value in more.items() if name == "name"}
+    html = ComposedPage(read_night(record), read(copy.deepcopy(SOTTO_VOCE)), {}).html(dict.fromkeys(("composed.css", "composed.js", "bar.js", "icon.svg", *(font for _, _, font in composed_look.FONTS.values())), "/a/x"), {"night.css": "night.css"})
+    return dict(re.findall(r'<dt class="caps">([^<]*)</dt>(<dd.*?</dd>)', html))
+
+
+@pytest.mark.parametrize("maker, long", [("Sample Ensemble", False), ("The Philharmonic Ensemble of Somewhere", True), ("Ann & the Very Long Chamber Players", True), ("iiiiiiiiiiiiiiiiiiiiiiii", False)])
+def test_a_label_never_stands_alone_beside_a_long_name(maker, long):
+    """The credits are twenty letters' sizes wide. What doesn't fit there breaks behind the name and not before it. Letters are measured and not counted."""
+    lines = credits_of(maker=maker)
+    assert lines["Music:"].startswith('<dd class="long">' if long else "<dd>") and lines["Photograph:"].startswith("<dd>")
+
+
+def test_a_photographer_with_a_long_name_stands_beside_the_label_too():
+    line = credits_of(name="Maximiliane Hohenstein-Wittelsbach")["Photograph:"]
+    assert line.startswith('<dd class="long">') and re.search(r'</a> <span class="end"><span class="dot">[^<]*</span><a [^>]*>Unsplash</a></span></dd>', line)
+
+
+def test_what_comes_behind_a_long_name_has_a_line_of_its_own_and_no_dot_before_it():
+    css = PLAIN["composed.css"]
+    assert "footer dl dd.long{display:inline}.long .end{display:block}.long .dot{display:none}" in css
+    assert css.index("footer dl dd{display:inline-block") < css.index("footer dl dd.long{")
+
+
 def test_a_bar_that_counts_keeps_its_own_play_sign():
     assert '[data-bar="strokes"] .bar{--sign:calc(var(--small)*1.14);' in PLAIN["composed-when.css"]
 
