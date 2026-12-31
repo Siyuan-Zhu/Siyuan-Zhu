@@ -20,7 +20,7 @@ from src.sound.composed_where import over, seat, toward
 from src.sound.drawn import _stamp
 from src.sound.edition import contrast, read_night
 from src.sound.engrave import H, W
-from src.sound.listen_page import COMPOSED, build_site
+from src.sound.listen_page import COMPOSED, PHOTO_WIDTHS, build_site
 from tests.shaping import SHAPED
 from tests.test_composition import GAUDETE, SOTTO_VOCE
 from tests.test_drawn import raw_strokes
@@ -438,7 +438,7 @@ def comes_to(term: str, across: int, **given: str) -> float:
             depth, end = depth + {"(": 1, ")": -1}.get(term[end], 0), end + 1
         term = f"{term[:found.start()]}({given.get(found[1]) or term[found.end():end - 1].lstrip(',')}){term[end:]}"
     term = re.sub(r"([\d.]+)(vw|px)", lambda length: str(float(length[1]) * (across / 100 if length[2] == "vw" else 1)), term)
-    return eval(term.replace("calc", ""), {"__builtins__": {}, "min": min, "max": max})   # the term is our own style's
+    return eval(term.replace("calc", ""), {"__builtins__": {}, "min": min, "max": max, "clamp": lambda least, wanted, most: max(least, min(wanted, most))})   # the term is our own style's
 
 
 def bar_on_a_strip(starts: float, long: float, says: float = 0, **more: str) -> float:
@@ -489,6 +489,43 @@ def test_a_phone_held_sideways_and_an_upright_window_know_nothing_of_that_edge()
     only = re.search(r"@media not all and \(max-aspect-ratio:1/1\)\{\s*@media \(min-height:481px\)\{(.*?)\n  \}\n\}", PLAIN["composed-where.css"], re.S)[1]
     assert "--most" in only and ".title{width:max-content" in only
     assert (only.count("--most:"), only.count("max-content")) == (PLAIN["composed-where.css"].count("--most:"), len(re.findall(r"\.title\{width:max-content", PLAIN["composed-where.css"])))
+
+
+def box_of(rule: str, across: int, **given: str) -> list[float]:
+    """left, top, right and bottom of what a rule places."""
+    terms = dict(part.split(":", 1) for part in rule.split(";") if ":" in part)
+    left, top, wide, high = (comes_to(terms[side], across, **given) for side in ("left", "top", "width", "height"))
+    return [left, top, left + wide, top + high]
+
+
+def test_the_photographs_own_edge_never_shows():
+    """The picture service leaves a dark row at the edge of some sizes. The page keeps the outermost row out of the window on every side, and in the smallest size half a row more, because a browser that enlarges it smears the row into the next."""
+    rule, trim = (re.search(pattern, PLAIN["composed-where.css"], re.M)[1] for pattern in (r"^figure img\{([^}]+)\}", r"--trim:([\d.]+);"))
+    shape, high = 1.5, 600
+    left, top, right, bottom = box_of(rule, 900, X="0px", Y="0px", W=f"{high * shape}px", H=f"{high}px", trim=trim)
+    row = high / (min(PHOTO_WIDTHS) / shape)
+    assert all(1.5 * row < out < 2 * row for out in (-top, bottom - high)) and all(1.5 * row < out < 3 * row for out in (-left, right - high * shape))
+    assert float(trim) <= .003, "more than that is a cut that a visitor could notice"
+    assert (right - left) / (bottom - top) == pytest.approx(shape), "it keeps its shape"
+
+
+def test_a_photograph_under_its_drawing_keeps_its_edge():
+    """There every line lies on what it was drawn from."""
+    assert '[data-asked="drawing"] body{--trim:0}' in PLAIN["composed-picture.css"]
+    rule = re.search(r"^figure img\{([^}]+)\}", PLAIN["composed-where.css"], re.M)[1]
+    assert box_of(rule, 900, X="-20px", Y="0px", W="900px", H="600px", trim="0") == [-20, 0, 880, 600]
+
+
+@pytest.mark.parametrize("across, small", [(700, 17), (744, 17.112), (820, 18.86), (1024, 20)])
+def test_the_small_lines_of_an_upright_tablet_are_larger_than_those_of_a_phone(across, small):
+    """A tablet has a phone's order, and its word and sentence grow with the window. The date, the credits and the bar's own words grow too, and stay below the sentence."""
+    css = PLAIN["composed-where.css"]
+    order = re.search(r"\[data-phone\] body:not\(#_\)\{([^}]+)\}", css)[1]
+    tablet = re.search(r"@media \(max-aspect-ratio:1/1\) and \(min-width:700px\)\{\s*\[data-phone\] body:not\(#_\)\{--small:([^}]+)\}", css)
+    assert "--small:15px" in order and tablet.start() > css.index(order), "it comes behind the rule that it changes"
+    here = comes_to(tablet[1], across)
+    assert here == pytest.approx(small)
+    assert 1.27 * here < comes_to(re.search(r"--say:([^;]+)", order)[1], across), "the piece never speaks louder than the sentence"
 
 
 def test_what_the_files_of_the_style_need_from_each_other_is_written_down():

@@ -6,7 +6,7 @@
 @property --gone{syntax:"<number>";inherits:false;initial-value:0}
 .shade,.under{display:none}
 @media screen and (prefers-reduced-motion:no-preference) and (forced-colors:none){
-  [data-shade] .shade{display:block;position:absolute;left:var(--X);top:var(--Y);width:var(--W);height:var(--H);background:var(--bg);pointer-events:none;opacity:calc((1 - var(--rest))*(1 - var(--opened,0))*(1 - var(--gone,0)));
+  [data-shade] .shade{display:block;position:absolute;left:calc(var(--X) - var(--W)*var(--trim));top:calc(var(--Y) - var(--H)*var(--trim));width:calc(var(--W)*(1 + 2*var(--trim)));height:calc(var(--H)*(1 + 2*var(--trim)));background:var(--bg);pointer-events:none;opacity:calc((1 - var(--rest))*(1 - var(--opened,0))*(1 - var(--gone,0)));
     transition:--opened .5s linear,--gone .8s}
   [data-cover] .shade{-webkit-mask:var(--cover) 0 0/100% 100% no-repeat;mask:var(--cover) 0 0/100% 100% no-repeat}
   [data-shade] .under{--circle:radial-gradient(circle var(--hr,1px) at var(--hx,0) var(--hy,0),#000 36%,#000c 52%,#0006 72%,#0001 90%,transparent);display:block;position:absolute;inset:0;pointer-events:none;opacity:0;
