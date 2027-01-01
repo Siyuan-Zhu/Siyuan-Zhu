@@ -1,0 +1,102 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "hold",
+   "by": "visitor",
+   "says": "The tree stands trained flat against the wall, tier over tier, with the sun on it, and its name lies low in the shade beside it; a tap takes the word away and leaves the wall to the tree."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "paper",
+   "focus": [
+    0.5,
+    0.75
+   ],
+   "phone": [
+    0.53,
+    0.35
+   ],
+   "shows": null
+  },
+  "word": {
+   "place": "wall",
+   "on": {
+    "wide": "low on the shaded wall at the left, where the bricks run out into the dark, short of the pipe and of the tree",
+    "phone": null
+   },
+   "wide": [
+    0.02,
+    0.86,
+    0.265,
+    0.98
+   ],
+   "phone": "foot",
+   "over": null
+  },
+  "sentence": "bar",
+  "moves": {
+   "kind": "nothing",
+   "light": null
+  },
+  "bar": "line",
+  "arrival": "photograph",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "keep": [
+   [
+    0.44,
+    0.19,
+    0.64,
+    0.5
+   ]
+  ],
+  "colours": {
+   "ground": {
+    "is": "#1a0f0b",
+    "of": "the mortar lines in the shade of the left wall"
+   },
+   "ink": {
+    "is": "#eadfce",
+    "of": "the door in the sun"
+   },
+   "accent": {
+    "is": "#e07b4c",
+    "of": "the bricks where the sun falls on them"
+   },
+   "word": {
+    "is": "#f6ede0",
+    "of": "the door in the sun"
+   }
+  },
+  "icon": {
+   "of": [
+    0.36,
+    0.14,
+    0.76,
+    0.74
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "ground",
+   "word": "place",
+   "sentence": "together",
+   "moves": "less",
+   "bar": "less",
+   "arrival": "lead",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  }
+ }
+}
