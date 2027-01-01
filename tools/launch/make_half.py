@@ -68,6 +68,7 @@ def make(options: argparse.Namespace) -> str:
         from src.zeitgeist.plate import edition_look as look
         from src.zeitgeist.plate.edition_lines import measure_with_colour
         from src.zeitgeist.plate.page_colours import page_colours
+        from src.zeitgeist.visual_router import PLATE_FALLBACK_WIDTHS
         feed = json.loads(git(options.repo, "show", f"{options.main}:{handover.FEED_PATH}"))
         entry = next((entry for entry in feed["entries"] if entry.get("date") == day), None)
         for commit in git(options.repo, "log", "--format=%H", options.main, "--", handover.MANIFEST_PATH).decode().split():
@@ -90,6 +91,8 @@ def make(options: argparse.Namespace) -> str:
                 continue
             tried.add(str(plan))
             drawn = look.render_edition_pair(photo, word=word, gloss=gloss, date_iso=day, credit=credit, plan=plan)[0].convert("RGB")
+            if light.width in PLATE_FALLBACK_WIDTHS and light.width < drawn.width:   # a photograph too fine for the plate's budget: encode_plate stored it smaller
+                drawn = drawn.resize((light.width, round(drawn.height * light.width / drawn.width)), Image.Resampling.LANCZOS)
             if drawn.size != light.size:
                 continue
             apart = sum(ImageStat.Stat(ImageChops.difference(drawn, light)).mean) / 3
