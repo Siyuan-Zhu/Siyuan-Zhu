@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "ESPALIER",
   "media_provenance": {
-    "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
     "asset_id": "rjcCgVpK8dU",
-    "allowance_exception": false,
-    "source_statement_sha256": "",
-    "provider": "unsplash",
-    "basis": "camera_reported",
-    "camera_model": "iPhone 13 Pro",
     "source_claim": {
+      "process": "unknown",
       "kind": "none",
-      "statement": "",
-      "process": "unknown"
+      "statement": ""
     },
-    "classification": "PHOTOGRAPHY",
+    "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
     "camera_make": "Apple",
-    "version": 1
+    "camera_model": "iPhone 13 Pro",
+    "classification": "PHOTOGRAPHY",
+    "source_statement_sha256": "",
+    "allowance_exception": false,
+    "basis": "camera_reported",
+    "version": 1,
+    "provider": "unsplash"
   },
   "analysis": {
     "arousal": 54.2,
@@ -76,8 +76,8 @@
     ],
     "commissioned_thesis": "As the year closes, builders and engineers are looking back at the anatomy of their luck and reaching a quiet consensus: serendipity is rarely an accident. Like a fruit tree trained flat along a sunlit garden wall, learning in public spreads unglamorous daily effort across a wider plane\u2014posting notes into silence, writing up emerging frameworks, and making early bets in the open\u2014so that when a stray ray of attention finally crosses the yard, there is enough surface area to catch it and turn it into fruit.",
     "critic_scores": {
-      "composite": 0.936,
-      "semantic_alignment": 0.98
+      "semantic_alignment": 0.98,
+      "composite": 0.936
     },
     "date": "2027-01-01",
     "fallback_webp_path": "assets/pulse/2027-01-01.webp",
@@ -113,21 +113,25 @@
     "window_hours": 96,
     "word": "ESPALIER",
     "media_provenance": {
-      "allowance_exception": false,
-      "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+      "version": 1,
       "basis": "camera_reported",
       "asset_id": "rjcCgVpK8dU",
+      "camera_make": "Apple",
       "classification": "PHOTOGRAPHY",
-      "source_statement_sha256": "",
-      "provider": "unsplash",
+      "allowance_exception": false,
       "source_claim": {
-        "statement": "",
         "process": "unknown",
+        "statement": "",
         "kind": "none"
       },
-      "camera_model": "iPhone 13 Pro",
-      "version": 1,
-      "camera_make": "Apple"
+      "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+      "provider": "unsplash",
+      "source_statement_sha256": "",
+      "camera_model": "iPhone 13 Pro"
     }
+  },
+  "listening_page": {
+    "date": "2027-01-01",
+    "verified_at": "2027-01-01T19:23:42+00:00"
   }
 }

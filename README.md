@@ -2,7 +2,7 @@
 
 <h2><img src="./assets/editorial_opening_light.webp?v=7d4ad7e39c4e#gh-light-mode-only" width="740" alt="Hi, I’m David — An image of the times—well, it’s all a matter of perspective. Connect Four looks easy enough. Stay for a move, or just a moment."><img src="./assets/editorial_opening_dark.webp?v=7d4ad7e39c4e#gh-dark-mode-only" width="740" alt="Hi, I’m David — An image of the times—well, it’s all a matter of perspective. Connect Four looks easy enough. Stay for a move, or just a moment."></h2>
 
-<img src="./assets/daily_pulse_light.webp?v=2027-01-01-ab05cb2a#gh-light-mode-only" width="100%" alt="ESPALIER — Craft trained flat to catch the passing light."><img src="./assets/daily_pulse_dark.webp?v=2027-01-01-ab05cb2a#gh-dark-mode-only" width="100%" alt="ESPALIER — Craft trained flat to catch the passing light.">
+<a href="https://readmeproject.app/2027-01-01/" title="ESPALIER · 1 January 2027"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/daily_pulse_dark.webp?v=2027-01-01-ab05cb2a"><img src="./assets/daily_pulse_light.webp?v=2027-01-01-ab05cb2a" width="100%" alt="ESPALIER — Craft trained flat to catch the passing light."></picture></a>
 
 </div>
 
