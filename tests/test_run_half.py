@@ -279,3 +279,51 @@ def test_a_plate_on_main_that_differs_from_main_s_manifest_is_refused(edition):
     (root / handover.PLATES[1][0]).write_bytes(b"changed")
     with pytest.raises(run_half.Refused, match="differs from main's manifest"):
         run_half.same_plates("2026-12-20", root / "photograph.jpg")
+
+
+def test_a_plate_that_the_edition_stored_smaller_gives_the_same_half(tmp_path, monkeypatch):
+    """A photograph too fine for the plate's budget is stored smaller than it was drawn. Its half is the one of the full plate. Another
+    photograph is refused at every width, and so is a width that the edition never stores."""
+    from itertools import islice
+    import make_half
+    from PIL import Image, ImageDraw
+    from src.sound import handover
+    from src.zeitgeist import visual_router
+    from src.zeitgeist.plate import edition_look as look
+    wall = Image.new("RGB", (1200, 800), (150, 70, 50))
+    draw = ImageDraw.Draw(wall)
+    for row in range(0, 800, 10):
+        draw.line((0, row, 1200, row), (205, 180, 160), 2)
+        for brick in range(row % 20, 1200, 20):
+            draw.line((brick, row, brick, row + 10), (205, 180, 160), 2)
+    wall.save(tmp_path / "wall.png")
+    wall.rotate(180).point(lambda tone: 255 - tone).save(tmp_path / "other.png")
+    day, word, phrase = "2030-02-03", "BRICKWORK", "A wall of small stones in the light."
+    credit = "Photograph by A Sample Name"
+    few = list(islice(make_half.plans(look, "S1_BLEED", day, wall, word, phrase, credit), 3))
+    light = look.render_edition_pair(wall, word=word, gloss=phrase, date_iso=day, credit=credit, plan=few[2])[0]   # 2074 high: at 1800 across its height is rounded
+    monkeypatch.setattr(make_half, "plans", lambda *_: iter(few))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    entry = {"date": day, "publication_id": "a sample", "artwork_title": word, "gloss": phrase, "unsplash_photographer": "A Sample Name",
+             "unsplash_profile_url": "https://unsplash.com/@sample", "artwork_url": "https://unsplash.com/photos/sample"}
+    halves = {}
+    for across in (light.width, *visual_router.PLATE_FALLBACK_WIDTHS, 1500):
+        main = tmp_path / f"main-{across}"
+        plate = light.resize((across, round(light.height * across / light.width)), Image.Resampling.LANCZOS)
+        for path, data in ((handover.PLATES[0][0], visual_router.encode_plate(plate)), ("src/none", b""), ("assets/fonts/none", b""), (handover.FEED_PATH, json.dumps({"entries": [entry]}).encode()),
+                           (handover.MANIFEST_PATH, json.dumps({"date": day, "publication_id": "a sample", "archetype": "S1_BLEED"}).encode())):
+            (main / path).parent.mkdir(parents=True, exist_ok=True)
+            (main / path).write_bytes(data)
+        commit(main)
+        asked = lambda photo: types.SimpleNamespace(date=day, photo=tmp_path / photo, addresses=None, src="invented", out=main / f"{photo}.json", branch="HEAD", main="HEAD", repo=main)
+        if across == 1500:   # no width of the edition's
+            with pytest.raises(make_half.Refused, match="no plate of its size"):
+                make_half.make(asked("wall.png"))
+            continue
+        make_half.make(asked("wall.png"))
+        halves[across] = json.loads((main / "wall.png.json").read_text("utf-8"))
+        with pytest.raises(make_half.Refused, match="none of 3 plans"):
+            make_half.make(asked("other.png"))
+    assert list(halves) == [2400, 1800, 1200]
+    assert halves[1800] == halves[1200] == halves[2400]
