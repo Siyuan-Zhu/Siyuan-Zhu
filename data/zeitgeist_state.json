@@ -1,137 +1,133 @@
 {
-  "curatorial_archetype": "S1_PLATE",
-  "date": "2026-12-31",
-  "date_iso": "2026-12-31",
-  "gloss": "A steady melody beneath a year of contrasts.",
+  "curatorial_archetype": "S1_BLEED",
+  "date": "2027-01-01",
+  "date_iso": "2027-01-01",
+  "gloss": "Craft trained flat to catch the passing light.",
   "mood_votes": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
-  "publication_id": "d5a4c55aebbbdfc60c69",
-  "published_at": "2026-12-31T08:53:35.953108Z",
+  "publication_id": "a5580074d3621786bf76",
+  "published_at": "2027-01-01T08:53:07.154239Z",
   "schema_version": 3,
-  "state_version": 67,
-  "text_quadrant": "full_canvas",
-  "updated_at": "2026-12-31T08:53:35.953108Z",
+  "state_version": 68,
+  "text_quadrant": "margin_outside",
+  "updated_at": "2027-01-01T08:53:07.154239Z",
   "visitor_mood_tally": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
   "visual_medium": "PHOTOGRAPHY",
-  "word": "Cantus Firmus",
+  "word": "ESPALIER",
   "media_provenance": {
-    "version": 1,
-    "classification": "PHOTOGRAPHY",
-    "asset_id": "NqXyxeq8xVc",
-    "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
-    "camera_make": "LEICA CAMERA AG",
-    "provider": "unsplash",
-    "camera_model": "LEICA Q2",
-    "basis": "camera_reported",
-    "source_statement_sha256": "",
+    "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+    "asset_id": "rjcCgVpK8dU",
     "allowance_exception": false,
+    "source_statement_sha256": "",
+    "provider": "unsplash",
+    "basis": "camera_reported",
+    "camera_model": "iPhone 13 Pro",
     "source_claim": {
-      "process": "unknown",
+      "kind": "none",
       "statement": "",
-      "kind": "none"
-    }
+      "process": "unknown"
+    },
+    "classification": "PHOTOGRAPHY",
+    "camera_make": "Apple",
+    "version": 1
   },
   "analysis": {
-    "arousal": 54.5,
-    "composite_score": 65.0,
-    "date_iso": "2026-12-31",
-    "dominance": 62.6,
+    "arousal": 54.2,
+    "composite_score": 65.9,
+    "date_iso": "2027-01-01",
+    "dominance": 63.5,
     "dominant_keywords": [
-      "Cantus Firmus"
+      "ESPALIER"
     ],
-    "epistemic_tension": 58.5,
-    "explanation_phrase": "A steady melody beneath a year of contrasts.",
+    "epistemic_tension": 58.4,
+    "explanation_phrase": "Craft trained flat to catch the passing light.",
     "is_builder_systems_day": true,
-    "valence": 57.5,
-    "visual_concrete_anchor": "A single continuous gold-leaf horizontal thread pressed across a textured linen tapestry woven from deep indigo, weathered ochre, and soft grey fibers, catching late-afternoon winter light.",
-    "word_of_the_day": "Cantus Firmus"
+    "valence": 58.9,
+    "visual_concrete_anchor": "A dormant fruit tree meticulously trained flat against a weathered, warm limestone garden wall in late afternoon winter sun, its bare geometric branches casting long sculptural shadows.",
+    "word_of_the_day": "ESPALIER"
   },
   "visual_decision": {
-    "composite_score": 0.868,
-    "credit_label": "the blowup",
-    "credit_url": "https://unsplash.com/photos/NqXyxeq8xVc",
-    "explanation_phrase": "A steady melody beneath a year of contrasts.",
-    "image_url": "https://unsplash.com/photos/NqXyxeq8xVc",
-    "minimalist_restraint": 0.868,
+    "composite_score": 0.936,
+    "credit_label": "Devonshire",
+    "credit_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+    "explanation_phrase": "Craft trained flat to catch the passing light.",
+    "image_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+    "minimalist_restraint": 0.936,
     "safety_pass": true,
     "selected_mode": "CURATED_PHOTO",
-    "semantic_alignment": 0.88,
-    "word_of_the_day": "Cantus Firmus",
+    "semantic_alignment": 0.98,
+    "word_of_the_day": "ESPALIER",
     "local_svg_path": "assets/daily_pulse.svg"
   },
   "published_pulse": {
-    "artwork_artist": "the blowup",
+    "artwork_artist": "Devonshire",
     "artwork_source": "Unsplash",
-    "artwork_title": "Cantus Firmus",
-    "artwork_url": "https://unsplash.com/photos/NqXyxeq8xVc",
+    "artwork_title": "ESPALIER",
+    "artwork_url": "https://unsplash.com/photos/rjcCgVpK8dU",
     "cluster_keywords": [
-      "Cantus Firmus"
+      "ESPALIER"
     ],
-    "commissioned_thesis": "As the calendar turns, the prevailing personal and communal mood resists neat triumphalism in favor of honest reckoning. Reflections across the day acknowledge a year defined by sharp contrasts\u2014genuine hardship, unmistakable joy, and long stretches of the ordinary\u2014yet refuse to let volatility have the final word. In Renaissance polyphony, the cantus firmus is the fixed, unhurried melody anchoring the shifting, sometimes dissonant voices woven around it. Today's climate echoes that architecture: communities and individuals looking back with clear-eyed gratitude, locating an enduring constant beneath a turbulent twelve months, and carrying that quiet steadiness across the threshold into the new year.",
+    "commissioned_thesis": "As the year closes, builders and engineers are looking back at the anatomy of their luck and reaching a quiet consensus: serendipity is rarely an accident. Like a fruit tree trained flat along a sunlit garden wall, learning in public spreads unglamorous daily effort across a wider plane\u2014posting notes into silence, writing up emerging frameworks, and making early bets in the open\u2014so that when a stray ray of attention finally crosses the yard, there is enough surface area to catch it and turn it into fruit.",
     "critic_scores": {
-      "composite": 0.868,
-      "semantic_alignment": 0.88
+      "composite": 0.936,
+      "semantic_alignment": 0.98
     },
-    "date": "2026-12-31",
-    "fallback_webp_path": "assets/pulse/2026-12-31.webp",
+    "date": "2027-01-01",
+    "fallback_webp_path": "assets/pulse/2027-01-01.webp",
     "flux_model": null,
-    "gloss": "A steady melody beneath a year of contrasts.",
-    "headline": "Cantus Firmus \u2014 A steady melody beneath a year of contrasts.",
+    "gloss": "Craft trained flat to catch the passing light.",
+    "headline": "ESPALIER \u2014 Craft trained flat to catch the passing light.",
     "image_data_uri": "",
-    "image_url": "https://unsplash.com/photos/NqXyxeq8xVc",
+    "image_url": "https://unsplash.com/photos/rjcCgVpK8dU",
     "mood_votes": {
       "spot_on": 0,
       "too_sunny": 0,
       "too_heavy": 0
     },
     "orbit_sources_matched": [],
-    "publication_id": "d5a4c55aebbbdfc60c69",
-    "published_at": "2026-12-31T08:53:35.953108Z",
-    "quote": "A steady melody beneath a year of contrasts.",
+    "publication_id": "a5580074d3621786bf76",
+    "published_at": "2027-01-01T08:53:07.154239Z",
+    "quote": "Craft trained flat to catch the passing light.",
     "quote_attribution": "Editorial Director Synthesis",
     "runner_up_clusters": [],
     "schema_version": "2.0",
-    "summary": "As the calendar turns, the prevailing personal and communal mood resists neat triumphalism in favor of honest reckoning. Reflections across the day acknowledge a year defined by sharp contrasts\u2014genuine hardship, unmistakable joy, and long stretches of the ordinary\u2014yet refuse to let volatility have the final word. In Renaissance polyphony, the cantus firmus is the fixed, unhurried melody anchoring the shifting, sometimes dissonant voices woven around it. Today's climate echoes that architecture: ",
+    "summary": "As the year closes, builders and engineers are looking back at the anatomy of their luck and reaching a quiet consensus: serendipity is rarely an accident. Like a fruit tree trained flat along a sunlit garden wall, learning in public spreads unglamorous daily effort across a wider plane\u2014posting notes into silence, writing up emerging frameworks, and making early bets in the open\u2014so that when a stray ray of attention finally crosses the yard, there is enough surface area to catch it and turn it i",
     "top_macro_themes": [
-      "Cantus Firmus"
+      "ESPALIER"
     ],
     "top_orbit_themes": [
-      "Cantus Firmus"
+      "ESPALIER"
     ],
-    "unsplash_photographer": "the blowup",
-    "unsplash_profile_url": "https://unsplash.com/@theblowup",
-    "updated_at": "2026-12-31T08:53:35.953108Z",
+    "unsplash_photographer": "Devonshire",
+    "unsplash_profile_url": "https://unsplash.com/@dsignosaur",
+    "updated_at": "2027-01-01T08:53:07.154239Z",
     "visual_medium": "PHOTOGRAPHY",
     "visual_tier_used": "PHOTOGRAPHY",
     "window_hours": 96,
-    "word": "Cantus Firmus",
+    "word": "ESPALIER",
     "media_provenance": {
-      "camera_make": "LEICA CAMERA AG",
       "allowance_exception": false,
-      "source_claim": {
-        "process": "unknown",
-        "kind": "none",
-        "statement": ""
-      },
+      "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
       "basis": "camera_reported",
-      "version": 1,
-      "camera_model": "LEICA Q2",
-      "asset_id": "NqXyxeq8xVc",
-      "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
-      "provider": "unsplash",
+      "asset_id": "rjcCgVpK8dU",
       "classification": "PHOTOGRAPHY",
-      "source_statement_sha256": ""
+      "source_statement_sha256": "",
+      "provider": "unsplash",
+      "source_claim": {
+        "statement": "",
+        "process": "unknown",
+        "kind": "none"
+      },
+      "camera_model": "iPhone 13 Pro",
+      "version": 1,
+      "camera_make": "Apple"
     }
-  },
-  "listening_page": {
-    "date": "2026-12-31",
-    "verified_at": "2026-12-31T15:47:48+00:00"
   }
 }

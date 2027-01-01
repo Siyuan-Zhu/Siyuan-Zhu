@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2026-12-31",
-  "word": "Cantus Firmus",
-  "gloss": "A steady melody beneath a year of contrasts.",
-  "archetype": "S1_PLATE",
+  "date": "2027-01-01",
+  "word": "ESPALIER",
+  "gloss": "Craft trained flat to catch the passing light.",
+  "archetype": "S1_BLEED",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "4836aa6718d5d12c6dd8f4c6152dda8dd5845002cef1f28d8f15ea9572f96c90",
-    "assets/daily_pulse_dark.webp": "c5b91ca0fe0bf11175319aa0a945cf03e9a1c0f236982d9c41b2cc01262c8d3a",
-    "assets/daily_pulse.svg": "d2da4f04dc79158289e8c9299766a6bfbe3a50a3b41bfab281c1eb98bd6fdfe6",
-    "assets/pulse/2026-12-31.webp": "57932b069ee35ae15af0520ac1d74128377598e6629376aca7ae99fc65774ace"
+    "assets/daily_pulse_light.webp": "9a780b5fb49f93a46e6fc305ef8052e5c7fac6371877a27e04c3527fcd212aae",
+    "assets/daily_pulse_dark.webp": "28b6d0ef6f37c9c812ea8e8efc00d5bf296fce546381a954971b0f8bdcdf4522",
+    "assets/daily_pulse.svg": "a0fa2e1ccf1a83c10b19ee513ab57f2e740fac7efd6ae3cb22de4a8dc76324ca",
+    "assets/pulse/2027-01-01.webp": "98709bb939a24d0cce7d9fe06a77b2f572d900b3cefc7d1617c1bc60f0273c71"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "NqXyxeq8xVc",
-    "source_url": "https://unsplash.com/photos/NqXyxeq8xVc",
-    "camera_make": "LEICA CAMERA AG",
-    "camera_model": "LEICA Q2",
+    "asset_id": "rjcCgVpK8dU",
+    "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+    "camera_make": "Apple",
+    "camera_model": "iPhone 13 Pro",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "d5a4c55aebbbdfc60c69"
+  "publication_id": "a5580074d3621786bf76"
 }
