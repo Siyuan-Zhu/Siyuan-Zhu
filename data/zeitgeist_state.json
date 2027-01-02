@@ -22,21 +22,21 @@
   "visual_medium": "PHOTOGRAPHY",
   "word": "Cairn",
   "media_provenance": {
-    "asset_id": "E4hbmyvj0OM",
-    "provider": "unsplash",
-    "allowance_exception": false,
-    "classification": "PHOTOGRAPHY",
-    "camera_model": "Canon EOS 5DS",
-    "version": 1,
     "source_url": "https://unsplash.com/photos/E4hbmyvj0OM",
     "source_statement_sha256": "",
+    "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
+    "version": 1,
     "source_claim": {
-      "statement": "",
+      "kind": "none",
       "process": "unknown",
-      "kind": "none"
+      "statement": ""
     },
-    "camera_make": "Canon"
+    "allowance_exception": false,
+    "camera_make": "Canon",
+    "camera_model": "Canon EOS 5DS",
+    "asset_id": "E4hbmyvj0OM",
+    "provider": "unsplash"
   },
   "analysis": {
     "arousal": 55.2,
@@ -113,21 +113,25 @@
     "window_hours": 96,
     "word": "Cairn",
     "media_provenance": {
-      "version": 1,
-      "classification": "PHOTOGRAPHY",
       "source_url": "https://unsplash.com/photos/E4hbmyvj0OM",
-      "basis": "camera_reported",
+      "source_claim": {
+        "process": "unknown",
+        "statement": "",
+        "kind": "none"
+      },
+      "source_statement_sha256": "",
       "camera_make": "Canon",
       "allowance_exception": false,
       "camera_model": "Canon EOS 5DS",
-      "source_statement_sha256": "",
+      "basis": "camera_reported",
+      "version": 1,
+      "classification": "PHOTOGRAPHY",
       "asset_id": "E4hbmyvj0OM",
-      "provider": "unsplash",
-      "source_claim": {
-        "process": "unknown",
-        "kind": "none",
-        "statement": ""
-      }
+      "provider": "unsplash"
     }
+  },
+  "listening_page": {
+    "date": "2027-01-02",
+    "verified_at": "2027-01-02T09:43:31+00:00"
   }
 }
