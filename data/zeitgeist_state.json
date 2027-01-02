@@ -1,137 +1,133 @@
 {
-  "curatorial_archetype": "S1_BLEED",
-  "date": "2027-01-01",
-  "date_iso": "2027-01-01",
-  "gloss": "Craft trained flat to catch the passing light.",
+  "curatorial_archetype": "S1_ENTRY",
+  "date": "2027-01-02",
+  "date_iso": "2027-01-02",
+  "gloss": "A trailside stone marker of hard-won gratitude.",
   "mood_votes": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
-  "publication_id": "a5580074d3621786bf76",
-  "published_at": "2027-01-01T08:53:07.154239Z",
+  "publication_id": "f3948e22292fa0ff7d04",
+  "published_at": "2027-01-02T08:51:57.826261Z",
   "schema_version": 3,
-  "state_version": 68,
-  "text_quadrant": "margin_outside",
-  "updated_at": "2027-01-01T08:53:07.154239Z",
+  "state_version": 69,
+  "text_quadrant": "upper_left",
+  "updated_at": "2027-01-02T08:51:57.826261Z",
   "visitor_mood_tally": {
     "spot_on": 0,
     "too_sunny": 0,
     "too_heavy": 0
   },
   "visual_medium": "PHOTOGRAPHY",
-  "word": "ESPALIER",
+  "word": "Cairn",
   "media_provenance": {
-    "asset_id": "rjcCgVpK8dU",
-    "source_claim": {
-      "process": "unknown",
-      "kind": "none",
-      "statement": ""
-    },
-    "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
-    "camera_make": "Apple",
-    "camera_model": "iPhone 13 Pro",
-    "classification": "PHOTOGRAPHY",
-    "source_statement_sha256": "",
+    "asset_id": "E4hbmyvj0OM",
+    "provider": "unsplash",
     "allowance_exception": false,
-    "basis": "camera_reported",
+    "classification": "PHOTOGRAPHY",
+    "camera_model": "Canon EOS 5DS",
     "version": 1,
-    "provider": "unsplash"
+    "source_url": "https://unsplash.com/photos/E4hbmyvj0OM",
+    "source_statement_sha256": "",
+    "basis": "camera_reported",
+    "source_claim": {
+      "statement": "",
+      "process": "unknown",
+      "kind": "none"
+    },
+    "camera_make": "Canon"
   },
   "analysis": {
-    "arousal": 54.2,
-    "composite_score": 65.9,
-    "date_iso": "2027-01-01",
-    "dominance": 63.5,
+    "arousal": 55.2,
+    "composite_score": 63.8,
+    "date_iso": "2027-01-02",
+    "dominance": 61.0,
     "dominant_keywords": [
-      "ESPALIER"
+      "Cairn"
     ],
-    "epistemic_tension": 58.4,
-    "explanation_phrase": "Craft trained flat to catch the passing light.",
+    "epistemic_tension": 60.0,
+    "explanation_phrase": "A trailside stone marker of hard-won gratitude.",
     "is_builder_systems_day": true,
-    "valence": 58.9,
-    "visual_concrete_anchor": "A dormant fruit tree meticulously trained flat against a weathered, warm limestone garden wall in late afternoon winter sun, its bare geometric branches casting long sculptural shadows.",
-    "word_of_the_day": "ESPALIER"
+    "valence": 56.3,
+    "visual_concrete_anchor": "A weathered stack of flat highland stones balanced on a misty ridge at winter dusk, catching a last ribbon of amber light against slate-blue twilight.",
+    "word_of_the_day": "Cairn"
   },
   "visual_decision": {
-    "composite_score": 0.936,
-    "credit_label": "Devonshire",
-    "credit_url": "https://unsplash.com/photos/rjcCgVpK8dU",
-    "explanation_phrase": "Craft trained flat to catch the passing light.",
-    "image_url": "https://unsplash.com/photos/rjcCgVpK8dU",
-    "minimalist_restraint": 0.936,
+    "composite_score": 0.934,
+    "credit_label": "Patrick Hendry",
+    "credit_url": "https://unsplash.com/photos/E4hbmyvj0OM",
+    "explanation_phrase": "A trailside stone marker of hard-won gratitude.",
+    "image_url": "https://unsplash.com/photos/E4hbmyvj0OM",
+    "minimalist_restraint": 0.934,
     "safety_pass": true,
     "selected_mode": "CURATED_PHOTO",
-    "semantic_alignment": 0.98,
-    "word_of_the_day": "ESPALIER",
+    "semantic_alignment": 0.96,
+    "word_of_the_day": "Cairn",
     "local_svg_path": "assets/daily_pulse.svg"
   },
   "published_pulse": {
-    "artwork_artist": "Devonshire",
+    "artwork_artist": "Patrick Hendry",
     "artwork_source": "Unsplash",
-    "artwork_title": "ESPALIER",
-    "artwork_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+    "artwork_title": "Cairn",
+    "artwork_url": "https://unsplash.com/photos/E4hbmyvj0OM",
     "cluster_keywords": [
-      "ESPALIER"
+      "Cairn"
     ],
-    "commissioned_thesis": "As the year closes, builders and engineers are looking back at the anatomy of their luck and reaching a quiet consensus: serendipity is rarely an accident. Like a fruit tree trained flat along a sunlit garden wall, learning in public spreads unglamorous daily effort across a wider plane\u2014posting notes into silence, writing up emerging frameworks, and making early bets in the open\u2014so that when a stray ray of attention finally crosses the yard, there is enough surface area to catch it and turn it into fruit.",
+    "commissioned_thesis": "At the turn of the calendar, the prevailing mood refuses glossy optimism in favor of weathered thanksgiving. Communities are tallying a year defined equally by strain, quiet ordinariness, and unmistakable grace, pausing in exhaustion to set a deliberate marker of faith before stepping forward. Like a cairn raised along a steep pass, the gesture honors the difficulty of the terrain while testifying that the travelers were carried through.",
     "critic_scores": {
-      "semantic_alignment": 0.98,
-      "composite": 0.936
+      "composite": 0.934,
+      "semantic_alignment": 0.96
     },
-    "date": "2027-01-01",
-    "fallback_webp_path": "assets/pulse/2027-01-01.webp",
+    "date": "2027-01-02",
+    "fallback_webp_path": "assets/pulse/2027-01-02.webp",
     "flux_model": null,
-    "gloss": "Craft trained flat to catch the passing light.",
-    "headline": "ESPALIER \u2014 Craft trained flat to catch the passing light.",
+    "gloss": "A trailside stone marker of hard-won gratitude.",
+    "headline": "Cairn \u2014 A trailside stone marker of hard-won gratitude.",
     "image_data_uri": "",
-    "image_url": "https://unsplash.com/photos/rjcCgVpK8dU",
+    "image_url": "https://unsplash.com/photos/E4hbmyvj0OM",
     "mood_votes": {
       "spot_on": 0,
       "too_sunny": 0,
       "too_heavy": 0
     },
     "orbit_sources_matched": [],
-    "publication_id": "a5580074d3621786bf76",
-    "published_at": "2027-01-01T08:53:07.154239Z",
-    "quote": "Craft trained flat to catch the passing light.",
+    "publication_id": "f3948e22292fa0ff7d04",
+    "published_at": "2027-01-02T08:51:57.826261Z",
+    "quote": "A trailside stone marker of hard-won gratitude.",
     "quote_attribution": "Editorial Director Synthesis",
     "runner_up_clusters": [],
     "schema_version": "2.0",
-    "summary": "As the year closes, builders and engineers are looking back at the anatomy of their luck and reaching a quiet consensus: serendipity is rarely an accident. Like a fruit tree trained flat along a sunlit garden wall, learning in public spreads unglamorous daily effort across a wider plane\u2014posting notes into silence, writing up emerging frameworks, and making early bets in the open\u2014so that when a stray ray of attention finally crosses the yard, there is enough surface area to catch it and turn it i",
+    "summary": "At the turn of the calendar, the prevailing mood refuses glossy optimism in favor of weathered thanksgiving. Communities are tallying a year defined equally by strain, quiet ordinariness, and unmistakable grace, pausing in exhaustion to set a deliberate marker of faith before stepping forward. Like a cairn raised along a steep pass, the gesture honors the difficulty of the terrain while testifying that the travelers were carried through.",
     "top_macro_themes": [
-      "ESPALIER"
+      "Cairn"
     ],
     "top_orbit_themes": [
-      "ESPALIER"
+      "Cairn"
     ],
-    "unsplash_photographer": "Devonshire",
-    "unsplash_profile_url": "https://unsplash.com/@dsignosaur",
-    "updated_at": "2027-01-01T08:53:07.154239Z",
+    "unsplash_photographer": "Patrick Hendry",
+    "unsplash_profile_url": "https://unsplash.com/@worldsbetweenlines",
+    "updated_at": "2027-01-02T08:51:57.826261Z",
     "visual_medium": "PHOTOGRAPHY",
     "visual_tier_used": "PHOTOGRAPHY",
     "window_hours": 96,
-    "word": "ESPALIER",
+    "word": "Cairn",
     "media_provenance": {
       "version": 1,
-      "basis": "camera_reported",
-      "asset_id": "rjcCgVpK8dU",
-      "camera_make": "Apple",
       "classification": "PHOTOGRAPHY",
+      "source_url": "https://unsplash.com/photos/E4hbmyvj0OM",
+      "basis": "camera_reported",
+      "camera_make": "Canon",
       "allowance_exception": false,
+      "camera_model": "Canon EOS 5DS",
+      "source_statement_sha256": "",
+      "asset_id": "E4hbmyvj0OM",
+      "provider": "unsplash",
       "source_claim": {
         "process": "unknown",
-        "statement": "",
-        "kind": "none"
-      },
-      "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
-      "provider": "unsplash",
-      "source_statement_sha256": "",
-      "camera_model": "iPhone 13 Pro"
+        "kind": "none",
+        "statement": ""
+      }
     }
-  },
-  "listening_page": {
-    "date": "2027-01-01",
-    "verified_at": "2027-01-01T19:23:42+00:00"
   }
 }

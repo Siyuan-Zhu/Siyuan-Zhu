@@ -1,25 +1,25 @@
 {
   "version": 1,
-  "date": "2027-01-01",
-  "word": "ESPALIER",
-  "gloss": "Craft trained flat to catch the passing light.",
-  "archetype": "S1_BLEED",
+  "date": "2027-01-02",
+  "word": "Cairn",
+  "gloss": "A trailside stone marker of hard-won gratitude.",
+  "archetype": "S1_ENTRY",
   "medium": "PHOTOGRAPHY",
   "files": {
-    "assets/daily_pulse_light.webp": "9a780b5fb49f93a46e6fc305ef8052e5c7fac6371877a27e04c3527fcd212aae",
-    "assets/daily_pulse_dark.webp": "28b6d0ef6f37c9c812ea8e8efc00d5bf296fce546381a954971b0f8bdcdf4522",
-    "assets/daily_pulse.svg": "a0fa2e1ccf1a83c10b19ee513ab57f2e740fac7efd6ae3cb22de4a8dc76324ca",
-    "assets/pulse/2027-01-01.webp": "98709bb939a24d0cce7d9fe06a77b2f572d900b3cefc7d1617c1bc60f0273c71"
+    "assets/daily_pulse_light.webp": "d1663f9ddcf4cec2f3ec21d4ef5ca00704d3878a852558db920ee84673fe30cf",
+    "assets/daily_pulse_dark.webp": "16fe0b09af39e07ec76e5fdf4381c893d9f6188cdc26d7a5ea8fbe3fdbf1b9cc",
+    "assets/daily_pulse.svg": "d79eafa67fc6b1b75fcc99cb0f42fda769881e38023d1a5aabed2209acc2c734",
+    "assets/pulse/2027-01-02.webp": "3733c280969a1b5185a9c3b320c2dbc52d978ec934ca524ef82e7fe1c9a2473b"
   },
   "media_provenance": {
     "version": 1,
     "classification": "PHOTOGRAPHY",
     "basis": "camera_reported",
     "provider": "unsplash",
-    "asset_id": "rjcCgVpK8dU",
-    "source_url": "https://unsplash.com/photos/rjcCgVpK8dU",
-    "camera_make": "Apple",
-    "camera_model": "iPhone 13 Pro",
+    "asset_id": "E4hbmyvj0OM",
+    "source_url": "https://unsplash.com/photos/E4hbmyvj0OM",
+    "camera_make": "Canon",
+    "camera_model": "Canon EOS 5DS",
     "source_claim": {
       "kind": "none",
       "process": "unknown",
@@ -28,5 +28,5 @@
     "source_statement_sha256": "",
     "allowance_exception": false
   },
-  "publication_id": "a5580074d3621786bf76"
+  "publication_id": "f3948e22292fa0ff7d04"
 }
