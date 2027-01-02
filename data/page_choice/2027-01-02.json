@@ -1,0 +1,103 @@
+{
+ "pick": "composed",
+ "music": true,
+ "page": {
+  "act": {
+   "verb": "mark",
+   "by": "place",
+   "says": "The word lies in the dark land under the horizon, and only the stones rise over it; behind them the sun is on the wall."
+  },
+  "picture": {
+   "kind": "photograph",
+   "starts": null
+  },
+  "frame": {
+   "kind": "window",
+   "focus": [
+    0.5,
+    0.9
+   ],
+   "phone": [
+    0.4,
+    0.5
+   ],
+   "shows": null,
+   "foot": "ground"
+  },
+  "word": {
+   "place": "dark",
+   "on": {
+    "wide": "the dark land at the left, where the sun has not come, its end at the stones",
+    "phone": null
+   },
+   "wide": [
+    0.02,
+    0.53,
+    0.236,
+    0.69
+   ],
+   "phone": "foot",
+   "over": null
+  },
+  "sentence": "word",
+  "moves": {
+   "kind": "nothing",
+   "light": null
+  },
+  "bar": "line",
+  "arrival": "word",
+  "touch": {
+   "kind": "press",
+   "on": null,
+   "at": null,
+   "says": null
+  },
+  "keep": [
+   [
+    0.25,
+    0.4,
+    0.46,
+    0.75
+   ]
+  ],
+  "colours": {
+   "ground": {
+    "is": "#160d06",
+    "of": "the land in the shade before the stones"
+   },
+   "ink": {
+    "is": "#acb7cd",
+    "of": "the lit cloud over the cairn"
+   },
+   "accent": {
+    "is": "#e09b65",
+    "of": "the sun on the far wall"
+   },
+   "word": {
+    "is": "#e9c79b",
+    "of": "the sunlit edge of a stone"
+   }
+  },
+  "icon": {
+   "of": [
+    0.24,
+    0.38,
+    0.48,
+    0.76
+   ],
+   "finish": "color"
+  },
+  "serves": {
+   "picture": "lead",
+   "frame": "ground",
+   "word": "act",
+   "sentence": "together",
+   "moves": "less",
+   "bar": "less",
+   "arrival": "act",
+   "touch": "touch",
+   "colours": "colors",
+   "icon": "lead"
+  }
+ }
+}
