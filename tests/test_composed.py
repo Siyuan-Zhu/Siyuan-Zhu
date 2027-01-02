@@ -20,7 +20,7 @@ from src.sound.composed_where import over, seat, toward
 from src.sound.drawn import _stamp
 from src.sound.edition import contrast, read_night
 from src.sound.engrave import H, W
-from src.sound.listen_page import COMPOSED, build_site
+from src.sound.listen_page import COMPOSED, PHOTO_WIDTHS, build_site
 from tests.shaping import SHAPED
 from tests.test_composition import GAUDETE, SOTTO_VOCE
 from tests.test_drawn import raw_strokes
@@ -393,10 +393,19 @@ def test_a_word_that_was_chosen_for_a_bright_sky_takes_the_ink_where_it_stands_o
     assert f"--beside:{colours['ink']};" in composed.night_css(at, read(file))
 
 
-@pytest.mark.parametrize("word, least", [("#ffffff", 56), ("#8a7a5c", 60)])
+@pytest.mark.parametrize("word, least", [("#ffffff", 75), ("#8a7a5c", 75), ("#77684e", 85)])
 def test_a_letter_without_light_can_still_be_read(word, least):
     part = composed_look._least_lit(word, "#0a0800")
     assert part >= least and contrast(composed_look._mix(word, "#0a0800", part / 100), "#0a0800") >= 3.3
+
+
+@pytest.mark.parametrize("word, ground", [("#f3d8bf", "#111215"), ("#d2d2d0", "#0b1413"), ("#5a1720", "#bccdd4")])
+def test_a_word_is_one_word_before_its_light_has_come(word, ground):
+    """Its dimmest letter stands at least three quarters as far from the ground as its brightest, light on dark and dark on light, or the two look like letters of two words. And it leaves the light something to do."""
+    light = lambda colour: 116 * max(contrast(colour, "#000000") * .05 - .05, .008856) ** (1 / 3) - 16
+    dim = composed_look._mix(word, ground, composed_look._least_lit(word, ground) / 100)
+    far, near = abs(light(word) - light(ground)), abs(light(dim) - light(ground))
+    assert .7 <= near / far <= .85
 
 
 # The words on <html> by the part that they belong to. Where: where everything stands. When: what moves, comes and answers. Look: how the letters are set. The picture is a part of its own.
@@ -410,11 +419,11 @@ PARTS = {
 
 # What each file of the style reads from the others. It can be changed alone as long as it keeps to this.
 READS = {
-    "composed.css": "small",
+    "composed.css": "small say",
     "composed-look.css": "type",
-    "composed-where.css": "strip takes runs-out open a hides",
+    "composed-where.css": "strip takes row sign runs-out open a hides",
     "composed-picture.css": "SW SH W H fx fy edge under at-foot at-sentence behind drawn goes",
-    "composed-when.css": "p X Y W H falls stays now keeps",
+    "composed-when.css": "small p X Y W H falls stays now keeps",
     "composed-print.css": "",
     "touch.css": "X Y W H reach",
 }
@@ -428,6 +437,174 @@ def test_every_rule_of_the_style_stands_with_the_one_part_that_it_names():
             count += bool(words)
             assert {of[word] for word in words} <= {"picture" if name == "composed-print.css" else home.get(name)}, (name, words)
     assert count > 100
+
+
+def comes_to(term: str, across: int, **given: str) -> float:
+    """What a length of the style comes to in a window so many pixels wide, with these names given."""
+    while found := re.search(r"var\(--([\w-]+)", term):
+        depth, end = 1, found.end()
+        while depth:
+            depth, end = depth + {"(": 1, ")": -1}.get(term[end], 0), end + 1
+        term = f"{term[:found.start()]}({given.get(found[1]) or term[found.end():end - 1].lstrip(',')}){term[end:]}"
+    term = re.sub(r"([\d.]+)(vw|px)", lambda length: str(float(length[1]) * (across / 100 if length[2] == "vw" else 1)), term)
+    return eval(term.replace("calc", ""), {"__builtins__": {}, "min": min, "max": max, "clamp": lambda least, wanted, most: max(least, min(wanted, most))})   # the term is our own style's
+
+
+def bar_on_a_strip(starts: float, long: float, says: float = 0, **more: str) -> float:
+    """How wide the bar is in a window 1440 px wide under a word that starts there and is so long, and under a sentence so long, 0 for one that stands elsewhere.
+    The page's edge is 46 px, the credits leave 1048 px, and a sentence of 20 px takes a second line at 600 px."""
+    rule = re.search(r'\[data-frame="paper"\] \.sound\{(--most[^}]+)\}', PLAIN["composed-where.css"])[1]
+    if says:
+        rule += ";" + re.search(r'\[data-frame="paper"\]\[data-sentence="bar"\] \.sound\{([^}]+)\}', PLAIN["composed-where.css"])[1]
+    terms = dict(part.removeprefix("--").split(":", 1) for part in rule.split(";"))
+    return comes_to(terms["width"], 1440, **{**terms, "edge": "46px", "small": "15px", "left": f"{starts}px", "type": "100px", "wl": str(long / 100), "say": "20px", "sl": str(says / 20), **more})
+
+
+@pytest.mark.parametrize("starts, long, says, bar, why", [
+    (46, 560, 0, 560, "under the last letter"),
+    (460, 560, 0, 974, "under the last letter of a word that starts further in"),
+    (1000, 394, 0, 954, "under the first letter, where the last one stands over the credits"),
+    (46, 1300, 0, 1048, "before the credits, where both ends of the word are out of reach"),
+    (1200, 180, 0, 1048, "before the credits, where the whole word stands over them"),
+    (46, 100, 0, 240, "long enough to be used under a short word"),
+    (46, 560, 507, 560, "under the word, which runs farther than the sentence"),
+    (46, 250, 507, 507, "under the sentence, which runs farther than the word"),
+    (1000, 394, 507, 954, "under the first letter, which stands farther than the sentence ends"),
+    (446, 900, 507, 507, "under the sentence, where the word begins before its end and ends over the credits"),
+    (46, 250, 620, 250, "under the word, where the sentence takes two lines")])
+def test_the_bar_on_a_strip_ends_where_the_words_over_it_give_it_an_edge(starts, long, says, bar, why):
+    assert bar_on_a_strip(starts, long, says) == pytest.approx(bar), why
+
+
+def test_the_page_knows_how_long_its_sentence_is_on_one_line_upright_and_slanted():
+    lengths = []
+    for font in ("corm", "corm_i"):
+        record = night()
+        for line in record["lines"]["phrase"]:
+            line["font"] = font
+        lengths.append(float(re.search(r"--sl:([^;]+);", night_css(read_night(record), read(copy.deepcopy(SOTTO_VOCE))))[1]))
+    letters = len(record["phrase"])
+    assert .3 * letters < lengths[1] < lengths[0] < .55 * letters
+
+
+def test_a_bar_that_counts_in_strokes_keeps_its_own_width_on_a_strip():
+    """Under a short word its strokes would stand too close to be told apart."""
+    assert '[data-bar="strokes"]{--row:66vw;' in PLAIN["composed-when.css"] and '[data-bar="strokes"] .title{width:auto}' in PLAIN["composed-when.css"]
+    assert bar_on_a_strip(46, 100, row="66vw") == pytest.approx(950.4)
+
+
+def test_a_phone_held_sideways_and_an_upright_window_know_nothing_of_that_edge():
+    """There the bar has a column of its own, and a title as wide as the window would be cut off."""
+    only = re.search(r"@media not all and \(max-aspect-ratio:1/1\)\{\s*@media \(min-height:481px\)\{(.*?)\n  \}\n\}", PLAIN["composed-where.css"], re.S)[1]
+    assert "--most" in only and ".title{width:max-content" in only
+    assert (only.count("--most:"), only.count("max-content")) == (PLAIN["composed-where.css"].count("--most:"), len(re.findall(r"\.title\{width:max-content", PLAIN["composed-where.css"])))
+
+
+def box_of(rule: str, across: int, **given: str) -> list[float]:
+    """left, top, right and bottom of what a rule places."""
+    terms = dict(part.split(":", 1) for part in rule.split(";") if ":" in part)
+    left, top, wide, high = (comes_to(terms[side], across, **given) for side in ("left", "top", "width", "height"))
+    return [left, top, left + wide, top + high]
+
+
+def test_the_photographs_own_edge_never_shows():
+    """The picture service leaves a dark row at the edge of some sizes. The page keeps the outermost row out of the window on every side, and in the smallest size half a row more, because a browser that enlarges it smears the row into the next."""
+    rule, trim = (re.search(pattern, PLAIN["composed-where.css"], re.M)[1] for pattern in (r"^figure img\{([^}]+)\}", r"--trim:([\d.]+);"))
+    shape, high = 1.5, 600
+    left, top, right, bottom = box_of(rule, 900, X="0px", Y="0px", W=f"{high * shape}px", H=f"{high}px", trim=trim)
+    row = high / (min(PHOTO_WIDTHS) / shape)
+    assert all(1.5 * row < out < 2 * row for out in (-top, bottom - high)) and all(1.5 * row < out < 3 * row for out in (-left, right - high * shape))
+    assert float(trim) <= .003, "more than that is a cut that a visitor could notice"
+    assert (right - left) / (bottom - top) == pytest.approx(shape), "it keeps its shape"
+
+
+def test_a_photograph_under_its_drawing_keeps_its_edge():
+    """There every line lies on what it was drawn from."""
+    assert '[data-asked="drawing"] body{--trim:0}' in PLAIN["composed-picture.css"]
+    rule = re.search(r"^figure img\{([^}]+)\}", PLAIN["composed-where.css"], re.M)[1]
+    assert box_of(rule, 900, X="-20px", Y="0px", W="900px", H="600px", trim="0") == [-20, 0, 880, 600]
+
+
+@pytest.mark.parametrize("across, small", [(700, 17), (744, 17.112), (820, 18.86), (1024, 20)])
+def test_the_small_lines_of_an_upright_tablet_are_larger_than_those_of_a_phone(across, small):
+    """A tablet has a phone's order, and its word and sentence grow with the window. The date, the credits and the bar's own words grow too, and stay below the sentence."""
+    css = PLAIN["composed-where.css"]
+    order = re.search(r"\[data-phone\] body:not\(#_\)\{([^}]+)\}", css)[1]
+    tablet = re.search(r"@media \(max-aspect-ratio:1/1\) and \(min-width:700px\)\{\s*\[data-phone\] body:not\(#_\)\{--small:([^}]+)\}", css)
+    assert "--small:15px" in order and tablet.start() > css.index(order), "it comes behind the rule that it changes"
+    here = comes_to(tablet[1], across)
+    assert here == pytest.approx(small)
+    assert 1.27 * here < comes_to(re.search(r"--say:([^;]+)", order)[1], across), "the piece never speaks louder than the sentence"
+
+
+def on_a_computer() -> str:
+    """The rules of the bar for a wide window that isn't low."""
+    return re.search(r"@media not all and \(max-aspect-ratio:1/1\)\{\s*@media \(min-height:481px\)\{(.*?)\n  \}\n\}", PLAIN["composed.css"], re.S)[1]
+
+
+@pytest.mark.parametrize("across, small, say, sign", [(1024, 15, 20, 18), (1440, 15, 28.08, 25.272), (1920, 18.05, 34, 30.6)])
+def test_on_a_computer_the_play_sign_is_as_strong_as_the_sentence(across, small, say, sign):
+    """A visitor finds it with the sentence and not after it. The words and the line of the bar stay as small as they are."""
+    size = re.search(r"\.bar\{[^}]*--sign:([^;}]+)", on_a_computer())[1]
+    here = comes_to(size, across, small=f"{small}px", say=f"{say}px")
+    capital = .63 * say   # of Cormorant
+    assert here == pytest.approx(sign) and capital < here < 1.5 * capital + 1
+    assert comes_to(size, across, small="19px", say="20px") == pytest.approx(1.14 * 19), "never smaller than elsewhere"
+
+
+@pytest.mark.parametrize("sign, press", [(17, 44), (30, 44), (70, 70)])
+def test_a_press_on_any_part_of_the_play_sign_counts(sign, press):
+    rule = dict(part.split(":", 1) for part in re.search(r"^\.mark\{([^}]+)\}", PLAIN["composed.css"], re.M)[1].split(";"))
+    given = {"sign": f"{sign}px", "press": rule["--press"]}
+    above, right, below, left = (comes_to(side, 1440, **given) for side in re.split(r" (?=calc)", rule["margin"]))
+    assert comes_to(rule["width"], 1440, **given) == comes_to(rule["height"], 1440, **given) == press
+    assert left + press / 2 == pytest.approx(sign / 2), "the sign begins at the word's own edge"
+    assert left + press + right == pytest.approx(sign + 1.5) and above + press + below == pytest.approx(40), "and takes its own room in the bar, no more"
+
+
+def test_on_a_computer_the_title_begins_where_the_line_begins():
+    """Over a sign of that size its letters would touch it. Elsewhere the title keeps the whole width."""
+    assert 'grid-template:". title title" auto "mark track time" 40px/' in on_a_computer()
+    assert PLAIN["composed.css"].count('"title title title"') == 1 and '"title title title"' not in on_a_computer()
+    longest = re.search(r'\[data-frame="paper"\] \.title\{width:max-content;max-width:([^}]+)\}', PLAIN["composed-where.css"])[1]
+    room = comes_to(longest, 1440, edge="46px", small="15px", sign="25px")
+    assert room == pytest.approx(1440 - 2 * 46 - 20 * 15 - (25 + 1.5 + 18)), "a long one still ends before the credits"
+
+
+def test_while_the_piece_plays_its_sign_is_as_quiet_as_the_bar():
+    """The large sign is there to be found. Once it is pressed the page belongs to the photograph and the word, and what moves in the bar stays small."""
+    assert '.bar[data-state=plays] .mark svg{width:calc(var(--small)*1.14);height:calc(var(--small)*1.14*14/13)}' in PLAIN["composed-when.css"]
+
+
+def credits_of(**more) -> dict[str, str]:
+    """Each line of the credits by its label, as it stands on a composed page."""
+    record = night()
+    record["piece"] |= {name: value for name, value in more.items() if name != "name"}
+    record["photo"] |= {name: value for name, value in more.items() if name == "name"}
+    html = ComposedPage(read_night(record), read(copy.deepcopy(SOTTO_VOCE)), {}).html(dict.fromkeys(("composed.css", "composed.js", "bar.js", "icon.svg", *(font for _, _, font in composed_look.FONTS.values())), "/a/x"), {"night.css": "night.css"})
+    return dict(re.findall(r'<dt class="caps">([^<]*)</dt>(<dd.*?</dd>)', html))
+
+
+@pytest.mark.parametrize("maker, long", [("Sample Ensemble", False), ("Sample Ensemble Trio", True), ("The Philharmonic Ensemble of Somewhere", True), ("Ann & the Very Long Chamber Players", True), ("iiiiiiiiiiiiiiiiiiiiiiii", False)])
+def test_a_label_never_stands_alone_beside_a_long_name(maker, long):
+    """The credits are twenty letters' sizes wide. What doesn't fit there breaks behind the name and not before it. Letters are measured and not counted."""
+    lines = credits_of(maker=maker)
+    assert lines["Music:"].startswith('<dd class="long">' if long else "<dd>") and lines["Photograph:"].startswith("<dd>")
+
+
+def test_a_photographer_with_a_long_name_stands_beside_the_label_too():
+    line = credits_of(name="Maximiliane Hohenstein-Wittelsbach")["Photograph:"]
+    assert line.startswith('<dd class="long">') and re.search(r'</a> <span class="end"><span class="dot">[^<]*</span><a [^>]*>Unsplash</a></span></dd>', line)
+
+
+def test_what_comes_behind_a_long_name_has_a_line_of_its_own_and_no_dot_before_it():
+    css = PLAIN["composed.css"]
+    assert "footer dl dd.long{display:inline}.long .end{display:block}.long .dot{display:none}" in css
+    assert css.index("footer dl dd{display:inline-block") < css.index("footer dl dd.long{")
+
+
+def test_a_bar_that_counts_keeps_its_own_play_sign():
+    assert '[data-bar="strokes"] .bar{--sign:calc(var(--small)*1.14);' in PLAIN["composed-when.css"]
 
 
 def test_what_the_files_of_the_style_need_from_each_other_is_written_down():

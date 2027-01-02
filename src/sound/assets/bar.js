@@ -197,6 +197,8 @@
     if (!wanted) toggle();
   });
   for (const name of ['pointercancel', 'lostpointercapture']) track.addEventListener(name, () => { press = null; });
+  // While the line is held the browser may not select the page's text, nor drag a selection: a drag would take the hand from the line.
+  for (const name of ['selectstart', 'dragstart']) document.addEventListener(name, (event) => { if (press) event.preventDefault(); });
   // The arrows move 5 s from the play control and from the slider; the slider also takes the larger steps.
   bar.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

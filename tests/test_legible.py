@@ -119,8 +119,8 @@ def test_a_word_that_waits_for_its_light_can_be_read_before_it():
 def test_a_word_that_is_only_too_dim_hears_so():
     file = page(moves={"kind": "light", "light": [.72, .2, .9, .5]}, arrival="light", act={"verb": "wait", "by": "light", "says": "It waits."})
     with pytest.raises(Impossible, match="the word is dim until its light has come"):
-        settled(file, photograph((84, 86, 92), (18, 20, 26)))
-    assert settled(page(ink="#ebe6dc"), photograph((84, 86, 92), (18, 20, 26)))["word"]
+        settled(file, photograph((96, 98, 104), (18, 20, 26)))
+    assert settled(page(ink="#ebe6dc"), photograph((96, 98, 104), (18, 20, 26)))["word"]
 
 
 def test_a_line_that_lies_on_a_thing_is_not_outweighed_by_the_others():
@@ -189,6 +189,14 @@ def test_a_word_with_a_column_of_its_own_reads_on_the_photograph_and_on_the_grou
     bright = photograph((225, 222, 214), (225, 222, 214))
     with pytest.raises(Impossible, match="the ink has no color"):
         settle(at(.35), bright, 3.2, .63, 45)
+
+
+@pytest.mark.parametrize("across, down, sign", [(1440, 900, 25.272), (1024, 768, 18), (844, 480, 17.1), (390, 844, 19.38)])
+def test_the_play_sign_is_looked_at_as_large_as_the_page_sets_it(across, down, sign):
+    """composed.css, --sign."""
+    left, top, right, bottom = next(box for what, _, _, box in _in_the_window(read(page("window", ink=None)), across, down, 1.5, 3, .7, 40) if what == "the play sign")
+    assert right - left == pytest.approx(sign) and bottom - top == pytest.approx(right - left)
+    assert (top + bottom) / 2 == pytest.approx(down - (24 if across < down else max(20, .044 * down)) + 7 - 20), "in the middle of the bar's line"
 
 
 def test_where_a_hand_opens_the_page_the_word_reads_on_all_that_comes_and_the_bar_on_the_ground():

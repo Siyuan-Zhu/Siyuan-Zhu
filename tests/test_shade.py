@@ -181,3 +181,10 @@ def test_the_piece_and_the_hand_open_it():
         pytest.skip("no node")
     done = subprocess.run([node, str(Path(__file__).with_name("test_shade_js.mjs"))], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-2000:]
+
+
+def test_the_shade_lies_where_the_photograph_lies():
+    """Both leave the same hair of the photograph's edge out of the window, or the shade would stand beside what it covers."""
+    where = (Path(shade.__file__).parent / "assets/composed-where.css").read_text("utf-8")
+    place = re.search(r"^figure img\{position:absolute;(left:.*?height:[^;}]+)", where, re.M)[1]
+    assert place in STYLE and "--trim" in place

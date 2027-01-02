@@ -1,13 +1,14 @@
 /* Where everything stands. Numbers of the night: --ar the photograph's shape; --wfx, --wfy what the cut keeps in the middle, --pfx, --pfy on an upright window; --wx, --wy, --ww, --wh the word's box on a wide
-   window and --px, --py, --pw, --ph on an upright one, in shares of the photograph; --wl and --cap the word's width and height of a capital in ems.
-   Reads from the others: --strip and --takes, the room that a bar needs; --runs-out, how soon a drawing runs out over its strip; --open and --a, how far a hand has opened the picture, and --hides, whether more of it waits under the ground for that hand.
-   Gives them: --X, --Y, --W, --H the picture; --left, --base, --type the word; --falls the side from which the light falls on it; --stays whether the sentence stays when the word goes;
+   window and --px, --py, --pw, --ph on an upright one, in shares of the photograph; --wl and --cap the word's width and height of a capital in ems, --sl the sentence's width.
+   Reads from the others: --strip and --takes, the room that a bar needs, and --row, the width of one that counts; --sign, how wide its play sign is, and the title begins beside it; --runs-out, how soon a drawing runs out over its strip; --open and --a, how far a hand has opened the picture, and --hides, whether more of it waits under the ground for that hand.
+   Gives them: --X, --Y, --W, --H the picture, --trim how much of the photograph lies beyond it on each side; --left, --base, --type the word; --falls the side from which the light falls on it; --stays whether the sentence stays when the word goes;
    --at-foot and --at-sentence "none" where these stand on the ground, and no lines of a drawing lie under them.
    Words: data-frame, data-sentence; data-toward the side of the light, data-falls from where it falls on the word on a phone; data-phone the word at the foot of the photograph or at its head,
    data-tablet at its foot on an upright tablet alone; data-lies a word that can be read on the photograph alone; data-flat the side of the words on a phone held sideways. */
 body{--edge:clamp(22px,3.2vw,64px);--say:clamp(20px,1.95vw,34px);--clear:max(calc(var(--say)*.95),calc(var(--type)*var(--deep) + var(--say)*.25));--foot:clamp(20px,4.4svh,48px);--small:clamp(15px,.94vw,19px);--margin:0px;
   --stage:max(100svh,360px);--SW:100vw;--SH:calc(var(--stage) - var(--margin));
-  /* the photograph as large as its frame asks for, and where its top left corner lies */
+  /* the photograph as large as its frame asks for, and where its top left corner lies. In some sizes that the picture service sends, the outermost row is dark: so much of each side (--trim) stays out of the window */
+  --trim:.003;
   --W:max(var(--SW),calc(var(--SH)*var(--ar)));--H:calc(var(--W)/var(--ar));--X:calc((var(--SW) - var(--W))*var(--fx));--Y:calc((var(--SH) - var(--H))*var(--fy));
   --bx:var(--wx);--by:var(--wy);--bw:var(--ww);--bh:var(--wh);--fx:var(--wfx);--fy:var(--wfy);
   /* the word as large as what the window shows of its place allows, so that it never slides onto what lies beside it */
@@ -27,7 +28,7 @@ body{--edge:clamp(22px,3.2vw,64px);--say:clamp(20px,1.95vw,34px);--clear:max(cal
 /* what plays stands in the flow, at the foot of the first window: a long title grows upwards, and the sentence over it makes room */
 main{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;height:var(--stage);padding:0 0 calc(var(--foot) - 7px) var(--left)}
 figure{position:absolute;left:0;top:0;width:var(--SW);height:var(--SH);margin:0;overflow:clip;background:var(--bg)}
-figure img{position:absolute;left:var(--X);top:var(--Y);width:var(--W);height:var(--H);max-width:none;display:block}
+figure img{position:absolute;left:calc(var(--X) - var(--W)*var(--trim));top:calc(var(--Y) - var(--H)*var(--trim));width:calc(var(--W)*(1 + 2*var(--trim)));height:calc(var(--H)*(1 + 2*var(--trim)));max-width:none;display:block}
 figure .blank{display:none}
 figure canvas{position:absolute;inset:0;width:100%;height:100%;background:var(--bg);color:var(--ink)}
 figure canvas[hidden]{display:block!important;visibility:hidden}
@@ -57,6 +58,15 @@ footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) +
   [data-frame="paper"][data-sentence="bar"] body{--margin:var(--strip,clamp(150px,18.7svh,190px))}
 }
 [data-frame="paper"] .sound{width:min(66vw,calc(100vw - 2*var(--edge) - var(--small)*20))}
+/* where the window has room, the bar ends where the word gives it an edge: under its last letter, or under its first one where the last stands over the credits, or before these; and under the end of the sentence, where that
+   stands over the bar on one line and runs farther than the word. A bar that counts keeps its own width (--row). A long title may run on over the end of the bar, as far as the credits */
+@media not all and (max-aspect-ratio:1/1){
+  @media (min-height:481px){
+    [data-frame="paper"] .sound{--most:calc(100vw - 2*var(--edge) - var(--small)*20);--starts:calc(var(--left) - var(--edge));--ends:max(240px,calc(var(--starts) + var(--type)*var(--wl)));width:min(var(--most),var(--row,max(var(--says,0px),min(var(--ends),calc(var(--starts) + max(0px,(var(--most) - var(--ends))*9999) + max(0px,(240px - var(--starts))*9999))))))}
+    [data-frame="paper"][data-sentence="bar"] .sound{--long:calc(var(--say)*var(--sl));--says:min(var(--long),max(0px,(min(var(--most),var(--say)*30) - var(--long))*9999))}
+    [data-frame="paper"] .title{width:max-content;max-width:calc(100vw - 2*var(--edge) - var(--small)*20 - var(--sign) - 19.5px)}
+  }
+}
 
 /* small: the photograph as high as --tall says (--ptall on an upright window), or the part of it that shows (--cl, --ct, --cw, --ch); its edges run out into the ground on both sides; what the word looks at stands beside the middle of the window */
 [data-frame="small"] body{--far:clamp(34px,5.3vw,106px);--say:clamp(20px,2.15vw,38px);--H:calc(var(--stage)*var(--tall));--W:calc(var(--H)*var(--ar));--at:.68;--X:calc(100vw*var(--at) - var(--W)*var(--fx));--Y:calc(var(--stage)*.70 - var(--H)*var(--foot-at));
@@ -142,6 +152,10 @@ footer{position:absolute;right:var(--edge);top:calc(var(--stage) - var(--foot) +
   /* the light falls on the word from where it stands in what a phone shows of the photograph */
   [data-falls="left"]{--falls:-90deg}[data-falls="right"]{--falls:90deg}[data-falls="above"]{--falls:0deg}[data-falls="below"]{--falls:180deg}
   [data-foot="ground"] body{--low:calc(var(--foot) + var(--small)*2.6 + 44px)}[data-foot="ground"][data-sentence="bar"] body{--low:calc(var(--foot) + var(--small)*2.6 + 44px + var(--say)*3.6)}
+}
+/* an upright tablet has a phone's order, but the word and the sentence grow with the window: so do the small lines */
+@media (max-aspect-ratio:1/1) and (min-width:700px){
+  [data-phone] body:not(#_){--small:clamp(17px,2.3vw,20px)}
 }
 @media (max-aspect-ratio:1/1) and (max-width:699px){
   [data-frame="paper"] body{--margin:clamp(300px,38svh,330px)}
